@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  launchd agent template for running manthan-server on a Mac.
+  See deploy/macos/README.md. Every @@NAME@@ is a placeholder; render with
+  the sed command in the README, then install into ~/Library/LaunchAgents.
+
+  manthan-server starts and stops its own llama-server sidecars, so there is
+  no separate plist for llama-server.
+-->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>@@LABEL@@</string>
+
+  <!--
+    caffeinate -i -m -s keeps the Mac from idle/system sleep for as long as
+    manthan-server runs (-s only applies on AC power). Remove the first four
+    strings to run manthan-server directly.
+  -->
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/caffeinate</string>
+    <string>-i</string>
+    <string>-m</string>
+    <string>-s</string>
+    <string>@@MANTHAN_BIN@@</string>
+    <string>serve</string>
+    <string>--config</string>
+    <string>@@CONFIG_FILE@@</string>
+  </array>
+
+  <key>WorkingDirectory</key>
+  <string>@@WORK_DIR@@</string>
+
+  <key>EnvironmentVariables</key>
+  <dict>
+    <!-- llama-server and other tools are found through PATH (Homebrew on Apple Silicon). -->
+    <key>PATH</key>
+    <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <key>RUST_LOG</key>
+    <string>@@RUST_LOG@@</string>
+  </dict>
+
+  <key>RunAtLoad</key>
+  <true/>
+
+  <!-- Restart after a crash or non-zero exit; a clean exit (0) stays stopped. -->
+  <key>KeepAlive</key>
+  <dict>
+    <key>SuccessfulExit</key>
+    <false/>
+  </dict>
+  <key>ThrottleInterval</key>
+  <integer>10</integer>
+
+  <!--
+    Interactive keeps macOS from treating the server (and the llama-server
+    children it spawns) as background work, which would throttle CPU/GPU.
+  -->
+  <key>ProcessType</key>
+  <string>Interactive</string>
+
+  <key>StandardOutPath</key>
+  <string>@@LOG_DIR@@/manthan-server.out.log</string>
+  <key>StandardErrorPath</key>
+  <string>@@LOG_DIR@@/manthan-server.err.log</string>
+</dict>
+</plist>
