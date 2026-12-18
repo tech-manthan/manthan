@@ -199,6 +199,15 @@ def main() -> int:
             proc.wait()
         log.close()
 
+    # With "-lv 4" in --extra, llama-server prints a device memory breakdown
+    # (model weights / context (KV + recurrent state) / compute buffers).
+    with open(log.name, encoding="utf-8", errors="replace") as f:
+        breakdown = [
+            re.sub(r"\s+", " ", ln.split("common_memory_breakdown_print:", 1)[1]).strip()
+            for ln in f
+            if "common_memory_breakdown_print:" in ln
+        ]
+    res["memory_breakdown"] = breakdown[-3:]
     res["log"] = log.name
     print(json.dumps(res, indent=2))
     if args.json_out:

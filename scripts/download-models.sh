@@ -8,7 +8,9 @@
 #        scripts/download-models.sh --list
 #        scripts/download-models.sh --verify            verify present files only
 #
-# Names: main, vision, vision-mmproj, embed, tiny
+# Names: main, vision-mmproj, embed, tiny     "all" = these four (~4.6 GB)
+#        smart, alt-dense                     optional alternates (5.7 GB, 2.5 GB)
+#        everything                           all six (~12.8 GB)
 #
 # Environment:
 #   MANTHAN_MODELS_DIR  target directory (default: <repo root>/models; git-ignored)
@@ -26,12 +28,18 @@ HF_ENDPOINT="${HF_ENDPOINT:-https://huggingface.co}"
 # name | repo | commit | file | bytes | sha256
 # Keep in sync with docs/specs/test-models.md.
 MODELS=(
-  "main|unsloth/Qwen3.5-9B-GGUF|3885219b6810b007914f3a7950a8d1b469d598a5|Qwen3.5-9B-Q4_K_M.gguf|5680522464|03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8"
-  "vision|unsloth/Qwen3.5-4B-GGUF|e87f176479d0855a907a41277aca2f8ee7a09523|Qwen3.5-4B-Q4_K_M.gguf|2740937888|00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4"
+  # Default chat/coding/tool-calling model (also the vision model with vision-mmproj).
+  "main|unsloth/Qwen3.5-4B-GGUF|e87f176479d0855a907a41277aca2f8ee7a09523|Qwen3.5-4B-Q4_K_M.gguf|2740937888|00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4"
+  # Vision projector for "main" (load with --mmproj, on demand).
   "vision-mmproj|unsloth/Qwen3.5-4B-GGUF|e87f176479d0855a907a41277aca2f8ee7a09523|mmproj-F16.gguf|672423616|cd88edcf8d031894960bb0c9c5b9b7e1fea6ebee02b9f7ce925a00d12891f864"
   "embed|Qwen/Qwen3-Embedding-0.6B-GGUF|370f27d7550e0def9b39c1f16d3fbaa13aa67728|Qwen3-Embedding-0.6B-Q8_0.gguf|639150592|06507c7b42688469c4e7298b0a1e16deff06caf291cf0a5b278c308249c3e439"
   "tiny|unsloth/Qwen3.5-0.8B-GGUF|6ab461498e2023f6e3c1baea90a8f0fe38ab64d0|Qwen3.5-0.8B-Q4_K_M.gguf|532517120|bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517"
+  # Optional: higher-quality, ~2x slower alternate to "main".
+  "smart|unsloth/Qwen3.5-9B-GGUF|3885219b6810b007914f3a7950a8d1b469d598a5|Qwen3.5-9B-Q4_K_M.gguf|5680522464|03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8"
+  # Optional: dense-attention alternate (different chat template family; comparison).
+  "alt-dense|unsloth/Qwen3-4B-Instruct-2507-GGUF|a06e946bb6b655725eafa393f4a9745d460374c9|Qwen3-4B-Instruct-2507-Q4_K_M.gguf|2497281120|3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597"
 )
+DEFAULT_SET=(main vision-mmproj embed tiny)
 
 log() { printf '==> %s\n' "$*"; }
 die() {
@@ -127,32 +135,38 @@ main() {
       return
       ;;
     -h | --help)
-      sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'
       return 0
       ;;
   esac
 
   local -a wanted=()
   if [[ $# -eq 0 || "$1" == "all" ]]; then
-    wanted=(main vision vision-mmproj embed tiny)
+    wanted=("${DEFAULT_SET[@]}")
+  elif [[ "$1" == "everything" ]]; then
+    local e
+    for e in "${MODELS[@]}"; do wanted+=("${e%%|*}"); done
   else
     wanted=("$@")
   fi
 
-  mkdir -p "$MODELS_DIR"
-  log "models dir: $MODELS_DIR"
-
   local want entry name repo rev file bytes sha found
   for want in "${wanted[@]}"; do
     found=0
+    for entry in "${MODELS[@]}"; do [[ "${entry%%|*}" == "$want" ]] && found=1; done
+    [[ "$found" -eq 1 ]] || die "unknown model name '$want' (see --list)"
+  done
+
+  mkdir -p "$MODELS_DIR"
+  log "models dir: $MODELS_DIR"
+
+  for want in "${wanted[@]}"; do
     for entry in "${MODELS[@]}"; do
       IFS='|' read -r name repo rev file bytes sha <<<"$entry"
       if [[ "$name" == "$want" ]]; then
-        found=1
         fetch "$name" "$repo" "$rev" "$file" "$bytes" "$sha"
       fi
     done
-    [[ "$found" -eq 1 ]] || die "unknown model name '$want' (see --list)"
   done
   log "done"
 }
