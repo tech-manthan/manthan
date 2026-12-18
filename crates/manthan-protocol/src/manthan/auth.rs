@@ -228,6 +228,23 @@ pub struct DeviceApproveRequest {
     pub decision: DeviceDecision,
 }
 
+/// `GET /auth/device/lookup` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeviceLookupResponse {
+    /// Normalized user code, `WDJB-MJHT`.
+    pub user_code: String,
+    /// Client that asked.
+    pub client_id: String,
+    /// `pending`.
+    pub status: String,
+    /// IP that requested the code.
+    pub ip: String,
+    /// Unix seconds.
+    pub created_at: i64,
+    /// Unix seconds.
+    pub expires_at: i64,
+}
+
 /// `POST /auth/device/approve` response.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeviceApproveResponse {

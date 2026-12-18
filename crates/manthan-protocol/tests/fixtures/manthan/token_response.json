@@ -25,6 +25,7 @@
     },
     "usage_today": { "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0 },
     "created_at": 1797638400,
-    "last_login_at": null
+    "last_login_at": null,
+    "prompt_logging": false
   }
 }

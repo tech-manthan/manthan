@@ -252,8 +252,8 @@ pub struct AdminModel {
     pub updated_at: i64,
 }
 
-/// `PATCH /admin/models/{id}` (flag-backed fields; static fields for `admin` models are in
-/// `extra`-free `settings`).
+/// `PATCH /admin/models/{id}`: flag-backed fields, plus `settings` with static fields for
+/// `source = admin` models.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct UpdateModelRequest {
     /// Writes override `models.<name>.enabled`.

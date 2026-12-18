@@ -54,6 +54,10 @@ A lookup by hash is an exact-match index lookup on the SHA-256 of a high-entropy
 
 ## Entity relationships
 
+![db-schema diagram 1](img/db-schema-1.png)
+
+<details><summary>Mermaid source</summary>
+
 ```mermaid
 erDiagram
     plans ||--o{ users : "plan_id"
@@ -74,6 +78,8 @@ erDiagram
     users |o--o{ flag_overrides : "updated_by"
     users |o--o{ flag_rules : "created_by"
 ```
+
+</details>
 
 `audit_log` has no foreign keys on purpose: its entries must outlive the rows they name.
 
@@ -136,7 +142,7 @@ Append-only. `action` is a dotted verb from the catalogue in [api.md § Audit ac
 `purpose` ∈ `verify_email|password_reset`. Single use (`used_at`) and expiring. Issuing a new token for a user and purpose marks that user's older unused tokens of the same purpose as used.
 
 ### `device_codes`
-RFC 8628 state. `status` moves `pending` → `approved` or `denied` (by the user on the device page) → `consumed` (tokens issued), or → `expired`. `interval_secs` grows by 5 on each `slow_down`. `user_code` is unique among `pending` rows.
+RFC 8628 state. `status` moves `pending` → `approved` or `denied` (by the user on the device page) → `consumed` (tokens issued), or → `expired`. `interval_secs` grows by 5 on each `slow_down`. `user_code` is unique among `pending` rows. `(ip, status)` is indexed for the `auth.device_flow.max_pending_per_ip` check.
 
 ## Migration policy
 - Files are named `NNNN_name.sql`, are forward-only, and are applied by `sqlx migrate run` or `manthan-server migrate` (embedded with `sqlx::migrate!`).

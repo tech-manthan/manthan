@@ -26,7 +26,7 @@ Every error response on `/v1/*`, `/auth/*`, `/admin/*` and the health routes use
 
 | `type` | HTTP status | Meaning |
 |---|---|---|
-| `invalid_request_error` | 400, 405, 413, 415, 422 | The request is malformed or fails validation |
+| `invalid_request_error` | 400, 405, 413, 415, 421, 422 | The request is malformed or fails validation |
 | `authentication_error` | 401 | Missing, invalid or expired credentials |
 | `permission_error` | 403 | Authenticated, but not allowed |
 | `not_found_error` | 404 | Unknown route, resource or model |
@@ -60,6 +60,7 @@ Every error response on `/v1/*`, `/auth/*`, `/admin/*` and the health routes use
 | 400 | invalid_request_error | `invalid_user_code` | Device user code unknown, expired or already decided |
 | 400 | invalid_request_error | `invalid_model_path` | Admin model `path`/`mmproj_path` absolute, contains `..`, escapes `backends.models_dir`, or does not exist |
 | 405 | invalid_request_error | `method_not_allowed` | Route exists but not with this method |
+| 421 | invalid_request_error | `misdirected_request` | `Host` header not in the allow-list (host of `public_url`, loopback names and addresses, hosts of `exposure.extra_origins`; GAP-05) |
 | 413 | invalid_request_error | `request_too_large` | Body larger than flag `limits.max_request_bytes` |
 | 415 | invalid_request_error | `unsupported_media_type` | `POST`/`PUT`/`PATCH` without `Content-Type: application/json` (also the first CSRF defence) |
 | 422 | invalid_request_error | `invalid_state_change` | Semantically invalid admin change: demoting the last admin, disabling yourself, alias equals a model name |
@@ -88,7 +89,7 @@ Every error response on `/v1/*`, `/auth/*`, `/admin/*` and the health routes use
 | 403 | permission_error | `signup_closed` | `auth.signup.mode` is `closed` or `invite_only` and no valid invite was given |
 | 403 | permission_error | `email_domain_not_allowed` | Email domain fails `auth.signup.email_domains_allow` / `_deny` |
 | 403 | permission_error | `invites_disabled` | `auth.invites.enabled = false`, or caller not allowed by `auth.invites.who_can_invite` |
-| 403 | permission_error | `invite_invalid` | Invite code unknown, expired, used up, revoked, or locked to a different email (one code; `message` says which, see threat model) |
+| 403 | permission_error | `invite_invalid` | Invite code unknown, expired, used up, revoked, or locked to a different email. One code for all. For an existing code, `message` names the reason ("expired", "used up", "revoked", "for a different email"); for an **unknown** code it is the generic "This invite link is not valid." (T-SIGN-02) |
 | 403 | permission_error | `invite_limit_reached` | Member already has `auth.invites.max_per_user` active invites |
 | 403 | permission_error | `api_key_limit_reached` | User already has `auth.api_keys.max_per_user` active keys |
 | 403 | permission_error | `feature_disabled` | A route or capability is turned off by a flag (`features.embeddings`, `features.legacy_completions`, `auth.device_flow.enabled`, `auth.api_keys.enabled`, ...); `param` = flag key |
@@ -119,7 +120,7 @@ All carry `Retry-After`.
 | 429 | rate_limit_error | `tokens_per_day_exceeded` | Plan `tokens_per_day` used up; `Retry-After` = seconds to next UTC midnight |
 | 429 | rate_limit_error | `concurrency_limit_exceeded` | Plan `concurrent_streams` or flag `limits.max_concurrent_per_key` reached |
 | 429 | rate_limit_error | `queue_full` | Model queue has `ops.queue.max_depth` waiting requests |
-| 429 | rate_limit_error | `too_many_attempts` | Login, sign-up, waitlist, password-forgot, verify-resend or device-code throttles (`auth.login.*`, `auth.signup.per_ip_*`) |
+| 429 | rate_limit_error | `too_many_attempts` | Login, sign-up, waitlist, password-forgot, verify-resend, device-code or device-approve throttles (`auth.login.*`, `auth.signup.per_ip_*`, `auth.device_flow.*`), or the password-hash queue waited longer than `auth.password.hash_queue_timeout` |
 
 ### Server and availability
 

@@ -17,11 +17,22 @@ Derived values (computed by `manthan-config`, never configured separately):
 | Derived | Value |
 |---|---|
 | JWT `iss` | `public_url` without a trailing slash |
-| Email links | `{public_url}{ui.base_path}/verify-email?token=…`, `{public_url}{ui.base_path}/reset-password?token=…`, invites `{public_url}{ui.base_path}/signup?invite=…` |
+| Email links | `{public_url}{ui.base_path}/verify-email#token=…`, `{public_url}{ui.base_path}/reset-password#token=…`, invites `{public_url}{ui.base_path}/signup#invite=…`. Secrets go in the URL **fragment**, which browsers never send to the server or put in `Referer` (GAP-08) |
 | Device flow `verification_uri` | `{public_url}{ui.base_path}/device` |
 | CORS allowed origins | origin of `public_url` + `extra_origins` |
 | Cookie attributes | host-only (no `Domain` attribute), `Secure` when the scheme is `https` or the host is loopback |
 | OAuth redirect / passkey RP id (Phase 3) | `{public_url}/auth/callback/{provider}` / host of `public_url` |
+
+### Client IP per provider (GAP-03)
+
+| `exposure.provider` | `auto` resolves to | Notes |
+|---|---|---|
+| `none` | `none` (peer address) | Direct connections only |
+| `tailscale-funnel` | `x-forwarded-for` | `tailscaled` connects from loopback and adds the client IP. **1.I must confirm** against the installed `tailscaled` whether it appends to or overwrites a client-sent XFF, and record the result here |
+| `cloudflare-tunnel` | `cf-connecting-ip` | Set by Cloudflare's edge and not client-controllable. **1.I verifies** with `cloudflared` |
+| `reverse-proxy` | `x-forwarded-for` | The proxy must be in `trusted_proxies` |
+
+If a trusted peer sends **no** client-IP header, the peer address is used and a warning is logged once per process. `doctor` checks end to end that a request through `public_url` arrives with a non-loopback client IP (test `doctor_checks_forwarded_client_ip`). Note that any local process connecting from loopback counts as a trusted proxy (see the threat model).
 
 If `public_url` is empty, `serve` uses `http://<server.bind>` and logs a warning; `doctor` reports it as an error when `exposure.provider != "none"`.
 
@@ -34,7 +45,11 @@ If `public_url` is empty, `serve` uses `http://<server.bind>` and logs a warning
 | `server.bind` | socket address | `"127.0.0.1:8080"` | `MANTHAN_SERVER__BIND` | Main HTTP listener. Must be a loopback address when `exposure.provider` is a tunnel (ADR-0014) |
 | `server.shutdown_grace` | duration | `"30s"` | `MANTHAN_SERVER__SHUTDOWN_GRACE` | How long to drain in-flight streams on SIGTERM |
 | `server.trusted_proxies` | list of CIDR | `["127.0.0.1/32", "::1/128"]` | `MANTHAN_SERVER__TRUSTED_PROXIES` | Peers whose forwarding header is believed |
-| `server.client_ip_header` | enum `none` \| `x-forwarded-for` \| `cf-connecting-ip` | `"x-forwarded-for"` | `MANTHAN_SERVER__CLIENT_IP_HEADER` | Where the client IP comes from when the peer is a trusted proxy (rightmost untrusted entry of XFF). Used for per-IP limits and audit |
+| `server.client_ip_header` | enum `auto` \| `none` \| `x-forwarded-for` \| `cf-connecting-ip` | `"auto"` | `MANTHAN_SERVER__CLIENT_IP_HEADER` | Where the client IP comes from when the peer is in `trusted_proxies`. `auto` picks it from `exposure.provider` (table below). For `x-forwarded-for` the **rightmost entry that is not a trusted proxy** is used; other headers are ignored. Used for per-IP limits and audit |
+| `server.header_read_timeout` | duration | `"10s"` | `MANTHAN_SERVER__HEADER_READ_TIMEOUT` | Close connections that have not sent complete request headers in this time (slowloris, GAP-04) |
+| `server.body_read_timeout` | duration | `"60s"` | `MANTHAN_SERVER__BODY_READ_TIMEOUT` | Max time to receive the request body |
+| `server.max_connections` | int | `512` | `MANTHAN_SERVER__MAX_CONNECTIONS` | Open connections on the main listener; more are refused at accept |
+| `server.http2_max_concurrent_streams` | int | `32` | `MANTHAN_SERVER__HTTP2_MAX_CONCURRENT_STREAMS` | Per HTTP/2 connection |
 | `server.http2` | bool | `true` | `MANTHAN_SERVER__HTTP2` | Accept h2c / HTTP/2 |
 
 ### `[exposure]`
@@ -67,7 +82,7 @@ If `public_url` is empty, `serve` uses `http://<server.bind>` and logs a warning
 
 | Key | Type | Default | Env | Description |
 |---|---|---|---|---|
-| `data.dir` | path | `"data"` | `MANTHAN_DATA__DIR` | Writable state: SQLite file, generated JWT key, sidecar logs. Created with mode 0700 |
+| `data.dir` | path | `"data"` | `MANTHAN_DATA__DIR` | Writable state: SQLite file, generated JWT key, sidecar logs, `mail.log`. Created with mode 0700. The SQLite file and its `-wal`/`-shm`, the JWT key, `mail.log` and sidecar logs are created **0600 regardless of umask** (GAP-17) |
 
 ### `[auth]`
 
@@ -81,6 +96,7 @@ If `public_url` is empty, `serve` uses `http://<server.bind>` and logs a warning
 | `auth.password.argon2_t` | int ≥ 1 | `2` | `MANTHAN_AUTH__PASSWORD__ARGON2_T` | Iterations |
 | `auth.password.argon2_p` | int | `1` | `MANTHAN_AUTH__PASSWORD__ARGON2_P` | Parallelism |
 | `auth.password.max_concurrent_hashes` | int | `4` | `MANTHAN_AUTH__PASSWORD__MAX_CONCURRENT_HASHES` | Semaphore around hashing (ADR-0008) |
+| `auth.password.hash_queue_timeout` | duration | `"5s"` | `MANTHAN_AUTH__PASSWORD__HASH_QUEUE_TIMEOUT` | Waiting longer than this for the hash semaphore → 429 `too_many_attempts` with `Retry-After` (GAP-27) |
 | `auth.turnstile.site_key` | string | `""` | `MANTHAN_AUTH__TURNSTILE__SITE_KEY` | Public site key, returned by `GET /auth/config` |
 | `auth.turnstile.secret` | string (**secret**) | — | `MANTHAN_AUTH__TURNSTILE__SECRET` / `…__SECRET_FILE` | Required when flag `auth.signup.captcha = turnstile` |
 | `auth.device_flow.client_ids` | list | `["manthan-cli"]` | `MANTHAN_AUTH__DEVICE_FLOW__CLIENT_IDS` | Accepted `client_id` values (public clients, no secret) |
@@ -89,7 +105,7 @@ If `public_url` is empty, `serve` uses `http://<server.bind>` and logs a warning
 
 | Key | Type | Default | Env | Description |
 |---|---|---|---|---|
-| `email.mailer` | enum `log` \| `smtp` | `"log"` | `MANTHAN_EMAIL__MAILER` | `log` writes the message (with its link) to the log at info level, for development. **Switching to `smtp` with real recipients needs the user's approval** (CLAUDE.md) |
+| `email.mailer` | enum `log` \| `smtp` | `"log"` | `MANTHAN_EMAIL__MAILER` | `log` appends each message (with its link) to `{data.dir}/mail.log` (mode 0600), **not** to the main log, for development (GAP-18). `doctor` warns when `log` is used with a tunnel provider. **Switching to `smtp` with real recipients needs the user's approval** (CLAUDE.md) |
 | `email.from` | string | `""` | `MANTHAN_EMAIL__FROM` | `Name <addr>`; required for `smtp` |
 | `email.smtp.host` | string | `""` | `MANTHAN_EMAIL__SMTP__HOST` | |
 | `email.smtp.port` | int | `587` | `MANTHAN_EMAIL__SMTP__PORT` | |
@@ -109,8 +125,15 @@ If `public_url` is empty, `serve` uses `http://<server.bind>` and logs a warning
 | `backends.llama_server.startup_timeout` | duration | `"180s"` | `MANTHAN_BACKENDS__LLAMA_SERVER__STARTUP_TIMEOUT` | Wait for `/health` after spawn |
 | `backends.llama_server.health_interval` | duration | `"5s"` | `MANTHAN_BACKENDS__LLAMA_SERVER__HEALTH_INTERVAL` | |
 | `backends.llama_server.restart_backoff_max` | duration | `"60s"` | `MANTHAN_BACKENDS__LLAMA_SERVER__RESTART_BACKOFF_MAX` | Crash restart backoff ceiling |
-| `backends.llama_server.extra_args` | list | `[]` | `MANTHAN_BACKENDS__LLAMA_SERVER__EXTRA_ARGS` | Appended to every sidecar's arguments |
+| `backends.llama_server.extra_args` | list | `[]` | `MANTHAN_BACKENDS__LLAMA_SERVER__EXTRA_ARGS` | Appended to every sidecar's arguments. Reserved flags are rejected (see below) |
 | `backends.verify_checksums` | enum `startup` \| `load` \| `off` | `"load"` | `MANTHAN_BACKENDS__VERIFY_CHECKSUMS` | When to check `sha256` of model files |
+
+#### Sidecar hardening (GAP-01, GAP-02)
+
+- **Per-spawn API key.** For each spawn the manager generates a random 32-byte key and passes it to `llama-server` through its API-key **environment variable** (`LLAMA_API_KEY`, never on argv, where `ps` shows it). It sends that key as `Authorization: Bearer` on every call. A sidecar that answers without it is a startup error (test `sidecar_rejects_request_without_api_key`). 0.E/1.D confirm the env var name against the installed `llama-server --help`.
+- **Fixed arguments** set by the manager, never by config: `--host 127.0.0.1 --port <port> -m <path> [--mmproj <path>] --no-webui --metrics --ctx-size --parallel --n-gpu-layers [--jinja] [--cache-type-k/v]`.
+- **Reserved flags** are rejected at startup in both `backends.llama_server.extra_args` and `[[models]].extra_args`, in their short, long and `--flag=value` forms: `--host`, `--port`, `-m`/`--model`, `--mmproj`, `--api-key`, `--api-key-file`, `--path`, `--log-file`, `-hf`/`--hf-repo`, `-hff`/`--hf-file`, `--hf-token`, `--model-url`/`-mu`, `--lora`, `--lora-scaled`, `--chat-template-file`, `--slot-save-path`, `--props`, `-v`/`--verbose`, `--log-verbosity`/`-lv`, `--webui`, `--no-webui`, `--ssl-key-file`, `--ssl-cert-file`.
+- Sidecar stdout and stderr go to `{data.dir}/sidecars/<model>.log` (mode 0600) and are mirrored into tracing at debug level, with prompt-bearing lines dropped unless `privacy.log_prompts` is on.
 
 ### `[[models]]` (array; not settable by env)
 
@@ -127,7 +150,7 @@ Each entry is upserted into the `models` table at start (`source = 'config'`). F
 | `mmproj` | path | — | Vision projector (adds `--mmproj`) |
 | `mmproj_sha256` | hex | — | |
 | `url` | URL | — | Base URL for `openai_compat` |
-| `api_key_env` | env var name (**secret by reference**) | — | Env var holding the upstream key for `openai_compat` |
+| `api_key_env` | env var name (**secret by reference**) | — | Env var holding the upstream key for `openai_compat`. Config only |
 | `ctx_size` | int | `8192` | `--ctx-size` (total, split across `parallel` slots) |
 | `parallel` | int | `2` | `--parallel` slots |
 | `max_context` | int | `ctx_size / parallel` | Per-request context cap |
@@ -135,7 +158,7 @@ Each entry is upserted into the `models` table at start (`source = 'config'`). F
 | `gpu_layers` | `"auto"` \| `"all"` \| int | `"all"` | `--n-gpu-layers` |
 | `cache_type_k` / `cache_type_v` | string | — | `--cache-type-k/v` (e.g. `q8_0`) |
 | `jinja` | bool | `true` | `--jinja` (needed for tool calls) |
-| `extra_args` | list | `[]` | Extra `llama-server` args for this model |
+| `extra_args` | list | `[]` | Extra `llama-server` args for this model; reserved flags rejected (see above). Config only: the admin API cannot set it |
 | `load` | enum `always` \| `on_demand` | `"on_demand"` | Flag default for `load_mode` |
 | `idle_unload` | duration | `"10m"` | Flag default |
 | `memory_estimate_mb` | int | from file size × 1.2 + KV estimate | Used against `models.memory_budget_mb` |
@@ -167,7 +190,7 @@ aliases = ["manthan-fast"]
 | `telemetry.otlp.protocol` | enum `grpc` \| `http` | `"grpc"` | `MANTHAN_TELEMETRY__OTLP__PROTOCOL` | |
 | `telemetry.service_name` | string | `"manthan-server"` | `MANTHAN_TELEMETRY__SERVICE_NAME` | |
 | `telemetry.metrics.bind` | socket address | `"127.0.0.1:9464"` | `MANTHAN_TELEMETRY__METRICS__BIND` | **Separate listener** for `GET /metrics`. Tunnels only forward `server.bind`, so metrics are not public. Must be loopback unless `telemetry.metrics.token` is set. Empty = only the admin-authenticated `/metrics` on the main listener |
-| `telemetry.metrics.token` | string (**secret**) | — | `MANTHAN_TELEMETRY__METRICS__TOKEN` / `…__TOKEN_FILE` | If set, the metrics listener requires `Authorization: Bearer <token>` |
+| `telemetry.metrics.token` | string (**secret**) | — | `MANTHAN_TELEMETRY__METRICS__TOKEN` / `…__TOKEN_FILE` | If set, the metrics listener requires `Authorization: Bearer <token>`, compared in constant time. Missing or wrong → 401 `missing_credentials` / `invalid_access_token` (GAP-24) |
 
 ### `[flags]`
 
@@ -186,7 +209,9 @@ Secrets come **only** from env vars or `*_file` paths and are never read from th
 | Metrics bearer token | `MANTHAN_TELEMETRY__METRICS__TOKEN` | `MANTHAN_TELEMETRY__METRICS__TOKEN_FILE` |
 | Upstream API keys for `openai_compat` models | the env var named by `[[models]].api_key_env` | — |
 
-`*_FILE` contents are trimmed of a trailing newline. The files must not be world-readable (`doctor` warns about mode > 0600).
+`*_FILE` contents are trimmed of a trailing newline.
+
+**File permissions (GAP-17).** `doctor` checks and reports: `data.dir` (0700), the DB file and its `-wal`/`-shm`, the JWT key, every `*_FILE`, `mail.log` (0600), `manthan.toml` (not world-writable), and `models_dir` (not writable by other users: the sidecar loads whatever files it finds there).
 
 ## CLI flags (highest layer)
 

@@ -97,10 +97,13 @@ Columns: **CV** = client-visible (returned by `GET /v1/flags`). **RR** = restart
 | `auth.login.lockout_max` | duration | `15m` | global | no | no | Backoff ceiling |
 | `auth.login.max_failures_per_ip` | int (1–10000) | `20` | global | no | no | Failed logins per IP per `ip_window` before `too_many_attempts` |
 | `auth.login.ip_window` | duration | `15m` | global | no | no | Window for the per-IP counter |
+| `auth.login.backoff_scope` | enum `account_ip` \| `account` | `account_ip` | global | no | no | Key of the per-account backoff counter. `account_ip` (default) backs off only the IPs that failed for that account, so an attacker cannot lock the real user out (T-AUTH-02). `account` backs off the account for everyone |
 | `auth.providers.password.enabled` | bool | `true` | global | yes | no | Password login and sign-up. Off: `/auth/login`, `/auth/signup`, `/auth/password/*` return `feature_disabled` |
 | `auth.device_flow.enabled` | bool | `true` | global | yes | no | RFC 8628 device login for the CLI |
 | `auth.device_flow.code_ttl` | duration (1m–30m) | `10m` | global | no | no | Device/user code lifetime |
 | `auth.device_flow.poll_interval` | duration (1s–60s) | `5s` | global | no | no | Minimum polling interval given to clients |
+| `auth.device_flow.per_ip_limit` | int (1–10000) | `10` | global | no | no | `POST /auth/device/code` calls per client IP per hour |
+| `auth.device_flow.max_pending_per_ip` | int (1–1000) | `5` | global | no | no | Unexpired `pending` device codes per client IP; more → 429 `too_many_attempts` |
 | `auth.api_keys.enabled` | bool | `true` | global | yes | no | Creating and using API keys. Off: existing keys get 401 `invalid_api_key` (kill switch) |
 | `auth.api_keys.max_per_user` | int (0–1000) | `10` | role, plan, user | no | no | Active keys per user |
 | `auth.api_keys.default_expiry` | duration | `90d` | global | no | no | Expiry when the creator gives none. `0s` = never |
@@ -124,6 +127,11 @@ Columns: **CV** = client-visible (returned by `GET /v1/flags`). **RR** = restart
 | `limits.upstream_idle_timeout` | duration (1s–30m) | `120s` | global | no | no | Abort if the backend sends nothing for this long |
 | `limits.max_messages` | int (1–100000) | `1000` | global | no | no | Max `messages` entries per chat request |
 | `limits.max_tools` | int (0–1000) | `128` | global | no | no | Max `tools` entries per request |
+| `limits.max_schema_bytes` | int (1 KiB–4 MiB) | `65536` | global | no | no | Total serialized size of `response_format.json_schema.schema` plus all tool `parameters`. Over → 400 `invalid_response_format` / `invalid_tools` (GAP-12) |
+| `limits.max_schema_depth` | int (1–256) | `32` | global | no | no | Max nesting depth of any of those schemas. Only local `$ref` (`#/…`) is allowed |
+| `limits.max_images` | int (0–64) | `4` | role, plan, user | no | no | Image parts per request (GAP-13) |
+| `limits.max_image_bytes` | int (1 KiB–32 MiB) | `5242880` | global | no | no | Decoded size of one image. Over → 400 `unsupported_content_part` |
+| `limits.stream_write_stall_timeout` | duration (1s–10m) | `30s` | global | no | no | If a streaming client accepts no bytes for this long, the stream is aborted and the slot freed (usage `cancelled`; GAP-04) |
 
 ### `models.*`
 
@@ -131,6 +139,7 @@ Columns: **CV** = client-visible (returned by `GET /v1/flags`). **RR** = restart
 |---|---|---|---|---|---|---|
 | `models.memory_budget_mb` | int (256–1048576) | `9216` | global | no | no | Total estimated memory loaded models may use (9 GiB fits the 16 GB Mac, §9.4). Loading beyond it evicts the least recently used `on_demand` model, or fails with `model_unavailable` |
 | `models.list_aliases` | bool | `true` | global | no | no | `GET /v1/models` also lists aliases as entries |
+| `models.min_resident` | duration (`0s`–1h) | `60s` | global | no | no | A model loaded less than this long ago is never evicted to make room for another. If nothing can be evicted, the new request gets 503 `model_unavailable` + `Retry-After` (stops load thrashing, GAP-20) |
 
 #### Templated model flags
 
@@ -180,18 +189,27 @@ For every registered model `<name>` there are these keys: `models.<name>.enabled
 | `ops.queue.max_wait` | duration (1s–1h) | `120s` | global | no | no | Longest time in a queue before `queue_timeout` |
 | `ops.queue.fair_share` | bool | `true` | global | no | no | Weighted round robin across users inside a priority class; off = FIFO |
 | `ops.queue.reject_priority_overreach` | bool | `false` | global | no | no | `x-manthan-priority` above the plan's `priority_max`: true = 403 `priority_not_allowed`, false = clamp |
-| `ops.log_level` | string (tracing filter) | `"info"` | global | no | no | `tracing` env-filter directive, e.g. `info,manthan_router=debug`. Applied live via a reload handle |
+| `ops.log_level` | string (tracing filter) | `"info"` | global | no | no | `tracing` env-filter directive, e.g. `info,manthan_router=debug`. Applied live via a reload handle. The dependency targets `hyper`, `h2`, `reqwest`, `rustls`, `sqlx` and `tower_http` are **clamped to `info`** whatever the directive says, because their debug output can contain headers and bodies (GAP-15) |
 | `ops.metrics.enabled` | bool | `true` | global | no | yes | Serve Prometheus metrics on the metrics listener ([config.md](config.md) `telemetry.metrics.bind`) |
 
 ### `privacy.*`
 
 | Key | Type | Default | Scopes | CV | RR | Description |
 |---|---|---|---|---|---|---|
-| `privacy.log_prompts` | bool | `false` | user | no | no | Log prompt and completion text at debug level. Off: never logged anywhere (ADR-0016). Enabling it is audited |
+| `privacy.log_prompts` | bool | `false` | user | no | no | Log prompt and completion text at debug level. Off: never logged anywhere (ADR-0016). Enabling it is audited, and the user can see it (`prompt_logging` in `GET /v1/me`) |
+| `privacy.expose_cached_tokens` | bool | `false` | global | no | no | Report `usage.prompt_tokens_details.cached_tokens` to clients. Off: always reported as 0, so prefix-cache hits do not reveal other users' prompts (GAP-14). Usage events always store the real value |
 | `privacy.usage_retention_days` | int (1–3650) | `90` | global | no | no | Delete `usage_events` older than this |
 | `privacy.audit_retention_days` | int (30–3650) | `365` | global | no | no | Delete `audit_log` entries older than this |
 
-**Count:** 66 fixed keys + 5 templated per-model keys.
+**Count:** 87 fixed keys + 5 templated per-model keys (so 5 per registered model).
+
+## Login throttling semantics (GAP-23)
+
+- **Per IP:** failures from one client IP within `auth.login.ip_window` are counted. At `max_failures_per_ip`, that IP gets 429 `too_many_attempts` (with `Retry-After`) until the window has passed.
+- **Per account:** after `max_failures_per_account` failures, the backoff is `lockout_base × 2^(n − max)`, capped at `lockout_max`. With `backoff_scope = account_ip` the counter key is (account, IP), so only IPs that failed are slowed down. `account` keys it by the account alone.
+- **During a backoff** the request is answered with 429 **without** running Argon2, so throttled attempts cost no hashing.
+- A successful login resets the account counter for that key (not the per-IP counter).
+- Counters live in the `AttemptLimiter` ([interfaces.md](interfaces.md#attemptlimiter-crate-manthan-auth)); they are in memory in Phase 1 and are lost on restart.
 
 ## Client view: `GET /v1/flags`
 

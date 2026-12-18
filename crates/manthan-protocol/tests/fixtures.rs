@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use manthan_protocol::error::{DeviceTokenError, ErrorBody, ErrorCode};
 use manthan_protocol::manthan::ListPage;
 use manthan_protocol::manthan::admin::AdminModel;
-use manthan_protocol::manthan::auth::{DeviceCodeResponse, TokenResponse};
+use manthan_protocol::manthan::auth::{DeviceCodeResponse, DeviceLookupResponse, TokenResponse};
 use manthan_protocol::manthan::flags::{ClientFlags, FlagView};
 use manthan_protocol::manthan::me::{CreatedApiKey, CreatedInvite};
 use manthan_protocol::openai::{
@@ -315,6 +315,7 @@ fn manthan_bodies() {
     round_trip::<CreatedApiKey>("manthan/created_api_key.json");
     round_trip::<CreatedInvite>("manthan/created_invite.json");
     round_trip::<DeviceCodeResponse>("manthan/device_code_response.json");
+    round_trip::<DeviceLookupResponse>("manthan/device_lookup.json");
     round_trip::<ClientFlags>("manthan/client_flags.json");
     let f: FlagView = round_trip("manthan/flag_view.json");
     assert_eq!(f.rules.unwrap()[0].condition.percent, Some(2500));

@@ -23,11 +23,11 @@ x-ratelimit-…: (see api.md)
 Every event is one line `data: <json>` followed by a blank line, so the bytes are `data: {...}\n\n`. JSON is compact (no newlines inside). Manthan never sends `event:`, `id:` or `retry:` fields, which matches OpenAI.
 
 ```
-data: {"id":"chatcmpl-…","object":"chat.completion.chunk","created":1797638400,"model":"main-chat","system_fingerprint":null,"choices":[{"index":0,"delta":{"role":"assistant","content":""},"logprobs":null,"finish_reason":null}]}
+data: {"id":"chatcmpl-…","object":"chat.completion.chunk","created":1797638400,"model":"main-chat","choices":[{"index":0,"delta":{"role":"assistant","content":""},"logprobs":null,"finish_reason":null}]}
 
-data: {"id":"chatcmpl-…","object":"chat.completion.chunk","created":1797638400,"model":"main-chat","system_fingerprint":null,"choices":[{"index":0,"delta":{"content":"Hello"},"logprobs":null,"finish_reason":null}]}
+data: {"id":"chatcmpl-…","object":"chat.completion.chunk","created":1797638400,"model":"main-chat","choices":[{"index":0,"delta":{"content":"Hello"},"logprobs":null,"finish_reason":null}]}
 
-data: {"id":"chatcmpl-…","object":"chat.completion.chunk","created":1797638400,"model":"main-chat","system_fingerprint":null,"choices":[{"index":0,"delta":{},"logprobs":null,"finish_reason":"stop"}]}
+data: {"id":"chatcmpl-…","object":"chat.completion.chunk","created":1797638400,"model":"main-chat","choices":[{"index":0,"delta":{},"logprobs":null,"finish_reason":"stop"}]}
 
 data: [DONE]
 
@@ -35,7 +35,7 @@ data: [DONE]
 
 Rules (identical to OpenAI):
 1. The first chunk's delta carries `"role":"assistant"`.
-2. All chunks of one response share `id`, `created` and `model`.
+2. All chunks of one response share `id`, `created` and `model` (and `system_fingerprint` when the backend reports one; it is omitted otherwise).
 3. Every chunk has `choices[].finish_reason`: `null` until the last content chunk, which has `stop`, `length`, `tool_calls` or `content_filter`. The field is always present, as `null`, never missing.
 4. **Tool calls** stream as `delta.tool_calls[]` items with `index`. The first fragment of each call carries `id`, `type: "function"` and `function.name`; later fragments carry only `index` and `function.arguments` pieces, which the client concatenates. The finish reason is then `tool_calls`.
 5. With `stream_options: {"include_usage": true}`, every chunk carries `"usage": null`, and one extra chunk with `"choices": []` and the full `usage` object is sent **after** the finish chunk and **before** `[DONE]`. Without it, chunks carry no `usage` field.
@@ -79,6 +79,7 @@ The OpenAI Python and Node SDKs raise an `APIError` when a chunk carries an `err
 - **Model loading:** the load continues (other requests may need the model), but the request is removed from the queue.
 - Usage is recorded with `status = 'cancelled'`, counting prompt tokens if prefill started and the completion tokens streamed so far. These count toward `tokens_per_day`.
 - Metrics: `manthan_stream_disconnects_total{model,phase="queued|running"}`, and slot-free latency in `manthan_cancel_seconds`.
+- **Stalled reader:** a client that keeps the connection open but stops reading is treated as disconnected after `limits.stream_write_stall_timeout` (GAP-04), so TCP back-pressure cannot hold a slot for the full `limits.request_timeout`.
 - Non-streaming requests are cancelled the same way when the client goes away.
 
 ## Shutdown
@@ -92,3 +93,4 @@ On SIGTERM, new requests get 503 `shutting_down`. Streams already running may fi
 | Queue wait | flag `ops.queue.max_wait` | `queue_timeout` |
 | No bytes from backend | flag `limits.upstream_idle_timeout` | `backend_timeout` |
 | Total request time after dequeue | flag `limits.request_timeout` | `backend_timeout` |
+| Client accepts no bytes (stalled reader) | flag `limits.stream_write_stall_timeout` | stream aborted, backend request cancelled, usage `cancelled` (no error event: the client is not reading) |

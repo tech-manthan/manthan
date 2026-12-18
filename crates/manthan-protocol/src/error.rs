@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 open_enum! {
     /// The `type` field of an error object.
     pub enum ErrorType {
-        /// 400/405/413/415/422: malformed or invalid request.
+        /// 400/405/413/415/421/422: malformed or invalid request.
         InvalidRequest => "invalid_request_error",
         /// 401: missing, invalid or expired credentials.
         Authentication => "authentication_error",
@@ -122,6 +122,8 @@ error_codes! {
     InvalidModelPath => "invalid_model_path", 400, InvalidRequest;
     /// Route exists, method does not.
     MethodNotAllowed => "method_not_allowed", 405, InvalidRequest;
+    /// `Host` header not allowed.
+    MisdirectedRequest => "misdirected_request", 421, InvalidRequest;
     /// Body too large.
     RequestTooLarge => "request_too_large", 413, InvalidRequest;
     /// Body is not JSON.

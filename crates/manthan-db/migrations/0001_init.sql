@@ -347,6 +347,7 @@ CREATE UNIQUE INDEX device_codes_hash_uq ON device_codes (device_code_hash);
 CREATE UNIQUE INDEX device_codes_user_code_pending_uq ON device_codes (user_code)
     WHERE status = 'pending';
 CREATE INDEX device_codes_expires_idx ON device_codes (expires_at);
+CREATE INDEX device_codes_ip_idx ON device_codes (ip, status);   -- auth.device_flow.max_pending_per_ip
 
 -- ---------------------------------------------------------------------------------------------
 -- Seed data: the three built-in plans named by flags `plans.open_signup` / `plans.invited`.

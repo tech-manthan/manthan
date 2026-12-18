@@ -31,6 +31,9 @@ pub struct User {
     /// Unix seconds.
     #[serde(default)]
     pub last_login_at: Option<i64>,
+    /// Effective `privacy.log_prompts` for this user.
+    #[serde(default)]
+    pub prompt_logging: bool,
 }
 
 /// Plan with limits. Admin routes add the optional fields.

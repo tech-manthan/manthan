@@ -15,5 +15,5 @@
   "revoked_at": null,
   "status": "active",
   "code": "mki_AbCdEfGhIjKlMnOpQrStUvWxYz",
-  "url": "https://manthan.example-tailnet.ts.net/ui/signup?invite=mki_AbCdEfGhIjKlMnOpQrStUvWxYz"
+  "url": "https://manthan.example-tailnet.ts.net/ui/signup#invite=mki_AbCdEfGhIjKlMnOpQrStUvWxYz"
 }
