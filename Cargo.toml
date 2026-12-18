@@ -25,6 +25,13 @@ license = "LicenseRef-Proprietary"
 
 # Internal crates are added here in Phase 1 when one crate first depends on another.
 
+# Wire types (0.C, docs/phases/requests.md #1)
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+uuid = { version = "1.29.3", features = ["v7", "serde"] }
+thiserror = "2.0.21"
+pretty_assertions = "1.4.1"
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 missing_docs = "warn"

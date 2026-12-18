@@ -1,0 +1,29 @@
+{
+  "key": "auth.signup.mode",
+  "type": "enum",
+  "allowed": ["open", "approval", "invite_only", "closed"],
+  "default": "invite_only",
+  "value": "open",
+  "source": "override",
+  "override": { "value": "open", "note": "testing", "updated_by": "usr_01jfz3k8w6m9t2q4r5s7v8x0yz", "updated_at": 1797638400 },
+  "scopes": ["global"],
+  "client_visible": true,
+  "restart_required": false,
+  "pending_restart": false,
+  "description": "How people without an invite can join.",
+  "rules": [
+    {
+      "id": "rul_01jfz3k8w6m9t2q4r5s7v8x0yz",
+      "flag": "auth.signup.mode",
+      "priority": 100,
+      "match": { "roles": ["admin"], "percent": 2500 },
+      "value": "open",
+      "enabled": true,
+      "description": "",
+      "source": "db",
+      "created_by": null,
+      "created_at": 1797638400,
+      "updated_at": 1797638400
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "choices": [
+    {
+      "finish_reason": "stop",
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "reasoning_content": "The user greets me; reply briefly.",
+        "content": "Hello! How can I help?"
+      }
+    }
+  ],
+  "created": 1797638400,
+  "model": "main-chat",
+  "system_fingerprint": "b7400-1a2b3c4d",
+  "object": "chat.completion",
+  "usage": { "completion_tokens": 18, "prompt_tokens": 11, "total_tokens": 29 },
+  "id": "chatcmpl-x0P8Sjmv0lTt1V2QHn8w1d3d",
+  "timings": {
+    "prompt_n": 11, "prompt_ms": 52.1, "prompt_per_token_ms": 4.736, "prompt_per_second": 211.13,
+    "predicted_n": 18, "predicted_ms": 590.2, "predicted_per_token_ms": 32.79, "predicted_per_second": 30.5
+  }
+}

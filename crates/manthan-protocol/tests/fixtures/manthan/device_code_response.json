@@ -1,0 +1,8 @@
+{
+  "device_code": "GmRhmhcxhwAzkoEqiMEg_DnyEysNkuNhszIySk9eS",
+  "user_code": "WDJB-MJHT",
+  "verification_uri": "https://manthan.example-tailnet.ts.net/ui/device",
+  "verification_uri_complete": "https://manthan.example-tailnet.ts.net/ui/device?user_code=WDJB-MJHT",
+  "expires_in": 600,
+  "interval": 5
+}

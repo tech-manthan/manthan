@@ -1,0 +1,29 @@
+{
+  "object": "list",
+  "has_more": false,
+  "last_id": null,
+  "data": [
+    {
+      "id": "mdl_01jfz3k8w6m9t2q4r5s7v8x0yz",
+      "object": "model",
+      "name": "main-chat",
+      "display_name": "Main chat",
+      "source": "config",
+      "backend": "llama_server",
+      "capabilities": ["chat", "completions", "tools", "json_schema"],
+      "path": "main-chat-q4_k_m.gguf",
+      "mmproj_path": null,
+      "url": null,
+      "ctx_size": 32768,
+      "parallel": 4,
+      "max_output_tokens": 4096,
+      "memory_estimate_mb": 5200,
+      "aliases": ["manthan-fast"],
+      "owned_by": "manthan",
+      "effective": { "enabled": true, "plans": ["*"], "load_mode": "always", "idle_unload": "10m", "max_context": 8192 },
+      "runtime": { "state": "ready", "slots_total": 4, "slots_busy": 1, "queue_depth": 0, "loaded_at": 1797638400, "last_error": null },
+      "created_at": 1797638400,
+      "updated_at": 1797638400
+    }
+  ]
+}

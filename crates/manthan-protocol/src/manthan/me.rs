@@ -1,0 +1,215 @@
+//! `/v1/me*` bodies (also reused by admin routes).
+
+use serde::{Deserialize, Serialize};
+
+use super::common::{ApiKeyScope, Priority, Role, TokenTotals, UserStatus};
+use crate::ids::{ApiKeyId, InviteId, PlanId, UserId};
+
+/// A user as seen by themselves (`GET /v1/me`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct User {
+    /// `usr_…`.
+    pub id: UserId,
+    /// `user`.
+    pub object: String,
+    /// Email address.
+    pub email: String,
+    /// Display name.
+    pub display_name: String,
+    /// Role.
+    pub role: Role,
+    /// Status.
+    pub status: UserStatus,
+    /// Email verified.
+    pub email_verified: bool,
+    /// Plan and its limits.
+    pub plan: Plan,
+    /// Tokens used in the current UTC day.
+    pub usage_today: TokenTotals,
+    /// Unix seconds.
+    pub created_at: i64,
+    /// Unix seconds.
+    #[serde(default)]
+    pub last_login_at: Option<i64>,
+}
+
+/// Plan with limits. Admin routes add the optional fields.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Plan {
+    /// `pln_…`.
+    pub id: PlanId,
+    /// Slug.
+    pub name: String,
+    /// Display name.
+    pub display_name: String,
+    /// Requests per minute.
+    pub rpm: u32,
+    /// Tokens per UTC day.
+    pub tokens_per_day: u64,
+    /// Concurrent requests.
+    pub concurrent_streams: u32,
+    /// Context cap.
+    pub max_context: u32,
+    /// Default and cap of `max_tokens`.
+    pub max_output_tokens: u32,
+    /// Model names or `"*"`.
+    pub allowed_models: Vec<String>,
+    /// Highest priority class.
+    pub priority_max: Priority,
+    /// Admin only: description.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// Admin only: seeded plan.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub builtin: Option<bool>,
+    /// Admin only: users on this plan.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub users_count: Option<u64>,
+    /// Admin only: Unix seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<i64>,
+    /// Admin only: Unix seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<i64>,
+}
+
+/// API key record (never contains the secret).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ApiKey {
+    /// `key_…`.
+    pub id: ApiKeyId,
+    /// `api_key`.
+    pub object: String,
+    /// Name given by the user.
+    pub name: String,
+    /// Display prefix, `mk_live_` + 12 chars.
+    pub prefix: String,
+    /// Scopes.
+    pub scopes: Vec<ApiKeyScope>,
+    /// Default priority class.
+    pub priority: Priority,
+    /// Unix seconds.
+    pub created_at: i64,
+    /// Unix seconds; `null` = never.
+    #[serde(default)]
+    pub expires_at: Option<i64>,
+    /// Unix seconds.
+    #[serde(default)]
+    pub last_used_at: Option<i64>,
+    /// Unix seconds.
+    #[serde(default)]
+    pub revoked_at: Option<i64>,
+}
+
+/// `POST /v1/me/api-keys`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CreateApiKeyRequest {
+    /// Name.
+    pub name: String,
+    /// Scopes (default: all).
+    #[serde(default)]
+    pub scopes: Option<Vec<ApiKeyScope>>,
+    /// Days until expiry; `0` = never.
+    #[serde(default)]
+    pub expires_in_days: Option<u32>,
+    /// Default priority class.
+    #[serde(default)]
+    pub priority: Option<Priority>,
+}
+
+/// `201` response: the record plus the secret, shown once.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CreatedApiKey {
+    /// The record.
+    #[serde(flatten)]
+    pub api_key: ApiKey,
+    /// `mk_live_…`, shown only here.
+    pub key: String,
+}
+
+/// Invite as listed (`/v1/me/invites`, `/admin/invites`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Invite {
+    /// `inv_…`.
+    pub id: InviteId,
+    /// `invite`.
+    pub object: String,
+    /// First 4 random chars of the code.
+    pub code_hint: String,
+    /// Role granted.
+    pub role: Role,
+    /// Plan name granted.
+    pub plan: String,
+    /// Max redemptions.
+    pub max_uses: u32,
+    /// Redemptions so far.
+    pub uses_count: u32,
+    /// Email lock.
+    #[serde(default)]
+    pub email: Option<String>,
+    /// Note.
+    pub note: String,
+    /// `admin` | `member` | `cli` | `waitlist`.
+    pub source: String,
+    /// Creator.
+    #[serde(default)]
+    pub created_by: Option<UserId>,
+    /// Unix seconds.
+    pub created_at: i64,
+    /// Unix seconds.
+    pub expires_at: i64,
+    /// Unix seconds.
+    #[serde(default)]
+    pub revoked_at: Option<i64>,
+    /// Derived status.
+    pub status: InviteStatus,
+}
+
+/// Derived invite status.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InviteStatus {
+    /// Usable.
+    Active,
+    /// Past `expires_at`.
+    Expired,
+    /// `uses_count == max_uses`.
+    UsedUp,
+    /// Revoked.
+    Revoked,
+}
+
+/// `POST /v1/me/invites` and `POST /admin/invites`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CreateInviteRequest {
+    /// Role (admin route only; members always grant `member`).
+    #[serde(default)]
+    pub role: Option<Role>,
+    /// Plan name (admin route only).
+    #[serde(default)]
+    pub plan: Option<String>,
+    /// Max uses (default 1).
+    #[serde(default)]
+    pub max_uses: Option<u32>,
+    /// Duration string, e.g. `7d`.
+    #[serde(default)]
+    pub expires_in: Option<String>,
+    /// Lock to this email.
+    #[serde(default)]
+    pub email: Option<String>,
+    /// Note.
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
+/// `201` response: the invite plus its code and link, shown once.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CreatedInvite {
+    /// The invite.
+    #[serde(flatten)]
+    pub invite: Invite,
+    /// `mki_…`.
+    pub code: String,
+    /// `{public_url}{ui.base_path}/signup?invite=…`.
+    pub url: String,
+}

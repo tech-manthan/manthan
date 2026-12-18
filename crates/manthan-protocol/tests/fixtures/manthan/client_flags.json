@@ -1,0 +1,10 @@
+{
+  "object": "flags",
+  "etag": "\"f-1797638400-3\"",
+  "flags": {
+    "auth.signup.mode": "invite_only",
+    "features.vision": true,
+    "ops.maintenance.enabled": false,
+    "streaming.keepalive_interval": "15s"
+  }
+}

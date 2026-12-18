@@ -1,0 +1,30 @@
+{
+  "token_type": "Bearer",
+  "access_token": "eyJhbGciOiJFZERTQSIsImtpZCI6ImsxIn0.eyJzdWIiOiJ1c3JfMDEifQ.c2ln",
+  "expires_in": 900,
+  "csrf_token": "c3VwZXItcmFuZG9tLWNzcmYtdG9rZW4",
+  "user": {
+    "id": "usr_01jfz3k8w6m9t2q4r5s7v8x0yz",
+    "object": "user",
+    "email": "asha@example.com",
+    "display_name": "Asha",
+    "role": "member",
+    "status": "active",
+    "email_verified": false,
+    "plan": {
+      "id": "pln_01jfz3k8w6m9t2q4r5s7v8x0y1",
+      "name": "member",
+      "display_name": "Member",
+      "rpm": 30,
+      "tokens_per_day": 300000,
+      "concurrent_streams": 2,
+      "max_context": 16384,
+      "max_output_tokens": 4096,
+      "allowed_models": ["*"],
+      "priority_max": "interactive"
+    },
+    "usage_today": { "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0 },
+    "created_at": 1797638400,
+    "last_login_at": null
+  }
+}

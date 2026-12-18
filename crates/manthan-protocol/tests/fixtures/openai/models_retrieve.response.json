@@ -1,0 +1,7 @@
+{
+  "id": "gpt-6.3-astra",
+  "object": "model",
+  "created": 1686935002,
+  "owned_by": "openai",
+  "shutdown_date": null
+}

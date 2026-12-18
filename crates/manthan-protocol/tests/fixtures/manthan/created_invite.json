@@ -1,0 +1,19 @@
+{
+  "id": "inv_01jfz3k8w6m9t2q4r5s7v8x0yz",
+  "object": "invite",
+  "code_hint": "AbCd",
+  "role": "member",
+  "plan": "member",
+  "max_uses": 1,
+  "uses_count": 0,
+  "email": "ravi@example.com",
+  "note": "",
+  "source": "admin",
+  "created_by": "usr_01jfz3k8w6m9t2q4r5s7v8x0yz",
+  "created_at": 1797638400,
+  "expires_at": 1798243200,
+  "revoked_at": null,
+  "status": "active",
+  "code": "mki_AbCdEfGhIjKlMnOpQrStUvWxYz",
+  "url": "https://manthan.example-tailnet.ts.net/ui/signup?invite=mki_AbCdEfGhIjKlMnOpQrStUvWxYz"
+}

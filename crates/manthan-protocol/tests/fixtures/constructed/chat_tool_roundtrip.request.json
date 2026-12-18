@@ -1,0 +1,29 @@
+{
+  "model": "manthan-fast",
+  "messages": [
+    { "role": "developer", "content": [{ "type": "text", "text": "Use tools when needed." }] },
+    { "role": "user", "content": "What is the weather in Pune?", "name": "asha" },
+    {
+      "role": "assistant",
+      "content": null,
+      "tool_calls": [
+        { "id": "call_abc123", "type": "function", "function": { "name": "get_weather", "arguments": "{\"city\":\"Pune\"}" } }
+      ]
+    },
+    { "role": "tool", "tool_call_id": "call_abc123", "content": "{\"temp_c\":31}" },
+    { "role": "user", "content": [
+      { "type": "text", "text": "And this picture?" },
+      { "type": "image_url", "image_url": { "url": "data:image/png;base64,iVBORw0KGgo=", "detail": "low" } }
+    ] }
+  ],
+  "tools": [
+    { "type": "function", "function": { "name": "get_weather", "description": "Current weather", "strict": true,
+      "parameters": { "type": "object", "properties": { "city": { "type": "string" } }, "required": ["city"], "additionalProperties": false } } }
+  ],
+  "tool_choice": { "type": "function", "function": { "name": "get_weather" } },
+  "parallel_tool_calls": false,
+  "max_tokens": 128,
+  "stop": ["\n\n"],
+  "seed": 7,
+  "user": "user-1234"
+}

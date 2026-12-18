@@ -1,0 +1,13 @@
+{
+  "id": "key_01jfz3k8w6m9t2q4r5s7v8x0yz",
+  "object": "api_key",
+  "name": "laptop",
+  "prefix": "mk_live_ab12cd34ef56",
+  "scopes": ["inference", "flags:read", "me:read"],
+  "priority": "agent",
+  "created_at": 1797638400,
+  "expires_at": 1805414400,
+  "last_used_at": null,
+  "revoked_at": null,
+  "key": "mk_live_ab12cd34ef56GhIjKlMnOpQrStUvWxYz0123456789AbCdEf"
+}

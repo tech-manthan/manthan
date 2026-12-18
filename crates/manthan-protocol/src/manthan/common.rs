@@ -1,0 +1,134 @@
+//! Enums and envelopes shared across the Manthan API.
+
+use serde::{Deserialize, Serialize};
+
+/// Paginated list envelope.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ListPage<T> {
+    /// `list`.
+    pub object: String,
+    /// Items, newest first.
+    pub data: Vec<T>,
+    /// More items after `last_id`.
+    #[serde(default)]
+    pub has_more: bool,
+    /// Pass as `after` to get the next page.
+    #[serde(default)]
+    pub last_id: Option<String>,
+}
+
+impl<T> ListPage<T> {
+    /// Builds a page.
+    #[must_use]
+    pub fn new(data: Vec<T>, has_more: bool, last_id: Option<String>) -> Self {
+        Self {
+            object: "list".to_owned(),
+            data,
+            has_more,
+            last_id,
+        }
+    }
+}
+
+macro_rules! closed_enum {
+    ($(#[$meta:meta])* pub enum $name:ident { $( $(#[$vmeta:meta])* $variant:ident, )+ }) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        pub enum $name { $( $(#[$vmeta])* $variant, )+ }
+    };
+}
+
+closed_enum! {
+    /// User role.
+    pub enum Role {
+        /// Operator.
+        Admin,
+        /// Normal user.
+        Member,
+    }
+}
+
+closed_enum! {
+    /// User status.
+    pub enum UserStatus {
+        /// Can log in.
+        Active,
+        /// Blocked by an admin.
+        Disabled,
+    }
+}
+
+closed_enum! {
+    /// How the user account was created.
+    pub enum SignupSource {
+        /// Open sign-up.
+        Open,
+        /// Invite redemption.
+        Invite,
+        /// Approved waitlist entry.
+        Waitlist,
+        /// Created by an admin via the API.
+        Admin,
+        /// Created by `manthan-server admin create-user`.
+        Cli,
+    }
+}
+
+closed_enum! {
+    /// Queue priority class.
+    pub enum Priority {
+        /// Chat users.
+        Interactive,
+        /// Agents.
+        Agent,
+        /// Bulk jobs.
+        Batch,
+    }
+}
+
+closed_enum! {
+    /// Value of flag `auth.signup.mode`.
+    pub enum SignupMode {
+        /// Anyone may sign up.
+        Open,
+        /// Sign-up goes to the waitlist.
+        Approval,
+        /// Only with an invite.
+        InviteOnly,
+        /// No sign-up at all.
+        Closed,
+    }
+}
+
+/// API key scope.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ApiKeyScope {
+    /// Model routes (`/v1/chat/completions`, ...).
+    #[serde(rename = "inference")]
+    Inference,
+    /// `GET /v1/flags`.
+    #[serde(rename = "flags:read")]
+    FlagsRead,
+    /// `GET /v1/me`.
+    #[serde(rename = "me:read")]
+    MeRead,
+}
+
+/// Token usage totals.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TokenTotals {
+    /// Prompt tokens.
+    pub prompt_tokens: u64,
+    /// Completion tokens.
+    pub completion_tokens: u64,
+    /// Sum.
+    pub total_tokens: u64,
+}
+
+/// `GET /healthz` and successful `GET /readyz` body.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HealthStatus {
+    /// `ok` or `ready`.
+    pub status: String,
+}
