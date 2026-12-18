@@ -59,7 +59,7 @@ All workstreams after 1.0 start at the same time against the traits from `docs/s
 - [ ] Password sign-up/login (Argon2id), password reset, email verification tokens (hashed, single use, expiring).
 - [ ] Sign-up modes from flags: `open` / `approval` / `invite_only` / `closed` (§12.2). Email-domain allow/deny lists. Per-IP sign-up limits. CAPTCHA hook interface (implementation: Cloudflare Turnstile verifier, off by default).
 - [ ] Invites: create (role, plan, uses, expiry, optional email lock), list, revoke, redeem; who-can-invite and per-user caps from flags. Constant-time token comparison; invite codes ≥128 bits of randomness.
-- [ ] Tokens: EdDSA JWT access tokens (15 min), opaque rotating refresh tokens with reuse detection (reuse revokes the whole family). Browser: HttpOnly, Secure, SameSite=Lax cookies + CSRF token for state-changing cookie routes. API clients: `Authorization: Bearer`.
+- [ ] Tokens: EdDSA JWT access tokens (15 min), opaque rotating refresh tokens with reuse detection (reuse revokes the whole family). Browser: refresh token in an HttpOnly, Secure, SameSite=Strict cookie scoped to `Path=/auth` (ADR-0007), access token held in memory, plus a CSRF token for state-changing cookie routes. API clients: `Authorization: Bearer`.
 - [ ] API keys: `mk_live_…` shown once, stored hashed, scopes, expiry, last-used timestamp, revoke.
 - [ ] Device authorization flow (RFC 8628) for the CLI: `device/code` → user approves in browser → `device/token`.
 - [ ] Roles: `admin`, `member`; first user created via `manthan-server admin create-user --admin` (no web bootstrap).
