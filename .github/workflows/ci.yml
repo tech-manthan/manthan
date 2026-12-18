@@ -50,7 +50,7 @@ jobs:
 
       # No `toolchain` input: the action installs what rust-toolchain.toml asks for
       # (stable + rustfmt + clippy). Its built-in cache is off; rust-cache runs below instead.
-      # It also sets CARGO_BUILD_WARNINGS=deny, so warnings fail test and build too, as in clippy.
+      # (It also sets CARGO_BUILD_WARNINGS=deny; clippy enforces -D warnings either way.)
       - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
         with:
           cache: false
