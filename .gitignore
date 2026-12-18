@@ -1,0 +1,28 @@
+# Build output
+/target/
+**/target/
+
+# Secrets and local state (never commit)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Models and data
+models/
+data/
+*.gguf
+
+# Node / web
+node_modules/
+web/**/dist/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Worktrees for parallel workstreams
+/.worktrees/

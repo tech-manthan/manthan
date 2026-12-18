@@ -1,0 +1,38 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/manthan-config",
+    "crates/manthan-flags",
+    "crates/manthan-protocol",
+    "crates/manthan-db",
+    "crates/manthan-telemetry",
+    "crates/manthan-auth",
+    "crates/manthan-backends",
+    "crates/manthan-router",
+    "crates/manthan-gateway",
+    "crates/manthan-server",
+]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.85"
+license = "LicenseRef-Proprietary"
+
+[workspace.dependencies]
+# Shared dependency versions live here (coordinator-owned). Check crates.io for the latest stable
+# release when adding one. Crates use `dep = { workspace = true }`.
+
+# Internal crates are added here in Phase 1 when one crate first depends on another.
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

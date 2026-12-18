@@ -1,0 +1,13 @@
+[package]
+name = "manthan-config"
+description = "Layered configuration loading and validation (defaults, manthan.toml, MANTHAN_* env, CLI flags)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+
+[lints]
+workspace = true

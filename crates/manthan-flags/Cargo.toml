@@ -1,0 +1,13 @@
+[package]
+name = "manthan-flags"
+description = "Feature-flag registry, evaluator, targeting rules and `OpenFeature` provider."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+
+[lints]
+workspace = true

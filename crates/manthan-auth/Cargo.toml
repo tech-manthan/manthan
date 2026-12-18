@@ -1,0 +1,13 @@
+[package]
+name = "manthan-auth"
+description = "Passwords, sessions, access/refresh tokens, API keys, invites and sign-up policy."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+
+[lints]
+workspace = true

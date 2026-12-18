@@ -1,0 +1,104 @@
+# Phase 2 — Manthan Agent + CLI MVP
+
+**Goal:** a `manthan` command-line coding agent you can use every day: it reads, searches, edits code and runs commands in a project, **asks permission** before changing anything, keeps sessions, and talks to Manthan Server (local models) or, optionally, Anthropic/OpenAI. The engine is a headless library, so later surfaces (VS Code, editor, ACP) reuse it unchanged.
+
+**Entry criteria:** Phase 1 done (server reachable, device login works).
+**Read first:** ARCHITECTURE-PLAN §0, §2.2, §7.1, §10.2–10.3, §11.
+**Out of scope:** OS sandbox, MCP, hooks, skills, plugins, subagents, multimodal, app-server protocol, compaction beyond the basic version (all Phase 4).
+
+---
+
+## New crates
+
+```
+crates/
+  manthan-agent-protocol  events/items/turns types (serde); later the app-server and ACP map onto these
+  manthan-providers       ModelProvider trait: Manthan Server, Anthropic, OpenAI, any OpenAI-compatible; streaming + tool calls
+  manthan-tools           Tool trait + built-in tools
+  manthan-permissions     rule engine + modes (basic version of §11)
+  manthan-agent-core      the loop, context assembly, token meter, session state
+  manthan-store           sessions in SQLite + JSONL transcripts
+  manthan-cli             the `manthan` binary: TUI (ratatui), `manthan exec`, `manthan login`
+evals/                    task suite + runner
+```
+
+## Workstreams
+
+![PHASE-2-agent-cli-mvp diagram 1](img/PHASE-2-agent-cli-mvp-1.png)
+
+<details><summary>Mermaid source</summary>
+
+```mermaid
+flowchart TB
+    K["2.0 Contract step<br/>protocol types · Tool trait · Provider trait · PermissionDecision"] --> A & B & C & D & E
+    A["2.A Providers"]
+    B["2.B Tools"]
+    C["2.C Permissions"]
+    D["2.D Store + memory files"]
+    E["2.E Agent loop + context"]
+    A & B & C & D & E --> F["2.F CLI / TUI + exec + login"]
+    E --> G["2.G Evals"]
+    F & G --> V["2.V Verification"]
+```
+
+</details>
+
+### 2.0 Contract step — coordinator
+- [ ] `manthan-agent-protocol`: `Thread`, `Turn`, `Item` (user message, assistant text, reasoning, tool call, tool result, approval request/decision, error), streaming `Event`s. Modelled after Codex's app-server thread/turn/item model so the Phase 4 JSON-RPC protocol is a thin mapping.
+- [ ] Traits: `ModelProvider` (stream chat with tools; count tokens; capabilities: context size, vision, tool calling), `Tool` (name, JSON schema, read-only?, `permission_target()`, `run(ctx) -> ToolResult`), `PermissionEngine` (`check(call) -> Allow | Ask(prompt) | Deny(reason)`), `ApprovalUi` (async ask, implemented by the CLI now and by other clients later).
+
+### 2.A Providers — owns `crates/manthan-providers`
+- [ ] Manthan Server provider (OpenAI format, uses the device-login token), Anthropic Messages provider, OpenAI provider, generic OpenAI-compatible provider.
+- [ ] Normalise tool calls, stop reasons, usage, errors across providers. Retries with backoff on 429/5xx (respect `Retry-After`).
+- [ ] Prompt-caching hints: Anthropic `cache_control` breakpoints; for llama.cpp/vLLM keep the prefix stable (2.E) so the prefix cache hits.
+- [ ] Recorded-response tests (fixtures), plus a live test against the Phase 1 server with the tiny model.
+
+### 2.B Tools — owns `crates/manthan-tools`
+- [ ] `read` (line window with offset/limit, line numbers, binary detection), `write`, `edit` (exact-string replace, must be unique unless `replace_all`, clear errors the model can act on), `glob`, `grep` (ripgrep libraries: `grep-searcher`, `ignore`), `bash` (persistent shell in a PTY via `portable-pty`, timeout, output capture), `web_fetch` (HTML → markdown, size cap), `todo` (plan list).
+- [ ] Output discipline: large outputs saved to a temp file; the model gets head + tail + "N lines omitted, read with handle X".
+- [ ] Each tool declares read-only vs mutating and its permission target (path, command, domain).
+- [ ] Golden tests per tool, including tricky edit cases (CRLF, tabs, unicode, non-unique match).
+
+### 2.C Permissions — owns `crates/manthan-permissions`
+- [ ] Modes: `plan`, `default`, `accept-edits`, `bypass` (bypass refused unless `MANTHAN_ALLOW_BYPASS=1`; auto mode needs the sandbox, so it comes in Phase 4).
+- [ ] Rules: allow/deny with patterns `Bash(npm test:*)`, `Edit(src/**)`, `Read(./.env)`, `WebFetch(domain:x)`; deny beats allow; user + project + local settings files (`~/.manthan/settings.json`, `.manthan/settings.json`, `.manthan/settings.local.json`).
+- [ ] Shell command parsing (e.g. `tree-sitter-bash` or a shell lexer): each sub-command of `a && b | c` checked separately; `cd` outside project noticed.
+- [ ] Default sensitive-path denies (`.env*`, `~/.ssh`, keychains).
+- [ ] Approval answers: once / session / always-in-project (writes rule) / deny with note / edit-then-allow.
+- [ ] Table-driven tests: hundreds of command/rule combinations.
+
+### 2.D Store + memory files — owns `crates/manthan-store`
+- [ ] Sessions table + JSONL transcript per session under `~/.manthan/projects/<repo-hash>/sessions/`.
+- [ ] Resume, list, fork, search (SQLite FTS5).
+- [ ] Memory loading: `~/.manthan/AGENTS.md`, `<repo>/AGENTS.md` (+ `CLAUDE.md` for compatibility), `@path` imports with cycle protection; directory-level `AGENTS.md` loaded when the agent first touches that directory.
+
+### 2.E Agent loop + context — owns `crates/manthan-agent-core`
+- [ ] Loop per ARCHITECTURE-PLAN §2.2: assemble context → stream → tool calls (read-only tools in parallel, mutating ones in order) → permission → run → append → repeat until stop.
+- [ ] Interrupt (Esc) cancels the stream and running tool cleanly; user can send a message mid-turn (queued for the next step).
+- [ ] Context order with a **stable prefix** (system prompt, tool schemas, memory) for cache hits.
+- [ ] Token meter using the provider's token count (Manthan Server `/tokenize`), per-model limits from capabilities.
+- [ ] Basic compaction: when > 85 %, summarise older turns into a structured summary (goal, decisions, files changed, todos); keep the full transcript in the store.
+- [ ] System prompt and tool descriptions live in versioned files (`crates/manthan-agent-core/prompts/`), tuned against evals, not ad hoc.
+
+### 2.F CLI / TUI — owns `crates/manthan-cli`
+- [ ] `manthan` interactive TUI (ratatui + crossterm): streaming markdown, diff view for edits, approval prompt (shows command/diff/URL), mode switch (Shift+Tab), token meter, Esc to interrupt, `/` commands (`/help`, `/clear`, `/compact`, `/mode`, `/model`, `/permissions`, `/resume`).
+- [ ] `manthan exec "<task>" --output json|stream-json` for scripts/CI (non-interactive: approvals from flags/rules only).
+- [ ] `manthan login` (device flow against Manthan Server), `manthan logout`, `manthan status`, provider/model config in `~/.manthan/config.toml`.
+- [ ] Startup < 100 ms to first frame (measure).
+- [ ] Fetch client-visible flags from the server at login (§12.3).
+
+### 2.G Evals — owns `evals/`
+- [ ] 20+ small, self-contained tasks in sample repos (fix a failing test, rename a function across files, add a CLI flag, find and explain a bug), each with an automatic checker.
+- [ ] Runner: `just eval --model <id>` → pass rate, tokens, time, tool-call errors; results saved as JSON + markdown table.
+- [ ] Baseline run with the Phase 0 main model; save as `evals/baselines/<date>-<model>.md`.
+
+---
+
+## Exit criteria
+1. On the Mac, `manthan` (logged in to Manthan Server) fixes a seeded bug in a sample repo end to end with the local model: it reads, edits, runs tests, and asks permission for the edit and the command.
+2. Deny rules can't be bypassed by command chaining (tests).
+3. Interrupt, resume, and fork work.
+4. `manthan exec --output stream-json` works in a script.
+5. Same task works with the Anthropic/OpenAI provider (if the user supplies a key; otherwise skipped and noted).
+6. Eval baseline recorded.
+7. User has tried it and approved.

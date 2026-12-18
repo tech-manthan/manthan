@@ -1,0 +1,13 @@
+[package]
+name = "manthan-router"
+description = "Model registry, aliases, request queues, scheduling and routing to backends."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+
+[lints]
+workspace = true

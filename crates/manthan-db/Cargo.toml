@@ -1,0 +1,13 @@
+[package]
+name = "manthan-db"
+description = "sqlx connection pool, migrations and repositories (SQLite now, Postgres-compatible SQL)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+
+[lints]
+workspace = true

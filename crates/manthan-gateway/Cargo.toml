@@ -1,0 +1,13 @@
+[package]
+name = "manthan-gateway"
+description = "axum routes, middleware and SSE streaming for the HTTP API."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+
+[lints]
+workspace = true

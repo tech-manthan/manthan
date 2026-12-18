@@ -1,0 +1,17 @@
+[package]
+name = "manthan-server"
+description = "The manthan-server binary: serve, migrate, admin, flags, doctor."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "manthan-server"
+path = "src/main.rs"
+
+[dependencies]
+
+[lints]
+workspace = true

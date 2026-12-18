@@ -1,0 +1,81 @@
+# Phase 3 — Manthan Server v1 (all logins, teams, GPUs, cluster, public launch)
+
+**Goal:** Manthan Server becomes a real multi-user platform: every login method, organisations and roles, plans and quotas, high-throughput GPU engines, cluster deployment with Docker/Kubernetes, a web chat page for end users, and everything needed before opening sign-up to the public.
+
+**Entry criteria:** Phase 1 done. (Can run in parallel with Phase 2.)
+**Read first:** ARCHITECTURE-PLAN §1.3–1.6, §7.2 (rows marked for the server), §8, §12.
+**Detail level:** workstreams and outcomes are fixed here; the coordinator expands each into task checklists at the start of the phase (same format as Phase 1) and gets user approval.
+
+---
+
+![PHASE-3-server-v1 diagram 1](img/PHASE-3-server-v1-1.png)
+
+<details><summary>Mermaid source</summary>
+
+```mermaid
+flowchart TB
+    K["3.0 Contract step<br/>orgs/teams schema · identity-provider trait · cluster state traits"] --> A & B & C & D & E & F & G
+    A["3.A Login methods"]
+    B["3.B Orgs, RBAC, plans, quotas"]
+    C["3.C GPU engines + smarter routing"]
+    D["3.D Cluster mode: Postgres + Valkey"]
+    E["3.E Packaging: Docker, Compose, Helm"]
+    F["3.F Web chat UI"]
+    G["3.G Extra APIs: embeddings, vision, audio"]
+    A & B & C & D & E & F & G --> L["3.L Public-launch readiness"]
+    L --> V["3.V Verification"]
+```
+
+</details>
+
+### 3.A Login methods — owns `crates/manthan-auth` (extends)
+- Passkeys/WebAuthn (`webauthn-rs`), TOTP 2FA + recovery codes, magic link / email OTP.
+- Social: Google, GitHub, Microsoft, Apple, GitLab (via `openidconnect`/`oauth2`).
+- Enterprise: any OIDC provider (Keycloak, Zitadel, Authentik, Entra), SAML 2.0 (`samael`), LDAP/AD (`ldap3`). JIT provisioning, group → role mapping.
+- Account linking (same email across methods, with verification), each method on/off by flag.
+- Passkey re-registration flow after a `public_url` domain change (§12.1).
+
+### 3.B Orgs, RBAC, plans, quotas — owns `crates/manthan-auth` (authz module), `crates/manthan-router` (quota module)
+- Organisations, teams, memberships; roles owner/admin/member/viewer; per-key scopes.
+- Plans with quotas: models allowed, RPM, tokens/day and /month, max context, concurrent streams; per-org budgets and alerts.
+- SCIM 2.0 user/group provisioning endpoint.
+- Usage dashboards (per user/team/model) in the admin UI.
+
+### 3.C GPU engines + smarter routing — owns `crates/manthan-backends`, `crates/manthan-router`
+- vLLM and SGLang backends (sidecar or remote), worker registration + heartbeats.
+- Tool-call normalisation for open models (Hermes/Qwen/Llama/Mistral formats → OpenAI `tool_calls`), JSON-schema constrained output.
+- Prefix/KV-cache-aware routing, admission by free KV blocks, multi-LoRA models, aliases + fallback chains (§8.2–8.3).
+- `/v1/responses` (stateful) and `/v1/messages` (Anthropic-compatible) endpoints.
+
+### 3.D Cluster mode — owns `crates/manthan-db`, rate-limit + flag change-feed backends
+- Postgres as primary DB; Valkey/Redis for rate limits, sessions cache, flag change pub/sub.
+- Stateless gateway (any replica serves any request); leader election for background jobs.
+- Backups + restore runbook.
+
+### 3.E Packaging — owns `deploy/`
+- Multi-arch Docker images (CPU, CUDA, ROCm variants for workers), signed with cosign, SBOM.
+- `docker compose` stack: manthan-server + vLLM + Postgres + Valkey + Caddy.
+- Helm chart: gateway Deployment + HPA, GPU worker StatefulSets, KEDA scaler on queue depth, CloudNativePG, cert-manager, external-dns, Prometheus/Grafana dashboards.
+- Cloudflare Tunnel option completed.
+
+### 3.F Web chat UI — owns `web/chat`
+- ChatGPT-style page for end users: conversations, model picker (only allowed models), streaming, markdown/code rendering, file/image attach (with 3.G), conversation history, share links (flag), settings, API key page.
+- Same Svelte stack as the admin UI; embedded in the binary; behind `features.web_chat_ui`.
+
+### 3.G Extra APIs — owns `crates/manthan-gateway` (new routes), `crates/manthan-backends`
+- Embeddings + rerank endpoints, vision input on chat, audio transcription (whisper.cpp sidecar), Files API (upload once, reference by id).
+
+### 3.L Public-launch readiness — coordinator + user
+- Terms of use, privacy policy (what is stored, retention, prompt logging off by default), acceptable-use policy — **drafted for the user's review, not published without approval**.
+- Abuse controls: CAPTCHA on, sign-up rate limits, per-plan caps, report/ban tools, content moderation hook (optional classifier model).
+- Status page + uptime alerts; incident runbook.
+- Model licence review for every model served.
+- Pen-test style pass against the threat model (reviewer agent).
+
+## Exit criteria
+1. Each login method works end to end (automated tests + one manual run each).
+2. Two orgs isolated from each other (tests); quotas enforced per plan.
+3. On a GPU machine (cloud rental is fine): vLLM backend serves ≥50 concurrent streams within the agreed latency targets; load-test report.
+4. `docker compose up` and `helm install` both bring up a working stack from published images.
+5. Web chat UI usable by an invited user.
+6. Launch checklist (3.L) complete and approved by the user before `auth.signup.mode = open` on any public deployment.

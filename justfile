@@ -1,0 +1,39 @@
+# Manthan task runner. `just --list` shows all recipes.
+set shell := ["bash", "-euo", "pipefail", "-c"]
+
+default:
+    @just --list
+
+# fmt check, clippy (-D warnings), tests, cargo-deny. Must be green before merging.
+check: fmt-check clippy test deny
+
+fmt:
+    cargo fmt --all
+
+fmt-check:
+    cargo fmt --all -- --check
+
+clippy:
+    cargo clippy --workspace --all-targets -- -D warnings
+
+test:
+    cargo test --workspace
+
+deny:
+    cargo deny check
+
+# Run the server (Phase 1 adds `serve`). Extra args are passed through.
+run *ARGS:
+    cargo run -p manthan-server -- {{ARGS}}
+
+# Apply DB migrations (needs sqlx-cli; DATABASE_URL from env/.env).
+migrate:
+    sqlx migrate run --source crates/manthan-db/migrations
+
+# Render Mermaid blocks in Markdown files to PNG and embed them.
+diagrams +FILES:
+    python3 scripts/render_diagrams.py {{FILES}}
+
+# Build the admin UI (web/admin, Phase 1).
+web:
+    if [ -f web/admin/package.json ]; then cd web/admin && npm ci && npm run build; else echo "web/admin not created yet (Phase 1)"; fi
