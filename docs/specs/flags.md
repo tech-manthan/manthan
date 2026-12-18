@@ -1,0 +1,243 @@
+# Feature flags (Phase 1 catalogue, contract)
+
+Design: ARCHITECTURE-PLAN §12.3 and ADR-0010. This file is the **complete list of Phase 1 flags**. `manthan-flags` declares exactly these keys, and a test compares the registry against the tables below (1.A). Adding, removing or retyping a flag means editing this file in the same change.
+
+**Config vs flags (ADR-0009):** boot-time infrastructure (bind address, database URL, paths, secrets, mailer transport) is **config** ([config.md](config.md)). Anything an admin may change at runtime or target at users is a **flag**. A setting is never both. Secrets are never flags.
+
+## Resolution order
+
+Later layers win:
+
+1. **default**: declared in code (the `Default` column below). For templated model flags, the default is the model's own definition (config `[[models]]` or `models` row).
+2. **file**: `manthan.toml` `[flags.*]` tables. Reloaded when the file changes, without a restart.
+3. **env**: `MANTHAN_FLAG_<KEY>`, with dots written as `__` and letters uppercased: `MANTHAN_FLAG_AUTH__SIGNUP__MODE=open`. The value is parsed as a TOML value (`true`, `5`, `"7d"` or `7d`, `["a","b"]`). Read once at startup. Templated model flags cannot be set by env.
+4. **override**: `flag_overrides` row (admin UI, `PUT /admin/flags/{key}/override`, `manthan-server flags set`).
+5. **rule**: first matching enabled `flag_rules` row for the evaluation context, lowest `priority` first.
+
+`explain(key, ctx)` returns the value, the layer that decided it (`default|file|env|override|rule`), and the rule id if a rule decided it. Unknown keys in any layer are rejected: a startup error for file and env, 404 `flag_not_found` for the API. So are values of the wrong type: a startup error, or 400 `invalid_flag_value`.
+
+## Types and value syntax
+
+| Type | JSON value | TOML / env | Notes |
+|---|---|---|---|
+| `bool` | `true` | `true` | |
+| `int` | `5` | `5` | i64, with min/max per flag |
+| `enum` | `"invite_only"` | `"invite_only"` | allowed values listed per flag |
+| `string` | `"text"` | `"text"` | max 1000 chars |
+| `duration` | `"15m"` | `"15m"` | `<n><unit>`, units `ms`, `s`, `m`, `h`, `d`; may combine (`"1h30m"`); `"0s"` allowed where noted |
+| `list` | `["a","b"]` | `["a","b"]` | list of strings |
+| `json` | any | inline table | Not used in Phase 1 |
+
+## Scopes and targeting rules
+
+`Scopes` says which rule conditions a flag accepts:
+- `global`: overrides only. No rules, because there is no user context (for example sign-up runs before an account exists).
+- `role`, `plan`, `user`: a rule can match on these.
+- `percent`: % rollout, using a stable hash of `flag_key + ":" + user_id` into 10 000 buckets (ADR-0010).
+
+An evaluation context is `{ user_id?, role?, plan? }`, built from the authenticated caller. Anonymous requests use an empty context, so only rules without conditions on these fields can match, and such rules are rejected (see below).
+
+### Targeting rules
+
+`flag_rules.match_json` (and the `match` field in the API and TOML) is an object. All fields present must match (AND):
+
+```json
+{ "users": ["usr_01jf..."], "roles": ["admin"], "plans": ["member", "free"], "percent": 2500 }
+```
+
+| Field | Type | Matches when |
+|---|---|---|
+| `users` | list of `usr_` ids | caller's id is in the list |
+| `roles` | list of `admin`/`member` | caller's role is in the list |
+| `plans` | list of plan names | caller's plan is in the list |
+| `percent` | int 0–10000 (basis points) | caller's bucket < percent |
+
+An empty object, or a rule using a field the flag's scopes do not allow, is rejected with 400 `invalid_flag_value`. TOML form:
+
+```toml
+[[flags.rules]]
+flag = "features.vision"
+match = { roles = ["admin"] }
+value = true
+priority = 10          # optional, default 100
+```
+
+File rules are evaluated after DB rules of the same priority. Each file rule has a stable id `rul_file_<index>` and cannot be edited through the API.
+
+## Catalogue
+
+Columns: **CV** = client-visible (returned by `GET /v1/flags`). **RR** = restart required: an override is accepted and stored but takes effect at the next start, and the admin UI shows "pending restart".
+
+### `auth.*`
+
+| Key | Type | Default | Scopes | CV | RR | Description |
+|---|---|---|---|---|---|---|
+| `auth.signup.mode` | enum `open` \| `approval` \| `invite_only` \| `closed` | `invite_only` | global | yes | no | How people without an invite can join. `open`: create an account. `approval`: join the waitlist and an admin approves. `invite_only`: invite required. `closed`: no sign-up, not even with an invite |
+| `auth.signup.email_domains_allow` | list | `[]` | global | no | no | If non-empty, only these email domains may sign up (invites included). Exact domain match, lowercase |
+| `auth.signup.email_domains_deny` | list | `[]` | global | no | no | Email domains refused at sign-up and waitlist. Checked after the allow list |
+| `auth.signup.captcha` | enum `off` \| `turnstile` \| `hcaptcha` | `off` | global | yes | no | CAPTCHA on sign-up and waitlist. Phase 1 implements `turnstile`; `hcaptcha` is reserved and rejected with `invalid_flag_value` until implemented. Needs config `auth.turnstile.site_key` + secret |
+| `auth.signup.per_ip_limit` | int (0–10000) | `5` | global | no | no | Sign-up + waitlist attempts per client IP per window. 0 = unlimited |
+| `auth.signup.per_ip_window` | duration | `1h` | global | no | no | Window for `per_ip_limit` |
+| `auth.waitlist.enabled` | bool | `true` | global | yes | no | Allow `POST /auth/waitlist` while mode is `invite_only` or `closed`. In `approval` mode sign-up always uses the waitlist |
+| `auth.invites.enabled` | bool | `true` | global | yes | no | Invite links can be created and redeemed. Off: redemption fails with `invites_disabled` (except in `open` mode, where the invite is ignored and normal sign-up applies) |
+| `auth.invites.who_can_invite` | enum `admins` \| `members` | `admins` | global | yes | no | Who may create invites. `members` enables `/v1/me/invites` for members (member invites always grant role `member` and plan `plans.invited`) |
+| `auth.invites.max_per_user` | int (0–1000) | `5` | role, plan, user | no | no | Max active (unexpired, unrevoked, not used up) invites a member may hold. Admins are not limited |
+| `auth.invites.default_expiry` | duration | `7d` | global | no | no | Expiry when the creator gives none |
+| `auth.invites.max_expiry` | duration | `30d` | global | no | no | Longest expiry a creator may set |
+| `auth.email_verification.required` | bool | `true` | global | yes | no | Unverified users can log in but get `email_not_verified` on model calls and key creation |
+| `auth.email_verification.token_ttl` | duration | `24h` | global | no | no | Verification link lifetime |
+| `auth.password.min_length` | int (8–128) | `8` | global | yes | no | Minimum password length (ADR-0008, NIST 800-63B) |
+| `auth.password.max_length` | int (64–1024) | `128` | global | yes | no | Maximum length; bounds hashing work |
+| `auth.password.reset_token_ttl` | duration | `1h` | global | no | no | Password reset link lifetime |
+| `auth.session.access_ttl` | duration (1m–15m) | `15m` | global | no | no | Access JWT lifetime; capped at 15 min (ADR-0007) |
+| `auth.session.refresh_idle_ttl` | duration (1h–90d) | `30d` | global | no | no | Refresh token expires if unused this long (ADR-0007) |
+| `auth.session.refresh_max_lifetime` | duration (1h–365d) | `90d` | global | no | no | Absolute lifetime of a refresh family (ADR-0007) |
+| `auth.login.max_failures_per_account` | int (1–100) | `5` | global | no | no | Failed logins for one account before backoff starts |
+| `auth.login.lockout_base` | duration | `30s` | global | no | no | First backoff; doubles each further failure |
+| `auth.login.lockout_max` | duration | `15m` | global | no | no | Backoff ceiling |
+| `auth.login.max_failures_per_ip` | int (1–10000) | `20` | global | no | no | Failed logins per IP per `ip_window` before `too_many_attempts` |
+| `auth.login.ip_window` | duration | `15m` | global | no | no | Window for the per-IP counter |
+| `auth.login.backoff_scope` | enum `account_ip` \| `account` | `account_ip` | global | no | no | Key of the per-account backoff counter. `account_ip` (default) backs off only the IPs that failed for that account, so an attacker cannot lock the real user out (T-AUTH-02). `account` backs off the account for everyone |
+| `auth.providers.password.enabled` | bool | `true` | global | yes | no | Password login and sign-up. Off: `/auth/login`, `/auth/signup`, `/auth/password/*` return `feature_disabled` |
+| `auth.device_flow.enabled` | bool | `true` | global | yes | no | RFC 8628 device login for the CLI |
+| `auth.device_flow.code_ttl` | duration (1m–30m) | `10m` | global | no | no | Device/user code lifetime |
+| `auth.device_flow.poll_interval` | duration (1s–60s) | `5s` | global | no | no | Minimum polling interval given to clients |
+| `auth.device_flow.per_ip_limit` | int (1–10000) | `10` | global | no | no | `POST /auth/device/code` calls per client IP per hour |
+| `auth.device_flow.max_pending_per_ip` | int (1–1000) | `5` | global | no | no | Unexpired `pending` device codes per client IP; more → 429 `too_many_attempts` |
+| `auth.api_keys.enabled` | bool | `true` | global | yes | no | Creating and using API keys. Off: existing keys get 401 `invalid_api_key` (kill switch) |
+| `auth.api_keys.max_per_user` | int (0–1000) | `10` | role, plan, user | no | no | Active keys per user |
+| `auth.api_keys.default_expiry` | duration | `90d` | global | no | no | Expiry when the creator gives none. `0s` = never |
+| `auth.api_keys.max_expiry` | duration | `365d` | global | no | no | Longest allowed expiry. `0s` = unlimited (allows never-expiring keys) |
+
+### `plans.*`
+
+| Key | Type | Default | Scopes | CV | RR | Description |
+|---|---|---|---|---|---|---|
+| `plans.open_signup` | string (plan name) | `free` | global | no | no | Plan for open sign-ups and approved waitlist entries. Must name an existing plan |
+| `plans.invited` | string (plan name) | `member` | global | no | no | Default plan pre-filled for new invites; member-created invites always use it |
+
+### `limits.*` (global caps on top of the plan; see [db-schema.md § plans](db-schema.md#plans))
+
+| Key | Type | Default | Scopes | CV | RR | Description |
+|---|---|---|---|---|---|---|
+| `limits.max_request_bytes` | int (1 KiB–64 MiB) | `2097152` | role, plan, user | yes | no | Max request body for `/v1/*` (other routes: fixed 64 KiB). Over → 413 |
+| `limits.max_output_tokens` | int (1–1000000) | `8192` | role, plan, user | yes | no | Hard cap on `max_tokens` whatever the plan says |
+| `limits.max_concurrent_per_key` | int (0–1000) | `4` | role, plan, user | no | no | In-flight requests per API key (plan limit is per user). 0 = no per-key limit |
+| `limits.request_timeout` | duration (1s–1h) | `10m` | role, plan, user | no | no | Total time a model request may take after leaving the queue |
+| `limits.upstream_idle_timeout` | duration (1s–30m) | `120s` | global | no | no | Abort if the backend sends nothing for this long |
+| `limits.max_messages` | int (1–100000) | `1000` | global | no | no | Max `messages` entries per chat request |
+| `limits.max_tools` | int (0–1000) | `128` | global | no | no | Max `tools` entries per request |
+| `limits.max_schema_bytes` | int (1 KiB–4 MiB) | `65536` | global | no | no | Total serialized size of `response_format.json_schema.schema` plus all tool `parameters`. Over → 400 `invalid_response_format` / `invalid_tools` (GAP-12) |
+| `limits.max_schema_depth` | int (1–256) | `32` | global | no | no | Max nesting depth of any of those schemas. Only local `$ref` (`#/…`) is allowed |
+| `limits.max_images` | int (0–64) | `4` | role, plan, user | no | no | Image parts per request (GAP-13) |
+| `limits.max_image_bytes` | int (1 KiB–32 MiB) | `5242880` | global | no | no | Decoded size of one image. Over → 400 `unsupported_content_part` |
+| `limits.stream_write_stall_timeout` | duration (1s–10m) | `30s` | global | no | no | If a streaming client accepts no bytes for this long, the stream is aborted and the slot freed (usage `cancelled`; GAP-04) |
+
+### `models.*`
+
+| Key | Type | Default | Scopes | CV | RR | Description |
+|---|---|---|---|---|---|---|
+| `models.memory_budget_mb` | int (256–1048576) | `9216` | global | no | no | Total estimated memory loaded models may use (9 GiB fits the 16 GB Mac, §9.4). Loading beyond it evicts the least recently used `on_demand` model, or fails with `model_unavailable` |
+| `models.list_aliases` | bool | `true` | global | no | no | `GET /v1/models` also lists aliases as entries |
+| `models.min_resident` | duration (`0s`–1h) | `60s` | global | no | no | A model loaded less than this long ago is never evicted to make room for another. If nothing can be evicted, the new request gets 503 `model_unavailable` + `Retry-After` (stops load thrashing, GAP-20) |
+
+#### Templated model flags
+
+For every registered model `<name>` there are these keys: `models.<name>.enabled` etc. Model names may contain dots, so the parser treats the **first** segment (`models`) and the **last** segment (the leaf) as fixed and everything between as the model name. These keys can be set in the file (`[flags.models."qwen3-8b"]`), as overrides and as rules, but not by env. A key naming an unknown model is rejected.
+
+| Key | Type | Default | Scopes | CV | RR | Description |
+|---|---|---|---|---|---|---|
+| `models.<name>.enabled` | bool | model definition (`true`) | role, plan, user | no | no | Kill switch. Off: the model and its aliases disappear from `/v1/models` and return `model_not_found`; in-flight requests finish |
+| `models.<name>.plans` | list | model definition (`["*"]`) | global | no | no | Plans allowed to use the model, intersected with the plan's `allowed_models` |
+| `models.<name>.load_mode` | enum `always` \| `on_demand` | model definition | global | no | no | `always` loads at start and never idles out |
+| `models.<name>.idle_unload` | duration (`0s` = never) | model definition (`10m`) | global | no | no | Unload an `on_demand` model after this long without requests |
+| `models.<name>.max_context` | int | model definition | role, plan, user | no | no | Context cap for this model, further limited by the plan's `max_context` and the backend `ctx_size / parallel` |
+
+### `features.*`
+
+| Key | Type | Default | Scopes | CV | RR | Description |
+|---|---|---|---|---|---|---|
+| `features.tools` | bool | `true` | role, plan, user, percent | yes | no | Accept `tools`/`tool_choice`. Off: requests with tools get `feature_disabled` |
+| `features.json_schema` | bool | `true` | role, plan, user, percent | yes | no | Accept `response_format` `json_object`/`json_schema` |
+| `features.vision` | bool | `true` | role, plan, user, percent | yes | no | Accept `image_url` content parts (only for models with the `vision` capability) |
+| `features.embeddings` | bool | `true` | role, plan, user | yes | no | `POST /v1/embeddings` |
+| `features.legacy_completions` | bool | `true` | role, plan, user | yes | no | `POST /v1/completions` |
+| `features.reasoning_content` | bool | `true` | role, plan, user | yes | no | Pass the backend's `reasoning_content` (thinking text) through to clients; off = strip it |
+| `features.admin_ui` | bool | `true` | global | no | yes | Serve the embedded SPA (ADR-0013). The JSON API is unaffected |
+
+### `api.*`
+
+| Key | Type | Default | Scopes | CV | RR | Description |
+|---|---|---|---|---|---|---|
+| `api.extra_params_allowlist` | list | `["top_k", "min_p", "repeat_penalty"]` | global | no | no | Non-OpenAI top-level request fields forwarded to the backend. Other unknown fields are accepted and dropped (see [api.md § Unknown fields](api.md#unknown-fields)) |
+| `api.openapi.public` | bool | `false` | global | no | no | Serve `/openapi.json` without authentication. Off: it needs a logged-in user |
+
+### `streaming.*`
+
+| Key | Type | Default | Scopes | CV | RR | Description |
+|---|---|---|---|---|---|---|
+| `streaming.keepalive_interval` | duration (1s–60s) | `15s` | global | yes | no | Send `: keep-alive` if nothing else was sent for this long ([streaming.md](streaming.md)) |
+| `streaming.queue_position_comments` | bool | `true` | global | no | no | Send `: queue position=…` comments while a stream waits |
+
+### `ops.*`
+
+| Key | Type | Default | Scopes | CV | RR | Description |
+|---|---|---|---|---|---|---|
+| `ops.maintenance.enabled` | bool | `false` | global | yes | no | Kill switch: all `/v1/*` model routes and sign-up/login answer 503 `maintenance`. Admin, `/auth/refresh` and health keep working |
+| `ops.maintenance.message` | string | `"Manthan is down for maintenance."` | global | yes | no | Message used for `maintenance` errors and shown by clients |
+| `ops.queue.max_depth` | int (0–10000) | `16` | global | no | no | Waiting requests per model before `queue_full` |
+| `ops.queue.max_wait` | duration (1s–1h) | `120s` | global | no | no | Longest time in a queue before `queue_timeout` |
+| `ops.queue.fair_share` | bool | `true` | global | no | no | Weighted round robin across users inside a priority class; off = FIFO |
+| `ops.queue.reject_priority_overreach` | bool | `false` | global | no | no | `x-manthan-priority` above the plan's `priority_max`: true = 403 `priority_not_allowed`, false = clamp |
+| `ops.log_level` | string (tracing filter) | `"info"` | global | no | no | `tracing` env-filter directive, e.g. `info,manthan_router=debug`. Applied live via a reload handle. The dependency targets `hyper`, `h2`, `reqwest`, `rustls`, `sqlx` and `tower_http` are **clamped to `info`** whatever the directive says, because their debug output can contain headers and bodies (GAP-15) |
+| `ops.metrics.enabled` | bool | `true` | global | no | yes | Serve Prometheus metrics on the metrics listener ([config.md](config.md) `telemetry.metrics.bind`) |
+
+### `privacy.*`
+
+| Key | Type | Default | Scopes | CV | RR | Description |
+|---|---|---|---|---|---|---|
+| `privacy.log_prompts` | bool | `false` | user | no | no | Log prompt and completion text at debug level. Off: never logged anywhere (ADR-0016). Enabling it is audited, and the user can see it (`prompt_logging` in `GET /v1/me`) |
+| `privacy.expose_cached_tokens` | bool | `false` | global | no | no | Report `usage.prompt_tokens_details.cached_tokens` to clients. Off: always reported as 0, so prefix-cache hits do not reveal other users' prompts (GAP-14). Usage events always store the real value |
+| `privacy.usage_retention_days` | int (1–3650) | `90` | global | no | no | Delete `usage_events` older than this |
+| `privacy.audit_retention_days` | int (30–3650) | `365` | global | no | no | Delete `audit_log` entries older than this |
+
+**Count:** 87 fixed keys + 5 templated per-model keys (so 5 per registered model).
+
+## Login throttling semantics (GAP-23)
+
+- **Per IP:** failures from one client IP within `auth.login.ip_window` are counted. At `max_failures_per_ip`, that IP gets 429 `too_many_attempts` (with `Retry-After`) until the window has passed.
+- **Per account:** after `max_failures_per_account` failures, the backoff is `lockout_base × 2^(n − max)`, capped at `lockout_max`. With `backoff_scope = account_ip` the counter key is (account, IP), so only IPs that failed are slowed down. `account` keys it by the account alone.
+- **During a backoff** the request is answered with 429 **without** running Argon2, so throttled attempts cost no hashing.
+- A successful login resets the account counter for that key (not the per-IP counter).
+- Counters live in the `AttemptLimiter` ([interfaces.md](interfaces.md#attemptlimiter-crate-manthan-auth)); they are in memory in Phase 1 and are lost on restart.
+
+## Client view: `GET /v1/flags`
+
+Returns only `CV = yes` flags, evaluated for the caller (see [api.md](api.md#get-v1flags)). The response is the same for every request with the same context and flag snapshot, and carries an `etag` so clients can poll cheaply (`If-None-Match` → 304).
+
+## Example `manthan.toml` `[flags]` section
+
+```toml
+[flags.auth.signup]
+mode = "invite_only"
+
+[flags.auth.invites]
+enabled = true
+who_can_invite = "admins"
+default_expiry = "7d"
+
+[flags.features]
+vision = true
+
+[flags.models."qwen3-8b"]
+idle_unload = "0s"
+
+[[flags.rules]]
+flag = "limits.max_output_tokens"
+match = { roles = ["admin"] }
+value = 32768
+```
+
+## CLI
+
+`manthan-server flags list | get <key> | set <key> <value> [--note] | clear <key> | explain <key> [--user usr_…|email]`. The CLI writes overrides directly to the DB through the same repository and audit path as the API (`actor_kind = cli`).

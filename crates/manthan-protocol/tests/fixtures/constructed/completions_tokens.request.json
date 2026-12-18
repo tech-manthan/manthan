@@ -1,0 +1,1 @@
+{ "model": "main-chat", "prompt": [[1, 2, 3, 4]], "max_tokens": 4, "echo": true, "logprobs": 2, "stop": "\n" }

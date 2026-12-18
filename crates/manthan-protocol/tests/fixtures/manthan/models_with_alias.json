@@ -1,0 +1,8 @@
+{
+  "object": "list",
+  "data": [
+    { "id": "main-chat", "object": "model", "created": 1797638400, "owned_by": "manthan" },
+    { "id": "manthan-fast", "object": "model", "created": 1797638400, "owned_by": "manthan",
+      "manthan": { "alias_of": "main-chat", "capabilities": ["chat"], "max_context": 8192, "state": "ready" } }
+  ]
+}
