@@ -80,9 +80,10 @@ if ! command -v rustup >/dev/null 2>&1; then
     log "rustup: installing Homebrew formula 'rustup'"
     brew install rustup
     # Homebrew's rustup is keg-only on some versions; make it usable for this run.
-    if ! command -v rustup >/dev/null 2>&1 && [[ -x "$(brew --prefix rustup)/bin/rustup" ]]; then
-      export PATH="$(brew --prefix rustup)/bin:$PATH"
-      warn "add $(brew --prefix rustup)/bin to your PATH"
+    rustup_prefix="$(brew --prefix rustup)"
+    if ! command -v rustup >/dev/null 2>&1 && [[ -x "$rustup_prefix/bin/rustup" ]]; then
+      export PATH="$rustup_prefix/bin:$PATH"
+      warn "add $rustup_prefix/bin to your PATH"
     fi
   fi
 fi
