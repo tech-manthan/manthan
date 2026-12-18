@@ -6,13 +6,14 @@ Self-hosted LLM platform + Claude Code-class coding agent, built in Rust.
 - **Manthan Agent / CLI `manthan`**: headless agent engine + terminal UI; later VS Code extension, ACP adapter, and Manthan Editor (rscode fork).
 
 ## Current state (2026-12-19)
-Planning is done; **no code exists yet. Start with Phase 0.**
+**Phase 0 (foundation) in progress.** 0.A done 2026-12-19: git repo on `main`, Cargo workspace with stub crates under `crates/` (`manthan-config`, `-flags`, `-protocol`, `-db`, `-telemetry`, `-auth`, `-backends`, `-router`, `-gateway`, `-server` binary), toolchain stable + edition 2024, `justfile`, baseline `deny.toml`. Workstreams 0.B–0.G run in parallel; no product features yet.
 
 ## Read before working
 1. `docs/phases/README.md`: phase order and the **multi-agent working rules** (contracts first, path ownership, worktrees, definition of done). Follow them.
-2. The phase document you are working on: `docs/phases/PHASE-N-*.md`.
-3. `ARCHITECTURE-PLAN.md`: the full design (sections are referenced from the phase docs).
-4. Once they exist: `docs/specs/` (binding contracts) and `docs/adr/` (decisions).
+2. `CONTRIBUTING.md`: branches, commits, worktree workflow, change requests.
+3. The phase document you are working on: `docs/phases/PHASE-N-*.md`.
+4. `ARCHITECTURE-PLAN.md`: the full design (sections are referenced from the phase docs).
+5. `docs/specs/` (binding contracts) and `docs/adr/` (decisions), as they fill in during Phase 0.
 
 ## Fixed decisions
 - Name: Manthan. Rust stable for server/agent/CLI. One Cargo workspace in this directory.
@@ -22,15 +23,27 @@ Planning is done; **no code exists yet. Start with Phase 0.**
 - **Every setting is a typed, layered, runtime feature flag** (ARCHITECTURE-PLAN §12.3). New behaviour goes behind a flag.
 - Permissive-licence dependencies only (MIT/Apache-2.0/BSD/ISC/Zlib/MPL-2.0).
 - License of Manthan itself: undecided (personal use for now).
+- Workspace lints: `unsafe_code = forbid`, `missing_docs = warn`, clippy pedantic = warn (errors under `-D warnings`).
 
-## Commands (available after Phase 0.A)
-- `just check`: fmt, clippy `-D warnings`, tests, cargo-deny. Must be green before merging.
-- `just test`, `just run`, `just migrate`, `just web`
-- `python3 scripts/render_diagrams.py <file.md>...`: render Mermaid blocks to PNG and embed them.
+## Commands (`just --list` shows all)
+- `just check`: `fmt-check` + `clippy` + `test` + `deny`. Must be green before merging.
+- `just fmt` / `just fmt-check`: format / check formatting (`cargo fmt --all`).
+- `just clippy`: `cargo clippy --workspace --all-targets -- -D warnings`.
+- `just test`: `cargo test --workspace`.
+- `just deny`: `cargo deny check` (licences, advisories, bans).
+- `just run *ARGS`: run `manthan-server` with args passed through (`serve` arrives in Phase 1).
+- `just migrate`: apply sqlx migrations from `crates/manthan-db/migrations` (needs `sqlx-cli`, `DATABASE_URL`).
+- `just diagrams <file.md>...` (= `python3 scripts/render_diagrams.py <file.md>...`): render Mermaid blocks to PNG and embed them.
+- `just web`: build the admin UI in `web/admin` (Phase 1).
+- `scripts/setup-mac.sh` (from 0.E): idempotent Homebrew setup of llama.cpp, just, sqlx-cli, oha, node; prints versions.
+
+## Worktrees
+One worktree + branch per workstream: `.worktrees/<branch-slug>` (git-ignored) on branch `ws/p<N>-<letter>-<slug>`, e.g. `git worktree add .worktrees/p1-c-auth -b ws/p1-c-auth main`. Edit only the paths your workstream owns; anything else goes through `docs/phases/requests.md`. Only the coordinator merges to `main`.
 
 ## Rules
 - Verify before claiming done: run the command and read its output. Report failures plainly.
+- **Commits and PRs must appear as the user's own**: plain `git commit` with the configured git identity. No `Co-Authored-By` trailers, no "Generated with ..." lines, no AI attribution, never `--author`. Conventional Commits (see `CONTRIBUTING.md`).
 - Diagrams: the user's Markdown viewer does not render Mermaid. Always render with `scripts/render_diagrams.py` so a PNG sits above the source.
 - Ask the user before outward-facing actions: pushing to a git remote, creating repos, publishing packages or extensions, enabling public exposure (Tailscale Funnel/Cloudflare), sending email to real addresses.
-- No secrets in git. `.env*`, `models/`, `data/` are ignored.
+- No secrets in git. `.env*`, `models/`, `data/`, `*.gguf` are ignored.
 - Each phase ends with a report in `docs/phases/reports/` and the user's approval before the next phase starts.
