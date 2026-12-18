@@ -1,0 +1,54 @@
+# ADR-0016: Observability: tracing + OpenTelemetry, Prometheus `/metrics`
+
+- **Status:** Accepted
+- **Date:** 2026-12-19
+- **Deciders:** project owner (ARCHITECTURE-PLAN §1.2, §1.6, §8.3)
+
+## Context
+
+The gateway must be tuned and debugged under load: TTFT, inter-token latency, tokens/s, queue
+wait, KV-cache use, p50/p95/p99 (ARCHITECTURE-PLAN §8.3). Admin actions need an audit trail
+(§1.6). At the same time Manthan promises **privacy**: prompt/response logging is off by default
+and there is **no telemetry** sent anywhere unless the operator enables it (§1.6, §12.3).
+
+## Decision
+
+- **Logs and spans:** the `tracing` ecosystem everywhere (`tracing`, `tracing-subscriber`),
+  configured in `manthan-telemetry`. Output: human-readable on a terminal, JSON lines when run as
+  a service; level from config/flag `ops.log_level`, changeable at runtime.
+- Every request gets a request ID (`x-request-id`, `req_…`, ADR-0006) recorded on its span and
+  returned as a response header, so a user's error report can be matched to the server logs.
+- **Traces:** OpenTelemetry via `tracing-opentelemetry` + OTLP exporter, **off by default**;
+  enabled only by setting an OTLP endpoint in config. No default collector, no phoning home.
+- **Metrics:** Prometheus text format at **`/metrics`**, names prefixed `manthan_`, base units in
+  names (`_seconds`, `_bytes`, `_total`). Phase 1 minimum: HTTP requests by route/status, request
+  duration, TTFT, inter-token latency, tokens in/out, queue depth and wait, active streams,
+  sidecar up/restarts, model load time, auth failures. Sidecar `llama-server --metrics` is scraped
+  or re-exported under Manthan's names. Exact crate (`metrics` + Prometheus exporter, or OTel
+  metrics) is chosen in Phase 1 against this contract.
+- **Label hygiene:** no user IDs, e-mails, API keys or prompts as metric labels (cardinality and
+  privacy); model ID and plan are allowed.
+- **Privacy:** prompts and completions are never logged unless `privacy.log_prompts` is on (default
+  off). Secrets and auth headers are redacted by a `tower-http` layer and the config secret type.
+- **Audit log** is separate from tracing: admin and security events (flag changes, invites, key
+  create/revoke, role changes, login failures, refresh-token reuse) are written to the `audit_log`
+  table, append-only, and visible in the admin UI.
+- `/healthz` (process alive) and `/readyz` (DB reachable, at least one model ready) are separate
+  from `/metrics`. Whether `/metrics` is reachable through the public tunnel is a flag/config
+  decision (default: not public; threat model).
+
+## Consequences
+
+- One instrumentation API across server and agent; vendor-neutral export (any OTLP backend,
+  Prometheus/Grafana later in the cluster tier).
+- Zero external data flow by default, consistent with the privacy promise.
+- Instrumentation costs a little CPU per request; spans on the per-token path must be avoided
+  (record token timings as metrics/events, not one span per token).
+
+## Alternatives considered
+
+- **`log` + `env_logger`:** no structured spans or async context.
+- **Vendor SDKs (Datadog, Sentry) built in:** violates "no telemetry" and adds lock-in; operators
+  can still point OTLP at those vendors.
+- **StatsD/push metrics:** needs an agent; Prometheus pull fits k8s and a local Grafana.
+- **Audit via logs only:** logs rotate and are not queryable from the admin UI.
