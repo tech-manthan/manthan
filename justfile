@@ -37,3 +37,7 @@ diagrams +FILES:
 # Build the admin UI (web/admin, Phase 1).
 web:
     if [ -f web/admin/package.json ]; then cd web/admin && npm ci && npm run build; else echo "web/admin not created yet (Phase 1)"; fi
+
+# Install the lefthook pre-commit hook (rustfmt + clippy on changed crates). Needs `brew install lefthook`.
+hooks:
+    lefthook install
