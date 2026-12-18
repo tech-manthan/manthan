@@ -1,0 +1,46 @@
+# Git hooks for Manthan, run by lefthook (https://lefthook.dev).
+#
+# Install (once per clone):
+#   brew install lefthook      # or: cargo install lefthook / go install github.com/evilmartians/lefthook/v2@latest
+#   lefthook install           # writes .git/hooks/pre-commit
+# Run by hand without installing:  lefthook run pre-commit
+# Skip once (try not to):          LEFTHOOK=0 git commit ...
+#
+# Why lefthook rather than pre-commit (Python): one static binary, no Python environment, runs
+# commands in parallel, and the config is a few lines of shell.
+#
+# The hook only looks at staged Rust files and manifests and is meant to stay fast:
+#   fmt     rustfmt --check on the staged .rs files (reads rustfmt.toml)
+#   clippy  cargo clippy -D warnings on the crates those files belong to; the whole workspace when
+#           a root manifest (Cargo.toml, Cargo.lock) changed
+# The full gate is still `just check` (and CI).
+
+pre-commit:
+  parallel: true
+  commands:
+    fmt:
+      glob: "*.rs"
+      run: rustfmt --check --edition 2024 {staged_files}
+
+    clippy:
+      glob:
+        - "*.rs"
+        - "Cargo.toml"
+        - "Cargo.lock"
+      run: |
+        set -eu
+        crates=""
+        workspace=no
+        for f in {staged_files}; do
+          case "$f" in
+            crates/*/*) crates="$crates $(printf '%s' "$f" | cut -d/ -f2)" ;;
+            *) workspace=yes ;;
+          esac
+        done
+        if [ "$workspace" = yes ]; then
+          args="--workspace"
+        else
+          args=$(printf '%s\n' $crates | sort -u | sed 's/^/-p /' | tr '\n' ' ')
+        fi
+        echo "cargo clippy $args --all-targets -- -D warnings"
+        cargo clippy $args --all-targets -- -D warnings
