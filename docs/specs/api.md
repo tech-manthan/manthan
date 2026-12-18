@@ -1,0 +1,508 @@
+# HTTP API (Phase 1 contract)
+
+This is the hand-written contract. The OpenAPI document generated with `utoipa` (ADR-0011) must match it, and a CI test diffs the route list. Errors are in [errors.md](errors.md), SSE framing in [streaming.md](streaming.md), and flags in [flags.md](flags.md). The Rust types for every body are in `manthan-protocol` (module named per section).
+
+## General rules
+
+- **Base URL:** `{public_url}` from config. Nothing in this API names a host or port.
+- **JSON only.** Every `POST`/`PUT`/`PATCH` needs `content-type: application/json` (otherwise 415 `unsupported_media_type`). Responses are `application/json; charset=utf-8` unless stated.
+- **Timestamps** in JSON are **Unix seconds** (integers), as in OpenAI (`created`, `created_at`, `expires_at`). `null` means "never" or "not yet".
+- **Ids** are public ids (`usr_…`, `key_…`, … see [db-schema.md](db-schema.md#public-ids)). OpenAI-compatible objects keep OpenAI's id shapes: `chatcmpl-…`, `cmpl-…`, and the model name for models.
+- **Request ids:** the server sets `x-request-id: req_…` on every response. A client-sent `x-request-id` is recorded as `client_request_id` in logs, never trusted as the id.
+- **Pagination** (all list endpoints except `/v1/models` and `/v1/flags`): query `limit` (1–200, default 50) and `after` (the `last_id` of the previous page). Newest first. Response:
+  ```json
+  { "object": "list", "data": [ … ], "has_more": true, "last_id": "usr_01jf…" }
+  ```
+- **Body size:** `/v1/*` model routes: flag `limits.max_request_bytes`. All other routes: 64 KiB.
+- **CORS:** allowed origins are the origin of `public_url` plus `exposure.extra_origins`. Credentials are allowed only for those origins. Preflight responses are cached for 10 min.
+- **Security headers** on every response: `x-content-type-options: nosniff`, `referrer-policy: no-referrer`, and `strict-transport-security` when `public_url` is https. SPA responses also get the CSP from ADR-0013.
+- **Maintenance:** while `ops.maintenance.enabled` is on, the model routes, `/auth/signup`, `/auth/login`, `/auth/waitlist` and `/auth/device/*` return 503 `maintenance`. Admin, `/auth/refresh`, `/v1/me*`, `/v1/flags` and the health routes keep working.
+
+## Authentication
+
+| Name in tables | Credential | Where it is accepted |
+|---|---|---|
+| `none` | — | public |
+| `key` | `Authorization: Bearer mk_live_…` (API key) with the scope named in the table | `/v1/*` model routes, `/v1/flags`, `GET /v1/me` |
+| `jwt` | `Authorization: Bearer <access JWT>` (ADR-0007; `sub` = `usr_…`, `sid` = `ses_…`, `role`) | `/v1/*`, `/admin/*`, `/auth/device/approve`, `/auth/verify-email/resend`, `/auth/password/change` |
+| `admin` | `jwt` whose user has role `admin`. **API keys are never accepted on `/admin/*`** (403 `api_key_not_allowed`) | `/admin/*` |
+| `cookie` | refresh cookie `manthan_refresh` + CSRF check | `/auth/refresh`, `/auth/logout` (browser mode) |
+
+Either `key` or `jwt` works wherever both are listed ("key\|jwt"). The server tells them apart by the `mk_` prefix. Before every request, the user behind a credential must be `active` and not deleted; an access JWT whose session family was revoked is rejected (the server checks the `sid` against an in-memory revocation set kept in sync with the DB).
+
+### Browser sessions, cookies and CSRF
+
+Following ADR-0007, the SPA keeps the **access token in memory** and sends it as `Authorization: Bearer`. Only the refresh token lives in a cookie. So **only two routes read cookies** (`/auth/refresh` and `/auth/logout`), and these are the only routes that need CSRF protection. No `/v1/*` or `/admin/*` route reads cookies, so ambient credentials can never authorise them.
+
+Cookies set by login, signup and refresh (browser mode):
+
+| Cookie | Attributes | Content |
+|---|---|---|
+| `manthan_refresh` | `HttpOnly; Secure; SameSite=Strict; Path=/auth` (host-only, no `Domain`) | refresh token |
+| `manthan_csrf` | `Secure; SameSite=Strict; Path=/` (**not** HttpOnly) | random 32 bytes base64url, rotated on every refresh |
+
+The `Secure` attribute is dropped only when `public_url` is plain `http` on a loopback host (local development).
+A cookie route request passes the CSRF check only when **all** hold: (1) header `x-csrf-token` equals the `manthan_csrf` cookie (constant-time comparison); (2) the `Origin` header, if present, is an allowed origin, and if `Origin` is absent, `Sec-Fetch-Site` is `same-origin` or absent; (3) the content type is JSON. Otherwise the route returns 403 `csrf_failed`.
+
+**Token delivery.** `/auth/login`, `/auth/signup` and `/auth/refresh` take `"token_delivery": "cookie" | "body"` (default `cookie`):
+- `cookie` (browser): the refresh token goes only into the cookie, and the body returns the access token and the CSRF token.
+- `body` (CLI, scripts): the body returns both tokens, and no cookies are set. Refresh and logout then take `refresh_token` in the body, so no cookie is involved and CSRF does not apply.
+
+Token response, used by login, signup, refresh and device token:
+```json
+{
+  "token_type": "Bearer",
+  "access_token": "eyJhbGciOiJFZERTQSIsImtpZCI6Ii4uLiJ9...",
+  "expires_in": 900,
+  "refresh_token": "only in body mode",
+  "csrf_token": "only in cookie mode",
+  "user": { "…": "User object, see GET /v1/me" }
+}
+```
+
+## Endpoint index
+
+**77 endpoints** in total (6 health/meta/UI + 5 OpenAI + 1 flags + 7 me + 14 auth + 44 admin).
+
+| # | Method | Path | Auth | Notes |
+|---|---|---|---|---|
+| 1 | GET | `/healthz` | none | liveness |
+| 2 | GET | `/readyz` | none | readiness |
+| 3 | GET | `/metrics` | metrics listener / admin | Prometheus |
+| 4 | GET | `/openapi.json` | jwt (none if `api.openapi.public`) | generated spec |
+| 5 | GET | `/` | none | 302 to `{ui.base_path}/` when `features.admin_ui` is on |
+| 6 | GET | `{ui.base_path}/*` | none | embedded SPA (static files, `index.html` fallback) |
+| 7 | POST | `/v1/chat/completions` | key[inference]\|jwt | stream + non-stream |
+| 8 | POST | `/v1/completions` | key[inference]\|jwt | legacy; flag `features.legacy_completions` |
+| 9 | POST | `/v1/embeddings` | key[inference]\|jwt | flag `features.embeddings` |
+| 10 | GET | `/v1/models` | key[inference]\|jwt | |
+| 11 | GET | `/v1/models/{model}` | key[inference]\|jwt | |
+| 12 | GET | `/v1/flags` | key[flags:read]\|jwt | client-visible flags |
+| 13 | GET | `/v1/me` | key[me:read]\|jwt | |
+| 14 | GET | `/v1/me/api-keys` | jwt | |
+| 15 | POST | `/v1/me/api-keys` | jwt | key shown once |
+| 16 | DELETE | `/v1/me/api-keys/{key_id}` | jwt | revoke |
+| 17 | GET | `/v1/me/invites` | jwt | only if `who_can_invite = members` (admins: always) |
+| 18 | POST | `/v1/me/invites` | jwt | |
+| 19 | DELETE | `/v1/me/invites/{invite_id}` | jwt | revoke own invite |
+| 20 | GET | `/auth/config` | none | public sign-up settings |
+| 21 | POST | `/auth/signup` | none | |
+| 22 | POST | `/auth/login` | none | |
+| 23 | POST | `/auth/logout` | cookie \| body token | |
+| 24 | POST | `/auth/refresh` | cookie \| body token | |
+| 25 | POST | `/auth/verify-email` | none (token) | |
+| 26 | POST | `/auth/verify-email/resend` | jwt | |
+| 27 | POST | `/auth/password/forgot` | none | always 202 |
+| 28 | POST | `/auth/password/reset` | none (token) | |
+| 29 | POST | `/auth/password/change` | jwt | |
+| 30 | POST | `/auth/waitlist` | none | |
+| 31 | POST | `/auth/device/code` | none | RFC 8628 |
+| 32 | POST | `/auth/device/token` | none | RFC 8628 error format |
+| 33 | POST | `/auth/device/approve` | jwt | |
+| 34–42 | | `/admin/users…` | admin | 9 endpoints |
+| 43–46 | | `/admin/invites…` | admin | 4 |
+| 47–49 | | `/admin/waitlist…` | admin | 3 |
+| 50–59 | | `/admin/models…`, `/admin/model-aliases…` | admin | 10 |
+| 60–64 | | `/admin/plans…` | admin | 5 |
+| 65–73 | | `/admin/flags…` | admin | 9 |
+| 74–75 | | `/admin/usage…` | admin | 2 |
+| 76 | GET | `/admin/audit` | admin | |
+| 77 | GET | `/admin/stats` | admin | dashboard numbers |
+
+Not in Phase 1 (deliberately): session listing, organisations, `/v1/messages` (Anthropic), Files/Batch APIs.
+
+---
+
+## Health and meta
+
+### `GET /healthz`
+Is the process alive. Always 200 while the HTTP server runs: `{"status":"ok"}`. No dependencies are checked.
+
+### `GET /readyz`
+200 `{"status":"ready"}` when the DB answers `SELECT 1` within 1 s **and** at least one enabled model is `ready` or loadable (its file exists, or its remote URL is configured). Otherwise 503, with a body in the error format: code `not_ready`, and `message` names the failing check (`database`, `models`). Unauthenticated callers get no further detail. Admins see per-check detail in `GET /admin/stats`.
+
+### `GET /metrics`
+Prometheus text format (`text/plain; version=0.0.4`). Served on the **metrics listener** `telemetry.metrics.bind` (default loopback, which tunnels do not forward; optional bearer `telemetry.metrics.token`). On the main listener, `/metrics` needs `admin`, so it **is not public**. The flag `ops.metrics.enabled` turns both off. Metric names are in ADR-0016 and [streaming.md](streaming.md#client-disconnect).
+
+### `GET /openapi.json`
+The OpenAPI 3.1 document generated from the code. Needs `jwt` unless the flag `api.openapi.public` is on (default off, so the route list is not advertised publicly).
+
+---
+
+## OpenAI-compatible routes
+
+These follow the OpenAI API reference (checked 2026-12-19), so the official SDKs work unchanged. Differences are listed explicitly. The Rust types are in `manthan_protocol::openai`.
+
+### Model resolution (all model routes)
+`model` is a model `name` or an alias. It is resolved to an enabled model that the caller's plan may use (the plan's `allowed_models` ∩ the flag `models.<name>.plans`). An unknown or disabled model → 404 `model_not_found`; known but not allowed → 403 `model_not_allowed`. A model without the needed capability (`chat`, `completions`, `embeddings`) → 400 `unsupported_parameter` with `param: "model"`. Responses carry `x-manthan-model: <resolved name>`, and the `model` field in the body is the resolved name.
+
+### Priority
+Optional request header `x-manthan-priority: interactive | agent | batch`. The default is the API key's `priority` (JWT callers: `interactive`). A value above the plan's `priority_max` is clamped, or rejected with `priority_not_allowed` if the flag `ops.queue.reject_priority_overreach` is on.
+
+### Rate-limit headers
+Model routes return the OpenAI header names, computed from the caller's plan:
+`x-ratelimit-limit-requests`, `x-ratelimit-remaining-requests`, `x-ratelimit-reset-requests` (e.g. `"12s"`), `x-ratelimit-limit-tokens`, `x-ratelimit-remaining-tokens`, `x-ratelimit-reset-tokens` (the token values are per UTC day). Every 429 carries `retry-after` (seconds).
+
+### Unknown fields
+- **Requests:** unknown top-level fields are **accepted** (newer SDKs send new parameters). Fields named in the flag `api.extra_params_allowlist` (default `top_k`, `min_p`, `repeat_penalty`) are forwarded to the backend. Others are dropped and logged at debug level. Unknown fields *inside* known objects (messages, tools, content parts) are kept and forwarded as they are.
+- **Responses:** fields the backend adds (for example llama-server `timings`) are passed through unchanged. SDKs ignore unknown fields.
+- The protocol types keep unknown fields in an `extra` map (`#[serde(flatten)]`), so they round-trip.
+
+### `POST /v1/chat/completions`
+Auth `key[inference]|jwt`; the email must be verified if `auth.email_verification.required`.
+
+Request (supported fields; everything else follows "unknown fields" above):
+
+| Field | Type | Notes |
+|---|---|---|
+| `model` | string | required |
+| `messages` | array | required, 1 to `limits.max_messages` entries. Roles: `system`, `developer` (treated like system), `user`, `assistant`, `tool`. `function` (deprecated) → 400 `unsupported_parameter` |
+| `messages[].content` | string \| array of parts \| null | Parts: `{"type":"text","text"}`, `{"type":"image_url","image_url":{"url","detail"}}` (needs the model's `vision` capability and flag `features.vision`; `url` must be a `data:` URL; **remote http(s) URLs are rejected**, which prevents SSRF). `input_audio` and `file` → 400 `unsupported_content_part`. `content` may be null on assistant messages with `tool_calls` |
+| `messages[].name` | string | optional |
+| `messages[].tool_calls` | array | assistant only: `[{"id","type":"function","function":{"name","arguments"}}]` |
+| `messages[].tool_call_id` | string | tool messages, required there |
+| `messages[].refusal`, `reasoning_content` | string | assistant; accepted and passed on |
+| `max_completion_tokens` / `max_tokens` | int | either one; `max_completion_tokens` wins if both are given. Default = plan `max_output_tokens`. Over the cap → 400 `max_tokens_too_large` |
+| `temperature` | number 0–2 | |
+| `top_p` | number 0–1 | |
+| `n` | int | only `1`; other values → `unsupported_parameter` |
+| `stop` | string \| array (≤ 4) | |
+| `stream` | bool | default false |
+| `stream_options` | `{"include_usage": bool}` | |
+| `presence_penalty`, `frequency_penalty` | number −2..2 | |
+| `seed` | int | |
+| `logprobs` | bool | |
+| `top_logprobs` | int 0–20 | needs `logprobs: true` |
+| `logit_bias` | map token id → −100..100 | |
+| `tools` | array ≤ `limits.max_tools` | `[{"type":"function","function":{"name","description","parameters","strict"}}]`. Names match `^[a-zA-Z0-9_-]{1,64}$`. Flag `features.tools` |
+| `tool_choice` | `"none"` \| `"auto"` \| `"required"` \| `{"type":"function","function":{"name"}}` | |
+| `parallel_tool_calls` | bool | passed through |
+| `response_format` | `{"type":"text"}` \| `{"type":"json_object"}` \| `{"type":"json_schema","json_schema":{"name","description","schema","strict"}}` | Flag `features.json_schema`. Enforced by the backend's grammar (llama-server converts JSON Schema to a grammar) |
+| `user`, `metadata`, `store`, `service_tier`, `reasoning_effort`, `modalities`, `prediction`, `audio`, `web_search_options` | | accepted; `user` is logged (hashed) for abuse tracing. The others are ignored in Phase 1 (`reasoning_effort` is forwarded) |
+
+Non-streaming response `200`:
+```json
+{
+  "id": "chatcmpl-01jfz3k8w6m9t2q4r5s7v8x0yz",
+  "object": "chat.completion",
+  "created": 1797638400,
+  "model": "main-chat",
+  "system_fingerprint": null,
+  "choices": [
+    {
+      "index": 0,
+      "message": { "role": "assistant", "content": "Hello!", "refusal": null, "tool_calls": null },
+      "logprobs": null,
+      "finish_reason": "stop"
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 12, "completion_tokens": 3, "total_tokens": 15,
+    "prompt_tokens_details": { "cached_tokens": 0 },
+    "completion_tokens_details": { "reasoning_tokens": 0 }
+  }
+}
+```
+With tool calls, `message.content` is `null`, `message.tool_calls` is `[{"id":"call_…","type":"function","function":{"name":"get_weather","arguments":"{\"city\":\"Pune\"}"}}]`, and `finish_reason` is `"tool_calls"`. Tool-call `id`s from the backend are kept; if the backend sends none, the gateway generates `call_<24 random alphanumerics>`.
+
+Streaming: `200 text/event-stream` with `chat.completion.chunk` events, exactly as in [streaming.md](streaming.md).
+
+Errors: 400 `invalid_json`, `invalid_body`, `unsupported_parameter`, `unsupported_content_part`, `context_length_exceeded`, `max_tokens_too_large`, `invalid_tools`, `invalid_response_format`; 401; 403 `insufficient_scope`, `email_not_verified`, `model_not_allowed`, `feature_disabled`, `priority_not_allowed`; 404 `model_not_found`; 413; 429 `rate_limit_exceeded`, `tokens_per_day_exceeded`, `concurrency_limit_exceeded`, `queue_full`; 502 `backend_error`; 503 `model_unavailable`, `maintenance`, `shutting_down`; 504 `queue_timeout`, `backend_timeout`.
+
+### `POST /v1/completions`
+Legacy text completion. Behind the flag `features.legacy_completions`; the model needs the `completions` capability.
+Request: `model`, `prompt` (string, array of strings, array of token ids, or array of token-id arrays; batch arrays → only 1 element allowed in Phase 1, otherwise `unsupported_parameter`), `max_tokens` (default 16 as in OpenAI, capped like chat), `temperature`, `top_p`, `n` (=1), `stream`, `stream_options`, `stop`, `echo`, `logprobs` (int 0–5), `suffix` (→ `unsupported_parameter` unless the backend supports infill), `seed`, `presence_penalty`, `frequency_penalty`, `logit_bias`, `best_of` (=1), `user`.
+Response `200`:
+```json
+{
+  "id": "cmpl-01jfz3k8w6m9t2q4r5s7v8x0yz",
+  "object": "text_completion",
+  "created": 1797638400,
+  "model": "main-chat",
+  "system_fingerprint": null,
+  "choices": [ { "text": " world", "index": 0, "logprobs": null, "finish_reason": "length" } ],
+  "usage": { "prompt_tokens": 2, "completion_tokens": 16, "total_tokens": 18 }
+}
+```
+Streaming chunks have the same shape with `object: "text_completion"` and partial `text`. Errors: as for chat.
+
+### `POST /v1/embeddings`
+Behind the flag `features.embeddings`; the model needs the `embeddings` capability. Not queued behind chat requests: embeddings have their own queue per model.
+Request: `model`, `input` (string, array of strings, array of token ids, or array of token-id arrays; at most 2048 items), `encoding_format` (`float` default | `base64`), `dimensions` (only if the model supports it, otherwise `unsupported_parameter`), `user`.
+Response `200`:
+```json
+{
+  "object": "list",
+  "data": [ { "object": "embedding", "index": 0, "embedding": [0.0023064255, -0.009327292] } ],
+  "model": "embed-small",
+  "usage": { "prompt_tokens": 8, "total_tokens": 8 }
+}
+```
+With `encoding_format: "base64"`, `embedding` is a base64 string of little-endian f32 values.
+
+### `GET /v1/models`
+Lists the models the caller may use, plus aliases when the flag `models.list_aliases` is on.
+```json
+{
+  "object": "list",
+  "data": [
+    { "id": "main-chat", "object": "model", "created": 1797638400, "owned_by": "manthan" },
+    { "id": "manthan-fast", "object": "model", "created": 1797638400, "owned_by": "manthan",
+      "manthan": { "alias_of": "main-chat" } }
+  ]
+}
+```
+`created` = the model row's `created_at` (seconds). The `manthan` object is an extension (SDKs ignore it): `alias_of`, `capabilities`, `max_context`, `state` (`ready|loading|unloaded|error`).
+
+### `GET /v1/models/{model}`
+One model object as above. Unknown, disabled or not allowed → 404 `model_not_found` (no 403 here, so the endpoint cannot be used to probe models).
+
+---
+
+## Flags
+
+### `GET /v1/flags`
+Client-visible flags evaluated for the caller (ADR-0010). Supports `If-None-Match`.
+```json
+{
+  "object": "flags",
+  "etag": "\"f-1797638400-3\"",
+  "flags": {
+    "auth.signup.mode": "invite_only",
+    "features.vision": true,
+    "streaming.keepalive_interval": "15s",
+    "ops.maintenance.enabled": false
+  }
+}
+```
+Durations are strings in flag syntax. Errors: 401, 403 `insufficient_scope`.
+
+---
+
+## Me
+
+User object (returned by `GET /v1/me` and inside token responses):
+```json
+{
+  "id": "usr_01jfz3k8w6m9t2q4r5s7v8x0yz",
+  "object": "user",
+  "email": "asha@example.com",
+  "display_name": "Asha",
+  "role": "member",
+  "status": "active",
+  "email_verified": true,
+  "plan": {
+    "id": "pln_01…", "name": "member", "display_name": "Member",
+    "rpm": 30, "tokens_per_day": 300000, "concurrent_streams": 2,
+    "max_context": 16384, "max_output_tokens": 4096, "allowed_models": ["*"], "priority_max": "interactive"
+  },
+  "usage_today": { "prompt_tokens": 1200, "completion_tokens": 3400, "total_tokens": 4600 },
+  "created_at": 1797638400,
+  "last_login_at": 1797640000
+}
+```
+
+### `GET /v1/me`
+Auth `key[me:read]|jwt`. 200 User object.
+
+### `GET /v1/me/api-keys`
+Auth `jwt`, paginated. Items (the secret is never included):
+```json
+{ "id": "key_01…", "object": "api_key", "name": "laptop", "prefix": "mk_live_ab12cd34ef56", "scopes": ["inference","flags:read","me:read"],
+  "priority": "interactive", "created_at": 1797638400, "expires_at": 1805414400, "last_used_at": null, "revoked_at": null }
+```
+
+### `POST /v1/me/api-keys`
+Auth `jwt` (API keys get 403 `api_key_not_allowed`, so a leaked key cannot mint more keys). Email must be verified if required.
+Request: `{"name": "laptop", "scopes": ["inference"], "expires_in_days": 90, "priority": "agent"}`. All fields except `name` are optional. `scopes` defaults to all three. `expires_in_days` defaults to the flag `auth.api_keys.default_expiry`, and `0` means never (allowed only if `auth.api_keys.max_expiry` is `0s`). `priority` defaults to `interactive` and may not exceed the plan's `priority_max`.
+Response `201`: the API key object plus `"key": "mk_live_…"` (**the only time it is shown**). Errors: 400 `invalid_body`; 403 `email_not_verified`, `api_key_limit_reached`, `feature_disabled`. Audited `api_key.create`.
+
+### `DELETE /v1/me/api-keys/{key_id}`
+Auth `jwt`. 204. Another user's key or an unknown key → 404 `not_found`. Revoking twice is idempotent (204). Audited `api_key.revoke`.
+
+### `GET /v1/me/invites`, `POST /v1/me/invites`, `DELETE /v1/me/invites/{invite_id}`
+Auth `jwt`. Members may use these only when `auth.invites.enabled` is on **and** `auth.invites.who_can_invite = members` (otherwise 403 `invites_disabled`); admins may always use them. POST body: `{"email": "optional lock", "max_uses": 1, "expires_in": "7d", "note": ""}`. Member-created invites always grant role `member` and plan `plans.invited`; at most `auth.invites.max_per_user` may be active at once (403 `invite_limit_reached`). The response is the invite object (see admin), and on 201 it includes `code` and `url` once. Audited `invite.create` / `invite.revoke`.
+
+---
+
+## Auth
+
+### `GET /auth/config`
+Public, so that the sign-up and login pages can render. 200:
+```json
+{
+  "signup_mode": "invite_only",
+  "invites_enabled": true,
+  "waitlist_enabled": true,
+  "password_login": true,
+  "email_verification_required": true,
+  "password_min_length": 8,
+  "password_max_length": 128,
+  "captcha": { "provider": "off", "site_key": null },
+  "device_flow": true
+}
+```
+
+### `POST /auth/signup`
+Request:
+```json
+{ "email": "asha@example.com", "password": "…", "display_name": "Asha",
+  "invite_code": "mki_…", "captcha_token": "…", "token_delivery": "cookie" }
+```
+Logic, following §12.2:
+1. Run CAPTCHA (if `auth.signup.captcha != off`), the per-IP limit, and the email-domain allow/deny lists.
+2. With `invite_code`: the invite must be valid (`auth.invites.enabled`, not expired, revoked or used up; email matches if locked). Mode `closed` refuses even with an invite. The account gets the invite's role and plan. `signup_source = invite`.
+3. Without an invite: `open` creates a member on plan `plans.open_signup`. `approval` creates a waitlist entry and returns **202** `{"status":"waitlisted"}` (the password is discarded). `invite_only` / `closed` → 403 `signup_closed`.
+4. If `auth.email_verification.required`, a verification email is sent.
+
+Response `201`: the token response (the user is logged in), with `user.email_verified` = false when verification is pending. Errors: 400 `invalid_email`, `password_policy`, `captcha_failed`; 403 `signup_closed`, `email_domain_not_allowed`, `invites_disabled`, `invite_invalid`; 409 `email_taken`; 429 `too_many_attempts`. Audited `user.signup` and `invite.redeem`.
+
+### `POST /auth/login`
+Request: `{"email", "password", "token_delivery": "cookie"|"body"}`. 200 token response. Throttling follows the `auth.login.*` flags (per account and per IP, with backoff). An unknown email still verifies against a dummy hash (ADR-0008). Errors: 401 `invalid_credentials`; 403 `account_disabled` (only after a correct password), `feature_disabled`; 429 `too_many_attempts`. Audited `auth.login.success` / `auth.login.failure`.
+
+### `POST /auth/refresh`
+Cookie mode: no body (or `{}`), with the refresh cookie and the CSRF checks. Body mode: `{"refresh_token": "…", "token_delivery": "body"}`. Rotates the refresh token (ADR-0007). 200 token response (cookie mode also resets both cookies). Errors: 401 `invalid_refresh_token` (on reuse the family is revoked and `auth.refresh.reuse_detected` is audited), `missing_credentials`; 403 `csrf_failed`, `account_disabled`.
+
+### `POST /auth/logout`
+Cookie mode (CSRF checks) or body `{"refresh_token"}`. Revokes the whole session family and clears the cookies. 204, even if the token was already invalid. Audited `auth.logout`.
+
+### `POST /auth/verify-email`
+`{"token": "…"}` → 200 `{"email_verified": true}`. Errors: 400 `invalid_token`. Audited `user.email_verified`.
+
+### `POST /auth/verify-email/resend`
+Auth `jwt`. 202 `{}`. Already verified → 202 (no-op). Throttled: 1 per minute, 5 per day per user → 429 `too_many_attempts`.
+
+### `POST /auth/password/forgot`
+`{"email"}` → **always 202** `{}`, whether or not the account exists (no enumeration). Throttled per IP and per email. If the account exists and is active, it is sent a reset link `{public_url}{ui.base_path}/reset-password?token=…`.
+
+### `POST /auth/password/reset`
+`{"token", "new_password"}` → 200 `{}`. Revokes **all** of the user's sessions (`revoked_reason = password_changed`) and marks the email verified (the user proved they own it). Errors: 400 `invalid_token`, `password_policy`. Audited `user.password_reset`.
+
+### `POST /auth/password/change`
+Auth `jwt`. `{"current_password", "new_password"}` → 200 `{}`. Revokes all other session families. Errors: 401 `invalid_credentials`; 400 `password_policy`.
+
+### `POST /auth/waitlist`
+`{"email", "display_name", "message", "captcha_token"}`. Allowed when `auth.signup.mode = approval`, or when `auth.waitlist.enabled` is on and the mode is `invite_only`/`closed`; otherwise 403 `feature_disabled`. **Always 202** `{"status":"waitlisted"}`, even for an existing account or a pending entry (no enumeration). Same anti-abuse checks as sign-up. Audited `waitlist.join`.
+
+### `POST /auth/device/code` (RFC 8628 §3.1)
+Flag `auth.device_flow.enabled`. The body may be JSON or `application/x-www-form-urlencoded` (RFC clients send forms; this is the one exception to the JSON-only rule): `client_id` (must be in `auth.device_flow.client_ids`), optional `scope` (space-separated; ignored in Phase 1, where tokens get full user access). 200:
+```json
+{
+  "device_code": "GmRhmhcxhwAzkoEqiMEg_DnyEysNkuNhszIySk9eS",
+  "user_code": "WDJB-MJHT",
+  "verification_uri": "{public_url}{ui.base_path}/device",
+  "verification_uri_complete": "{public_url}{ui.base_path}/device?user_code=WDJB-MJHT",
+  "expires_in": 600,
+  "interval": 5
+}
+```
+Errors: 401 `invalid_client` (RFC format), 429 `too_many_attempts`, 403 `feature_disabled`.
+
+### `POST /auth/device/token` (RFC 8628 §3.4)
+JSON or form: `grant_type=urn:ietf:params:oauth:grant-type:device_code`, `device_code`, `client_id`. 200 token response in body mode (`access_token`, `token_type`, `expires_in`, `refresh_token`, `user`); the session's `client_kind` is `device`. Errors use the **RFC format** ([errors.md](errors.md#device-token-errors-rfc-8628)).
+
+### `POST /auth/device/approve`
+Auth `jwt` (the SPA's device page, after the user logs in). `{"user_code": "WDJB-MJHT", "decision": "approve" | "deny"}`. The user code is case-insensitive and the dash is optional. 200 `{"status": "approved"}`. Errors: 400 `invalid_user_code`; 409 `already_decided`; 429 `too_many_attempts` (at most 10 wrong codes per user per 10 min). Audited `device.approve` / `device.deny`.
+
+---
+
+## Admin API (`/admin/*`, auth `admin` on every route)
+
+Shared objects:
+
+**AdminUser** = the User object + `signup_source`, `invited_by` (`usr_…`|null), `deleted_at`, `updated_at`, `active_api_keys` (int).
+
+**Invite**:
+```json
+{ "id": "inv_01…", "object": "invite", "code_hint": "AbCd", "role": "member", "plan": "member",
+  "max_uses": 1, "uses_count": 0, "email": null, "note": "", "source": "admin",
+  "created_by": "usr_01…", "created_at": 1797638400, "expires_at": 1798243200, "revoked_at": null,
+  "status": "active" }
+```
+`status` is derived: `active|expired|used_up|revoked`. Only the creation response adds `"code": "mki_…"` and `"url": "{public_url}{ui.base_path}/signup?invite=mki_…"`.
+
+**WaitlistEntry**: `{id "wl_…", object "waitlist_entry", email, display_name, message, status, created_at, decided_at, decided_by, decision_note, invite_id}`.
+
+**AdminModel**:
+```json
+{ "id": "mdl_01…", "object": "model", "name": "main-chat", "display_name": "Main chat", "source": "config",
+  "backend": "llama_server", "capabilities": ["chat","completions","tools","json_schema"],
+  "path": "main-chat-q4_k_m.gguf", "mmproj_path": null, "url": null, "ctx_size": 32768, "parallel": 4,
+  "max_output_tokens": 4096, "memory_estimate_mb": 5200, "aliases": ["manthan-fast"], "owned_by": "manthan",
+  "effective": { "enabled": true, "plans": ["*"], "load_mode": "always", "idle_unload": "10m", "max_context": 8192 },
+  "runtime": { "state": "ready", "slots_total": 4, "slots_busy": 1, "queue_depth": 0, "loaded_at": 1797638400, "last_error": null },
+  "created_at": 1797638400, "updated_at": 1797638400 }
+```
+`effective` holds the flag-resolved values. `runtime.state` ∈ `unloaded|loading|ready|unloading|error|disabled`.
+
+**Plan**: the plan object from `/v1/me` + `description`, `builtin`, `users_count`, `created_at`, `updated_at`.
+
+| # | Method | Path | Request | Response | Errors / notes |
+|---|---|---|---|---|---|
+| 34 | GET | `/admin/users` | query `q` (email/name substring), `role`, `status`, `plan`, `include_deleted`, pagination | list of AdminUser | |
+| 35 | POST | `/admin/users` | `{email, display_name, role, plan, password?, send_reset_link?: bool, email_verified?: bool}` | 201 AdminUser | 409 `email_taken`; audited `user.create` |
+| 36 | GET | `/admin/users/{user_id}` | | AdminUser | 404 |
+| 37 | PATCH | `/admin/users/{user_id}` | any of `{display_name, role, plan, status, email_verified}` | AdminUser | 422 `invalid_state_change` (demoting/disabling the last active admin, or yourself); disabling revokes sessions; audited `user.update` with the changed fields |
+| 38 | DELETE | `/admin/users/{user_id}` | | 204 | soft delete; revokes sessions and keys; 422 for yourself or the last admin; audited `user.delete` |
+| 39 | POST | `/admin/users/{user_id}/revoke-sessions` | | 200 `{"revoked": 3}` | audited `user.sessions_revoked` |
+| 40 | POST | `/admin/users/{user_id}/password-reset` | | 202 | mails a reset link; audited |
+| 41 | GET | `/admin/users/{user_id}/api-keys` | pagination | list of API key objects | |
+| 42 | DELETE | `/admin/api-keys/{key_id}` | | 204 | audited `api_key.revoke` (actor = admin) |
+| 43 | GET | `/admin/invites` | query `status`, `created_by`, pagination | list of Invite | |
+| 44 | POST | `/admin/invites` | `{role, plan?, max_uses?: 1, expires_in?: "7d", email?, note?}` | 201 Invite + `code` + `url` | `expires_in` ≤ `auth.invites.max_expiry`; 403 `invites_disabled`; audited `invite.create` |
+| 45 | GET | `/admin/invites/{invite_id}` | | Invite + `redemptions: [{user_id, redeemed_at}]` | |
+| 46 | DELETE | `/admin/invites/{invite_id}` | | 204 | revoke; audited `invite.revoke` |
+| 47 | GET | `/admin/waitlist` | query `status` (default `pending`), pagination | list of WaitlistEntry | |
+| 48 | POST | `/admin/waitlist/{wl_id}/approve` | `{plan?, role?: "member", note?, expires_in?}` | 200 WaitlistEntry (with `invite_id`) | creates an email-locked, single-use invite and mails it; 409 `already_decided`; audited `waitlist.approve` |
+| 49 | POST | `/admin/waitlist/{wl_id}/deny` | `{note?}` | 200 WaitlistEntry | no email sent; 409 `already_decided`; audited `waitlist.deny` |
+| 50 | GET | `/admin/models` | query `include_deleted` | list of AdminModel (not paginated) | |
+| 51 | POST | `/admin/models` | AdminModel static fields (`name`, `backend`, `capabilities`, `path`/`url`, `mmproj_path`, `sha256`, `ctx_size`, `parallel`, `max_output_tokens`, `load_mode`, `idle_unload`, `plans`, `settings`) | 201 AdminModel (`source: admin`) | 400 `invalid_model_path`; `backend` must be `llama_server` or `mock` (see ¹); 409 `already_exists`; audited `model.create` |
+| 52 | GET | `/admin/models/{model_id}` | | AdminModel | |
+| 53 | PATCH | `/admin/models/{model_id}` | `{enabled?, plans?, load_mode?, idle_unload?, max_context?}` → written as **flag overrides** `models.<name>.*`; plus static fields for `source: admin` models | AdminModel | 409 `read_only_resource` for static fields of config models; audited `model.update` (+ `flag.override.set`) |
+| 54 | DELETE | `/admin/models/{model_id}` | | 204 | `source: admin` only (config models: 409 `read_only_resource`); unloads first; audited |
+| 55 | POST | `/admin/models/{model_id}/load` | | 202 AdminModel | 503 `model_unavailable` if the memory budget cannot fit it; audited `model.load` |
+| 56 | POST | `/admin/models/{model_id}/unload` | `{"force": false}` | 202 AdminModel | without force, waits for in-flight requests; audited `model.unload` |
+| 57 | GET | `/admin/model-aliases` | | `{"object":"list","data":[{"alias","model","source","created_at"}]}` | |
+| 58 | PUT | `/admin/model-aliases/{alias}` | `{"model": "main-chat"}` | 200 alias object | creates or retargets; 409 `read_only_resource` for config aliases; 422 `invalid_state_change` if alias = a model name; audited `model.alias.set` |
+| 59 | DELETE | `/admin/model-aliases/{alias}` | | 204 | audited `model.alias.delete` |
+| 60 | GET | `/admin/plans` | | list of Plan (not paginated) | |
+| 61 | POST | `/admin/plans` | `{name, display_name, description?, rpm, tokens_per_day, concurrent_streams, max_context, max_output_tokens, allowed_models?, priority_max?}` | 201 Plan | 409 `already_exists`; audited `plan.create` |
+| 62 | GET | `/admin/plans/{plan_id}` | | Plan | |
+| 63 | PATCH | `/admin/plans/{plan_id}` | any field except `name` and `builtin` | Plan | takes effect on the next request; audited `plan.update` (old → new) |
+| 64 | DELETE | `/admin/plans/{plan_id}` | | 204 | 409 `plan_in_use`, `plan_builtin`; audited |
+| 65 | GET | `/admin/flags` | query `prefix` | `{"object":"list","data":[FlagView]}` (not paginated) | |
+| 66 | GET | `/admin/flags/{key}` | | FlagView + `rules: [Rule]` | 404 `flag_not_found` |
+| 67 | PUT | `/admin/flags/{key}/override` | `{"value": <json>, "note": ""}` | FlagView | 400 `invalid_flag_value`; audited `flag.override.set` with old → new; takes effect live (or `pending_restart: true`) |
+| 68 | DELETE | `/admin/flags/{key}/override` | | FlagView | audited `flag.override.clear` |
+| 69 | GET | `/admin/flags/{key}/explain` | query `user` (`usr_…` or email) | `{"key","value","source":"default\|file\|env\|override\|rule","rule_id":null,"layers":[{"source","value"}]}` | |
+| 70 | POST | `/admin/flags/{key}/rules` | `{"match": {…}, "value": <json>, "priority": 100, "enabled": true, "description": ""}` | 201 Rule | 400 `invalid_flag_value` (also for disallowed scopes); audited `flag.rule.create` |
+| 71 | PATCH | `/admin/flags/{key}/rules/{rule_id}` | any Rule field | Rule | file rules (`rul_file_*`) → 409 `read_only_resource`; audited `flag.rule.update` |
+| 72 | DELETE | `/admin/flags/{key}/rules/{rule_id}` | | 204 | audited `flag.rule.delete` |
+| 73 | GET | `/admin/flags/{key}/history` | pagination | list of audit entries for this flag | |
+| 74 | GET | `/admin/usage` | query `from`, `to` (Unix s; default the last 7 days), `group_by` = `day\|user\|model\|api_key` (default `day`), `user`, `model` | `{"object":"list","data":[{"bucket","requests","prompt_tokens","completion_tokens","errors","cancelled","rejected"}]}` | max range 366 days |
+| 75 | GET | `/admin/usage/events` | query `user`, `model`, `status`, `from`, `to`, pagination | list of `{id, request_id, user_id, api_key_id, model, requested_model, endpoint, stream, priority, status, error_code, prompt_tokens, completion_tokens, cached_tokens, queue_ms, ttft_ms, duration_ms, created_at}` | |
+| 76 | GET | `/admin/audit` | query `actor`, `action` (prefix match), `target_kind`, `target_id`, `from`, `to`, pagination | list of `{id "aud_…", occurred_at, actor_kind, actor_user_id, actor_api_key_id, action, target_kind, target_id, outcome, ip, user_agent, request_id, details}` | |
+| 77 | GET | `/admin/stats` | | `{"models":{"ready":1,"loading":0,"total":2},"active_streams":3,"queued":1,"tokens_today":120345,"requests_today":402,"users":{"total":12,"active_today":4},"checks":{"database":"ok","models":"ok"},"version":"0.1.0","uptime_s":3600}` | dashboard |
+
+¹ **SSRF:** an `openai_compat` model has an outbound `url`. In Phase 1, such models can only be defined in `manthan.toml` (operator-controlled), never through the API: `POST /admin/models` with `backend = openai_compat` → 400 `invalid_body` (`param: backend`), and PATCH cannot change `url`.
+
+**FlagView**:
+```json
+{ "key": "auth.signup.mode", "type": "enum", "allowed": ["open","approval","invite_only","closed"],
+  "default": "invite_only", "value": "open", "source": "override",
+  "override": { "value": "open", "note": "testing", "updated_by": "usr_01…", "updated_at": 1797638400 },
+  "scopes": ["global"], "client_visible": true, "restart_required": false, "pending_restart": false,
+  "description": "How people without an invite can join." }
+```
+`value` and `source` are the **global** evaluation (empty context). Use `explain` for one user.
+
+**Rule**: `{ "id": "rul_…", "flag": "features.vision", "priority": 100, "match": {"roles": ["admin"]}, "value": true, "enabled": true, "description": "", "source": "db"|"file", "created_by": "usr_…", "created_at": 0, "updated_at": 0 }`.
+
+## Audit actions
+
+`auth.login.success`, `auth.login.failure`, `auth.logout`, `auth.refresh.reuse_detected`, `user.signup`, `user.create`, `user.update`, `user.delete`, `user.email_verified`, `user.password_reset`, `user.password_changed`, `user.sessions_revoked`, `api_key.create`, `api_key.revoke`, `invite.create`, `invite.revoke`, `invite.redeem`, `waitlist.join`, `waitlist.approve`, `waitlist.deny`, `device.approve`, `device.deny`, `device.token_issued`, `model.create`, `model.update`, `model.delete`, `model.load`, `model.unload`, `model.alias.set`, `model.alias.delete`, `plan.create`, `plan.update`, `plan.delete`, `flag.override.set`, `flag.override.clear`, `flag.rule.create`, `flag.rule.update`, `flag.rule.delete`.
+`details` never contains passwords, tokens, keys, codes or prompt text. Login failures record the normalized email only when an account with that email exists (otherwise `"email": null`), so unknown addresses are not collected.
+
+## Browser pages (SPA, not JSON)
+
+Served from `{ui.base_path}` (default `/ui`; ADR-0013, flag `features.admin_ui`). The base path keeps the SPA apart from the `/admin/*` JSON API. Routes: `/ui/login`, `/ui/signup?invite=`, `/ui/verify-email?token=`, `/ui/reset-password?token=`, `/ui/device?user_code=`, `/ui/account` (own keys, own invites), `/ui/admin/…` (dashboard, users, invites, waitlist, models, flags, audit). Unknown paths under the base serve `index.html`. Email links and `verification_uri` point here.
