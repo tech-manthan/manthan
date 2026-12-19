@@ -1,8 +1,9 @@
 //! Feature flags: registry, layered evaluation, targeting rules and `OpenFeature` provider
 //! (ADR-0010, `docs/specs/flags.md`).
 //!
-//! Phase 1.0 fixes the traits ([`Flags`], [`FlagSource`], [`FlagAdmin`]), the [`catalogue`] and
-//! its typed accessors ([`FlagsExt`]). The evaluator, sources and provider are workstream 1.A.
+//! [`FlagService`] is the evaluator: it implements [`Flags`] and [`FlagAdmin`] over the
+//! [`catalogue`], `manthan.toml`, `MANTHAN_FLAG_*` and the database. Code reads flags through the
+//! typed accessors of [`FlagsExt`]; [`OpenFeatureProvider`] offers the same values to OpenFeature.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -22,10 +23,19 @@ use tokio::sync::watch;
 
 mod accessors;
 pub mod catalogue;
+mod models;
+mod openfeature;
+mod service;
+mod source;
 #[cfg(feature = "test-util")]
 pub mod testing;
+mod value;
 
 pub use catalogue::FlagsExt;
+pub use models::models_from_config;
+pub use openfeature::OpenFeatureProvider;
+pub use service::{FlagService, FlagServiceOptions, FlagStartError};
+pub use source::FlagProblem;
 
 /// Dotted flag key, validated against the registry.
 pub type FlagKey = str;

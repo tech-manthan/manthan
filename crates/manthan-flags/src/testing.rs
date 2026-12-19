@@ -66,14 +66,7 @@ impl StaticFlags {
         let (name, leaf) = crate::split_model_key(key)?;
         let models = lock(&self.models);
         let m = models.iter().find(|m| m.name == name)?;
-        Some(match leaf {
-            "enabled" => m.enabled.into(),
-            "allowed_plans" => m.allowed_plans.clone().into(),
-            "load_mode" => serde_json::to_value(m.load_mode).ok()?,
-            "idle_unload" => manthan_config::duration::format_duration(m.idle_unload).into(),
-            "max_context" => m.max_context.into(),
-            _ => return None,
-        })
+        m.value(leaf)
     }
 }
 
