@@ -118,6 +118,9 @@ pub struct CreateApiKeyRequest {
     /// Default priority class.
     #[serde(default)]
     pub priority: Option<Priority>,
+    /// Needed when the session's `auth_time` is more than 5 minutes ago (R4-1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current_password: Option<String>,
 }
 
 /// `201` response: the record plus the secret, shown once.
@@ -213,6 +216,6 @@ pub struct CreatedInvite {
     pub invite: Invite,
     /// `mki_…`.
     pub code: String,
-    /// `{public_url}{ui.base_path}/signup?invite=…`.
+    /// `{public_url}{ui.base_path}/signup#invite=…`.
     pub url: String,
 }

@@ -25,16 +25,18 @@ Severity = likelihood × impact for a Mac on a public `*.ts.net` URL with 2–4 
 | T-AUTH-05 | Enumeration via sign-up, forgot, waitlist | Med | `email_taken` 409 leaks existence | always-202 routes (api.md); GAP-09, GAP-10 | `auth_password_forgot_always_202_same_body` |
 | T-AUTH-06 | Email token reuse / replay | High | A reused reset token is account takeover | `email_tokens` single use + TTL flags, reset revokes sessions | `auth_reset_token_single_use` |
 | T-AUTH-07 | Tokens leaked through URLs | Med | Reset/verify/invite tokens sit in query strings | `referrer-policy: no-referrer`; GAP-08 | `logs_redact_query_tokens_on_ui_routes` |
+| T-AUTH-08 | Distributed password guessing (IPv6 rotation) | High | One IPv6 /64 is 2^64 addresses | `ip_key()` /64, `auth.login.max_failures_per_account_global` → CAPTCHA, breached-password list | `login_ipv6_addresses_in_one_64_share_a_bucket` |
 | T-SIGN-01 | Sign-up abuse / Sybil accounts | High | In `open` mode quotas multiply per account | default `invite_only`, CAPTCHA, `auth.signup.per_ip_limit`, verification | `signup_per_ip_limit_returns_429` |
 | T-SIGN-02 | Invite code guessing | Low | 155-bit codes, hashed lookup | `invites.code_hash`, one `invite_invalid` code | `invite_code_has_at_least_128_bits` |
 | T-SIGN-03 | Invite over-redemption race | Med | Concurrency bug grants extra accounts | atomic `UPDATE invites ... uses_count < max_uses` (db-schema.md) | `invite_concurrent_redemption_respects_max_uses` |
 | T-SIGN-04 | Privilege escalation through sign-up / invites | High | Mass assignment or member invite → admin | member invites force role `member`; server ignores body `role` | `member_invite_always_grants_member_role` |
-| T-SIGN-05 | Email squatting with an email-locked invite | Low | Needs a leaked code; owner can recover by reset | `email_lock`, unverified until proven | `invite_locked_signup_starts_unverified` |
+| T-SIGN-05 | Leaked invite: squatting, or instant admin | High | A leaked admin invite would give admin, and a second admin survives a reset | admin invites locked to one email and one use (DB CHECK); unverified users refused on `/admin/*`; alert | `invite_locked_signup_starts_unverified` |
 | T-SESS-01 | Access-token theft and replay | Med | Bearer token valid ≤ 15 min | `auth.session.access_ttl`, `sid` revocation set, active-user check | `jwt_rejected_after_session_revoked` |
 | T-SESS-02 | JWT forgery / algorithm confusion | High | Forged token = any user, any role | EdDSA only, `iss`/`aud`/`kid` checks (ADR-0007) | `jwt_rejects_alg_none_and_hs256` |
 | T-SESS-03 | Refresh-token theft and reuse | High | 90-day credential | rotation + reuse detection (db-schema.md `sessions`) | `refresh_reuse_revokes_family` |
 | T-SESS-04 | Stale `role` claim after demotion | Med | Up to 15 min of admin after demotion | GAP-06 (authorise on current DB role) | `demoted_admin_jwt_rejected_on_admin_routes` |
 | T-SESS-05 | JWT signing-key theft | High | Key = forge admin tokens | `auth.jwt.key_file` 0600 in 0700 `data.dir`, rotation by `kid` | `jwt_key_file_generated_with_mode_0600` |
+| T-SESS-06 | Stolen session mints a long-lived API key | High | A 365-day key would outlive the reset | recent login for key creation, reset revokes keys, email to owner | `api_key_create_requires_recent_auth` |
 | T-CSRF-01 | CSRF on cookie routes | Med | Forced logout / refresh from a foreign site | SameSite=Strict + `x-csrf-token` + Origin check (api.md) | `csrf_refresh_rejected_without_matching_header` |
 | T-CSRF-02 | Ambient-credential CSRF / login CSRF | Med | Would hit model and admin routes | no cookies on `/v1/*`, `/admin/*`; JSON-only 415; CORS | `v1_and_admin_routes_ignore_cookies` |
 | T-CSRF-03 | Refresh race revokes a legitimate family | Low | Two tabs refresh at once → false reuse | SPA single-flight refresh; GAP-29 | `spa_refresh_is_single_flight` |
@@ -42,7 +44,7 @@ Severity = likelihood × impact for a Mac on a public `*.ts.net` URL with 2–4 
 | T-KEY-02 | Stolen key escalates privileges | High | Key holder tries to mint keys / reach admin | `api_key_not_allowed`, scopes (api.md) | `api_key_rejected_on_key_invite_and_admin_routes` |
 | T-KEY-03 | Revoked key still accepted from a cache | Med | "cacheable briefly" has no bound | GAP-19 | `api_key_revoke_takes_effect_on_next_request` |
 | T-KEY-04 | Timing attacks on secret comparison | Low | High-entropy secrets, hashed lookups | `subtle` compare (db-schema.md), hash-then-lookup | `secret_comparisons_use_constant_time_helper` |
-| T-DEV-01 | Device-flow phishing | Med | Victim approves an attacker's code | login + explicit approve, short TTL, audit; GAP-07 | `device_approve_page_shows_request_details` |
+| T-DEV-01 | Device-flow phishing | High | Victim approves an attacker's code; an admin victim would hand over the server | no `/admin/*`, keys or invites for device sessions (`auth.device_flow.allow_admin` off), explicit approve with warning, GAP-07 | `device_approve_page_shows_request_details` |
 | T-DEV-02 | User-code brute force | Med | 34.6-bit codes | 10 wrong codes / user / 10 min, `auth.device_flow.code_ttl` | `device_approve_rate_limited_after_10_wrong_codes` |
 | T-DEV-03 | Device-code replay / polling abuse | Low | Code is 256-bit, single use | `device_codes` status machine, `slow_down` | `device_token_issued_once` |
 | T-DOS-01 | Huge bodies and JSON bombs | Med | Cheap for the attacker | `limits.max_request_bytes`, 64 KiB elsewhere, serde depth limit | `body_over_max_request_bytes_returns_413` |
@@ -83,18 +85,23 @@ Severity = likelihood × impact for a Mac on a public `*.ts.net` URL with 2–4 
 | T-SIDE-05 | Path traversal in model loading | High | Admin-supplied paths reach the filesystem | `invalid_model_path`, canonicalise at load (db-schema.md) | `admin_model_path_traversal_rejected` |
 | T-SIDE-06 | Malformed sidecar responses | Low | Sidecar is ours, but can crash | parse + map to `backend_error` | `malformed_backend_stream_yields_backend_error` |
 | T-SIDE-07 | `llama-server` binary hijack via `PATH` | Low | Needs local write access | absolute `backends.llama_server.binary` recommended | `doctor_warns_relative_llama_server_binary` |
+| T-SIDE-08 | Backend control parameters smuggled in requests | High | `n_predict: -1` + `ignore_eos` in two requests froze the sidecar | `extra` never serialized, fixed `FORWARDABLE_PARAMS`, gateway-owned fields (config.md § Backend request body) | `unknown_request_fields_never_reach_the_backend_body` |
+| T-SIDE-09 | Internal sidecar endpoints exposed | Med | `/props` shows local paths, build and template | never proxied (api.md § Never proxied) | `sidecar_internal_endpoints_are_not_proxied` |
 | T-DATA-01 | Weak file permissions on DB and secrets | Med | Other local users can read the DB | `data.dir` 0700, key 0600 (config.md); GAP-17 | `data_dir_and_db_files_are_owner_only` |
 | T-DATA-02 | DB theft yields credentials | Med | Backups and Time Machine copy the DB | only hashes stored (db-schema.md § Secrets) | `db_contains_no_plaintext_secrets` |
 | T-DATA-03 | Secrets in config, env dumps or git | Med | TOML gets committed and pasted | secrets env/file only, `Secret<String>` (config.md) | `config_rejects_secret_in_toml` |
 | T-DATA-04 | Audit log tampering / early deletion | Low | Needs DB write access | append-only, no API to edit, retention flag | `audit_retention_deletes_only_expired_entries` |
 | T-DATA-05 | Quota bypass / usage integrity | Med | Free tokens on a shared Mac | in-memory counters re-seeded, cancelled tokens counted | `cancelled_stream_tokens_count_toward_daily_quota` |
 | T-DATA-06 | SQL injection | Med | Search params reach SQL | sqlx bind parameters only (db-schema.md) | `admin_user_search_with_sql_metacharacters_is_literal` |
+| T-DATA-07 | Bad values or cascades corrupt quota, expiry or history | High | Negative counters raise the quota; cascades erase abuse history | CHECKs, `RESTRICT`, BIGINT counters (0001_init.sql) | `schema_rejects_out_of_range_values` |
 | T-LOCAL-01 | Same-user local process reads all state | Med | Any app the user runs is inside the boundary | accepted for Phase 1; dedicated user is GAP-28 | `doctor_reports_service_user_and_file_modes` |
 | T-LOCAL-02 | Local tampering with config or env flags | Low | Needs write access to `manthan.toml` | file modes, `doctor` | `doctor_warns_group_or_world_writable_config` |
+| T-LOCAL-03 | Another local user poses as the tunnel | Med | Loopback is trusted, so they can forge any client IP | Unix socket 0600 or `server.proxy_secret_file` (config.md) | `forwarded_header_ignored_without_proxy_secret` |
 | T-EGR-01 | Mail channel leaks tokens / header injection | Med | `log` mailer prints live reset links | GAP-18, GAP-22 | `log_mailer_writes_owner_only_mail_file` |
 | T-EGR-02 | CAPTCHA verification bypass | Low | Off by default | server-side verify, fail closed | `captcha_verifier_fails_closed_on_network_error` |
+| T-SUP-01 | Developer tooling runs attacker input | Med | Symlinked `.part`, crafted directory names, unpinned tools | checks in `scripts/`, `lefthook.yml`, `justfile`; pinned versions; `deny.toml` build-script list | `scripts/test-tooling.sh` |
 
-**Counts:** 79 threats. High 20, Med 40, Low 19.
+**Counts:** 86 threats. High 26, Med 42, Low 18. The Phase 0 red team ([report](../phases/reports/PHASE-0-redteam.md)) added T-AUTH-08, T-SESS-06, T-SIDE-08, T-SIDE-09, T-DATA-07, T-LOCAL-03 and T-SUP-01 and raised T-DEV-01 and T-SIGN-05.
 
 ## Assets
 
@@ -213,25 +220,25 @@ Each table lists the threat IDs that apply to that boundary under each STRIDE le
 
 | S | T | R | I | D | E |
 |---|---|---|---|---|---|
-| T-AUTH-01, T-AUTH-06, T-SIGN-01, T-SIGN-02, T-SIGN-05, T-SESS-01, T-SESS-02, T-SESS-03, T-KEY-01, T-DEV-01, T-DEV-02, T-DEV-03, T-NET-04 | T-CSRF-01, T-CSRF-02, T-SIGN-03, T-ADM-04, T-UI-02 | T-ADM-03 | T-AUTH-04, T-AUTH-05, T-AUTH-07, T-KEY-04, T-EXPO-01..04, T-PRIV-01, T-PRIV-02, T-PRIV-04, T-ADM-06 | T-AUTH-02, T-AUTH-03, T-DOS-01..08, T-CSRF-03, T-ADM-05 | T-SIGN-04, T-SESS-04, T-KEY-02, T-KEY-03, T-UI-01, T-UI-03, T-UI-04, T-ADM-01, T-ADM-02, T-SSRF-01..04 |
+| T-AUTH-01, T-AUTH-06, T-AUTH-08, T-SIGN-01, T-SIGN-02, T-SIGN-05, T-SESS-01, T-SESS-02, T-SESS-03, T-KEY-01, T-DEV-01, T-DEV-02, T-DEV-03, T-NET-04 | T-CSRF-01, T-CSRF-02, T-SIGN-03, T-ADM-04, T-UI-02 | T-ADM-03 | T-AUTH-04, T-AUTH-05, T-AUTH-07, T-KEY-04, T-EXPO-01..04, T-PRIV-01, T-PRIV-02, T-PRIV-04, T-ADM-06 | T-AUTH-02, T-AUTH-03, T-DOS-01..08, T-CSRF-03, T-ADM-05 | T-SIGN-04, T-SIGN-05, T-DEV-01, T-SESS-04, T-SESS-06, T-KEY-02, T-KEY-03, T-UI-01, T-UI-03, T-UI-04, T-ADM-01, T-ADM-02, T-SSRF-01..04 |
 
 **TB3 Gateway → sidecar**
 
 | S | T | R | I | D | E |
 |---|---|---|---|---|---|
-| T-SIDE-02 | T-SIDE-06 | — | T-SIDE-01, T-PRIV-03 | T-SIDE-02, T-DOS-07 | T-SIDE-03, T-SIDE-05 |
+| T-SIDE-02 | T-SIDE-06 | — | T-SIDE-01, T-SIDE-09, T-PRIV-03 | T-SIDE-02, T-SIDE-08, T-DOS-07 | T-SIDE-03, T-SIDE-05, T-SIDE-08 |
 
 **TB4 Gateway/sidecar → disk**
 
 | S | T | R | I | D | E |
 |---|---|---|---|---|---|
-| T-SESS-05 | T-SIDE-04, T-DATA-05, T-DATA-06 | T-DATA-04 | T-DATA-01, T-DATA-02, T-DATA-03, T-PRIV-05 | — | T-SIDE-07 |
+| T-SESS-05 | T-SIDE-04, T-DATA-05, T-DATA-06, T-DATA-07 | T-DATA-04, T-DATA-07 | T-DATA-01, T-DATA-02, T-DATA-03, T-PRIV-05 | — | T-SIDE-07 |
 
 **TB5 Local processes → loopback and files**
 
 | S | T | R | I | D | E |
 |---|---|---|---|---|---|
-| T-NET-04, T-SIDE-02 | T-LOCAL-02 | — | T-LOCAL-01, T-EXPO-01 | T-SIDE-02 | T-LOCAL-01 |
+| T-NET-04, T-SIDE-02, T-LOCAL-03 | T-LOCAL-02, T-SUP-01 | — | T-LOCAL-01, T-EXPO-01 | T-SIDE-02 | T-LOCAL-01 |
 
 **TB6 Gateway → outbound**
 
@@ -304,10 +311,10 @@ Format: **STRIDE** letters · **Attacker** · **Severity**, then the threat, the
 
 #### T-AUTH-04 Account enumeration through login
 - **STRIDE** I · **Attacker** A1 · **Sev** Med
-- **Mitigation:** unknown email → verify against a dummy hash (ADR-0008, api.md `/auth/login`); one message "Invalid email or password." for every 401 `invalid_credentials` (errors.md); `account_disabled` only after a correct password.
+- **Mitigation:** unknown email → verify against a dummy hash (ADR-0008, api.md `/auth/login`); one message "Invalid email or password." for every 401 `invalid_credentials` (errors.md); a disabled account answers the same `invalid_credentials` even for the correct password (R4-7).
 - **Tests:**
   - `auth_login_unknown_email_runs_dummy_verify` (integration, 1.C). Setup: counting hasher fake. Action: login with an unknown email and with a known email + wrong password. Expect: exactly one verify each; status, headers (minus `x-request-id`) and body byte-identical.
-  - `auth_login_disabled_account_wrong_password_is_401` (integration, 1.C). Expect: disabled user + wrong password → 401 `invalid_credentials`, not 403.
+  - `auth_login_disabled_account_is_indistinguishable` (integration, 1.C). Expect: disabled user with the wrong **and** the right password → the same 401 `invalid_credentials`; the audit entry for the right one has `reason: disabled`.
 
 #### T-AUTH-05 Enumeration via sign-up, password-forgot, waitlist and their timing
 - **STRIDE** I · **Attacker** A1 · **Sev** Med
@@ -334,6 +341,12 @@ Format: **STRIDE** letters · **Attacker** · **Severity**, then the threat, the
 - **Threat:** email links put secrets in query strings (`/ui/reset-password?token=…`, `/ui/verify-email?token=…`, `/ui/signup?invite=mki_…`, `/ui/device?user_code=…`, config.md § Derived values). Loading the SPA sends that URL to the server, where an access-log/trace layer may record it; it also stays in browser history.
 - **Mitigation:** `referrer-policy: no-referrer` (api.md), single-use short-lived tokens (T-AUTH-06). **GAP-08:** (a) the HTTP trace layer logs only the path, never the query string, on every route; (b) preferably email links carry secrets in the fragment (`#token=…`), which browsers never send to the server.
 - **Test:** `logs_redact_query_tokens_on_ui_routes` (e2e, 1.G). Setup: capture logs at `debug`. Action: `GET /ui/reset-password?token=SENTINEL_RESET_TOKEN` and `GET /ui/signup?invite=mki_SENTINEL`. Expect: neither sentinel appears in captured logs or spans.
+
+#### T-AUTH-08 Distributed password guessing
+- **STRIDE** S · **Attacker** A1 · **Sev** High
+- **Threat:** per-IP and per-(account, IP) limits reset with every new address, and one IPv6 customer has at least a /64 (R4-4).
+- **Mitigation:** flags.md § Login throttling: IP key /32 or /64; `auth.login.max_failures_per_account_global` then needs a CAPTCHA, never a lockout; `auth.password.breached_check`.
+- **Tests (integration, 1.C):** `login_ipv6_addresses_in_one_64_share_a_bucket` (20 failures from 20 addresses of one /64 → the 21st gets 429; another /64 does not); `login_global_failures_require_captcha` (50 failures from 50 /64s → correct password without token 400 `captcha_failed`, with token 200; same answers for an unknown email); `login_global_limit_without_captcha_keeps_known_ips_working`; `breached_password_rejected`.
 
 ### TB2 / sign-up and invites
 
@@ -370,8 +383,11 @@ Format: **STRIDE** letters · **Attacker** · **Severity**, then the threat, the
   - `member_invite_always_grants_member_role` (integration, 1.C). Setup: `who_can_invite = members`. Action: member POSTs `/v1/me/invites` with `"role":"admin","plan":"admin"`. Expect: invite role `member`, plan = `plans.invited` (or 400 `invalid_body` for the unknown fields, whichever 0.C fixes; never admin).
   - `member_invites_disabled_by_default` (integration, 1.C). Expect: 403 `invites_disabled` with `who_can_invite = admins`.
 
-#### T-SIGN-05 Email squatting with an email-locked invite
-- **STRIDE** S · **Attacker** A1 holding a leaked locked invite · **Sev** Low
+#### T-SIGN-05 Leaked invite: email squatting or instant admin
+- **STRIDE** S, E · **Attacker** A1 holding a leaked invite · **Sev** High
+- **Threat:** a leaked admin invite made the finder an admin at once, without a verified email, and a second admin they create survives the real owner's reset (R4-3).
+- **Mitigation for admin invites:** `email_lock` and `max_uses = 1` are required (api.md, DB CHECK); unverified users get 403 `email_not_verified` on `/admin/*` and `/v1/me/invites`; `user.admin_created` alerts the other admins.
+- **Tests (integration, 1.C):** `admin_invite_requires_email_lock_and_single_use`, `unverified_admin_rejected_on_admin_routes`, `admin_created_is_audited_and_mailed`
 - **Mitigation:** `email_lock` must match (`invite_invalid` otherwise); the account starts `email_verified = false`, so it cannot use models until the mailbox owner verifies; the real owner can take it back with `/auth/password/forgot` (reset revokes all sessions).
 - **Tests:** `invite_email_lock_mismatch_rejected` (integration, 1.C; expect 403 `invite_invalid`) and `invite_locked_signup_starts_unverified` (integration, 1.C; expect `email_verified: false` in the token response).
 
@@ -398,7 +414,8 @@ Format: **STRIDE** letters · **Attacker** · **Severity**, then the threat, the
 - **STRIDE** S · **Attacker** A4, A5 · **Sev** High
 - **Mitigation:** opaque 256-bit tokens, SHA-256 at rest, rotated on every use; reuse of a rotated token revokes the whole family (`revoked_reason = reuse_detected`) and audits `auth.refresh.reuse_detected`; idle (`auth.session.refresh_idle_ttl`) and absolute (`auth.session.refresh_max_lifetime`) lifetimes (db-schema.md § sessions, ADR-0007). Cookie is `HttpOnly; Secure; SameSite=Strict; Path=/auth`; `Secure` is dropped only when `public_url` is `http` on a loopback host, and a non-loopback `http` `public_url` is refused at startup (config.md § Derived values).
 - **Tests:**
-  - `refresh_reuse_revokes_family` (integration, 1.C). Action: refresh R1 → R2; refresh R1 again. Expect: 401 `invalid_refresh_token`; R2 now also 401; access JWTs of the family rejected; one `auth.refresh.reuse_detected` audit row.
+  - `refresh_reuse_revokes_family` (integration, 1.C). Action: refresh R1 → R2; 11 s later refresh R1 again. Expect: 401 `invalid_refresh_token`; R2 now also 401; access JWTs of the family rejected; one `auth.refresh.reuse_detected` audit row.
+  - `refresh_replay_returns_same_successor` (integration, 1.C; R4-6). Action: R1 → R2, then R1 again within 10 s from the same client. Expect: exactly R2 again, one child row. `refresh_replay_refused_for_other_client_or_used_successor`: another user agent or IP key, R2 already used, or after 10 s → family revoked.
   - `refresh_expired_after_idle_ttl` (integration, 1.C). Setup: fake clock + 30 d + 1 s. Expect: 401.
   - `refresh_family_max_lifetime_enforced` (integration, 1.C). Action: refresh every day for 91 days. Expect: rejected after day 90.
   - `refresh_cookie_attributes` (integration, 1.F). Expect: `Set-Cookie` has `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/auth`, no `Domain`, for an `https` `public_url`; without `Secure` only for `http://127.0.0.1:<port>`; startup fails for `http://example.test`.
@@ -416,11 +433,17 @@ Format: **STRIDE** letters · **Attacker** · **Severity**, then the threat, the
   - `jwt_key_file_generated_with_mode_0600` (integration, 1.F). Setup: empty temp `data.dir`. Action: start `serve`. Expect: key file mode `0600`, dir `0700`, one info log saying it was generated, key bytes not in the log.
   - `doctor_warns_world_readable_secret_files` (doctor, 1.I). Setup: chmod key 0644. Expect: warning naming the file.
 
+#### T-SESS-06 A stolen session mints a long-lived credential
+- **STRIDE** E, S · **Attacker** A4 · **Sev** High
+- **Threat:** a 15-minute JWT or a stolen refresh token creates a 365-day API key, which survives logout and password reset (R4-1).
+- **Mitigation:** `POST /v1/me/api-keys` needs `auth_time` within `auth.session.reauth_window` or `current_password`; refresh never renews `auth_time`; device sessions cannot create keys or invites; password reset revokes all keys, change does so by default; the owner is mailed (api.md).
+- **Tests (integration, 1.C unless noted):** `api_key_create_requires_recent_auth` (6 min after login, also after a refresh → 403 `reauthentication_required`; with the password → 201); `password_reset_revokes_api_keys`; `password_change_revokes_api_keys_by_default`; `device_session_cannot_create_key_or_invite`; `api_key_create_sends_email` (no key in the mail).
+
 ### TB2 / CSRF
 
 #### T-CSRF-01 CSRF on cookie routes
 - **STRIDE** T · **Attacker** A1 via a page the victim opens · **Sev** Med
-- **Mitigation:** only `/auth/refresh` and `/auth/logout` read cookies; they require `x-csrf-token` equal to the `manthan_csrf` cookie (constant time), an allowed `Origin` (or `Sec-Fetch-Site: same-origin` when absent), and a JSON content type; otherwise 403 `csrf_failed` (api.md § Browser sessions). Cookies are `SameSite=Strict`.
+- **Mitigation:** only `/auth/refresh` and `/auth/logout` read cookies; they require `x-csrf-token` equal to the `__Host-manthan_csrf` cookie (constant time), an allowed `Origin` (or `Sec-Fetch-Site: same-origin` when absent), and a JSON content type; otherwise 403 `csrf_failed` (api.md § Browser sessions). Cookies are `SameSite=Strict`.
 - **Tests (integration, 1.F):**
   - `csrf_refresh_rejected_without_matching_header`. Action: refresh with cookies but no header; with a wrong header. Expect: 403 `csrf_failed`, refresh token not rotated.
   - `csrf_refresh_rejected_foreign_origin`. Action: correct header, `Origin: https://evil.example`. Expect: 403 `csrf_failed`.
@@ -438,7 +461,7 @@ Format: **STRIDE** letters · **Attacker** · **Severity**, then the threat, the
 #### T-CSRF-03 Refresh race revokes a legitimate family
 - **STRIDE** D · **Attacker** none (self-inflicted) · **Sev** Low
 - **Threat:** two SPA tabs refresh with the same token at once; the second looks like reuse and logs the user out everywhere.
-- **Mitigation:** the SPA serialises refresh across tabs (Web Locks API or `BroadcastChannel`, 1.H). **GAP-29:** api.md should state this client obligation; no server grace window (it would weaken T-SESS-03).
+- **Mitigation:** the SPA serialises refresh across tabs (Web Locks API or `BroadcastChannel`, 1.H). **GAP-29:** api.md states this client obligation. A lost response is covered by the 10 s idempotent replay (R4-6), which hands out no second successor.
 - **Test:** `spa_refresh_is_single_flight` (unit/vitest, 1.H). Action: 5 concurrent API calls that all see 401 `access_token_expired`. Expect: exactly one `/auth/refresh` request.
 
 ### TB2 / API keys
@@ -473,12 +496,14 @@ Format: **STRIDE** letters · **Attacker** · **Severity**, then the threat, the
 ### TB2 / device flow
 
 #### T-DEV-01 Device-flow phishing
-- **STRIDE** S · **Attacker** A1 · **Sev** Med
+- **STRIDE** S, E · **Attacker** A1 · **Sev** High
 - **Threat:** the attacker runs `POST /auth/device/code` and sends the victim `verification_uri_complete` ("log in to Manthan to continue"). The victim, already logged in, approves; the attacker's poller receives tokens for the victim's account.
 - **Mitigation:** approval needs a logged-in user and an explicit `decision` (api.md `/auth/device/approve`); codes expire (`auth.device_flow.code_ttl`, 10 m); only `auth.device_flow.client_ids` may start a flow; `device.approve` and `device.token_issued` are audited; device sessions are `client_kind = device`, and a password change revokes other families. **GAP-07:** the approval page must show what is being approved (client id, requesting IP and time, expiry) and require a click even when `user_code` is pre-filled; that needs an endpoint such as `GET /auth/device/lookup?user_code=` (jwt) or a two-step approve.
 - **Tests:**
   - `device_approve_requires_explicit_decision` (integration, 1.C). Action: approve without `decision`. Expect: 400 `invalid_body`; code still `pending`.
   - `device_approve_page_shows_request_details` (e2e, 1.J; after GAP-07). Action: lookup a pending code. Expect: `client_id`, `created_at`, `ip`, `expires_at`; unknown code → 400 `invalid_user_code`.
+  - `device_session_rejected_on_admin_routes` (e2e, 1.J; R4-2). Action: an admin approves a device login; the device calls every `/admin/*` route. Expect: 403 `device_session_not_allowed`; with `auth.device_flow.allow_admin` on → 200.
+  - `device_page_does_not_prefill_code_for_admin` (vitest, 1.H), `device_page_shows_phishing_warning` (vitest, 1.H).
   - `device_code_unknown_client_id_rejected` (integration, 1.C). Expect: 401 `invalid_client` (RFC format).
 
 #### T-DEV-02 User-code brute force
@@ -496,12 +521,13 @@ Format: **STRIDE** letters · **Attacker** · **Severity**, then the threat, the
 
 #### T-DOS-01 Huge bodies and JSON bombs
 - **STRIDE** D · **Attacker** A1, A2 · **Sev** Med
-- **Mitigation:** `limits.max_request_bytes` (2 MiB) on `/v1/*`, fixed 64 KiB elsewhere, checked while streaming the body (not after buffering) → 413 `request_too_large`; `limits.max_messages`, `limits.max_tools`; serde_json's recursion limit (128) stays on.
+- **Mitigation:** `limits.max_request_bytes` (2 MiB, at most 8 MiB) on `/v1/*`, fixed 64 KiB elsewhere, checked while streaming the body (not after buffering) → 413 `request_too_large`; `limits.max_messages`, `limits.max_tools`; serde_json's recursion limit (128) stays on. A 2 MiB body used to need 136 MiB once parsed (R1-1), so the parser enforces counts itself (`manthan_protocol::limits`), and `limits.max_concurrent_parses` bounds parallel parsing.
+- **Tests:** `request_count_limits_are_enforced_while_parsing`, `wrong_shapes_fail_at_the_first_element`, `token_batches_are_bounded` (unit, `manthan-protocol`, exist); `concurrent_parses_are_bounded` (integration, 1.F).
 - **Tests (integration, 1.F):** `body_over_max_request_bytes_returns_413` (2 MiB + 1 byte with `content-length`, and the same chunked without it → 413); `auth_body_over_64kib_returns_413`; `deeply_nested_json_rejected` (10 000 nested arrays → 400 `invalid_json`, no stack overflow).
 
 #### T-DOS-02 `max_tokens` and context abuse
 - **STRIDE** D · **Attacker** A2, A3 · **Sev** Med
-- **Mitigation:** default `max_tokens` = plan `max_output_tokens`; above plan or `limits.max_output_tokens` → 400 `max_tokens_too_large`; prompt + `max_tokens` above plan/model `max_context` (`models.<name>.max_context`) → 400 `context_length_exceeded`; `limits.request_timeout`.
+- **Mitigation:** default `max_tokens` = plan `max_output_tokens`; above plan or `limits.max_output_tokens` → 400 `max_tokens_too_large`; prompt + `max_tokens` above plan/model `max_context` (`models.<name>.max_context`) → 400 `context_length_exceeded`; `limits.request_timeout`. The client cannot set `n_predict`, `ignore_eos` or `n_keep` (T-SIDE-08, R5-1).
 - **Tests (integration, 1.F with MockBackend):** `max_tokens_above_cap_returns_400`; `default_max_tokens_is_plan_value` (request without `max_tokens` reaches the backend with the plan value); `context_over_plan_max_returns_context_length_exceeded`; `request_timeout_aborts_long_generation` (mock streams forever → `backend_timeout` event after the flag duration).
 
 #### T-DOS-03 Many streams and queue flooding
@@ -715,13 +741,24 @@ Format: **STRIDE** letters · **Attacker** · **Severity**, then the threat, the
 
 #### T-SIDE-06 Malformed or hostile sidecar responses
 - **STRIDE** T, D · **Attacker** a crashed or buggy sidecar · **Sev** Low
-- **Mitigation:** the gateway parses upstream SSE into typed chunks and re-emits them (1.D); unparseable data → `backend_error`; per-line size cap; `limits.upstream_idle_timeout`.
+- **Mitigation:** the gateway parses upstream SSE into typed chunks and re-emits them (1.D), and never relays raw bytes or backend comments (R1-3; unit tests `sse_comment_with_line_break_is_rejected`, `sse_multi_line_data_stays_one_event`, `sse_parser_sees_what_a_browser_sees` exist); unparseable data → `backend_error`; per-line size cap; `limits.upstream_idle_timeout`.
 - **Test:** `malformed_backend_stream_yields_backend_error` (integration, 1.D with a fake HTTP sidecar sending invalid JSON and a 10 MiB line). Expect: client gets a `backend_error` event and the stream closes without `[DONE]`.
 
 #### T-SIDE-07 `llama-server` binary hijack via `PATH`
 - **STRIDE** E · **Attacker** A5 with write access to a `PATH` directory · **Sev** Low
 - **Mitigation:** `backends.llama_server.binary` should be absolute in production (config.md default `llama-server` is resolved via `PATH`); `doctor` reports the resolved path and version.
 - **Test:** `doctor_warns_relative_llama_server_binary` (doctor, 1.I).
+
+#### T-SIDE-08 Backend control parameters smuggled in requests
+- **STRIDE** D, E · **Attacker** A2, A3 · **Sev** High
+- **Threat:** llama-server reads its own parameters from the OpenAI body. `n_predict: -1` with `ignore_eos: true` pins a slot until the context is full; two such requests froze the sidecar for everyone (R5-1). `id_slot` picks a victim's slot (R5-2), `n_probs` returns probabilities (R5-3), `lora` and `grammar` change the model's behaviour (R1-2).
+- **Mitigation:** request `extra` is never serialized, nested unknown fields are dropped, only `FORWARDABLE_PARAMS` can be allow-listed and their values are checked (manthan-protocol); the gateway sets `n_predict`, `ignore_eos`, `n_keep` and `t_max_predict_ms` itself and enforces the wall clock (config.md § Backend request body).
+- **Tests:** `unknown_request_fields_never_reach_the_backend_body`, `unknown_nested_fields_are_stripped`, `forwarded_params_are_validated` (unit, `manthan-protocol`, exist); `extra_params_allowlist_rejects_control_parameters` (unit, 1.A); `backend_body_has_gateway_owned_limits` (unit, 1.D); `runaway_generation_stops_at_wall_clock` (model, 1.D: attack body from two clients → a third request is served).
+
+#### T-SIDE-09 Internal sidecar endpoints exposed
+- **STRIDE** I · **Attacker** A1, A2 · **Sev** Med
+- **Mitigation:** the gateway has no pass-through route; `/props`, `/slots`, `/metrics` and the raw `/v1/models` are never proxied or copied into responses (api.md § Never proxied, R5-4).
+- **Test:** `sidecar_internal_endpoints_are_not_proxied` (integration, 1.F: `/props`, `/slots`, `/v1/props`, `/v1/slots` → 404 and the backend is never called).
 
 ### TB4 / disk and database
 
@@ -755,11 +792,17 @@ Format: **STRIDE** letters · **Attacker** · **Severity**, then the threat, the
 - **Mitigation:** sqlx with bind parameters only; no string-built SQL (db-schema.md, 1.B). Search (`q` on `/admin/users`) uses bound `LIKE` with escaped `%`/`_`.
 - **Test:** `admin_user_search_with_sql_metacharacters_is_literal` (integration, 1.B). Action: search `q = "' OR 1=1 --"` and `"%"`. Expect: matches only literal substrings; no error.
 
+#### T-DATA-07 Bad values or cascades corrupt quota, expiry or history
+- **STRIDE** T, R · **Attacker** A2, or a bug · **Sev** High
+- **Threat:** negative token counts lower the quota sum; a count over 2^31 fails a whole usage batch on Postgres; text in an SQLite time column never expires; deleting a user wiped usage and redemption history; read-then-write over-redeems invites; a refresh token could have two children (R2-1 to R2-10).
+- **Mitigation:** CHECKs, `RESTRICT`, unique and composite keys in `0001_init.sql`; repository rules in db-schema.md and interfaces.md.
+- **Tests (integration, 1.B, SQLite and Postgres):** `schema_rejects_out_of_range_values`; `usage_batch_accepts_u32_max`; `user_with_usage_cannot_be_hard_deleted`; `anonymise_user_keeps_usage_history`; `refresh_rotation_creates_at_most_one_child` (20 concurrent rotations); `credentials_of_deleted_or_disabled_user_do_not_resolve`; `model_soft_delete_removes_aliases`; `email_normalization_is_engine_independent`.
+
 ### TB5 / local processes
 
 #### T-LOCAL-01 Same-user local process reads all state
 - **STRIDE** I, E · **Attacker** A5 running as the same macOS user · **Sev** Med
-- **Threat:** any app or script the user runs can read `data.dir` (JWT key, DB), connect to loopback ports, and read the environment of Manthan's processes.
+- **Threat:** any app or script the user runs can read `data.dir` (JWT key, DB), connect to loopback ports, and read the environment of Manthan's processes (`ps eww` shows `LLAMA_API_KEY` to the same user, R5-6).
 - **Mitigation:** accepted for Phase 1 on a personal Mac: file modes stop *other* users, not the same user. **GAP-28** (decision): run `manthan-server` under a dedicated macOS service account via launchd (1.I) so the user's everyday apps are outside the boundary.
 - **Test:** `doctor_reports_service_user_and_file_modes` (doctor, 1.I): prints the running user, warns when it is the interactive login user and exposure is on.
 
@@ -767,6 +810,12 @@ Format: **STRIDE** letters · **Attacker** · **Severity**, then the threat, the
 - **STRIDE** T · **Attacker** A5 · **Sev** Low
 - **Mitigation:** `manthan.toml` `[flags]` is hot-reloaded, so write access to the file equals admin rights; keep it owner-writable only; `MANTHAN_FLAG_*` env is read once at start. File-layer changes are visible in `explain` as `source = file`.
 - **Test:** `doctor_warns_group_or_world_writable_config` (doctor, 1.I).
+
+#### T-LOCAL-03 Another local user poses as the tunnel
+- **STRIDE** S · **Attacker** A5 (a different macOS user) · **Sev** Med
+- **Threat:** the default `server.trusted_proxies` trusts loopback, so any local user can connect and forge `X-Forwarded-For`, avoiding per-IP limits and framing others in the audit log (R4-5).
+- **Mitigation:** config.md § Who may set the client IP: Unix socket 0600, or a shared proxy secret; startup error when exposure is on with neither.
+- **Tests:** `config_requires_unix_socket_or_proxy_secret_with_exposure` (unit, 1.A); `forwarded_header_ignored_without_proxy_secret`, `unix_socket_created_owner_only`, `proxy_secret_header_never_logged` (integration, 1.F).
 
 ### TB6 / outbound
 
@@ -780,6 +829,12 @@ Format: **STRIDE** letters · **Attacker** · **Severity**, then the threat, the
 - **STRIDE** S · **Attacker** A1 · **Sev** Low
 - **Mitigation:** Turnstile tokens are verified server-side with `auth.turnstile.secret`; verification errors or timeouts fail closed (400 `captcha_failed`); the secret is env/file only.
 - **Test:** `captcha_verifier_fails_closed_on_network_error` (integration, 1.C with an HTTP fake that times out).
+
+#### T-SUP-01 Developer tooling runs attacker input
+- **STRIDE** T, E · **Attacker** A5, A6 · **Sev** Med
+- **Threat:** a planted `.part` symlink made the model download append to any file; a staged directory name became cargo flags; recipe arguments ran as shell; npm, Docker and Rust tools floated (R3-1 to R3-9).
+- **Mitigation:** symlink and mode checks, https-only curl, validated crate names, positional `just` arguments, pinned versions and digests, `deny.toml` build-script allow-list, `plutil` for the plist.
+- **Test:** `scripts/test-tooling.sh` (lint, part of `just check`) replays the attacks.
 
 ---
 

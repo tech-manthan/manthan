@@ -1,19 +1,25 @@
 //! `POST /v1/chat/completions`: request, response and stream chunk.
 
 use std::collections::BTreeMap;
+use std::fmt;
 
-use serde::{Deserialize, Serialize};
+use serde::de::value::MapAccessDeserializer;
+use serde::de::{MapAccess, SeqAccess, Visitor};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
 use super::common::{FinishReason, Stop, StreamOptions, Usage};
-use crate::ExtraFields;
+use crate::limits::{MAX_CONTENT_PARTS, MAX_MESSAGES, MAX_TOOLS};
+use crate::{ExtraFields, bounded};
 
 /// Chat completion request.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
 pub struct ChatCompletionRequest {
     /// Model name or alias.
     pub model: String,
     /// Conversation so far.
+    #[serde(deserialize_with = "bounded::list::<_, _, MAX_MESSAGES>")]
     pub messages: Vec<ChatMessage>,
     /// Max tokens to generate (newer name; wins over `max_tokens`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -55,10 +61,18 @@ pub struct ChatCompletionRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub top_logprobs: Option<u8>,
     /// Token id (as string) → bias −100..100.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "super::common::logit_bias"
+    )]
     pub logit_bias: Option<BTreeMap<String, f64>>,
     /// Tools the model may call.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "bounded::opt_list::<_, _, MAX_TOOLS>"
+    )]
     pub tools: Option<Vec<Tool>>,
     /// Tool selection.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -75,10 +89,13 @@ pub struct ChatCompletionRequest {
     /// Reasoning effort hint (forwarded).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reasoning_effort: Option<String>,
-    /// Unknown fields: forwarded only if allow-listed (`api.extra_params_allowlist`).
-    #[serde(flatten)]
+    /// Unknown fields. **Never serialized** (R1-2): the only way to the backend is
+    /// `backend_params()`, which applies the allow-list and checks values.
+    #[serde(skip)]
     pub extra: ExtraFields,
 }
+
+bounded::request_body!(ChatCompletionRequest);
 
 impl ChatCompletionRequest {
     /// Effective `max_tokens`: `max_completion_tokens` wins over `max_tokens`.
@@ -96,7 +113,7 @@ impl ChatCompletionRequest {
 
 /// One message, tagged by `role`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "role", rename_all = "snake_case")]
+#[serde(tag = "role", rename_all = "snake_case", try_from = "RawMessage")]
 pub enum ChatMessage {
     /// System instructions.
     System(InstructionMessage),
@@ -110,6 +127,60 @@ pub enum ChatMessage {
     Tool(ToolMessage),
 }
 
+/// All fields of all roles, so a message can be parsed without buffering whatever the key order.
+#[derive(Deserialize)]
+struct RawMessage {
+    role: String,
+    #[serde(default)]
+    content: Option<MessageContent>,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    refusal: Option<String>,
+    #[serde(default, deserialize_with = "bounded::opt_list::<_, _, MAX_TOOLS>")]
+    tool_calls: Option<Vec<ToolCall>>,
+    #[serde(default)]
+    tool_call_id: Option<String>,
+    #[serde(default)]
+    reasoning_content: Option<String>,
+}
+
+impl TryFrom<RawMessage> for ChatMessage {
+    type Error = String;
+
+    fn try_from(raw: RawMessage) -> Result<Self, String> {
+        let name = raw.name;
+        let content = raw.content;
+        let required = |c: Option<MessageContent>| c.ok_or("missing field `content`");
+        Ok(match raw.role.as_str() {
+            "system" => Self::System(InstructionMessage {
+                content: required(content)?,
+                name,
+            }),
+            "developer" => Self::Developer(InstructionMessage {
+                content: required(content)?,
+                name,
+            }),
+            "user" => Self::User(UserMessage {
+                content: required(content)?,
+                name,
+            }),
+            "assistant" => Self::Assistant(AssistantMessage {
+                content,
+                name,
+                refusal: raw.refusal,
+                tool_calls: raw.tool_calls,
+                reasoning_content: raw.reasoning_content,
+            }),
+            "tool" => Self::Tool(ToolMessage {
+                content: required(content)?,
+                tool_call_id: raw.tool_call_id.ok_or("missing field `tool_call_id`")?,
+            }),
+            other => return Err(format!("unsupported message role `{other}`")),
+        })
+    }
+}
+
 /// System or developer message.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct InstructionMessage {
@@ -118,9 +189,6 @@ pub struct InstructionMessage {
     /// Optional participant name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
-    /// Unknown fields.
-    #[serde(flatten)]
-    pub extra: ExtraFields,
 }
 
 /// User message.
@@ -131,9 +199,6 @@ pub struct UserMessage {
     /// Optional participant name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
-    /// Unknown fields.
-    #[serde(flatten)]
-    pub extra: ExtraFields,
 }
 
 /// Assistant message in a request. `content` is always serialized (`null` with tool calls).
@@ -149,14 +214,15 @@ pub struct AssistantMessage {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refusal: Option<String>,
     /// Tool calls made in this turn.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "bounded::opt_list::<_, _, MAX_TOOLS>"
+    )]
     pub tool_calls: Option<Vec<ToolCall>>,
     /// Thinking text (llama.cpp / DeepSeek convention).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reasoning_content: Option<String>,
-    /// Unknown fields.
-    #[serde(flatten)]
-    pub extra: ExtraFields,
 }
 
 /// Tool result message.
@@ -166,13 +232,10 @@ pub struct ToolMessage {
     pub content: MessageContent,
     /// The tool call this answers.
     pub tool_call_id: String,
-    /// Unknown fields.
-    #[serde(flatten)]
-    pub extra: ExtraFields,
 }
 
 /// Message content: a string or a list of parts.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(untagged)]
 pub enum MessageContent {
     /// Plain text.
@@ -181,61 +244,98 @@ pub enum MessageContent {
     Parts(Vec<ContentPart>),
 }
 
-/// A content part. Unknown part types are kept as raw JSON so the gateway can answer
-/// `unsupported_content_part` instead of a parse error.
+impl<'de> Deserialize<'de> for MessageContent {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> Visitor<'de> for V {
+            type Value = MessageContent;
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a string or a list of content parts")
+            }
+            fn visit_str<E>(self, v: &str) -> Result<MessageContent, E> {
+                Ok(MessageContent::Text(v.to_owned()))
+            }
+            fn visit_string<E>(self, v: String) -> Result<MessageContent, E> {
+                Ok(MessageContent::Text(v))
+            }
+            fn visit_seq<A: SeqAccess<'de>>(self, seq: A) -> Result<MessageContent, A::Error> {
+                bounded::collect::<_, _, MAX_CONTENT_PARTS>(seq).map(MessageContent::Parts)
+            }
+        }
+        d.deserialize_any(V)
+    }
+}
+
+/// A content part. A part of any other type keeps only its type name, so the gateway can answer
+/// `unsupported_content_part` without holding on to its data.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(untagged)]
+#[serde(try_from = "RawPart", untagged)]
 pub enum ContentPart {
-    /// A part type this crate knows.
+    /// A part type Manthan accepts.
     Known(KnownContentPart),
-    /// Any other part, verbatim.
-    Unknown(Value),
+    /// Any other part (`input_audio`, `file`, ...).
+    Unsupported {
+        /// The `type` the client sent.
+        #[serde(rename = "type")]
+        part_type: String,
+    },
 }
 
 /// Content part types known to Manthan.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum KnownContentPart {
     /// Text.
     Text {
         /// The text.
         text: String,
-        /// Unknown fields.
-        #[serde(flatten)]
-        extra: ExtraFields,
     },
     /// Image by URL (Manthan accepts only `data:` URLs).
     ImageUrl {
         /// The image reference.
         image_url: ImageUrl,
-        /// Unknown fields.
-        #[serde(flatten)]
-        extra: ExtraFields,
-    },
-    /// Audio input (rejected in Phase 1).
-    InputAudio {
-        /// Raw audio object.
-        input_audio: Value,
-        /// Unknown fields.
-        #[serde(flatten)]
-        extra: ExtraFields,
-    },
-    /// File input (rejected in Phase 1).
-    File {
-        /// Raw file object.
-        file: Value,
-        /// Unknown fields.
-        #[serde(flatten)]
-        extra: ExtraFields,
     },
     /// Refusal part (assistant content).
     Refusal {
         /// The refusal text.
         refusal: String,
-        /// Unknown fields.
-        #[serde(flatten)]
-        extra: ExtraFields,
     },
+}
+
+/// The fields of every known part type; other keys are skipped without being stored.
+#[derive(Deserialize)]
+struct RawPart {
+    #[serde(rename = "type")]
+    part_type: String,
+    #[serde(default)]
+    text: Option<String>,
+    #[serde(default)]
+    image_url: Option<ImageUrl>,
+    #[serde(default)]
+    refusal: Option<String>,
+}
+
+impl TryFrom<RawPart> for ContentPart {
+    type Error = &'static str;
+
+    fn try_from(raw: RawPart) -> Result<Self, Self::Error> {
+        Ok(Self::Known(match raw.part_type.as_str() {
+            "text" => KnownContentPart::Text {
+                text: raw.text.ok_or("missing field `text`")?,
+            },
+            "image_url" => KnownContentPart::ImageUrl {
+                image_url: raw.image_url.ok_or("missing field `image_url`")?,
+            },
+            "refusal" => KnownContentPart::Refusal {
+                refusal: raw.refusal.ok_or("missing field `refusal`")?,
+            },
+            _ => {
+                return Ok(Self::Unsupported {
+                    part_type: raw.part_type,
+                });
+            }
+        }))
+    }
 }
 
 /// `image_url` object.
@@ -246,9 +346,6 @@ pub struct ImageUrl {
     /// `auto` | `low` | `high`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
-    /// Unknown fields.
-    #[serde(flatten)]
-    pub extra: ExtraFields,
 }
 
 /// Tool definition.
@@ -260,9 +357,6 @@ pub struct Tool {
     /// Function definition.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub function: Option<FunctionDefinition>,
-    /// Unknown fields.
-    #[serde(flatten)]
-    pub extra: ExtraFields,
 }
 
 /// Function tool definition.
@@ -274,24 +368,44 @@ pub struct FunctionDefinition {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     /// JSON Schema of the arguments.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "bounded::free_form"
+    )]
     pub parameters: Option<Value>,
     /// Strict schema adherence.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub strict: Option<bool>,
-    /// Unknown fields.
-    #[serde(flatten)]
-    pub extra: ExtraFields,
 }
 
 /// `tool_choice`: a mode string or a named function.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(untagged)]
 pub enum ToolChoice {
     /// `none` | `auto` | `required`.
     Mode(ToolChoiceMode),
     /// Force a specific function.
     Named(NamedToolChoice),
+}
+
+impl<'de> Deserialize<'de> for ToolChoice {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> Visitor<'de> for V {
+            type Value = ToolChoice;
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a tool choice mode or a named function")
+            }
+            fn visit_str<E>(self, v: &str) -> Result<ToolChoice, E> {
+                Ok(ToolChoice::Mode(v.into()))
+            }
+            fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<ToolChoice, A::Error> {
+                NamedToolChoice::deserialize(MapAccessDeserializer::new(map)).map(ToolChoice::Named)
+            }
+        }
+        d.deserialize_any(V)
+    }
 }
 
 open_enum! {
@@ -325,7 +439,11 @@ pub struct NamedFunction {
 
 /// `response_format`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
+#[serde(
+    tag = "type",
+    rename_all = "snake_case",
+    try_from = "RawResponseFormat"
+)]
 pub enum ResponseFormat {
     /// Free text (default).
     Text,
@@ -338,6 +456,29 @@ pub enum ResponseFormat {
     },
 }
 
+#[derive(Deserialize)]
+struct RawResponseFormat {
+    #[serde(rename = "type")]
+    format_type: String,
+    #[serde(default)]
+    json_schema: Option<JsonSchemaFormat>,
+}
+
+impl TryFrom<RawResponseFormat> for ResponseFormat {
+    type Error = String;
+
+    fn try_from(raw: RawResponseFormat) -> Result<Self, String> {
+        match raw.format_type.as_str() {
+            "text" => Ok(Self::Text),
+            "json_object" => Ok(Self::JsonObject),
+            "json_schema" => Ok(Self::JsonSchema {
+                json_schema: raw.json_schema.ok_or("missing field `json_schema`")?,
+            }),
+            other => Err(format!("unsupported response format `{other}`")),
+        }
+    }
+}
+
 /// `response_format.json_schema`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct JsonSchemaFormat {
@@ -347,14 +488,15 @@ pub struct JsonSchemaFormat {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     /// The JSON Schema.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "bounded::free_form"
+    )]
     pub schema: Option<Value>,
     /// Strict adherence.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub strict: Option<bool>,
-    /// Unknown fields.
-    #[serde(flatten)]
-    pub extra: ExtraFields,
 }
 
 /// A complete tool call (response message or request history).
@@ -367,9 +509,6 @@ pub struct ToolCall {
     pub call_type: String,
     /// Function and JSON-encoded arguments.
     pub function: FunctionCall,
-    /// Unknown fields.
-    #[serde(flatten)]
-    pub extra: ExtraFields,
 }
 
 /// Function name + arguments (a JSON string).

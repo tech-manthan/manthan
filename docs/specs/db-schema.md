@@ -15,10 +15,13 @@ The same migration file runs on **SQLite ≥ 3.35** and **Postgres ≥ 14** with
 | Booleans | `BOOLEAN` with `TRUE`/`FALSE` | SQLite stores 0/1. sqlx decodes `bool` on both |
 | JSON | `TEXT` holding a JSON document. Parsed in Rust, never queried with JSON operators | Avoids `jsonb` vs `json1` differences |
 | Enumerations | `TEXT` + `CHECK (x IN (...))` | Portable and readable |
-| Emails | `email` (as typed) + `email_normalized` (trimmed, lowercased) with a unique index | No `citext` / `COLLATE NOCASE` |
+| Emails | `email` (as typed) + `email_normalized` (**in Rust only**: NFC, trim, lowercase) with a unique index. The DB only checks that the stored value is trimmed and lowercase. Never use `lower()` or `LIKE` to match an identity (R2-7) | The engines differ for non-ASCII. No `citext` / `COLLATE NOCASE` |
 | Secrets | Never stored. Tokens and keys are stored as **lowercase hex SHA-256** (64 chars, `CHECK (length(...) = 64)`). Passwords are stored as an Argon2id PHC string (ADR-0008) | A DB leak does not leak credentials |
 | Soft delete | `deleted_at BIGINT NULL` on `users`, `plans`, `models`. Uniqueness indexes are partial (`WHERE deleted_at IS NULL`) | Keeps history for audit and usage. Names can be reused after a delete |
 | Revocation | `revoked_at` on `sessions`, `api_keys`, `invites` (rows are never deleted on revoke) | Audit trail |
+| Numbers | Every time, counter and boolean column has a range CHECK with an **upper** bound | SQLite stores text in a BIGINT column, and text sorts after every number, so `expires_at = 'never'` would never expire (R2-6) |
+| Counters | `BIGINT`, CHECK 0..4294967295 (`u32`) in `usage_events` | Postgres `INTEGER` is signed 32-bit, so one large value failed the whole batch (R2-1). Negative values would lower the quota sum (R2-2) |
+| Order | `ORDER BY id` (UUIDv7) only. No ordering or pagination by text columns, no time arithmetic in SQL | Text collation differs between the engines (R2-11) |
 | Not allowed | `AUTOINCREMENT`/`SERIAL`, triggers, enum types, arrays, `BLOB`/`BYTEA`, `DEFAULT now()`, `COLLATE` | Not portable |
 | Foreign keys | Declared in SQL. SQLite needs `PRAGMA foreign_keys = ON` on every connection. sqlx's SQLite driver turns it on by default, and 1.B must leave it on | |
 
@@ -35,7 +38,7 @@ This applies to every table whose uniqueness is partial (`users.email_normalized
 
 ### Public ids
 
-Encoding (ADR-0006, TypeID style): the 128-bit UUID is written as 26 characters of lowercase Crockford base32 (alphabet `0123456789abcdefghjkmnpqrstvwxyz`; the first character is always `0`–`7`). Parsing is case-sensitive lowercase, checks the prefix, and rejects a wrong prefix with 404 `not_found`. The id is never looked up in the wrong table. Types: `manthan_protocol::ids`.
+Encoding (ADR-0006, TypeID style): the 128-bit UUID is written as 26 characters of lowercase Crockford base32 (alphabet `0123456789abcdefghjkmnpqrstvwxyz`; the first character is always `0`–`7`). Parsing is case-sensitive lowercase, checks the prefix, rejects UUIDs that are not version 7 (nil and max included), and rejects a wrong prefix with 404 `not_found`. The id is never looked up in the wrong table. Types: `manthan_protocol::ids`.
 
 | Prefix | Row | Prefix | Row |
 |---|---|---|---|
@@ -115,20 +118,22 @@ Deleting a plan that a user or an unexpired invite references → 409 `plan_in_u
 Effective limits for a request = the plan values, further capped by the global flags `limits.*` (which can themselves be targeted by plan, role or user).
 
 ### `users`
-`role` ∈ `admin|member`. `status` ∈ `active|disabled`. `signup_source` ∈ `open|invite|waitlist|admin|cli`. `email_verified_at IS NULL` means not verified. Soft-deleted users (`deleted_at`) cannot log in; their sessions and keys are revoked in the same transaction as the delete. `email_normalized` is unique among non-deleted users.
+`role` ∈ `admin|member`. `status` ∈ `active|disabled`. `signup_source` ∈ `open|invite|waitlist|admin|cli`. `email_verified_at IS NULL` means not verified. Soft-deleted users (`deleted_at`) cannot log in; their sessions and keys are revoked in the same transaction as the delete. **Every credential lookup** (session, API key, email token, device code) joins `users` with `deleted_at IS NULL AND status = 'active'` (R2-9).
+
+A user with usage events or invite redemptions cannot be hard-deleted: those foreign keys are `RESTRICT` (R2-3). Erasure is `UserRepo::anonymise`, one transaction that soft-deletes the user, replaces `email`, `email_normalized` and `display_name` with `deleted-<id>`, clears IPs and user agents in their rows, and deletes their password, sessions, keys and tokens. Usage and abuse history stays, without personal data. `email_normalized` is unique among non-deleted users.
 
 ### `credentials_password`
 One Argon2id PHC string per user. No row means the user cannot log in with a password (for example a user created by an admin who then sends a reset link).
 
 ### `sessions`
-One row per refresh token. `family_id` = id of the first row in the chain; the JWT `sid` claim is the family's public id (`ses_…`). On refresh: look up by `token_hash`. If `revoked_at IS NOT NULL`, or now is past `expires_at` or `family_expires_at`, the token is invalid. If `rotated_at IS NOT NULL` the token was reused: every row of the family is revoked with `revoked_reason = 'reuse_detected'` and the event is audited. Otherwise set `rotated_at`, insert the new row with `parent_id` = old id, `expires_at = now + auth.session.refresh_idle_ttl`, and carry over `family_expires_at` (family start + `auth.session.refresh_max_lifetime`).
+One row per refresh token. `family_id` = id of the first row in the chain; the JWT `sid` claim is the family's public id (`ses_…`). On refresh: look up by `token_hash`. If `revoked_at IS NOT NULL`, or now is past `expires_at` or `family_expires_at`, the token is invalid. If `rotated_at IS NOT NULL` the token was reused: unless the idempotent replay in [api.md](api.md#browser-sessions-cookies-and-csrf) applies, every row of the family is revoked with `revoked_reason = 'reuse_detected'` and the event is audited. Otherwise set `rotated_at`, insert the new row with `parent_id` = old id, `expires_at = now + auth.session.refresh_idle_ttl`, and carry over `auth_time` and `family_expires_at` (family start + `auth.session.refresh_max_lifetime`). A partial unique index allows one child per token, and a composite foreign key keeps parent and child in the same family and user (R2-5). `revoked_at` and `revoked_reason` are set together.
 
 ### `api_keys`
 See secret formats above. `scopes` is a JSON array drawn from `inference`, `flags:read`, `me:read`. `priority` is the default priority class for requests made with the key. `last_used_at` / `last_used_ip` are written at most once a minute per key, batched with usage. A revoked or expired key → 401 `invalid_api_key`.
 
 ### `invites` and `invite_redemptions`
 `max_uses ≥ 1` and `uses_count ≤ max_uses` are CHECK constraints. Redeeming is one atomic statement in the same transaction as the user insert and the `invite_redemptions` insert:
-`UPDATE invites SET uses_count = uses_count + 1 WHERE id = ? AND revoked_at IS NULL AND expires_at > ? AND uses_count < max_uses`. Zero rows updated means the invite is no longer valid. `email_lock` holds a normalized email or NULL. `source` says who created the invite (`waitlist` = created by approving a waitlist entry).
+`UPDATE invites SET uses_count = uses_count + 1 WHERE id = ? AND revoked_at IS NULL AND expires_at > ? AND uses_count < max_uses`. Zero rows updated means the invite is no longer valid. Never read `uses_count` first and write it later: two sign-ups would both pass (R2-4; test `invite_concurrent_redemption_respects_max_uses` on both engines). Admin invites must have `email_lock` and `max_uses = 1` (CHECK, R4-3). `email_lock` holds a normalized email or NULL. `source` says who created the invite (`waitlist` = created by approving a waitlist entry).
 
 ### `waitlist`
 Requests for access: sign-up mode `approval`, or "join the waitlist" while sign-up is closed. At most one `pending` row per email. Approving creates a single-use invite locked to that email, stores its id in `invite_id`, and mails the invite link. The waitlist never stores a password.
@@ -136,7 +141,7 @@ Requests for access: sign-up mode `approval`, or "join the waitlist" while sign-
 ### `models` and `model_aliases`
 The model registry. Rows with `source = 'config'` are upserted from `[[models]]` in `manthan.toml` at startup, matched by `name`; a config model that disappears from the file is soft-deleted. Rows with `source = 'admin'` are created through `/admin/models`.
 The columns `enabled`, `allowed_plans`, `load_mode`, `idle_unload_ms` and `max_context` are the **default layer** for the templated flags `models.<name>.*` ([flags.md](flags.md#templated-model-flags)). The admin enable/disable switch writes a flag override, never the column.
-`settings` JSON holds backend-specific options: `parallel`, `gpu_layers`, `cache_type_k`, `cache_type_v`, `jinja`, `pooling`, `extra_args`, `api_key_env`. `ctx_size` is a column, not a setting. `path` and `mmproj_path` are relative to `backends.models_dir`; absolute paths and `..` components are rejected on write and again at load time, after canonicalisation. `name` matches `^[a-z0-9][a-z0-9._-]{0,63}$`. Aliases match `^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$`, are globally unique, and may not equal a model name.
+`settings` JSON holds backend-specific options: `parallel`, `gpu_layers`, `cache_type_k`, `cache_type_v`, `jinja`, `pooling`, `extra_args`, `api_key_env`. `ctx_size` is a column, not a setting. `path` and `mmproj_path` are relative to `backends.models_dir`; absolute paths and `..` components are rejected on write and again at load time, after canonicalisation. `name` matches `^[a-z0-9][a-z0-9._-]{0,63}$`. Aliases match `^[a-z0-9][a-z0-9._:/-]{0,127}$` (lowercase only), are globally unique, and may not equal a live model name; creating a model named like an alias is refused too. `ModelRepo` checks both in the write transaction, and `soft_delete` of a model deletes its aliases in the same transaction. Lookups use `deleted_at IS NULL`, so an alias never resolves to a deleted model (R2-8).
 
 ### `flag_overrides` and `flag_rules`
 Layers 4 and 5 of flag evaluation (ADR-0010). `value_json` must validate against the flag's declared type, and an unknown `flag_key` is rejected. The `match_json` schema is in [flags.md § Targeting rules](flags.md#targeting-rules). Every change is audited (`flag.override.set`, `flag.override.clear`, `flag.rule.create`, `flag.rule.update`, `flag.rule.delete`) with the old and new value.

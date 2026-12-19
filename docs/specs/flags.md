@@ -88,11 +88,15 @@ Columns: **CV** = client-visible (returned by `GET /v1/flags`). **RR** = restart
 | `auth.email_verification.token_ttl` | duration | `24h` | global | no | no | Verification link lifetime |
 | `auth.password.min_length` | int (8–128) | `8` | global | yes | no | Minimum password length (ADR-0008, NIST 800-63B) |
 | `auth.password.max_length` | int (64–1024) | `128` | global | yes | no | Maximum length; bounds hashing work |
+| `auth.password.breached_check` | bool | `true` | global | no | no | Refuse new passwords that are in the bundled list of common breached passwords (R4-4) |
 | `auth.password.reset_token_ttl` | duration | `1h` | global | no | no | Password reset link lifetime |
 | `auth.session.access_ttl` | duration (1m–15m) | `15m` | global | no | no | Access JWT lifetime; capped at 15 min (ADR-0007) |
 | `auth.session.refresh_idle_ttl` | duration (1h–90d) | `30d` | global | no | no | Refresh token expires if unused this long (ADR-0007) |
 | `auth.session.refresh_max_lifetime` | duration (1h–365d) | `90d` | global | no | no | Absolute lifetime of a refresh family (ADR-0007) |
+| `auth.session.reauth_window` | duration (`0s`–1h) | `5m` | global | no | no | How recent `auth_time` must be to create an API key without `current_password` (R4-1). `0s` = always ask |
+| `auth.session.refresh_replay_window` | duration (`0s`–30s) | `10s` | global | no | no | The same client may repeat a refresh this long and get the same successor (R4-6). `0s` = off |
 | `auth.login.max_failures_per_account` | int (1–100) | `5` | global | no | no | Failed logins for one account before backoff starts |
+| `auth.login.max_failures_per_account_global` | int (1–100000) | `50` | global | no | no | Failed logins for one account from **all** IPs per 24 h before every login to it needs a CAPTCHA (R4-4). Never a lockout |
 | `auth.login.lockout_base` | duration | `30s` | global | no | no | First backoff; doubles each further failure |
 | `auth.login.lockout_max` | duration | `15m` | global | no | no | Backoff ceiling |
 | `auth.login.max_failures_per_ip` | int (1–10000) | `20` | global | no | no | Failed logins per IP per `ip_window` before `too_many_attempts` |
@@ -100,6 +104,7 @@ Columns: **CV** = client-visible (returned by `GET /v1/flags`). **RR** = restart
 | `auth.login.backoff_scope` | enum `account_ip` \| `account` | `account_ip` | global | no | no | Key of the per-account backoff counter. `account_ip` (default) backs off only the IPs that failed for that account, so an attacker cannot lock the real user out (T-AUTH-02). `account` backs off the account for everyone |
 | `auth.providers.password.enabled` | bool | `true` | global | yes | no | Password login and sign-up. Off: `/auth/login`, `/auth/signup`, `/auth/password/*` return `feature_disabled` |
 | `auth.device_flow.enabled` | bool | `true` | global | yes | no | RFC 8628 device login for the CLI |
+| `auth.device_flow.allow_admin` | bool | `false` | global | no | no | Let device-flow sessions use `/admin/*` (R4-2) |
 | `auth.device_flow.code_ttl` | duration (1m–30m) | `10m` | global | no | no | Device/user code lifetime |
 | `auth.device_flow.poll_interval` | duration (1s–60s) | `5s` | global | no | no | Minimum polling interval given to clients |
 | `auth.device_flow.per_ip_limit` | int (1–10000) | `10` | global | no | no | `POST /auth/device/code` calls per client IP per hour |
@@ -120,12 +125,13 @@ Columns: **CV** = client-visible (returned by `GET /v1/flags`). **RR** = restart
 
 | Key | Type | Default | Scopes | CV | RR | Description |
 |---|---|---|---|---|---|---|
-| `limits.max_request_bytes` | int (1 KiB–64 MiB) | `2097152` | role, plan, user | yes | no | Max request body for `/v1/*` (other routes: fixed 64 KiB). Over → 413 |
+| `limits.max_request_bytes` | int (1 KiB–8 MiB) | `2097152` | role, plan, user | yes | no | Max request body for `/v1/*` (other routes: fixed 64 KiB). Over → 413 |
+| `limits.max_concurrent_parses` | int (1–256) | `4` | global | no | no | Model request bodies parsed at the same time; others wait (bounded by `server.body_read_timeout`). Bounds peak parse memory (R1-1) |
 | `limits.max_output_tokens` | int (1–1000000) | `8192` | role, plan, user | yes | no | Hard cap on `max_tokens` whatever the plan says |
 | `limits.max_concurrent_per_key` | int (0–1000) | `4` | role, plan, user | no | no | In-flight requests per API key (plan limit is per user). 0 = no per-key limit |
 | `limits.request_timeout` | duration (1s–1h) | `10m` | role, plan, user | no | no | Total time a model request may take after leaving the queue |
 | `limits.upstream_idle_timeout` | duration (1s–30m) | `120s` | global | no | no | Abort if the backend sends nothing for this long |
-| `limits.max_messages` | int (1–100000) | `1000` | global | no | no | Max `messages` entries per chat request |
+| `limits.max_messages` | int (1–10000) | `1000` | global | no | no | Max `messages` entries per chat request |
 | `limits.max_tools` | int (0–1000) | `128` | global | no | no | Max `tools` entries per request |
 | `limits.max_schema_bytes` | int (1 KiB–4 MiB) | `65536` | global | no | no | Total serialized size of `response_format.json_schema.schema` plus all tool `parameters`. Over → 400 `invalid_response_format` / `invalid_tools` (GAP-12) |
 | `limits.max_schema_depth` | int (1–256) | `32` | global | no | no | Max nesting depth of any of those schemas. Only local `$ref` (`#/…`) is allowed |
@@ -163,13 +169,14 @@ For every registered model `<name>` there are these keys: `models.<name>.enabled
 | `features.embeddings` | bool | `true` | role, plan, user | yes | no | `POST /v1/embeddings` |
 | `features.legacy_completions` | bool | `true` | role, plan, user | yes | no | `POST /v1/completions` |
 | `features.reasoning_content` | bool | `true` | role, plan, user | yes | no | Pass the backend's `reasoning_content` (thinking text) through to clients; off = strip it |
+| `features.logprobs` | bool | `false` | role, plan, user | yes | no | Accept `logprobs`/`top_logprobs`. Off: requests asking for them get `feature_disabled` (R5-3) |
 | `features.admin_ui` | bool | `true` | global | no | yes | Serve the embedded SPA (ADR-0013). The JSON API is unaffected |
 
 ### `api.*`
 
 | Key | Type | Default | Scopes | CV | RR | Description |
 |---|---|---|---|---|---|---|
-| `api.extra_params_allowlist` | list | `["top_k", "min_p", "repeat_penalty"]` | global | no | no | Non-OpenAI top-level request fields forwarded to the backend. Other unknown fields are accepted and dropped (see [api.md § Unknown fields](api.md#unknown-fields)) |
+| `api.extra_params_allowlist` | list | `["top_k", "min_p", "repeat_penalty"]` | global | no | no | Non-OpenAI top-level request fields forwarded to the backend. May only contain names from `FORWARDABLE_PARAMS` (`top_k`, `min_p`, `typical_p`, `repeat_penalty`, `repeat_last_n`); anything else, such as `n_predict` or `grammar`, → `invalid_flag_value` (R1-2). Other unknown fields are accepted and dropped (see [api.md § Unknown fields](api.md#unknown-fields)) |
 | `api.openapi.public` | bool | `false` | global | no | no | Serve `/openapi.json` without authentication. Off: it needs a logged-in user |
 
 ### `streaming.*`
@@ -201,11 +208,14 @@ For every registered model `<name>` there are these keys: `models.<name>.enabled
 | `privacy.usage_retention_days` | int (1–3650) | `90` | global | no | no | Delete `usage_events` older than this |
 | `privacy.audit_retention_days` | int (30–3650) | `365` | global | no | no | Delete `audit_log` entries older than this |
 
-**Count:** 76 fixed keys + 5 templated per-model keys (so 5 per registered model). The 1.A registry test parses every catalogue row whose first cell is a dotted key, and asserts that the registry has exactly these 76 fixed keys and 5 templates, with the same type, default, scope and client-visible values. Rows in other tables (rule match fields, examples) are not counted.
+**Count:** 83 fixed keys + 5 templated per-model keys (so 5 per registered model). The 1.A registry test parses every catalogue row whose first cell is a dotted key, and asserts that the registry has exactly these 83 fixed keys and 5 templates, with the same type, default, scope and client-visible values. Rows in other tables (rule match fields, examples) are not counted.
 
 ## Login throttling semantics (GAP-23)
 
 - **Per IP:** failures from one client IP within `auth.login.ip_window` are counted. At `max_failures_per_ip`, that IP gets 429 `too_many_attempts` (with `Retry-After`) until the window has passed.
+- **IP key** (R4-4): every per-IP limit (login, sign-up, device flow, forgot, resend) counts IPv4 addresses as /32 and IPv6 addresses as their **/64**, because one IPv6 user owns at least 2^64 addresses. IPv4-mapped IPv6 counts as IPv4. `ip_key()` in `manthan-auth` is the only place that builds the key.
+- **Per account, all IPs** (R4-4): at `max_failures_per_account_global` failures in 24 h, logins to that account need a valid `captcha_token` (400 `captcha_failed` without it; the answer is the same for unknown emails). This is not a lockout: a person who solves the CAPTCHA can log in. If `auth.signup.captcha` is `off` there is nothing to solve, so instead IP keys that have not logged in to this account in the last 90 days share one attempt per `lockout_base`; known IP keys are unaffected, and `doctor` warns when exposure is on without a CAPTCHA.
+- **Breached passwords** (R4-4): sign-up, reset and change check new passwords against a bundled list of common breached passwords (offline; no network call) → 400 `password_policy`. Flag `auth.password.breached_check`.
 - **Per account:** after `max_failures_per_account` failures, the backoff is `lockout_base × 2^(n − max)`, capped at `lockout_max`. With `backoff_scope = account_ip` the counter key is (account, IP), so only IPs that failed are slowed down. `account` keys it by the account alone.
 - **During a backoff** the request is answered with 429 **without** running Argon2, so throttled attempts cost no hashing.
 - A successful login resets the account counter for that key (not the per-IP counter).

@@ -179,7 +179,14 @@ fn openai_completions_embeddings_models() {
 
 #[test]
 fn constructed_requests() {
-    let js: ChatCompletionRequest = round_trip("constructed/chat_json_schema.request.json");
+    let mut body: Value =
+        serde_json::from_str(&read("constructed/chat_json_schema.request.json")).unwrap();
+    let js: ChatCompletionRequest = serde_json::from_value(body.clone()).unwrap();
+    for key in ["top_k", "some_future_param"] {
+        body.as_object_mut().unwrap().remove(key);
+    }
+    let known: ChatCompletionRequest = round_trip_value(&body, "known fields");
+    assert_eq!(known.response_format, js.response_format);
     let Some(ResponseFormat::JsonSchema { json_schema }) = &js.response_format else {
         panic!()
     };
@@ -191,6 +198,13 @@ fn constructed_requests() {
     assert!(
         js.extra.contains_key("some_future_param"),
         "unknown future param tolerated"
+    );
+    let Value::Object(forwarded) = serde_json::to_value(&js).unwrap() else {
+        panic!()
+    };
+    assert!(
+        !forwarded.contains_key("top_k"),
+        "extra is never serialized"
     );
 
     let rt: ChatCompletionRequest = round_trip("constructed/chat_tool_roundtrip.request.json");
@@ -208,17 +222,22 @@ fn constructed_requests() {
 }
 
 #[test]
-fn unknown_content_part_is_kept() {
+fn unsupported_content_part_keeps_only_its_type() {
     let v = serde_json::json!({"model":"m","messages":[{"role":"user","content":[
-        {"type":"input_video","video":{"url":"x"}}]}]});
-    let req: ChatCompletionRequest = round_trip_value(&v, "unknown part");
+        {"type":"input_audio","input_audio":{"data":"x"}}]}]});
+    let req: ChatCompletionRequest = serde_json::from_value(v).unwrap();
     let ChatMessage::User(u) = &req.messages[0] else {
         panic!()
     };
     let MessageContent::Parts(p) = &u.content else {
         panic!()
     };
-    assert!(matches!(p[0], ContentPart::Unknown(_)));
+    assert_eq!(
+        p[0],
+        ContentPart::Unsupported {
+            part_type: "input_audio".into()
+        }
+    );
 }
 
 #[test]

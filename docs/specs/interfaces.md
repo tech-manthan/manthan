@@ -69,7 +69,12 @@ pub struct Principal {
 #[derive(Clone, Debug)]
 pub enum AuthMethod {
     /// `Authorization: Bearer <JWT>` (SPA, CLI, device flow).
-    AccessToken { session_family: Uuid, expires_at: UnixMillis },
+    AccessToken {
+        session_family: Uuid,
+        expires_at: UnixMillis,
+        client_kind: ClientKind,        // Device = restricted (api.md § Authentication, R4-2)
+        auth_time: UnixMillis,          // last password check (R4-1)
+    },
     /// `Authorization: Bearer mk_live_…`.
     ApiKey(Arc<ApiKeyAuth>),
 }
@@ -112,7 +117,7 @@ pub struct IssuedTokens {
     pub access_token: Secret<String>,
     pub access_expires_in: std::time::Duration,
     pub refresh_token: Secret<String>,             // body mode, or set as the `manthan_refresh` cookie
-    pub csrf_token: Option<Secret<String>>,        // cookie mode only (`manthan_csrf`)
+    pub csrf_token: Option<Secret<String>>,        // cookie mode only (`__Host-manthan_csrf`)
     pub user: manthan_protocol::manthan::me::User,
 }
 
@@ -127,12 +132,12 @@ pub struct AuthError {
 
 /// EdDSA access JWTs (ADR-0007): iss = public_url, aud = auth.jwt.audience, 15 min.
 pub trait TokenService: Send + Sync + 'static {
-    fn issue_access(&self, user: &UserAuth, session_family: Uuid, now: UnixMillis)
+    fn issue_access(&self, user: &UserAuth, session_family: Uuid, auth_time: UnixMillis, now: UnixMillis)
         -> Result<(Secret<String>, UnixMillis), AuthError>;          // (jwt, expires_at)
     /// Signature, alg, kid, iss, aud, exp (with leeway), and the family revocation set.
     fn verify_access(&self, jwt: &str, now: UnixMillis) -> Result<AccessClaims, AuthError>;
 }
-pub struct AccessClaims { pub user_id: Uuid, pub session_family: Uuid, pub expires_at: UnixMillis, pub jti: String }
+pub struct AccessClaims { pub user_id: Uuid, pub session_family: Uuid, pub auth_time: UnixMillis, pub expires_at: UnixMillis, pub jti: String }
 
 /// Argon2id (ADR-0008). Runs on `spawn_blocking`, bounded by `auth.password.max_concurrent_hashes`.
 #[async_trait]
@@ -154,7 +159,8 @@ pub trait Auth: Send + Sync + 'static {
 
     async fn signup(&self, req: SignupRequest, meta: &RequestMeta) -> Result<SignupOutcome, AuthError>;
     async fn login(&self, req: LoginRequest, meta: &RequestMeta) -> Result<IssuedTokens, AuthError>;
-    /// Rotates; reuse of a rotated token revokes the family. Serialised per family (api.md § refresh).
+    /// Rotates; reuse of a rotated token revokes the family, except an idempotent replay (R4-6): same client,
+    /// inside the window, successor unused → the same `IssuedTokens` from an in-memory, size-capped cache. Serialised per family (api.md § refresh).
     async fn refresh(&self, refresh_token: Secret<String>, meta: &RequestMeta) -> Result<IssuedTokens, AuthError>;
     async fn logout(&self, refresh_token: Secret<String>, meta: &RequestMeta) -> Result<(), AuthError>;
 
@@ -184,7 +190,7 @@ pub struct EmailMessage {
     pub html_body: Option<String>,
     pub kind: EmailKind,            // for logs/metrics, never the link itself
 }
-pub enum EmailKind { VerifyEmail, PasswordReset, Invite, WaitlistApproved }
+pub enum EmailKind { VerifyEmail, PasswordReset, Invite, WaitlistApproved, ApiKeyCreated, AdminCreated }
 
 #[async_trait]
 pub trait Mailer: Send + Sync + 'static {
@@ -221,6 +227,9 @@ One implementation for every auth throttle (GAP-25): login per account / per (ac
 
 ```rust
 pub struct AttemptKey { pub scope: &'static str, pub subject: String }   // e.g. ("login_ip", "198.51.100.7")
+
+/// The subject of every per-IP limit: IPv4 /32, IPv6 /64, IPv4-mapped as IPv4 (R4-4).
+pub fn ip_key(ip: std::net::IpAddr) -> String;
 
 pub enum AttemptDecision {
     Allowed,
@@ -316,6 +325,10 @@ pub struct BackendRequestCtx {
     pub deadline: tokio::time::Instant,                    // from limits.request_timeout
 }
 
+/// The gateway passes requests that already went through `validate()`, with `max_tokens` set to the effective
+/// cap and `extra` replaced by the result of `backend_params()`. `LlamaServerBackend` builds the body from
+/// typed fields, `extra`, and the gateway-owned values of config.md § Backend request body. It re-emits typed
+/// chunks; backend comments and raw frames are never relayed (streaming.md § Framing).
 /// One loaded model endpoint (a running sidecar, a remote URL, or the mock).
 #[async_trait]
 pub trait Backend: Send + Sync + 'static {
@@ -524,6 +537,10 @@ pub enum Actor { User(Uuid), ApiKey { user_id: Uuid, api_key_id: Uuid }, System,
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome { Success, Failure }
 
+/// sessions.client_kind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClientKind { Browser, Cli, Device }
+
 /// sessions.revoked_reason (the CHECK list in 0001_init.sql).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RevokeReason { Logout, ReuseDetected, PasswordChanged, Admin, UserDisabled, Expired }
@@ -565,6 +582,8 @@ pub struct NewUsageEvent {
     /// Invite no longer valid → Conflict("invite"); email exists → Conflict("email").
     async fn create(&self, new: NewUser, password_hash: Option<String>, invite: Option<RedeemInvite>) -> Result<UserRow, RepoError>;
     async fn update(&self, id: Uuid, patch: UserPatch, now: UnixMillis) -> Result<UserRow, RepoError>;
+    /// Erasure (db-schema.md § users): keeps usage and redemptions, removes personal data. One transaction.
+    async fn anonymise(&self, id: Uuid, now: UnixMillis) -> Result<(), RepoError>;
     /// Soft delete + revoke all sessions and keys, atomically.
     async fn soft_delete(&self, id: Uuid, now: UnixMillis) -> Result<(), RepoError>;
     async fn count_active_admins(&self) -> Result<u64, RepoError>;
@@ -574,11 +593,14 @@ pub struct NewUsageEvent {
 #[async_trait] pub trait CredentialRepo: Send + Sync + 'static {
     async fn get_password_hash(&self, user_id: Uuid) -> Result<Option<String>, RepoError>;
     async fn set_password_hash(&self, user_id: Uuid, phc: &str, now: UnixMillis) -> Result<(), RepoError>;
+    /// Atomic (R4-1): new hash + revoke sessions (except one family) + revoke API keys if asked.
+    async fn change_password(&self, user_id: Uuid, phc: &str, keep_family: Option<Uuid>, revoke_api_keys: bool, now: UnixMillis) -> Result<(), RepoError>;
 }
 
 #[async_trait] pub trait SessionRepo: Send + Sync + 'static {
     async fn create(&self, new: NewSession) -> Result<SessionRow, RepoError>;
     async fn find_by_hash(&self, token_hash: &str) -> Result<SessionRow, RepoError>;
+    /// `NewSession` and `SessionRow` carry `client_kind: ClientKind` and `auth_time: UnixMillis`; rotate copies both.
     /// Atomic rotate: marks `old` rotated and inserts `new` only if `old` was not yet rotated/revoked.
     /// Already rotated → Conflict("reused") (caller then revokes the family).
     async fn rotate(&self, old_id: Uuid, new: NewSession, now: UnixMillis) -> Result<SessionRow, RepoError>;
@@ -590,6 +612,8 @@ pub struct NewUsageEvent {
 
 #[async_trait] pub trait ApiKeyRepo: Send + Sync + 'static {
     async fn create(&self, new: NewApiKey) -> Result<ApiKeyRow, RepoError>;          // Conflict("prefix") → regenerate
+    /// Only for an active, non-deleted user (joins `users`, R2-9); else NotFound. Same for SessionRepo::find_by_hash,
+    /// EmailTokenRepo::consume and DeviceCodeRepo::consume.
     async fn find_by_prefix(&self, prefix: &str) -> Result<ApiKeyRow, RepoError>;
     async fn list_for_user(&self, user_id: Uuid, page: PageReq) -> Result<Page<ApiKeyRow>, RepoError>;
     async fn count_active(&self, user_id: Uuid, now: UnixMillis) -> Result<u64, RepoError>;
@@ -632,7 +656,9 @@ pub struct NewUsageEvent {
     async fn sync_config(&self, models: Vec<NewModel>, aliases: Vec<(String, String)>, now: UnixMillis) -> Result<(), RepoError>;
     async fn create(&self, new: NewModel) -> Result<ModelRow, RepoError>;
     async fn update(&self, id: Uuid, patch: ModelPatch, now: UnixMillis) -> Result<ModelRow, RepoError>;
+    /// Also deletes the model's aliases, in the same transaction (R2-8).
     async fn soft_delete(&self, id: Uuid, now: UnixMillis) -> Result<(), RepoError>;
+    /// Only aliases of non-deleted models.
     async fn list_aliases(&self) -> Result<Vec<AliasRow>, RepoError>;
     async fn set_alias(&self, alias: &str, model_id: Uuid, now: UnixMillis) -> Result<AliasRow, RepoError>;
     async fn delete_alias(&self, alias: &str) -> Result<(), RepoError>;

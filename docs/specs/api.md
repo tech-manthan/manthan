@@ -31,8 +31,8 @@ This is the hand-written contract. The OpenAPI document generated with `utoipa` 
 |---|---|---|
 | `none` | — | public |
 | `key` | `Authorization: Bearer mk_live_…` (API key) with the scope named in the table | `/v1/*` model routes, `/v1/flags`, `GET /v1/me` |
-| `jwt` | `Authorization: Bearer <access JWT>` (ADR-0007; `sub` = `usr_…`, `sid` = `ses_…`, `role`) | `/v1/*`, `/admin/*`, `/auth/device/approve`, `/auth/verify-email/resend`, `/auth/password/change` |
-| `admin` | `jwt` whose user has role `admin`. **API keys are never accepted on `/admin/*`** (403 `api_key_not_allowed`) | `/admin/*` |
+| `jwt` | `Authorization: Bearer <access JWT>` (ADR-0007; `sub` = `usr_…`, `sid` = `ses_…`, `role`, `auth_time`) | `/v1/*`, `/admin/*`, `/auth/device/approve`, `/auth/verify-email/resend`, `/auth/password/change` |
+| `admin` | `jwt` whose user has role `admin` **and** a verified email (otherwise 403 `email_not_verified`, whatever `auth.email_verification.required` says; R4-3). **API keys are never accepted on `/admin/*`** (403 `api_key_not_allowed`), nor are device-flow sessions (403 `device_session_not_allowed`, unless flag `auth.device_flow.allow_admin`; R4-2) | `/admin/*` |
 | `cookie` | refresh cookie `manthan_refresh` + CSRF check | `/auth/refresh`, `/auth/logout` (browser mode) |
 
 Either `key` or `jwt` works wherever both are listed ("key\|jwt"). The server tells them apart by the `mk_` prefix. Before every request, the user behind a credential must be `active` and not deleted; an access JWT whose session family was revoked is rejected (the server checks the `sid` against an in-memory revocation set kept in sync with the DB).
@@ -40,21 +40,26 @@ Either `key` or `jwt` works wherever both are listed ("key\|jwt"). The server te
 - **Role comes from the DB, not the token** (GAP-06). The JWT `role` claim is informational only. `admin` checks use the user's current role from the user cache. Changing a user's role, disabling or deleting them also revokes all their session families.
 - **Credential caches** (GAP-19). API-key and user lookups may be cached for at most **5 s**. Revoking a key, disabling or deleting a user, revoking sessions, and turning off `auth.api_keys.enabled` invalidate the affected cache entries **synchronously** before the admin call returns, so the next request is refused (test `api_key_revoke_takes_effect_on_next_request`). Negative results are not cached.
 
+- **Device-flow sessions are limited** (R4-1, R4-2). A session with `client_kind = device` gets 403 `device_session_not_allowed` on `/admin/*` (unless the flag `auth.device_flow.allow_admin` is on) and, always, on `POST /v1/me/api-keys`, `POST /v1/me/invites`, `/auth/password/change` and `/auth/device/approve`. The server reads `client_kind` from the session, not from a token claim.
+- **Recent login** (R4-1). `auth_time` is when the user last proved their password in this session family. A refresh copies it unchanged.
+- **Every credential lookup** joins `users` with `deleted_at IS NULL AND status = 'active'` (R2-9), so a key or token of a deleted user does not resolve even if its own row was not revoked.
+
 ### Browser sessions, cookies and CSRF
 
 Following ADR-0007, the SPA keeps the **access token in memory** and sends it as `Authorization: Bearer`. Only the refresh token lives in a cookie. So **only two routes read cookies** (`/auth/refresh` and `/auth/logout`), and these are the only routes that need CSRF protection. No `/v1/*` or `/admin/*` route reads cookies, so ambient credentials can never authorise them.
 
-**Client obligation for refresh** (GAP-29): a browser client must run at most **one** `/auth/refresh` per session family at a time (the SPA serialises refreshes across tabs, for example with a Web Lock or `BroadcastChannel`). The server keeps strict reuse detection with **no grace window**: a second refresh with the same token revokes the family.
+**Client obligation for refresh** (GAP-29): a browser client must run at most **one** `/auth/refresh` per session family at a time (the SPA serialises refreshes across tabs, for example with a Web Lock or `BroadcastChannel`). A lost response must not log the user out (R4-6), so there is one narrow exception to reuse detection, **idempotent replay**: if the same old token is presented again within `auth.session.refresh_replay_window` (default 10 s) by the same client (same `client_kind`, same user agent, same IP key), and its successor has not been used, the server returns the **same** successor pair. It never issues a second successor. Any other reuse (window passed, different client, successor already rotated, or the server restarted) revokes the family. The pair is held in memory only, never in the database.
 
 Cookies set by login, signup and refresh (browser mode):
 
 | Cookie | Attributes | Content |
 |---|---|---|
 | `manthan_refresh` | `HttpOnly; Secure; SameSite=Strict; Path=/auth` (host-only, no `Domain`) | refresh token |
-| `manthan_csrf` | `Secure; SameSite=Strict; Path=/` (**not** HttpOnly) | random 32 bytes base64url, rotated on every refresh |
+| `__Host-manthan_csrf` | `Secure; SameSite=Strict; Path=/` (**not** HttpOnly) | random 32 bytes base64url, rotated on every refresh |
 
-The `Secure` attribute is dropped only when `public_url` is plain `http` on a loopback host (local development).
-A cookie route request passes the CSRF check only when **all** hold: (1) header `x-csrf-token` equals the `manthan_csrf` cookie (constant-time comparison); (2) the `Origin` header, if present, is an allowed origin, and if `Origin` is absent, `Sec-Fetch-Site` is `same-origin` or absent; (3) the content type is JSON. Otherwise the route returns 403 `csrf_failed`.
+The `__Host-` prefix makes browsers refuse the cookie unless it is `Secure`, `Path=/` and has no `Domain`, so a sibling host cannot plant one (R4-8).
+The `Secure` attribute is dropped only when `public_url` is plain `http` on a loopback host (local development); the CSRF cookie is then named `manthan_csrf`, because browsers reject a `__Host-` cookie without `Secure`.
+A cookie route request passes the CSRF check only when **all** hold: (1) header `x-csrf-token` equals the CSRF cookie (constant-time comparison); (2) the `Origin` header, if present, is an allowed origin, and if `Origin` is absent, `Sec-Fetch-Site` is `same-origin` or absent; (3) the content type is JSON. Otherwise the route returns 403 `csrf_failed`.
 
 **Token delivery.** `/auth/login`, `/auth/signup` and `/auth/refresh` take `"token_delivery": "cookie" | "body"` (default `cookie`):
 - `cookie` (browser): the refresh token goes only into the cookie, and the body returns the access token and the CSRF token.
@@ -71,6 +76,9 @@ Token response, used by login, signup, refresh and device token:
   "user": { "…": "User object, see GET /v1/me" }
 }
 ```
+
+### Never proxied
+The gateway calls the sidecar's `/health`, `/props`, `/slots`, `/metrics`, `/tokenize` and `/v1/models` itself, and never forwards a client to them or copies their bodies into a response (R5-4: `/props` holds the local model path, build and chat template). There is no pass-through route.
 
 ## Endpoint index
 
@@ -157,9 +165,12 @@ Model routes return the OpenAI header names, computed from the caller's plan:
 `x-ratelimit-limit-requests`, `x-ratelimit-remaining-requests`, `x-ratelimit-reset-requests` (e.g. `"12s"`), `x-ratelimit-limit-tokens`, `x-ratelimit-remaining-tokens`, `x-ratelimit-reset-tokens` (the token values are per UTC day). Every 429 carries `retry-after` (seconds).
 
 ### Unknown fields
-- **Requests:** unknown top-level fields are **accepted** (newer SDKs send new parameters). Fields named in the flag `api.extra_params_allowlist` (default `top_k`, `min_p`, `repeat_penalty`) are forwarded to the backend. Others are dropped and logged at debug level. Unknown fields *inside* known objects (messages, tools, content parts) are kept and forwarded as they are.
+- **Requests:** unknown top-level fields are **accepted** (newer SDKs send new parameters). Fields named in the flag `api.extra_params_allowlist` (default `top_k`, `min_p`, `repeat_penalty`) are forwarded to the backend. That flag can only choose from a fixed list in the code (`manthan_protocol::openai::FORWARDABLE_PARAMS`: `top_k` 0–1000, `min_p` 0–1, `typical_p` 0–1, `repeat_penalty` 0–2, `repeat_last_n` 0–4096). Each value is checked for type and range, and a bad one → 400 `invalid_body` with `param` (R1-4). All others are dropped and their **names** logged at debug level. Unknown fields *inside* known objects (messages, tools, content parts) are dropped while parsing.
+- **Backend control parameters never pass** (R1-2, R5-1 to R5-3): `n_predict`, `n_keep`, `ignore_eos`, `id_slot`, `slot_id`, `n_probs`, `t_max_predict_ms`, `cache_prompt`, `lora`, `grammar`, `samplers`, `chat_template_kwargs` and everything else not listed above. Request types never serialize `extra`; the backend body is built from typed fields, `backend_params()`, and the values the gateway owns ([config.md § Backend request body](config.md#backend-request-body-r1-2-r5-1)).
+- **Parsing limits** (R1-1). Besides the body size, the parser itself refuses over-large requests before they use memory: at most 10 000 messages, 256 parts per message, 1000 tools, 64 unknown top-level fields, 32 768 JSON values in all schemas and unknown fields together, 2048 inputs and 1 048 576 token ids (`manthan_protocol::limits`). Over → 400 `invalid_body`. Duplicate keys are refused. Bodies are parsed only while holding one of `limits.max_concurrent_parses` permits, and after authentication.
+- **Range checks** (R1-5). `validate()` on each request type checks the ranges in the tables below, and answers `invalid_body` or `unsupported_parameter` with `param`.
 - **Responses:** fields the backend adds (for example llama-server `timings`) are passed through unchanged. SDKs ignore unknown fields.
-- The protocol types keep unknown fields in an `extra` map (`#[serde(flatten)]`), so they round-trip.
+- The protocol types keep unknown fields in an `extra` map (`#[serde(flatten)]`), so they round-trip. Request types keep unknown top-level fields in `extra` for logging their names only.
 
 ### `POST /v1/chat/completions`
 Auth `key[inference]|jwt`; the email must be verified if `auth.email_verification.required`.
@@ -184,7 +195,7 @@ Request (supported fields; everything else follows "unknown fields" above):
 | `stream_options` | `{"include_usage": bool}` | |
 | `presence_penalty`, `frequency_penalty` | number −2..2 | |
 | `seed` | int | |
-| `logprobs` | bool | |
+| `logprobs` | bool | Flag `features.logprobs` (default off: `true` → 403 `feature_disabled`; R5-3) |
 | `top_logprobs` | int 0–20 | needs `logprobs: true` |
 | `logit_bias` | map token id → −100..100 | |
 | `tools` | array ≤ `limits.max_tools` | `[{"type":"function","function":{"name","description","parameters","strict"}}]`. Names match `^[a-zA-Z0-9_-]{1,64}$`. Flag `features.tools`. Schema limits as for `response_format` |
@@ -196,7 +207,7 @@ Request (supported fields; everything else follows "unknown fields" above):
 Non-streaming response `200` (fields that OpenAI always sends, `logprobs` and `finish_reason` per choice and `content` in the message, are always present, possibly `null`; `refusal`, `tool_calls` and `reasoning_content` appear only when set). **`system_fingerprint` is always stripped**: llama-server fills it with its build id (`b11146-…`), which would tell any caller the exact backend version. Clients treat the field as optional, and Phase 3 may fill it with a Manthan-chosen value behind a flag:
 ```json
 {
-  "id": "chatcmpl-01jfz3k8w6m9t2q4r5s7v8x0yz",
+  "id": "chatcmpl-01jfz3k8w6e9taq4r5s7v8x0yz",
   "object": "chat.completion",
   "created": 1797638400,
   "model": "main-chat",
@@ -230,7 +241,7 @@ Request: `model`, `prompt` (string, array of strings, array of token ids, or arr
 Response `200`:
 ```json
 {
-  "id": "cmpl-01jfz3k8w6m9t2q4r5s7v8x0yz",
+  "id": "cmpl-01jfz3k8w6e9taq4r5s7v8x0yz",
   "object": "text_completion",
   "created": 1797638400,
   "model": "main-chat",
@@ -298,7 +309,7 @@ Durations are strings in flag syntax. Errors: 401, 403 `insufficient_scope`.
 User object (returned by `GET /v1/me` and inside token responses):
 ```json
 {
-  "id": "usr_01jfz3k8w6m9t2q4r5s7v8x0yz",
+  "id": "usr_01jfz3k8w6e9taq4r5s7v8x0yz",
   "object": "user",
   "email": "asha@example.com",
   "display_name": "Asha",
@@ -329,15 +340,15 @@ Auth `jwt`, paginated. Items (the secret is never included):
 ```
 
 ### `POST /v1/me/api-keys`
-Auth `jwt` (API keys get 403 `api_key_not_allowed`, so a leaked key cannot mint more keys). Email must be verified if required.
-Request: `{"name": "laptop", "scopes": ["inference"], "expires_in_days": 90, "priority": "agent"}`. All fields except `name` are optional. `scopes` defaults to all three. `expires_in_days` defaults to the flag `auth.api_keys.default_expiry`, and `0` means never (allowed only if `auth.api_keys.max_expiry` is `0s`). `priority` defaults to `interactive` and may not exceed the plan's `priority_max`.
-Response `201`: the API key object plus `"key": "mk_live_…"` (**the only time it is shown**). Errors: 400 `invalid_body`; 403 `email_not_verified`, `api_key_limit_reached`, `feature_disabled`. Audited `api_key.create`.
+Auth `jwt` (API keys get 403 `api_key_not_allowed`, so a leaked key cannot mint more keys; device sessions get 403 `device_session_not_allowed`). Email must be verified if required. **Needs a recent login** (R4-1): `auth_time` within `auth.session.reauth_window` (default 5 min), or a correct `current_password` in the body. Otherwise 403 `reauthentication_required`; a wrong password → 401 `invalid_credentials` and counts toward the login throttles. The user gets an email for every new key (name, prefix, time and IP; never the key).
+Request: `{"name": "laptop", "scopes": ["inference"], "expires_in_days": 90, "priority": "agent", "current_password": "…"}`. All fields except `name` are optional. `scopes` defaults to all three. `expires_in_days` defaults to the flag `auth.api_keys.default_expiry`, and `0` means never (allowed only if `auth.api_keys.max_expiry` is `0s`). `priority` defaults to `interactive` and may not exceed the plan's `priority_max`.
+Response `201`: the API key object plus `"key": "mk_live_…"` (**the only time it is shown**). Errors: 400 `invalid_body`; 401 `invalid_credentials`; 403 `reauthentication_required`, `device_session_not_allowed`, `email_not_verified`, `api_key_limit_reached`, `feature_disabled`. Audited `api_key.create`.
 
 ### `DELETE /v1/me/api-keys/{key_id}`
 Auth `jwt`. 204. Another user's key or an unknown key → 404 `not_found`. Revoking twice is idempotent (204). Audited `api_key.revoke`.
 
 ### `GET /v1/me/invites`, `POST /v1/me/invites`, `DELETE /v1/me/invites/{invite_id}`
-Auth `jwt`. Members may use these only when `auth.invites.enabled` is on **and** `auth.invites.who_can_invite = members` (otherwise 403 `invites_disabled`); admins may always use them. POST body: `{"email": "optional lock", "max_uses": 1, "expires_in": "7d", "note": ""}`. Member-created invites always grant role `member` and plan `plans.invited`; at most `auth.invites.max_per_user` may be active at once (403 `invite_limit_reached`). The response is the invite object (see admin), and on 201 it includes `code` and `url` once. Audited `invite.create` / `invite.revoke`.
+Auth `jwt`. Members may use these only when `auth.invites.enabled` is on **and** `auth.invites.who_can_invite = members` (otherwise 403 `invites_disabled`); admins may always use them. The email must be verified, always (403 `email_not_verified`); device sessions cannot create invites. POST body: `{"email": "optional lock", "max_uses": 1, "expires_in": "7d", "note": ""}`. Member-created invites always grant role `member` and plan `plans.invited`; at most `auth.invites.max_per_user` may be active at once (403 `invite_limit_reached`). The response is the invite object (see admin), and on 201 it includes `code` and `url` once. Audited `invite.create` / `invite.revoke`.
 
 ---
 
@@ -374,10 +385,10 @@ Logic, following §12.2:
 Response `201`: the token response (the user is logged in), with `user.email_verified` = false when verification is pending. Errors: 400 `invalid_email`, `password_policy`, `captcha_failed`; 403 `signup_closed`, `email_domain_not_allowed`, `invites_disabled`, `invite_invalid`; 409 `email_taken`; 429 `too_many_attempts`. Audited `user.signup` and `invite.redeem`.
 
 ### `POST /auth/login`
-Request: `{"email", "password", "token_delivery": "cookie"|"body"}`. 200 token response. Throttling follows the `auth.login.*` flags and the semantics in [flags.md § Login throttling](flags.md#login-throttling-semantics-gap-23): during a backoff the answer is 429 without hashing, and success resets the account counter. An unknown email still verifies against a dummy hash (ADR-0008). Errors: 401 `invalid_credentials`; 403 `account_disabled` (only after a correct password), `feature_disabled`; 429 `too_many_attempts`. Audited `auth.login.success` / `auth.login.failure`.
+Request: `{"email", "password", "token_delivery": "cookie"|"body"}`. 200 token response. Throttling follows the `auth.login.*` flags and the semantics in [flags.md § Login throttling](flags.md#login-throttling-semantics-gap-23): during a backoff the answer is 429 without hashing, and success resets the account counter. An unknown email still verifies against a dummy hash (ADR-0008). A disabled account gets the same 401 `invalid_credentials` as a wrong password, even when the password is right; only the audit entry says `"reason": "disabled"` (R4-7). Past `auth.login.max_failures_per_account_global` the body must carry `captcha_token`. Errors: 400 `captcha_failed`; 401 `invalid_credentials`; 403 `feature_disabled`; 429 `too_many_attempts`. Audited `auth.login.success` / `auth.login.failure`.
 
 ### `POST /auth/refresh`
-Cookie mode: no body (or `{}`), with the refresh cookie and the CSRF checks. Body mode: `{"refresh_token": "…", "token_delivery": "body"}`. Rotates the refresh token (ADR-0007). 200 token response (cookie mode also resets both cookies). Errors: 401 `invalid_refresh_token` (on reuse the family is revoked and `auth.refresh.reuse_detected` is audited), `missing_credentials`; 403 `csrf_failed`, `account_disabled`.
+Cookie mode: no body (or `{}`), with the refresh cookie and the CSRF checks. Body mode: `{"refresh_token": "…", "token_delivery": "body"}`. Rotates the refresh token (ADR-0007), with the idempotent replay described above. 200 token response (cookie mode also resets both cookies). Errors: 401 `invalid_refresh_token` (on reuse the family is revoked and `auth.refresh.reuse_detected` is audited), `missing_credentials`; 403 `csrf_failed`, `account_disabled`.
 
 ### `POST /auth/logout`
 Cookie mode (CSRF checks) or body `{"refresh_token"}`. Revokes the whole session family and clears the cookies. 204, even if the token was already invalid. Audited `auth.logout`.
@@ -392,10 +403,10 @@ Auth `jwt`. 202 `{}`. Already verified → 202 (no-op). Throttled: 1 per minute,
 `{"email"}` → **always 202** `{}`, whether or not the account exists (no enumeration). Throttled per IP and per email. If the account exists and is active, it is sent a reset link `{public_url}{ui.base_path}/reset-password#token=…`.
 
 ### `POST /auth/password/reset`
-`{"token", "new_password"}` → 200 `{}`. Revokes **all** of the user's sessions (`revoked_reason = password_changed`) and marks the email verified (the user proved they own it). Errors: 400 `invalid_token`, `password_policy`. Audited `user.password_reset`.
+`{"token", "new_password"}` → 200 `{}`. Revokes **all** of the user's sessions (`revoked_reason = password_changed`) **and all of their API keys** (R4-1), in one transaction with the new hash, and marks the email verified (the user proved they own it). Errors: 400 `invalid_token`, `password_policy`. Audited `user.password_reset`.
 
 ### `POST /auth/password/change`
-Auth `jwt`. `{"current_password", "new_password"}` → 200 `{}`. Revokes all other session families. Errors: 401 `invalid_credentials`; 400 `password_policy`.
+Auth `jwt`. `{"current_password", "new_password", "revoke_api_keys": true}` → 200 `{}`. Revokes all other session families, and all API keys unless `revoke_api_keys` is `false` (the UI shows the choice, on by default). Not for device sessions. Errors: 401 `invalid_credentials`; 400 `password_policy`.
 
 ### `POST /auth/waitlist`
 `{"email", "display_name", "message", "captcha_token"}`. Allowed when `auth.signup.mode = approval`, or when `auth.waitlist.enabled` is on and the mode is `invite_only`/`closed`; otherwise 403 `feature_disabled`. **Always 202** `{"status":"waitlisted"}`, even for an existing account or a pending entry (no enumeration). Same anti-abuse checks as sign-up. Audited `waitlist.join`.
@@ -414,11 +425,13 @@ Flag `auth.device_flow.enabled`. The body may be JSON or `application/x-www-form
 ```
 Limits (GAP-21): at most `auth.device_flow.per_ip_limit` calls per client IP per hour and `auth.device_flow.max_pending_per_ip` unexpired pending codes per IP. Errors: 400 `invalid_request` and 401 `invalid_client` use the **RFC format** (RFC 8628 §3.2 refers to RFC 6749 §5.2), like `/auth/device/token`. 429 `too_many_attempts` and 403 `feature_disabled` have no RFC code and use the normal error body.
 
+`verification_uri_complete` pre-fills the code for members only. For an admin the page ignores the pre-filled code and asks them to type the one shown on their device (R4-2).
+
 ### `POST /auth/device/token` (RFC 8628 §3.4)
 JSON or form: `grant_type=urn:ietf:params:oauth:grant-type:device_code`, `device_code`, `client_id`. 200 token response in body mode (`access_token`, `token_type`, `expires_in`, `refresh_token`, `user`); the session's `client_kind` is `device`. Errors use the **RFC format** ([errors.md](errors.md#device-token-errors-rfc-8628)).
 
 ### `POST /auth/device/approve`
-Auth `jwt` (the SPA's device page, after the user logs in). `{"user_code": "WDJB-MJHT", "decision": "approve" | "deny"}`. The user code is case-insensitive and the dash is optional. 200 `{"status": "approved"}`. Errors: 400 `invalid_user_code`; 409 `already_decided`; 429 `too_many_attempts` (at most 10 wrong codes per user **and** 30 per client IP per 10 min, counted across lookup and approve; GAP-07). Audited `device.approve` / `device.deny`.
+Auth `jwt` (the SPA's device page, after the user logs in). `{"user_code": "WDJB-MJHT", "decision": "approve" | "deny"}`. The user code is case-insensitive and the dash is optional. The page shows the lookup details with the warning "Only continue if you started this login yourself, on a device in front of you. Nobody from Manthan will ever send you a code." 200 `{"status": "approved"}`. Errors: 400 `invalid_user_code`; 409 `already_decided`; 429 `too_many_attempts` (at most 10 wrong codes per user **and** 30 per client IP per 10 min, counted across lookup and approve; GAP-07). Audited `device.approve` / `device.deny`.
 
 ### `GET /auth/device/lookup`
 Auth `jwt`. Query `user_code` (case-insensitive, dash optional). Lets the device page show what is being approved before the user decides (GAP-07). 200:
@@ -464,16 +477,16 @@ Shared objects:
 | # | Method | Path | Request | Response | Errors / notes |
 |---|---|---|---|---|---|
 | 35 | GET | `/admin/users` | query `q` (email/name substring), `role`, `status`, `plan`, `include_deleted`, pagination | list of AdminUser | |
-| 36 | POST | `/admin/users` | `{email, display_name, role, plan, password?, send_reset_link?: bool, email_verified?: bool}` | 201 AdminUser | 409 `email_taken`; audited `user.create` |
+| 36 | POST | `/admin/users` | `{email, display_name, role, plan, password?, send_reset_link?: bool, email_verified?: bool}` | 201 AdminUser | 409 `email_taken`; audited `user.create`, plus `user.admin_created` when `role` is `admin` |
 | 37 | GET | `/admin/users/{user_id}` | | AdminUser | 404 |
-| 38 | PATCH | `/admin/users/{user_id}` | any of `{display_name, role, plan, status, email_verified}` | AdminUser | 422 `invalid_state_change` (demoting/disabling the last active admin, or yourself); changing `role` or `status` revokes the user's sessions (GAP-06); audited `user.update` with the changed fields |
+| 38 | PATCH | `/admin/users/{user_id}` | any of `{display_name, role, plan, status, email_verified}` | AdminUser | 422 `invalid_state_change` (demoting/disabling the last active admin, or yourself); changing `role` or `status` revokes the user's sessions (GAP-06); promotion to admin also audits `user.admin_created`; audited `user.update` with the changed fields |
 | 39 | DELETE | `/admin/users/{user_id}` | | 204 | soft delete; revokes sessions and keys; 422 for yourself or the last admin; audited `user.delete` |
 | 40 | POST | `/admin/users/{user_id}/revoke-sessions` | | 200 `{"revoked": 3}` | audited `user.sessions_revoked` |
 | 41 | POST | `/admin/users/{user_id}/password-reset` | | 202 | mails a reset link; audited |
 | 42 | GET | `/admin/users/{user_id}/api-keys` | pagination | list of API key objects | |
 | 43 | DELETE | `/admin/api-keys/{key_id}` | | 204 | audited `api_key.revoke` (actor = admin) |
 | 44 | GET | `/admin/invites` | query `status`, `created_by`, pagination | list of Invite | |
-| 45 | POST | `/admin/invites` | `{role, plan?, max_uses?: 1, expires_in?: "7d", email?, note?}` | 201 Invite + `code` + `url` | `expires_in` ≤ `auth.invites.max_expiry`; 403 `invites_disabled`; audited `invite.create` |
+| 45 | POST | `/admin/invites` | `{role, plan?, max_uses?: 1, expires_in?: "7d", email?, note?}` | 201 Invite + `code` + `url` | `role: admin` needs `email` and `max_uses` = 1, otherwise 400 `invalid_body` (R4-3; also a DB CHECK); `expires_in` ≤ `auth.invites.max_expiry`; 403 `invites_disabled`; audited `invite.create` |
 | 46 | GET | `/admin/invites/{invite_id}` | | Invite + `redemptions: [{user_id, redeemed_at}]` | |
 | 47 | DELETE | `/admin/invites/{invite_id}` | | 204 | revoke; audited `invite.revoke` |
 | 48 | GET | `/admin/waitlist` | query `status` (default `pending`), pagination | list of WaitlistEntry | |
@@ -487,7 +500,7 @@ Shared objects:
 | 56 | POST | `/admin/models/{model_id}/load` | | 202 AdminModel | 503 `model_unavailable` if the memory budget cannot fit it; audited `model.load` |
 | 57 | POST | `/admin/models/{model_id}/unload` | `{"force": false}` | 202 AdminModel | without force, waits for in-flight requests; audited `model.unload` |
 | 58 | GET | `/admin/model-aliases` | | `{"object":"list","data":[{"alias","model","source","created_at"}]}` | |
-| 59 | PUT | `/admin/model-aliases/{alias}` | `{"model": "main-chat"}` | 200 alias object | creates or retargets; 409 `read_only_resource` for config aliases; 422 `invalid_state_change` if alias = a model name; audited `model.alias.set` |
+| 59 | PUT | `/admin/model-aliases/{alias}` | `{"model": "main-chat"}` | 200 alias object | creates or retargets; 409 `read_only_resource` for config aliases; 400 `invalid_body` unless the alias is lowercase; 422 `invalid_state_change` if alias = a model name; audited `model.alias.set` |
 | 60 | DELETE | `/admin/model-aliases/{alias}` | | 204 | audited `model.alias.delete` |
 | 61 | GET | `/admin/plans` | | list of Plan (not paginated) | |
 | 62 | POST | `/admin/plans` | `{name, display_name, description?, rpm, tokens_per_day, concurrent_streams, max_context, max_output_tokens, allowed_models?, priority_max?}` | 201 Plan | 409 `already_exists`; audited `plan.create` |
@@ -524,7 +537,8 @@ Shared objects:
 
 ## Audit actions
 
-`auth.login.success`, `auth.login.failure`, `auth.logout`, `auth.refresh.reuse_detected`, `user.signup`, `user.create`, `user.update`, `user.delete`, `user.email_verified`, `user.password_reset`, `user.password_changed`, `user.sessions_revoked`, `api_key.create`, `api_key.revoke`, `invite.create`, `invite.revoke`, `invite.redeem`, `waitlist.join`, `waitlist.approve`, `waitlist.deny`, `device.approve`, `device.deny`, `device.token_issued`, `model.create`, `model.update`, `model.delete`, `model.load`, `model.unload`, `model.alias.set`, `model.alias.delete`, `plan.create`, `plan.update`, `plan.delete`, `flag.override.set`, `flag.override.clear`, `flag.rule.create`, `flag.rule.update`, `flag.rule.delete`.
+`auth.login.success`, `auth.login.failure`, `auth.logout`, `auth.refresh.reuse_detected`, `user.signup`, `user.create`, `user.admin_created`, `user.update`, `user.delete`, `user.email_verified`, `user.password_reset`, `user.password_changed`, `user.sessions_revoked`, `api_key.create`, `api_key.revoke`, `invite.create`, `invite.revoke`, `invite.redeem`, `waitlist.join`, `waitlist.approve`, `waitlist.deny`, `device.approve`, `device.deny`, `device.token_issued`, `model.create`, `model.update`, `model.delete`, `model.load`, `model.unload`, `model.alias.set`, `model.alias.delete`, `plan.create`, `plan.update`, `plan.delete`, `flag.override.set`, `flag.override.clear`, `flag.rule.create`, `flag.rule.update`, `flag.rule.delete`.
+`user.admin_created` is an **alert**: it is written whenever a user becomes admin by any route (sign-up with an admin invite, create, update, CLI), logged at `warn`, and mailed to every other active, verified admin (R4-3).
 `details` never contains passwords, tokens, keys, codes or prompt text. Login failures record the normalized email only when an account with that email exists (otherwise `"email": null`), so unknown addresses are not collected.
 
 ## Browser pages (SPA, not JSON)

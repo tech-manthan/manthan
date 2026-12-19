@@ -6,10 +6,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::common::{FinishReason, Stop, StreamOptions, TextOrTokens, Usage};
-use crate::ExtraFields;
+use crate::{ExtraFields, bounded};
 
 /// Text completion request.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
 pub struct CompletionRequest {
     /// Model name or alias.
     pub model: String,
@@ -55,7 +56,11 @@ pub struct CompletionRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub best_of: Option<u32>,
     /// Token bias.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "super::common::logit_bias"
+    )]
     pub logit_bias: Option<BTreeMap<String, f64>>,
     /// Sampling seed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -63,10 +68,13 @@ pub struct CompletionRequest {
     /// End-user identifier.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub user: Option<String>,
-    /// Unknown fields.
-    #[serde(flatten)]
+    /// Unknown fields. **Never serialized** (R1-2): the only way to the backend is
+    /// `backend_params()`, which applies the allow-list and checks values.
+    #[serde(skip)]
     pub extra: ExtraFields,
 }
+
+bounded::request_body!(CompletionRequest);
 
 /// Text completion response and stream chunk (`text_completion`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

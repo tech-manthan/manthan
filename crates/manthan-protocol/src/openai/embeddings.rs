@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::common::TextOrTokens;
-use crate::ExtraFields;
+use crate::{ExtraFields, bounded};
 
 open_enum! {
     /// `encoding_format`.
@@ -17,6 +17,7 @@ open_enum! {
 
 /// Embeddings request.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
 pub struct EmbeddingRequest {
     /// Model name or alias.
     pub model: String,
@@ -31,10 +32,13 @@ pub struct EmbeddingRequest {
     /// End-user identifier.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub user: Option<String>,
-    /// Unknown fields.
-    #[serde(flatten)]
+    /// Unknown fields. **Never serialized** (R1-2): the only way to the backend is
+    /// `backend_params()`, which applies the allow-list and checks values.
+    #[serde(skip)]
     pub extra: ExtraFields,
 }
+
+bounded::request_body!(EmbeddingRequest);
 
 /// Embeddings response.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
