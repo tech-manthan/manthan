@@ -175,8 +175,8 @@ pub enum LoadMode {
 pub struct ModelEffective {
     /// `models.<name>.enabled`.
     pub enabled: bool,
-    /// `models.<name>.plans`.
-    pub plans: Vec<String>,
+    /// `models.<name>.allowed_plans`.
+    pub allowed_plans: Vec<String>,
     /// `models.<name>.load_mode`.
     pub load_mode: LoadMode,
     /// `models.<name>.idle_unload`.
@@ -259,9 +259,9 @@ pub struct UpdateModelRequest {
     /// Writes override `models.<name>.enabled`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub enabled: Option<bool>,
-    /// Writes override `models.<name>.plans`.
+    /// Writes override `models.<name>.allowed_plans`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub plans: Option<Vec<String>>,
+    pub allowed_plans: Option<Vec<String>>,
     /// Writes override `models.<name>.load_mode`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub load_mode: Option<LoadMode>,

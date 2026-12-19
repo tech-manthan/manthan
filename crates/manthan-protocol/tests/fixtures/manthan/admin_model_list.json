@@ -20,7 +20,7 @@
       "memory_estimate_mb": 5200,
       "aliases": ["manthan-fast"],
       "owned_by": "manthan",
-      "effective": { "enabled": true, "plans": ["*"], "load_mode": "always", "idle_unload": "10m", "max_context": 8192 },
+      "effective": { "enabled": true, "allowed_plans": ["*"], "load_mode": "always", "idle_unload": "10m", "max_context": 8192 },
       "runtime": { "state": "ready", "slots_total": 4, "slots_busy": 1, "queue_depth": 0, "loaded_at": 1797638400, "last_error": null },
       "created_at": 1797638400,
       "updated_at": 1797638400
