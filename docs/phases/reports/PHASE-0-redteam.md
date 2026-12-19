@@ -18,3 +18,14 @@ Status per finding: **Open**, **Fixed** (commit) or **Accepted** (reason).
 | R4-8 | Low | CSRF cookie lacks the `__Host-` prefix | Rename to `__Host-manthan_csrf` | Open |
 
 Not covered by R4: concurrent reservation of daily tokens, SSE header injection, SPA XSS sinks.
+
+## R1: protocol crate (reproduced; PoC in scratchpad `redteam/r1-protocol/`)
+
+| ID | Sev | Finding | Fix to apply | Status |
+|---|---|---|---|---|
+| R1-1 | High | Parsing amplifies memory 60×+: untagged/tagged/flatten serde buffers values (`chat.rs:100,177,188`, `common.rs:102`). A 2 MiB body peaked at 136 MiB RSS; 64 MiB bodies reached 3.3 GB and 7.2 s | Cap `limits.max_request_bytes` at about 8 MiB. Count limits enforced while parsing (messages, parts, token batches, extra keys ≤ 64). `ContentPart` gets a visitor that reads `type` first. Parse concurrency bounded by a semaphore | Open |
+| R1-2 | High | Every llama.cpp control parameter (`n_predict:-1`, `id_slot`, `lora`, `n_probs`, `ignore_eos`, `samplers`, `grammar`…) survives in `extra` and is re-serialized | Request `extra` is never serialized (`skip_serializing`/private); `backend_params(allow)` is the only way out. These keys are forbidden in `api.extra_params_allowlist`. Nested `extra` in messages and tools is stripped. Add a test | Open |
+| R1-3 | Med | SSE injection: `Comment` containing `\n\n` adds an event; `parse_sse` ignores a lone `\r`, so backend bytes pass through unchecked; multi-line `Data` breaks the frame | `to_wire` rejects `\r`/`\n` in comments and emits one `data:` line per line. `parse_sse` handles CR/LF/CRLF. Backend comments are never relayed; frames are rebuilt | Open |
+| R1-4 | Low | Big integers are silently turned into floats on re-serialization | Allow-listed parameters validated by type and range before forwarding | Open |
+| R1-5 | Low | No range checks (`top_logprobs:255`, `logit_bias` ±1e308 or non-numeric keys, `n`, `best_of`) | A `validate()` on each request → `invalid_body` with `param` | Open |
+| R1-6 | Low | Nil and max UUIDs parse as IDs | `FromStr` rejects UUIDs that are not v7 | Open |
