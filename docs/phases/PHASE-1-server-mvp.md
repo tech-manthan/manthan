@@ -35,9 +35,9 @@ flowchart TB
 All workstreams after 1.0 start at the same time against the traits from `docs/specs/interfaces.md`, using mocks. 1.F wires real implementations together as they land; 1.H/1.I/1.J start against the API spec and a mock server, and finish against the real one.
 
 ### 1.0 Contract step — coordinator
-- [ ] Implement the traits from `docs/specs/interfaces.md` as code (no logic) in their crates, plus in-memory fakes in a `testing` module behind a `test-util` Cargo feature.
-- [ ] `AppState` struct shape in `manthan-gateway` (what each handler can reach).
-- [ ] Merge to `main`; then start all workstreams.
+- [x] Implement the traits from `docs/specs/interfaces.md` as code (no logic) in their crates, plus in-memory fakes in a `testing` module behind a `test-util` Cargo feature.
+- [x] `AppState` struct shape in `manthan-gateway` (what each handler can reach).
+- [x] Merge to `main`; then start all workstreams.
 
 ### 1.A Config + feature flags — owns `crates/manthan-config`, `crates/manthan-flags`
 - [ ] `manthan.toml` loading via figment: defaults → file → `MANTHAN_*` env → CLI; validation with clear errors naming the key and file; unknown keys rejected.

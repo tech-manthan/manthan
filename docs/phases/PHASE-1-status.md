@@ -19,7 +19,7 @@ Working notes of the Phase 1 coordinator, so any session can resume. Updated at 
 - `CDLA-Permissive-2.0` allowed (ADR-0015 amended; approved in the Phase 0 report).
 - `Secret<T>` serializes as `<redacted>`, so figment's `Serialized` provider cannot supply secret defaults; 1.A must layer those another way.
 - Flag values and rule conditions are parsed JSON in `FlagRepo` (`&Value`, `RuleMatch`), not text.
-- Contract additions over `interfaces.md` (the spec gets them once `fix/p0-redteam` is merged):
+- Contract additions over `interfaces.md` (listed there under "Additions made in 1.0"):
   - flags: `FlagAdmin` trait, `FlagDef`, `FlagsExt` accessors, `ModelFlagDefaults`.
   - db: `HealthRepo`, `DeviceCodeRepo::count_pending_for_ip`, `PlanRepo::count_users`, `UserRepo::counts`, `UsageRepo::totals_since`.
   - auth: `Accounts` trait (below). backends: `ModelManager::{reload, shutdown}`.
@@ -29,7 +29,12 @@ Working notes of the Phase 1 coordinator, so any session can resume. Updated at 
 - `lettre` (SMTP mailer) pulls `quoted_printable`, licensed `0BSD`, which is not on the ADR-0015 list. Until approved, `SmtpMailer` is not built; `LogMailer` works.
 
 ## Red-team branch (`fix/p0-redteam`)
-Owned by the `manthan-p0-redteam-fix` session: protocol crate, migration, specs, ADRs, scripts, CI. It was asked to land migration/protocol/spec fixes first and say when they are ready. Findings are in `docs/phases/reports/PHASE-0-redteam.md` on that branch. Merge between waves, then mirror trait changes in the stub crates.
+Set 1 (`0100f18`: protocol, migration, specs) is merged with 1.0. Set 2 (tooling, `[bans.build]`, report statuses; `1b8d0e1` before rebase) comes next. Its effects: `just check` also runs `scripts/test-tooling.sh`; the pre-commit hook needs `gitleaks`; toolchain pinned to 1.100.1; new crates with build scripts must be listed in `deny.toml`; fixtures named `*.db`, `*.sqlite*`, `credentials*.json` need `git add -f`.
+All R4 findings, R5-1 to R5-4, R2-4, R2-9, R2-11 and the R1-1 parse semaphore are contracts only: closed when their named tests in `threat-model.md` pass (checked in 1.V).
+
+## Open contract questions
+- `UserRepo::anonymise`: the spec does not cover `waitlist.email*` and `invites.email_lock`, so an address could survive erasure. 1.B proposes the fix in a request row. The user's audit rows keep the entry but lose `ip` and `user_agent`.
+- 1.D replaces the placeholder `validate_extra_args` / `validate_env_passthrough`, which refuse every non-empty list.
 
 ## Plan (at most 4 agents at once)
 1. 1.0 contract → `main`.
@@ -41,4 +46,4 @@ Owned by the `manthan-p0-redteam-fix` session: protocol crate, migration, specs,
 ## Progress
 | Step | State |
 |---|---|
-| 1.0 | config, flags, db traits and rows written; db fakes and the other crates in progress |
+| 1.0 | done: contract code in all crates, fakes, red-team set 1 |

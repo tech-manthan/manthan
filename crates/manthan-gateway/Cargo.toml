@@ -7,6 +7,10 @@ rust-version.workspace = true
 license.workspace = true
 publish = false
 
+[features]
+# `testing::TestApp`: an `AppState` built from fakes.
+test-util = ["manthan-db/test-util", "manthan-telemetry/test-util", "manthan-flags/test-util", "manthan-auth/test-util", "manthan-backends/test-util", "manthan-router/test-util"]
+
 [dependencies]
 manthan-protocol = { workspace = true }
 manthan-config = { workspace = true }
