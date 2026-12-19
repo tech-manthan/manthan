@@ -93,16 +93,47 @@ deny = [
 
 # Build scripts and proc macros run on developer machines and in CI (R3-8). Only crates listed here
 # may have a build script; read a new one before adding it. Native executables in a crate fail.
+# The list is by crate name, so a version bump does not ask again: check the script's diff when
+# updating the native group.
 [bans.build]
 allow-build-scripts = [
+    # Native code: these compile bundled C or assembly with the system toolchain.
+    # aws-lc-sys also ships prebuilt .obj files, which cargo-deny does not flag. They are linked only
+    # on Windows x86_64 when NASM is missing (rustls enables `prebuilt-nasm`); install NASM there for
+    # release builds.
+    "aws-lc-rs",
+    "aws-lc-sys",
+    "libsqlite3-sys",
+    # Only probe rustc, set cfg/link flags, or generate Rust code into OUT_DIR.
+    "anyhow",
+    "cpufeatures",
+    "crossbeam-utils",
+    "curve25519-dalek",
+    "figment",
     "getrandom",
+    "httparse",
+    "icu_normalizer_data",
+    "icu_properties_data",
     "libc",
+    "metrics-exporter-prometheus",
+    "mime_guess",
+    "mockall",
+    "mockall_derive",
+    "num-traits",
+    "parking_lot_core",
     "proc-macro2",
+    "proc-macro2-diagnostics",
     "quote",
+    "rustix",
+    "rustls",
+    "rustversion",
     "serde",
     "serde_core",
     "serde_json",
     "thiserror",
+    "uncased",
+    "winapi",
+    "zerocopy",
     "zmij",
 ]
 executables = "deny"

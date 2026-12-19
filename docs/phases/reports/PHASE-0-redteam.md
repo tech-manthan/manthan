@@ -50,15 +50,15 @@ Not covered by R4: concurrent reservation of daily tokens, SSE header injection,
 
 | ID | Sev | Finding | Fix to apply | Status |
 |---|---|---|---|---|
-| R3-1 | Med | A pre-placed `.part` symlink makes `download-models.sh` append downloaded bytes to any user-writable file (e.g. `~/.zshrc`) before the checksum runs; `mv` into a symlinked directory | Refuse symlinks for `.part` and `dest`; download to a `mktemp` file in the models dir; `mv` that will not follow links; models dir created 0700 and refused if group- or world-writable | Fixed (e1d7172) |
-| R3-2 | Low | curl allows http and redirects to http, so `HF_TOKEN` could travel in cleartext | `--proto '=https' --proto-redir '=https' --tlsv1.2`; reject a non-https `HF_ENDPOINT` | Fixed (e1d7172) |
-| R3-3 | Low | lefthook: a staged directory name can inject cargo flags (`--config` with a `rustc-wrapper`) | Validate crate names `^[a-z0-9_-]+$` and require `crates/<name>/Cargo.toml`; pass `--package=<name>` | Fixed (e1d7172) |
-| R3-4 | Low | `justfile` recipes paste arguments into bash unquoted (`$(…)` runs; spaces split paths) | `set positional-arguments` + `"$@"` | Fixed (e1d7172) |
-| R3-5 | Low | `render_diagrams.py` fetches mermaid-cli unpinned and runs Chrome with `--no-sandbox` | Pin the exact version; drop `--no-sandbox` on macOS | Fixed (e1d7172) |
-| R3-6 | Low | Floating `docker://rhysd/actionlint:1.7.12` tag and `channel = "stable"` toolchain | Pin the docker image by digest; pin `channel = "1.100.1"` | Fixed (e1d7172) |
-| R3-7 | Info | `.gitignore` misses `manthan.toml`/`*.local.toml`, `*.p12`, `id_rsa*`, `.envrc`, `credentials*.json`, `*.db`/`*.sqlite*`, `.claude/settings.local.json` | Add the patterns; gitleaks in pre-commit or CI | Fixed (e1d7172) |
-| R3-8 | Info | cargo-deny has no build-script policy | `[bans.build]` allow-list for build scripts; `executables = "deny"` | Fixed (e1d7172) |
-| R3-9 | Info | The plist template's `sed` substitution is not escaped | Generate the plist with `plutil`/`PlistBuddy` | Fixed (e1d7172) |
+| R3-1 | Med | A pre-placed `.part` symlink makes `download-models.sh` append downloaded bytes to any user-writable file (e.g. `~/.zshrc`) before the checksum runs; `mv` into a symlinked directory | Refuse symlinks for `.part` and `dest`; download to a `mktemp` file in the models dir; `mv` that will not follow links; models dir created 0700 and refused if group- or world-writable | Fixed (d8f4a79) |
+| R3-2 | Low | curl allows http and redirects to http, so `HF_TOKEN` could travel in cleartext | `--proto '=https' --proto-redir '=https' --tlsv1.2`; reject a non-https `HF_ENDPOINT` | Fixed (d8f4a79) |
+| R3-3 | Low | lefthook: a staged directory name can inject cargo flags (`--config` with a `rustc-wrapper`) | Validate crate names `^[a-z0-9_-]+$` and require `crates/<name>/Cargo.toml`; pass `--package=<name>` | Fixed (d8f4a79) |
+| R3-4 | Low | `justfile` recipes paste arguments into bash unquoted (`$(…)` runs; spaces split paths) | `set positional-arguments` + `"$@"` | Fixed (d8f4a79) |
+| R3-5 | Low | `render_diagrams.py` fetches mermaid-cli unpinned and runs Chrome with `--no-sandbox` | Pin the exact version; drop `--no-sandbox` on macOS | Fixed (d8f4a79) |
+| R3-6 | Low | Floating `docker://rhysd/actionlint:1.7.12` tag and `channel = "stable"` toolchain | Pin the docker image by digest; pin `channel = "1.100.1"` | Fixed (d8f4a79) |
+| R3-7 | Info | `.gitignore` misses `manthan.toml`/`*.local.toml`, `*.p12`, `id_rsa*`, `.envrc`, `credentials*.json`, `*.db`/`*.sqlite*`, `.claude/settings.local.json` | Add the patterns; gitleaks in pre-commit or CI | Fixed (d8f4a79) |
+| R3-8 | Info | cargo-deny has no build-script policy | `[bans.build]` allow-list for build scripts; `executables = "deny"` | Fixed (d8f4a79) |
+| R3-9 | Info | The plist template's `sed` substitution is not escaped | Generate the plist with `plutil`/`PlistBuddy` | Fixed (d8f4a79) |
 
 Held up: hard-coded hashes and sizes, name whitelist, quoting, no `pull_request_target`, SHA-pinned actions, read-only permissions, main-only cache saves, no secrets in history.
 
@@ -102,6 +102,7 @@ Notes:
 - The R1 regression tests use new APIs, so they could not run against the old code. The PoC is the before/after evidence.
 - `STRICT` tables (R2-6) were not used, because Postgres does not accept the keyword; range CHECKs do the same work.
 - 1.I must confirm that `tailscaled` and `cloudflared` can forward to a Unix socket (R4-5). If not, the proxy secret is the fallback.
-- The `[bans.build]` list in `deny.toml` covers today's dependencies. The Phase 1 dependencies will need entries.
+- The `[bans.build]` list in `deny.toml` covers the Phase 1.0 dependency tree. All 24 added build scripts were read: none uses the network or reads credentials, and by default they write only to `OUT_DIR`. The bundled C sources and the crates' own build helpers (`cc`, `pkg-config`) were not audited.
+- Two residual risks for release builds (Phase 1 to decide): `aws-lc-sys` links prebuilt `.obj` files on Windows x86_64 when NASM is missing, so install NASM there; and environment variables or an installed AWS-LC can replace the bundled libraries, so set `AWS_LC_SYS_USE_SYSTEM=0` and leave `LIBSQLITE3_SYS_USE_PKG_CONFIG` unset.
 - `gitleaks` is now needed for the pre-commit hook (`brew install gitleaks`).
 - Still not covered, as R4 noted: concurrent reservation of daily tokens and SPA XSS sinks.
