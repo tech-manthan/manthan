@@ -14,11 +14,13 @@ restrict commercial use. This ADR is about **what we depend on**, not about Mant
 
 - Allowed SPDX licences for Rust crates (the `deny.toml` allow-list):
   `MIT`, `Apache-2.0`, `Apache-2.0 WITH LLVM-exception`, `BSD-2-Clause`, `BSD-3-Clause`, `ISC`,
-  `Zlib`, `MPL-2.0`, `Unicode-3.0`, `CDLA-Permissive-2.0`.
+  `Zlib`, `MPL-2.0`, `Unicode-3.0`, `CDLA-Permissive-2.0`, `0BSD`.
   - `Apache-2.0 WITH LLVM-exception` only relaxes Apache-2.0.
   - `Unicode-3.0` is a permissive data licence used by common crates (`unicode-ident`, ICU4X).
   - `CDLA-Permissive-2.0` (added 2026-12-19, Phase 1.0, approved with Phase 0): permissive data
     licence of `webpki-roots`, the Mozilla CA list used by `sqlx`'s TLS.
+  - `0BSD` (added 2026-12-19, approved by the project owner): BSD without the attribution duty.
+    Used by `quoted_printable`, which `lettre` (the SMTP mailer) needs.
   - `MPL-2.0` is file-level copyleft: allowed as an unmodified dependency; if we patch an MPL file,
     that file's changes are published under MPL.
 - **Not allowed:** GPL, LGPL, AGPL, SSPL, BUSL/BSL, Elastic, "Commons Clause", non-commercial or

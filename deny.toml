@@ -40,6 +40,8 @@ version = 2
 #     proc-macro crate (serde_derive, thiserror, ...) depends on.
 #   - "CDLA-Permissive-2.0": permissive data licence of webpki-roots (the Mozilla CA list, via sqlx).
 #     Approved at the end of Phase 0 (PHASE-0-report.md, decision 6).
+#   - "0BSD": ISC/BSD without even the attribution duty; quoted_printable, via lettre (SMTP mailer).
+#     Approved by the project owner on 2026-12-19.
 allow = [
     "MIT",
     "Apache-2.0",
@@ -51,6 +53,7 @@ allow = [
     "MPL-2.0",
     "Unicode-3.0",
     "CDLA-Permissive-2.0",
+    "0BSD",
 ]
 confidence-threshold = 0.9
 # Several allowed licences are not used yet (no dependencies so far); don't warn about that.

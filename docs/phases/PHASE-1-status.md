@@ -25,11 +25,12 @@ Working notes of the Phase 1 coordinator, so any session can resume. Updated at 
   - auth: `Accounts` trait (below). backends: `ModelManager::{reload, shutdown}`.
   - router: `Router::{limits, queue_stats, reload_models}`; `QueueTicket::new`, `Lease::new`, `LeaseGuard` so fakes can build them.
 
-## Waiting on the user
-- `lettre` (SMTP mailer) pulls `quoted_printable`, licensed `0BSD`, which is not on the ADR-0015 list. Until approved, `SmtpMailer` is not built; `LogMailer` works.
+## Decisions by the user during the phase (2026-12-19)
+- `0BSD` is allowed (ADR-0015), so `SmtpMailer` uses `lettre`. Sending to real addresses still needs the user's go-ahead.
+- The Mac is for testing only. The server will be deployed on another laptop later, so do not expose the Mac publicly; keep ops material host-independent.
 
 ## Red-team branch (`fix/p0-redteam`)
-Set 1 (`0100f18`: protocol, migration, specs) is merged with 1.0. Set 2 (tooling, `[bans.build]`, report statuses; `1b8d0e1` before rebase) comes next. Its effects: `just check` also runs `scripts/test-tooling.sh`; the pre-commit hook needs `gitleaks`; toolchain pinned to 1.100.1; new crates with build scripts must be listed in `deny.toml`; fixtures named `*.db`, `*.sqlite*`, `credentials*.json` need `git add -f`.
+Set 1 (`0100f18`: protocol, migration, specs) is merged with 1.0. Set 2 (`a3b7e68`: tooling, `[bans.build]`, report statuses) is merged; no third set is planned. Its effects: `just check` also runs `scripts/test-tooling.sh`; the pre-commit hook needs `gitleaks`; toolchain pinned to 1.100.1; new crates with build scripts must be listed in `deny.toml`; fixtures named `*.db`, `*.sqlite*`, `credentials*.json` need `git add -f`.
 All R4 findings, R5-1 to R5-4, R2-4, R2-9, R2-11 and the R1-1 parse semaphore are contracts only: closed when their named tests in `threat-model.md` pass (checked in 1.V).
 
 ## Open contract questions
@@ -47,3 +48,5 @@ All R4 findings, R5-1 to R5-4, R2-4, R2-9, R2-11 and the R1-1 parse semaphore ar
 | Step | State |
 |---|---|
 | 1.0 | done: contract code in all crates, fakes, red-team set 1 |
+| Red-team set 2 | done: merged as `a3b7e68` |
+| 1.A, 1.B, 1.C, 1.D | in progress |
