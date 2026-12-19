@@ -1,0 +1,145 @@
+//! An [`AppState`] made of fakes, with handles to look inside them.
+
+use std::sync::Arc;
+
+use manthan_auth::testing::StaticAuth;
+use manthan_auth::{AttemptDecision, AttemptKey, AttemptLimiter, AttemptPolicy};
+use manthan_backends::testing::{MockBackend, StaticModelManager};
+use manthan_config::Config;
+use manthan_db::testing::MemoryDb;
+use manthan_flags::testing::StaticFlags;
+use manthan_protocol::time::{Clock, FakeClock, UnixMillis};
+use manthan_router::testing::AdmitAll;
+use manthan_telemetry::testing::{RecordingAuditSink, RecordingUsageSink};
+use tokio_util::sync::CancellationToken;
+
+use crate::AppState;
+
+/// The one model of [`TestApp`].
+pub const MODEL: &str = "mock-model";
+
+/// The fakes behind `state`.
+pub struct TestApp {
+    pub state: AppState,
+    pub auth: Arc<StaticAuth>,
+    pub flags: Arc<StaticFlags>,
+    pub backend: Arc<MockBackend>,
+    pub router: Arc<AdmitAll>,
+    pub audit: Arc<RecordingAuditSink>,
+    pub usage: Arc<RecordingUsageSink>,
+    pub clock: Arc<FakeClock>,
+}
+
+/// Never blocks.
+struct NoLimit;
+
+impl AttemptLimiter for NoLimit {
+    fn check(&self, _key: &AttemptKey, _policy: &AttemptPolicy) -> AttemptDecision {
+        AttemptDecision::Allowed
+    }
+    fn record_failure(&self, _key: &AttemptKey, _policy: &AttemptPolicy) {}
+    fn reset(&self, _key: &AttemptKey) {}
+}
+
+impl TestApp {
+    /// Default config and flags, an empty database, no known bearers, one mock model.
+    pub fn new() -> Self {
+        let clock = Arc::new(FakeClock::new(UnixMillis(1_800_000_000_000)));
+        let auth = Arc::new(StaticAuth::new());
+        let flags = Arc::new(StaticFlags::new());
+        let backend = Arc::new(MockBackend::new(MODEL));
+        let models = Arc::new(StaticModelManager::new([backend.clone() as _]));
+        let router = Arc::new(AdmitAll::new(models.clone()).with_model(MODEL));
+        let audit = Arc::new(RecordingAuditSink::default());
+        let usage = Arc::new(RecordingUsageSink::default());
+        let public_url = "https://manthan.test".parse().expect("a valid URL");
+        let state = AppState {
+            config: Arc::new(Config::default()),
+            public_url: Arc::new(public_url),
+            repos: MemoryDb::repos(),
+            flags: flags.clone(),
+            auth: auth.clone(),
+            accounts: auth.clone(),
+            attempts: Arc::new(NoLimit),
+            router: router.clone(),
+            models,
+            audit: audit.clone(),
+            usage: usage.clone(),
+            clock: clock.clone(),
+            shutdown: CancellationToken::new(),
+            started_at: clock.now(),
+        };
+        Self {
+            state,
+            auth,
+            flags,
+            backend,
+            router,
+            audit,
+            usage,
+            clock,
+        }
+    }
+}
+
+#[tokio::test]
+async fn the_fakes_fit_together() {
+    use std::time::Duration;
+
+    use manthan_auth::testing::{session, user};
+    use manthan_auth::{Principal, RequestMeta};
+    use manthan_backends::{Backend as _, BackendRequestCtx};
+    use manthan_flags::{EvalContext, FlagsExt as _};
+    use manthan_protocol::ids::{RequestId, UserId};
+    use manthan_protocol::manthan::{Priority, Role, SignupMode};
+    use manthan_router::Admission;
+
+    let app = TestApp::new();
+    let state = app.state.clone();
+    app.auth
+        .insert("jwt", session(user(Role::Member), app.clock.now()));
+    let request_id = RequestId::new_v7();
+    let meta = RequestMeta {
+        request_id,
+        ip: None,
+        user_agent: String::new(),
+        origin: None,
+    };
+    let caller = state.auth.authenticate_bearer("jwt", &meta).await;
+    let Principal { user, .. } = caller.unwrap();
+
+    let who = EvalContext::default();
+    assert_eq!(state.flags.auth_signup_mode(&who), SignupMode::InviteOnly);
+    app.flags.set("auth.signup.mode", "open".into());
+    assert_eq!(state.flags.auth_signup_mode(&who), SignupMode::Open);
+
+    let model = state.router.resolve_model(MODEL, &who, &user.plan).unwrap();
+    let admission = Admission {
+        request_id,
+        user_id: UserId::from_uuid(user.id),
+        api_key_id: None,
+        plan: user.plan.clone(),
+        model: model.name,
+        priority: Priority::Interactive,
+        estimated_tokens: 10,
+    };
+    let lease = state.router.admit(admission).await.unwrap().ready().await;
+    let lease = lease.unwrap();
+    let body = serde_json::json!({
+        "model": MODEL,
+        "messages": [{"role": "user", "content": "hello"}],
+    });
+    let ctx = BackendRequestCtx {
+        request_id,
+        cancel: state.shutdown.child_token(),
+        deadline: tokio::time::Instant::now() + Duration::from_mins(1),
+    };
+    let request = serde_json::from_value(body).unwrap();
+    let answer = lease.backend.chat(request, ctx).await.unwrap();
+    lease.finish(1, 16);
+    assert_eq!(answer.model, app.backend.model_name());
+    assert_eq!(app.router.finished(), [(1, 16)]);
+    assert!(state.repos.health.ping().await.is_ok());
+    assert_eq!(app.audit.events(), []);
+    assert_eq!(app.usage.events(), []);
+}

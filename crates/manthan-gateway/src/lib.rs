@@ -1,4 +1,9 @@
 //! axum routes, middleware and SSE streaming for the HTTP API.
 //!
-//! Part of Manthan. See `ARCHITECTURE-PLAN.md` and `docs/specs/` for the design.
-//! This crate is an empty stub created in Phase 0.A.
+//! [`AppState`] is everything a handler can reach. Workstream 1.F builds the routes on it.
+
+mod state;
+#[cfg(test)]
+mod testing;
+
+pub use state::AppState;
