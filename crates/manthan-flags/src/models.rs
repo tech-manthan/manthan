@@ -13,8 +13,9 @@ use uuid::Uuid;
 use crate::ModelFlagDefaults;
 
 const MIB: u64 = 1024 * 1024;
-/// KV-cache memory per context token. Measured for none of the models exactly: 4–8B models with
-/// grouped-query attention need about 110–150 KiB at f16, so this errs little either way.
+/// KV-cache memory per context token, f16. A rough figure, computed rather than measured: 8 KV
+/// heads of 128 values need 4 KiB per layer, so 28 to 36 layers need 112 to 144 KiB. Set
+/// `memory_estimate_mb` for models that differ.
 const KV_BYTES_PER_TOKEN: u64 = 128 * 1024;
 
 impl ModelFlagDefaults {
