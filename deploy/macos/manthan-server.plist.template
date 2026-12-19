@@ -2,7 +2,7 @@
 <!--
   launchd agent template for running manthan-server on a Mac.
   See deploy/macos/README.md. Every @@NAME@@ is a placeholder; render with
-  the sed command in the README, then install into ~/Library/LaunchAgents.
+  the plutil commands in the README, then install into ~/Library/LaunchAgents.
 
   manthan-server starts and stops its own llama-server sidecars, so there is
   no separate plist for llama-server.

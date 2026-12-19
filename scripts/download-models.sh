@@ -17,13 +17,19 @@
 #   HF_ENDPOINT         Hugging Face base URL (default: https://huggingface.co)
 #   HF_TOKEN            optional bearer token (not needed for these public repos)
 #
-# A file that is already present with the right hash is skipped. A download
-# goes to <file>.part first and is only renamed after the hash matches.
+# A file that is already present with the right hash is skipped. A download goes
+# to a fresh temporary file in the models directory and is only renamed after the
+# hash matches. Symlinks are refused, and so is a models directory that other
+# users can write to. Interrupted downloads start again from the beginning.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 MODELS_DIR="${MANTHAN_MODELS_DIR:-$REPO_ROOT/models}"
 HF_ENDPOINT="${HF_ENDPOINT:-https://huggingface.co}"
+[[ "$HF_ENDPOINT" == https://* ]] || {
+  echo "error: HF_ENDPOINT must start with https:// (HF_TOKEN would travel in cleartext)" >&2
+  exit 1
+}
 
 # name | repo | commit | file | bytes | sha256
 # Keep in sync with docs/specs/test-models.md.
@@ -56,6 +62,7 @@ sha256_of() { shasum -a 256 "$1" | awk '{print $1}'; }
 human() { awk -v b="$1" 'BEGIN { printf "%.2f GB", b / 1e9 }'; }
 
 command -v curl >/dev/null 2>&1 || die "curl is required"
+command -v perl >/dev/null 2>&1 || die "perl is required"
 command -v shasum >/dev/null 2>&1 || die "shasum is required"
 
 list() {
@@ -67,6 +74,19 @@ list() {
 }
 
 # verify_file <path> <bytes> <sha256> -> 0 if valid
+# check_dir: the models dir must be a real directory that only its owner can write.
+check_dir() {
+  [[ ! -L "$MODELS_DIR" ]] || die "models dir is a symlink: $MODELS_DIR"
+  [[ -d "$MODELS_DIR" && -O "$MODELS_DIR" ]] || die "models dir is not a directory you own: $MODELS_DIR"
+  local mode
+  mode="$(stat -f %Lp "$MODELS_DIR" 2>/dev/null || stat -c %a "$MODELS_DIR")"
+  (((8#$mode & 8#022) == 0)) || die "models dir is group- or world-writable (mode $mode): $MODELS_DIR"
+}
+
+# The temporary file of the download in progress, removed on any exit.
+TMP_PART=""
+trap '[[ -z "$TMP_PART" ]] || rm -f "$TMP_PART"' EXIT
+
 verify_file() {
   local path="$1" bytes="$2" sha="$3" actual_size
   [[ -f "$path" ]] || return 1
@@ -79,7 +99,8 @@ fetch() {
   local name="$1" repo="$2" rev="$3" file="$4" bytes="$5" sha="$6"
   local dest part url actual
   dest="$MODELS_DIR/$(local_name "$repo" "$file")"
-  part="$dest.part"
+  [[ ! -L "$dest" && ! -L "$dest.part" ]] || die "$name: refusing a symlink at $dest[.part]"
+  [[ ! -d "$dest" ]] || die "$name: is a directory: $dest"
 
   if verify_file "$dest" "$bytes" "$sha"; then
     log "$name: present and verified ($(basename "$dest"))"
@@ -94,8 +115,11 @@ fetch() {
   log "$name: downloading $repo@${rev:0:12}/$file ($(human "$bytes"))"
   local -a auth=()
   if [[ -n "${HF_TOKEN:-}" ]]; then auth=(-H "Authorization: Bearer $HF_TOKEN"); fi
-  # -C - resumes an interrupted .part file.
-  curl --fail --location --retry 3 --retry-delay 2 -C - \
+  # mktemp creates the file itself (O_EXCL, 0600), so nobody can plant a link there.
+  part="$(mktemp "$MODELS_DIR/.download.XXXXXX")"
+  TMP_PART="$part"
+  curl --fail --location --retry 3 --retry-delay 2 \
+    --proto '=https' --proto-redir '=https' --tlsv1.2 \
     ${auth[@]+"${auth[@]}"} -o "$part" "$url"
 
   actual="$(sha256_of "$part")"
@@ -103,7 +127,9 @@ fetch() {
     rm -f "$part"
     die "$name: SHA-256 mismatch (expected $sha, got $actual); partial file removed"
   fi
-  mv "$part" "$dest"
+  # rename(2) replaces a link instead of following it; `mv` would move into a linked directory.
+  perl -e 'rename($ARGV[0], $ARGV[1]) or die "rename: $!\n"' "$part" "$dest"
+  TMP_PART=""
   log "$name: verified sha256 $sha"
 }
 
@@ -135,7 +161,7 @@ main() {
       return
       ;;
     -h | --help)
-      sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'
       return 0
       ;;
   esac
@@ -157,7 +183,8 @@ main() {
     [[ "$found" -eq 1 ]] || die "unknown model name '$want' (see --list)"
   done
 
-  mkdir -p "$MODELS_DIR"
+  [[ -e "$MODELS_DIR" || -L "$MODELS_DIR" ]] || (umask 077 && mkdir -p "$MODELS_DIR")
+  check_dir
   log "models dir: $MODELS_DIR"
 
   for want in "${wanted[@]}"; do

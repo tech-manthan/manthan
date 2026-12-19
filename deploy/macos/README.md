@@ -38,13 +38,19 @@ REPO="$(git rev-parse --show-toplevel)"
 LOG_DIR="$HOME/Library/Logs/manthan"
 mkdir -p "$LOG_DIR" "$HOME/Library/LaunchAgents"
 
-sed -e "s|@@LABEL@@|$LABEL|g" \
-    -e "s|@@MANTHAN_BIN@@|$REPO/target/release/manthan-server|g" \
-    -e "s|@@CONFIG_FILE@@|$HOME/.config/manthan/server.toml|g" \
-    -e "s|@@WORK_DIR@@|$REPO|g" \
-    -e "s|@@LOG_DIR@@|$LOG_DIR|g" \
-    -e "s|@@RUST_LOG@@|info|g" \
-    deploy/macos/manthan-server.plist.template > "$HOME/Library/LaunchAgents/$LABEL.plist"
+# plutil sets each value as data, so paths with &, | or < are safe (sed would break or inject).
+PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
+cp deploy/macos/manthan-server.plist.template "$PLIST"
+# Remove, then insert: on an array index, plutil -replace adds a second item.
+set_value() { plutil -remove "$1" "$PLIST" && plutil -insert "$1" -string "$2" "$PLIST"; }
+set_value Label "$LABEL"
+set_value ProgramArguments.4 "$REPO/target/release/manthan-server"
+set_value ProgramArguments.7 "$HOME/.config/manthan/server.toml"
+set_value WorkingDirectory "$REPO"
+set_value EnvironmentVariables.RUST_LOG info
+set_value StandardOutPath "$LOG_DIR/manthan-server.out.log"
+set_value StandardErrorPath "$LOG_DIR/manthan-server.err.log"
+! grep -n '<string>.*@@' "$PLIST"   # nothing left to fill in
 
 plutil -lint "$HOME/Library/LaunchAgents/$LABEL.plist"
 launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/$LABEL.plist"

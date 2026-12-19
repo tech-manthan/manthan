@@ -91,6 +91,23 @@ deny = [
     { crate = "openssl-sys", reason = "use rustls; no system OpenSSL dependency" },
 ]
 
+# Build scripts and proc macros run on developer machines and in CI (R3-8). Only crates listed here
+# may have a build script; read a new one before adding it. Native executables in a crate fail.
+[bans.build]
+allow-build-scripts = [
+    "getrandom",
+    "libc",
+    "proc-macro2",
+    "quote",
+    "serde",
+    "serde_core",
+    "serde_json",
+    "thiserror",
+    "zmij",
+]
+executables = "deny"
+include-dependencies = true
+
 [sources]
 # Only crates.io. Git or other registries need an explicit entry here with a reason.
 unknown-registry = "deny"

@@ -75,7 +75,7 @@ git branch -d ws/p1-c-auth
 From [`docs/phases/README.md`](docs/phases/README.md) §5:
 
 - Tests first where practical (unit tests in the crate, integration tests in `tests/`).
-- `just check` passes: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, `cargo deny check`.
+- `just check` passes: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, `cargo deny check`, `scripts/test-tooling.sh`.
 - Public items documented; module header says what the module is for.
 - Spec/doc updated if behaviour changed. New behaviour is **behind a feature flag** (see ARCHITECTURE-PLAN §12.3).
 - The phase doc's checklist item is ticked with the commit hash.
@@ -87,7 +87,7 @@ Run `just --list` for the full set. The ones you need most:
 
 | Command | Does |
 |---|---|
-| `just check` | `fmt-check`, `clippy`, `test`, `deny`: the merge gate |
+| `just check` | `fmt-check`, `clippy`, `test`, `deny`, `tooling`: the merge gate |
 | `just fmt` | Format the workspace |
 | `just test` | `cargo test --workspace` |
 | `just run <args>` | Run `manthan-server` |

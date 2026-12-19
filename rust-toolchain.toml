@@ -1,4 +1,5 @@
 [toolchain]
-channel = "stable"
+# Exact version (R3-6), so every machine and CI build with the same compiler. Raise it on purpose.
+channel = "1.100.1"
 components = ["rustfmt", "clippy"]
 profile = "minimal"

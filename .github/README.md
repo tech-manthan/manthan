@@ -11,7 +11,7 @@ same branch cancels the older run.
 | `cargo-deny` | Linux | `cargo deny check --all-features` (licences, advisories, bans, sources; policy in `/deny.toml`) |
 | `actionlint` | Linux | lints the workflow files |
 
-- The Rust toolchain comes from `/rust-toolchain.toml` (stable + rustfmt + clippy).
+- The Rust toolchain comes from `/rust-toolchain.toml` (a pinned version + rustfmt + clippy).
 - `Swatinem/rust-cache` caches the cargo registry and `target/`; only `main` saves the cache.
 - Jobs get read-only repository access (`permissions: contents: read`); checkout does not keep the token.
 - Actions are pinned to commit SHAs with the release tag in a comment. To update one, look up the

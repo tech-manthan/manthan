@@ -1,11 +1,13 @@
 # Manthan task runner. `just --list` shows all recipes.
+# Recipes read their arguments as "$@", so the shell never parses them (R3-4).
+set positional-arguments
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
 default:
     @just --list
 
-# fmt check, clippy (-D warnings), tests, cargo-deny. Must be green before merging.
-check: fmt-check clippy test deny
+# fmt check, clippy (-D warnings), tests, cargo-deny, tooling checks. Must be green before merging.
+check: fmt-check clippy test deny tooling
 
 fmt:
     cargo fmt --all
@@ -22,9 +24,13 @@ test:
 deny:
     cargo deny check
 
+# Replay the red-team attacks on our own scripts (R3). No network.
+tooling:
+    scripts/test-tooling.sh
+
 # Run the server (Phase 1 adds `serve`). Extra args are passed through.
 run *ARGS:
-    cargo run -p manthan-server -- {{ARGS}}
+    cargo run -p manthan-server -- "$@"
 
 # Apply DB migrations (needs sqlx-cli; DATABASE_URL from env/.env).
 migrate:
@@ -32,7 +38,7 @@ migrate:
 
 # Render Mermaid blocks in Markdown files to PNG and embed them.
 diagrams +FILES:
-    python3 scripts/render_diagrams.py {{FILES}}
+    python3 scripts/render_diagrams.py "$@"
 
 # Build the admin UI (web/admin, Phase 1).
 web:
@@ -44,12 +50,12 @@ hooks:
 
 # Install/check the Mac toolchain (llama.cpp, just, sqlx-cli, oha, node). Idempotent.
 setup-mac *ARGS:
-    scripts/setup-mac.sh {{ARGS}}
+    scripts/setup-mac.sh "$@"
 
 # Download test models with SHA-256 verification (default set: main, vision-mmproj, embed, tiny).
 models *NAMES:
-    scripts/download-models.sh {{NAMES}}
+    scripts/download-models.sh "$@"
 
 # Benchmark llama-server with a GGUF model, e.g. `just bench models/x.gguf --parallel 4`.
 bench MODEL *ARGS:
-    python3 scripts/bench_llama_server.py --model {{MODEL}} {{ARGS}}
+    python3 scripts/bench_llama_server.py --model "$@"

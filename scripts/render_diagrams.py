@@ -28,6 +28,8 @@ CHROME_CANDIDATES = [
     r"C:\Program Files\Google\Chrome\Application\chrome.exe",
 ]
 BLOCK = re.compile(r"```mermaid\n(.*?)\n```", re.S)
+# Pinned (R3-5): npx runs this code. Check the release notes before raising it.
+MERMAID_CLI = "@mermaid-js/mermaid-cli@12.2.0"
 WRAP_MARK = "<summary>Mermaid source</summary>"
 
 
@@ -45,7 +47,7 @@ def render(src: str, out: Path, cfg: Path) -> None:
         mmd = f.name
     try:
         r = subprocess.run(
-            ["npx", "-y", "-p", "@mermaid-js/mermaid-cli", "mmdc", "-q",
+            ["npx", "-y", "-p", MERMAID_CLI, "mmdc", "-q",
              "-p", str(cfg), "-b", "white", "-s", "2", "-i", mmd, "-o", str(out)],
             capture_output=True, text=True,
         )
@@ -85,7 +87,9 @@ def main() -> int:
         print(__doc__)
         return 2
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
-        json.dump({"executablePath": chrome(), "args": ["--no-sandbox"]}, f)
+        # Chrome's sandbox works on macOS and Windows. Linux containers often lack user namespaces.
+        args = ["--no-sandbox"] if sys.platform == "linux" else []
+        json.dump({"executablePath": chrome(), "args": args}, f)
         cfg = Path(f.name)
     try:
         results = [process(Path(p), cfg) for p in sys.argv[1:]]

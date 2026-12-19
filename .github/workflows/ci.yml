@@ -49,7 +49,7 @@ jobs:
           persist-credentials: false
 
       # No `toolchain` input: the action installs what rust-toolchain.toml asks for
-      # (stable + rustfmt + clippy). Its built-in cache is off; rust-cache runs below instead.
+      # (a pinned version + rustfmt + clippy). Its built-in cache is off; rust-cache runs below instead.
       # (It also sets CARGO_BUILD_WARNINGS=deny; clippy enforces -D warnings either way.)
       - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
         with:
@@ -96,6 +96,6 @@ jobs:
           persist-credentials: false
 
       - name: actionlint
-        uses: docker://rhysd/actionlint:1.7.12
+        uses: docker://rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 # 1.7.12
         with:
           args: -color
