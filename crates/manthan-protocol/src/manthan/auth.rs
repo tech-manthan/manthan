@@ -51,6 +51,9 @@ pub struct LoginRequest {
     pub email: String,
     /// Password.
     pub password: String,
+    /// CAPTCHA token, needed once the account passed its global failure limit (R4-4).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub captcha_token: Option<String>,
     /// Token delivery.
     #[serde(default)]
     pub token_delivery: TokenDelivery,
@@ -150,6 +153,13 @@ pub struct ChangePasswordRequest {
     pub current_password: String,
     /// New password.
     pub new_password: String,
+    /// Also revoke every API key (default true, R4-1).
+    #[serde(default = "default_true")]
+    pub revoke_api_keys: bool,
+}
+
+const fn default_true() -> bool {
+    true
 }
 
 /// `POST /auth/waitlist`.
@@ -187,7 +197,7 @@ pub struct DeviceCodeResponse {
     pub user_code: String,
     /// Page where the user approves.
     pub verification_uri: String,
-    /// Same with the code filled in.
+    /// Same with the code filled in. Admins must still type the code (R4-2).
     pub verification_uri_complete: String,
     /// Seconds until the codes expire.
     pub expires_in: u64,

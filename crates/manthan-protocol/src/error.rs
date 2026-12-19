@@ -148,6 +148,10 @@ error_codes! {
     ApiKeyNotAllowed => "api_key_not_allowed", 403, Permission;
     /// Admin role required.
     AdminRequired => "admin_required", 403, Permission;
+    /// Sessions from the device flow may not use this route.
+    DeviceSessionNotAllowed => "device_session_not_allowed", 403, Permission;
+    /// The route needs a recent password login or `current_password`.
+    ReauthenticationRequired => "reauthentication_required", 403, Permission;
     /// Account disabled.
     AccountDisabled => "account_disabled", 403, Permission;
     /// Email not verified.

@@ -196,7 +196,7 @@ Request (supported fields; everything else follows "unknown fields" above):
 Non-streaming response `200` (fields that OpenAI always sends, `logprobs` and `finish_reason` per choice and `content` in the message, are always present, possibly `null`; `refusal`, `tool_calls` and `reasoning_content` appear only when set). **`system_fingerprint` is always stripped**: llama-server fills it with its build id (`b11146-…`), which would tell any caller the exact backend version. Clients treat the field as optional, and Phase 3 may fill it with a Manthan-chosen value behind a flag:
 ```json
 {
-  "id": "chatcmpl-01jfz3k8w6m9t2q4r5s7v8x0yz",
+  "id": "chatcmpl-01jfz3k8w6e9taq4r5s7v8x0yz",
   "object": "chat.completion",
   "created": 1797638400,
   "model": "main-chat",
@@ -230,7 +230,7 @@ Request: `model`, `prompt` (string, array of strings, array of token ids, or arr
 Response `200`:
 ```json
 {
-  "id": "cmpl-01jfz3k8w6m9t2q4r5s7v8x0yz",
+  "id": "cmpl-01jfz3k8w6e9taq4r5s7v8x0yz",
   "object": "text_completion",
   "created": 1797638400,
   "model": "main-chat",
@@ -298,7 +298,7 @@ Durations are strings in flag syntax. Errors: 401, 403 `insufficient_scope`.
 User object (returned by `GET /v1/me` and inside token responses):
 ```json
 {
-  "id": "usr_01jfz3k8w6m9t2q4r5s7v8x0yz",
+  "id": "usr_01jfz3k8w6e9taq4r5s7v8x0yz",
   "object": "user",
   "email": "asha@example.com",
   "display_name": "Asha",

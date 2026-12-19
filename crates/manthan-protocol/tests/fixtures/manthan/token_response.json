@@ -4,7 +4,7 @@
   "expires_in": 900,
   "csrf_token": "c3VwZXItcmFuZG9tLWNzcmYtdG9rZW4",
   "user": {
-    "id": "usr_01jfz3k8w6m9t2q4r5s7v8x0yz",
+    "id": "usr_01jfz3k8w6e9taq4r5s7v8x0yz",
     "object": "user",
     "email": "asha@example.com",
     "display_name": "Asha",
@@ -12,7 +12,7 @@
     "status": "active",
     "email_verified": false,
     "plan": {
-      "id": "pln_01jfz3k8w6m9t2q4r5s7v8x0y1",
+      "id": "pln_01jfz3k8w6e9taq4r5s7v8x0y1",
       "name": "member",
       "display_name": "Member",
       "rpm": 30,

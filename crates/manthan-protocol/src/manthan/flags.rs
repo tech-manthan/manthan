@@ -279,9 +279,9 @@ mod tests {
         ] {
             assert!(bad.parse::<RuleRef>().is_err(), "{bad}");
         }
-        let db = "rul_0000000000000000000000001a".parse::<RuleRef>().unwrap();
+        let db = "rul_01jfz3k8w6e9taq4r5s7v8x0yz".parse::<RuleRef>().unwrap();
         assert!(matches!(db, RuleRef::Db(_)));
-        assert_eq!(db.to_string(), "rul_0000000000000000000000001a");
+        assert_eq!(db.to_string(), "rul_01jfz3k8w6e9taq4r5s7v8x0yz");
         assert_eq!(RuleRef::File(3).to_string(), "rul_file_3");
     }
 }

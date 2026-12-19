@@ -106,7 +106,8 @@ pub enum IdParseError {
         /// The prefix this type requires.
         expected: &'static str,
     },
-    /// The part after the prefix is not 26 valid lowercase Crockford base32 characters.
+    /// The part after the prefix is not 26 valid lowercase Crockford base32 characters, or is not a
+    /// UUIDv7.
     #[error("malformed id")]
     Malformed,
 }
@@ -122,6 +123,8 @@ impl<K: IdKind> FromStr for PublicId<K> {
                 expected: K::PREFIX,
             })?;
         decode_uuid(rest)
+            // Every id Manthan issues is a UUIDv7: refuse nil, max and other versions.
+            .filter(|u| u.get_version_num() == 7 && u.get_variant() == uuid::Variant::RFC4122)
             .map(Self::from_uuid)
             .ok_or(IdParseError::Malformed)
     }
@@ -250,9 +253,9 @@ mod tests {
 
     #[test]
     fn serde_as_string() {
-        let id = ModelId::from_uuid(Uuid::from_u128(42));
+        let id = ModelId::from_uuid(Uuid::from_u128(0x01a2_8b99_2800_7000_8000_0000_0000_002a));
         let json = serde_json::to_string(&id).unwrap();
-        assert_eq!(json, "\"mdl_0000000000000000000000001a\"");
+        assert_eq!(json, "\"mdl_01ma5sja00e00800000000001a\"");
         let back: ModelId = serde_json::from_str(&json).unwrap();
         assert_eq!(back, id);
     }

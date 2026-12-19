@@ -24,14 +24,32 @@ pub enum SseFrame {
     Comment(String),
 }
 
+/// A comment contained CR or LF, which would let its text start a new SSE field or event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("SSE comment contains a line break")]
+pub struct CommentLineBreak;
+
 impl SseFrame {
-    /// Encodes the frame including the terminating blank line.
-    #[must_use]
-    pub fn to_wire(&self) -> String {
+    /// Encodes the frame including the terminating blank line. Data with line breaks becomes one
+    /// `data:` line per line, so it always stays a single event.
+    ///
+    /// # Errors
+    /// [`CommentLineBreak`] if a comment contains CR or LF.
+    pub fn to_wire(&self) -> Result<String, CommentLineBreak> {
         match self {
-            Self::Data(json) => format!("data: {json}\n\n"),
-            Self::Done => format!("data: {DONE}\n\n"),
-            Self::Comment(text) => format!(": {text}\n\n"),
+            Self::Data(json) => {
+                let mut wire = String::with_capacity(json.len() + 8);
+                for line in lines(json) {
+                    wire.push_str("data: ");
+                    wire.push_str(line);
+                    wire.push('\n');
+                }
+                wire.push('\n');
+                Ok(wire)
+            }
+            Self::Done => Ok(format!("data: {DONE}\n\n")),
+            Self::Comment(text) if text.contains(['\r', '\n']) => Err(CommentLineBreak),
+            Self::Comment(text) => Ok(format!(": {text}\n\n")),
         }
     }
 
@@ -42,7 +60,23 @@ impl SseFrame {
     }
 }
 
-/// Parses a complete SSE body into frames. Multi-line `data:` fields are joined with `\n`;
+/// Splits at CR LF, LF or a lone CR: the three line endings of the SSE standard.
+fn lines(text: &str) -> impl Iterator<Item = &str> {
+    let mut rest = Some(text);
+    std::iter::from_fn(move || {
+        let current = rest?;
+        let Some(end) = current.find(['\r', '\n']) else {
+            rest = None;
+            return Some(current);
+        };
+        let (line, tail) = current.split_at(end);
+        rest = Some(tail.strip_prefix("\r\n").unwrap_or(&tail[1..]));
+        Some(line)
+    })
+}
+
+/// Parses a complete SSE body into frames. Lines end at CR, LF or CR LF, as in browsers, and a
+/// leading byte-order mark is skipped. Multi-line `data:` fields are joined with `\n`;
 /// `event:`, `id:` and `retry:` fields are ignored. Comment lines become [`SseFrame::Comment`].
 #[must_use]
 pub fn parse_sse(body: &str) -> Vec<SseFrame> {
@@ -57,8 +91,7 @@ pub fn parse_sse(body: &str) -> Vec<SseFrame> {
             });
         }
     };
-    for raw in body.split('\n') {
-        let line = raw.strip_suffix('\r').unwrap_or(raw);
+    for line in lines(body.strip_prefix('\u{feff}').unwrap_or(body)) {
         if line.is_empty() {
             flush(&mut data, &mut frames);
         } else if let Some(comment) = line.strip_prefix(':') {
@@ -143,9 +176,12 @@ mod tests {
 
     #[test]
     fn wire_format() {
-        assert_eq!(SseFrame::Data("{}".into()).to_wire(), "data: {}\n\n");
-        assert_eq!(SseFrame::Done.to_wire(), "data: [DONE]\n\n");
-        assert_eq!(SseFrame::keepalive().to_wire(), ": keep-alive\n\n");
+        assert_eq!(
+            SseFrame::Data("{}".into()).to_wire().unwrap(),
+            "data: {}\n\n"
+        );
+        assert_eq!(SseFrame::Done.to_wire().unwrap(), "data: [DONE]\n\n");
+        assert_eq!(SseFrame::keepalive().to_wire().unwrap(), ": keep-alive\n\n");
     }
 
     #[test]
@@ -162,7 +198,7 @@ mod tests {
             SseFrame::Data("{\"a\":1}".into()),
             SseFrame::Done,
         ];
-        let body: String = frames.iter().map(SseFrame::to_wire).collect();
+        let body: String = frames.iter().map(|f| f.to_wire().unwrap()).collect();
         assert_eq!(parse_sse(&body), frames);
         let SseFrame::Comment(c) = &frames[0] else {
             unreachable!()
