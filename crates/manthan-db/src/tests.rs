@@ -8,12 +8,15 @@ use crate::{Database, Repos};
 
 mod concurrency;
 mod schema;
-mod suite;
+pub mod suite;
 
 /// A migrated database and what has to be kept or removed with it.
 struct Target {
     db: Database,
     dir: Option<tempfile::TempDir>,
+    /// The server and the name of the database to drop.
+    #[cfg(feature = "pg-tests")]
+    created: Option<(sqlx::postgres::PgConnectOptions, String)>,
 }
 
 impl Target {
@@ -24,7 +27,12 @@ impl Target {
         };
         let db = Database::connect(&config).await.unwrap();
         db.migrate().await.unwrap();
-        Self { db, dir }
+        Self {
+            db,
+            dir,
+            #[cfg(feature = "pg-tests")]
+            created: None,
+        }
     }
 
     async fn sqlite_memory() -> Self {
@@ -40,23 +48,35 @@ impl Target {
     /// A new database on the server in `MANTHAN_TEST_POSTGRES_URL`.
     #[cfg(feature = "pg-tests")]
     async fn postgres() -> Self {
-        use sqlx::{Connection, postgres::PgConnectOptions};
         let url = std::env::var("MANTHAN_TEST_POSTGRES_URL")
             .expect("feature pg-tests needs MANTHAN_TEST_POSTGRES_URL");
-        let server: PgConnectOptions = url.parse().unwrap();
+        let server: sqlx::postgres::PgConnectOptions = url.parse().unwrap();
         let name = format!("manthan_test_{}", uuid::Uuid::now_v7().simple());
-        let mut admin = sqlx::PgConnection::connect_with(&server).await.unwrap();
-        let create = sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}"));
-        sqlx::raw_sql(create).execute(&mut admin).await.unwrap();
-        admin.close().await.unwrap();
-        let url = sqlx::ConnectOptions::to_url_lossy(&server.database(&name));
-        Self::open(url.to_string(), None).await
+        pg_admin(&server, format!("CREATE DATABASE {name}")).await;
+        let url = sqlx::ConnectOptions::to_url_lossy(&server.clone().database(&name));
+        Self {
+            created: Some((server, name)),
+            ..Self::open(url.to_string(), None).await
+        }
     }
 
     async fn close(self) {
         self.db.close().await;
         drop(self.dir);
+        #[cfg(feature = "pg-tests")]
+        if let Some((server, name)) = self.created {
+            pg_admin(&server, format!("DROP DATABASE {name}")).await;
+        }
     }
+}
+
+#[cfg(feature = "pg-tests")]
+async fn pg_admin(server: &sqlx::postgres::PgConnectOptions, sql: String) {
+    use sqlx::Connection;
+    let mut admin = sqlx::PgConnection::connect_with(server).await.unwrap();
+    let sql = sqlx::AssertSqlSafe(sql);
+    sqlx::raw_sql(sql).execute(&mut admin).await.unwrap();
+    admin.close().await.unwrap();
 }
 
 /// Runs `$module::$name(Repos)` on every target.

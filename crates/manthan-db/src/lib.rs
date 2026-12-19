@@ -13,7 +13,9 @@ mod sql;
 pub mod testing;
 #[cfg(test)]
 mod tests;
+mod usage_writer;
 
 pub use pool::{Database, DbError};
 pub use repo::*;
 pub use rows::*;
+pub use usage_writer::{UsageWriter, UsageWriterOptions};

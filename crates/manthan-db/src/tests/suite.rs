@@ -866,12 +866,12 @@ pub async fn usage_events_round_trip_filter_and_group(r: Repos) {
     };
     let models = group(UsageGroupBy::Model).await;
     assert_eq!(names(&models), ["m", "m1"]);
-    let m = &models[0];
+    let first = &models[0];
     assert_eq!(
-        (m.requests, m.prompt_tokens, m.completion_tokens),
+        (first.requests, first.prompt_tokens, first.completion_tokens),
         (2, 20, 2)
     );
-    assert_eq!((m.errors, m.cancelled, m.rejected), (1, 1, 0));
+    assert_eq!((first.errors, first.cancelled, first.rejected), (1, 1, 0));
     assert_eq!(models[1].rejected, 1);
     let users = group(UsageGroupBy::User).await;
     assert_eq!(names(&users), [a.to_string(), b.to_string()]);
