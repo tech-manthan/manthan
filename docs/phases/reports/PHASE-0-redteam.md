@@ -45,3 +45,19 @@ Not covered by R4: concurrent reservation of daily tokens, SSE header injection,
 | R2-9 | Med | A soft-deleted user's key or token still resolves at the DB level | Every credential lookup joins `users` with `deleted_at IS NULL AND status='active'` | Open |
 | R2-10 | Low | CHECK gaps: expiry before creation, approved device code with no user, negative interval, unpaired revoked fields, non-hex hashes, empty ids, non-JSON text | Add the listed CHECKs | Open |
 | R2-11 | Low | Text ordering differs between engines | Paginate by UUIDv7 `id` only; no millisecond arithmetic in SQL | Open |
+
+## R3: tooling, supply chain, CI (tested in a clone; no real downloads)
+
+| ID | Sev | Finding | Fix to apply | Status |
+|---|---|---|---|---|
+| R3-1 | Med | A pre-placed `.part` symlink makes `download-models.sh` append downloaded bytes to any user-writable file (e.g. `~/.zshrc`) before the checksum runs; `mv` into a symlinked directory | Refuse symlinks for `.part` and `dest`; download to a `mktemp` file in the models dir; `mv` that will not follow links; models dir created 0700 and refused if group- or world-writable | Open |
+| R3-2 | Low | curl allows http and redirects to http, so `HF_TOKEN` could travel in cleartext | `--proto '=https' --proto-redir '=https' --tlsv1.2`; reject a non-https `HF_ENDPOINT` | Open |
+| R3-3 | Low | lefthook: a staged directory name can inject cargo flags (`--config` with a `rustc-wrapper`) | Validate crate names `^[a-z0-9_-]+$` and require `crates/<name>/Cargo.toml`; pass `--package=<name>` | Open |
+| R3-4 | Low | `justfile` recipes paste arguments into bash unquoted (`$(…)` runs; spaces split paths) | `set positional-arguments` + `"$@"` | Open |
+| R3-5 | Low | `render_diagrams.py` fetches mermaid-cli unpinned and runs Chrome with `--no-sandbox` | Pin the exact version; drop `--no-sandbox` on macOS | Open |
+| R3-6 | Low | Floating `docker://rhysd/actionlint:1.7.12` tag and `channel = "stable"` toolchain | Pin the docker image by digest; pin `channel = "1.100.1"` | Open |
+| R3-7 | Info | `.gitignore` misses `manthan.toml`/`*.local.toml`, `*.p12`, `id_rsa*`, `.envrc`, `credentials*.json`, `*.db`/`*.sqlite*`, `.claude/settings.local.json` | Add the patterns; gitleaks in pre-commit or CI | Open |
+| R3-8 | Info | cargo-deny has no build-script policy | `[bans.build]` allow-list for build scripts; `executables = "deny"` | Open |
+| R3-9 | Info | The plist template's `sed` substitution is not escaped | Generate the plist with `plutil`/`PlistBuddy` | Open |
+
+Held up: hard-coded hashes and sizes, name whitelist, quoting, no `pull_request_target`, SHA-pinned actions, read-only permissions, main-only cache saves, no secrets in history.
