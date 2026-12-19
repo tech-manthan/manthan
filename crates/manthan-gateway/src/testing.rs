@@ -1,5 +1,8 @@
 //! An [`AppState`] made of fakes, with handles to look inside them.
 
+// The fields of `TestApp` are named after the fakes they hold.
+#![allow(missing_docs)]
+
 use std::sync::Arc;
 
 use manthan_auth::testing::StaticAuth;
@@ -41,8 +44,17 @@ impl AttemptLimiter for NoLimit {
     fn reset(&self, _key: &AttemptKey) {}
 }
 
+impl Default for TestApp {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl TestApp {
     /// Default config and flags, an empty database, no known bearers, one mock model.
+    ///
+    /// # Panics
+    /// Never: the URL is a constant.
     pub fn new() -> Self {
         let clock = Arc::new(FakeClock::new(UnixMillis(1_800_000_000_000)));
         let auth = Arc::new(StaticAuth::new());
