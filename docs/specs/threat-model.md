@@ -78,7 +78,7 @@ Severity = likelihood × impact for a Mac on a public `*.ts.net` URL with 2–4 
 | T-EXPO-04 | Internal detail in error messages | Med | Paths/SQL help attackers | errors.md message rules | `internal_error_message_is_generic_with_request_id` |
 | T-SIDE-01 | Sidecar port reachable from the network | High | Unauthenticated inference + `/slots` | `backends.llama_server.host` loopback, startup error otherwise | `config_rejects_non_loopback_llama_host` |
 | T-SIDE-02 | Unauthenticated sidecar on loopback | Med | Local processes / rebinding reach it | GAP-01 per-spawn sidecar API key | `sidecar_rejects_request_without_api_key` |
-| T-SIDE-03 | Dangerous `llama-server` arguments | High | `--host`, `--path`, `--log-file`, `-hf` defeat other controls | GAP-02 deny-list | `sidecar_args_reject_reserved_flags` |
+| T-SIDE-03 | Dangerous `llama-server` arguments or environment | High | `--host`, `--path`, `--tools`, `-hf`, inherited `LLAMA_ARG_*` defeat other controls | GAP-02 deny-list; `env_clear()` + allow-list | `sidecar_args_reject_reserved_flags`, `sidecar_env_is_cleared` |
 | T-SIDE-04 | Malicious or tampered model files | Med | GGUF parser bugs run as the service user | `sha256`, `backends.verify_checksums` | `model_load_fails_on_checksum_mismatch` |
 | T-SIDE-05 | Path traversal in model loading | High | Admin-supplied paths reach the filesystem | `invalid_model_path`, canonicalise at load (db-schema.md) | `admin_model_path_traversal_rejected` |
 | T-SIDE-06 | Malformed sidecar responses | Low | Sidecar is ours, but can crash | parse + map to `backend_error` | `malformed_backend_stream_yields_backend_error` |
@@ -250,7 +250,7 @@ Format: **STRIDE** letters · **Attacker** · **Severity**, then the threat, the
 #### T-NET-01 TLS stripping, plaintext at the edge
 - **STRIDE** T, I · **Attacker** A1 on-path · **Sev** Med
 - **Threat:** a client reaches the server over plain HTTP, or a proxy sees traffic in clear. With Cloudflare Tunnel, Cloudflare terminates TLS and can read prompts (AS-07); with Funnel, TLS ends on the Mac.
-- **Mitigation:** `exposure.public_url` must be `https` for any tunnel provider (`doctor` error otherwise, config.md); `strict-transport-security` is sent when `public_url` is https (api.md § Security headers); cookies are `Secure` (api.md § Cookies). Cloudflare plaintext visibility is an accepted, documented property of `cloudflare-tunnel` (ADR-0014); `docs/ops/mac-hosting.md` (1.I) must say so.
+- **Mitigation:** `exposure.public_url` must be `https` for any tunnel provider (`doctor` error otherwise, config.md); `strict-transport-security` is sent when `public_url` is https (api.md § Security headers); cookies are `Secure` unless `public_url` is `http` on a loopback host (config.md; a non-loopback `http` `public_url` is refused at startup). Cloudflare plaintext visibility is an accepted, documented property of `cloudflare-tunnel` (ADR-0014); `docs/ops/mac-hosting.md` (1.I) must say so.
 - **Tests:**
   - `security_headers_hsts_when_public_url_https` (integration, 1.F). Setup: config `public_url = "https://example.test"`. Action: `GET /healthz`. Expect: `strict-transport-security` present with `max-age` ≥ 31536000; absent when `public_url` is `http://127.0.0.1:…`.
   - `doctor_rejects_http_public_url_with_tunnel_provider` (doctor, 1.I). Setup: `provider = "tailscale-funnel"`, `public_url = "http://…"`. Expect: doctor exits non-zero naming `exposure.public_url`.
@@ -396,12 +396,12 @@ Format: **STRIDE** letters · **Attacker** · **Severity**, then the threat, the
 
 #### T-SESS-03 Refresh-token theft and reuse
 - **STRIDE** S · **Attacker** A4, A5 · **Sev** High
-- **Mitigation:** opaque 256-bit tokens, SHA-256 at rest, rotated on every use; reuse of a rotated token revokes the whole family (`revoked_reason = reuse_detected`) and audits `auth.refresh.reuse_detected`; idle (`auth.session.refresh_idle_ttl`) and absolute (`auth.session.refresh_max_lifetime`) lifetimes (db-schema.md § sessions, ADR-0007). Cookie is `HttpOnly; Secure; SameSite=Strict; Path=/auth`.
+- **Mitigation:** opaque 256-bit tokens, SHA-256 at rest, rotated on every use; reuse of a rotated token revokes the whole family (`revoked_reason = reuse_detected`) and audits `auth.refresh.reuse_detected`; idle (`auth.session.refresh_idle_ttl`) and absolute (`auth.session.refresh_max_lifetime`) lifetimes (db-schema.md § sessions, ADR-0007). Cookie is `HttpOnly; Secure; SameSite=Strict; Path=/auth`; `Secure` is dropped only when `public_url` is `http` on a loopback host, and a non-loopback `http` `public_url` is refused at startup (config.md § Derived values).
 - **Tests:**
   - `refresh_reuse_revokes_family` (integration, 1.C). Action: refresh R1 → R2; refresh R1 again. Expect: 401 `invalid_refresh_token`; R2 now also 401; access JWTs of the family rejected; one `auth.refresh.reuse_detected` audit row.
   - `refresh_expired_after_idle_ttl` (integration, 1.C). Setup: fake clock + 30 d + 1 s. Expect: 401.
   - `refresh_family_max_lifetime_enforced` (integration, 1.C). Action: refresh every day for 91 days. Expect: rejected after day 90.
-  - `refresh_cookie_attributes` (integration, 1.F). Expect: `Set-Cookie` has `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/auth`, no `Domain`.
+  - `refresh_cookie_attributes` (integration, 1.F). Expect: `Set-Cookie` has `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/auth`, no `Domain`, for an `https` `public_url`; without `Secure` only for `http://127.0.0.1:<port>`; startup fails for `http://example.test`.
 
 #### T-SESS-04 Stale `role` claim after demotion
 - **STRIDE** E · **Attacker** A4 (a demoted or disabled admin) · **Sev** Med
@@ -694,11 +694,11 @@ Format: **STRIDE** letters · **Attacker** · **Severity**, then the threat, the
 - **Mitigation:** **GAP-01:** the sidecar manager generates a random 256-bit key per spawn, passes it to `llama-server` via its API-key environment variable (not argv, which other local users can see in `ps`), and sends it as a bearer token on every call; also pass `--no-webui`. Exact flag/env names to be confirmed by 0.E in `test-models.md`.
 - **Test:** `sidecar_rejects_request_without_api_key` (model, 1.D). Action: call the spawned sidecar's `/v1/chat/completions` and `/slots` directly without the key. Expect: 401; with the key: 200; the key appears neither in `ps` output for the process nor in logs.
 
-#### T-SIDE-03 Dangerous `llama-server` arguments
+#### T-SIDE-03 Dangerous `llama-server` arguments or environment
 - **STRIDE** E, I · **Attacker** A4, operator mistake · **Sev** High
-- **Threat:** `backends.llama_server.extra_args` and `[[models]].extra_args` are appended to the argv, so `--host`, `--port`, `-m/--model`, `--mmproj`, `--api-key`, `--path`, `--log-file`, `-hf/--hf-repo`, `--model-url`, `--lora`, `--chat-template-file`, `--slot-save-path`, `--props`, `-v/--verbose` would override the loopback bind, the path checks, sidecar auth or log privacy.
-- **Mitigation:** **GAP-02:** config.md lists reserved flags that the argument builder rejects (startup error for config, 400 for the API), and the admin API takes no `extra_args` at all (T-ADM-02).
-- **Test:** `sidecar_args_reject_reserved_flags` (unit, 1.D). Action: build argv with each reserved flag in global and per-model `extra_args`, in both `--flag value` and `--flag=value` forms. Expect: error naming the flag; harmless flags (e.g. `--threads 4`) pass.
+- **Threat:** `backends.llama_server.extra_args` and `[[models]].extra_args` are appended to the argv, so `--host`, `--port`, `-m/--model`, `--mmproj`, `--api-key`, `--path`, `--log-file`, `-hf/--hf-repo`, `--model-url`, `--lora`, `--chat-template-file`, `--slot-save-path`, `--props`, `-v/--verbose` would override the loopback bind, the path checks, sidecar auth or log privacy; `--tools`, `--media-path`, `--models-dir`, `--grammar-file`, `--control-vector`, draft-model and CORS flags would load extra files, run built-in tools or widen CORS. `llama-server` also reads `LLAMA_ARG_*` environment variables as flags, so a variable inherited from the Manthan process (`LLAMA_ARG_HOST=0.0.0.0`) would bypass an argv-only check.
+- **Mitigation:** **GAP-02:** [config.md § Sidecar hardening](config.md#sidecar-hardening-gap-01-gap-02) is the launch contract: manager-owned fixed args (`--host 127.0.0.1`, `--alias`, `--fit off`, ...), a reserved-flag deny-list rejected by the argument builder (startup error for config, 400 for the API), the API key only via `LLAMA_API_KEY`, and a spawn with `env_clear()` plus a fixed allow-list (`HOME`, `TMPDIR`, `LANG`, `LC_ALL`, `backends.llama_server.env_passthrough`, which may not name `LLAMA_*`/`MANTHAN_*`). The admin API takes no `extra_args` at all (T-ADM-02). The deny-list is re-checked against `llama-server --help` whenever the pinned build changes.
+- **Tests:** `sidecar_args_reject_reserved_flags` (unit, 1.D). Action: build argv with each reserved flag in global and per-model `extra_args`, in short, long, `--flag value` and `--flag=value` forms. Expect: error naming the flag; harmless flags (e.g. `--threads 4`) pass. `sidecar_env_is_cleared` (unit, 1.D). Setup: parent env has `LLAMA_ARG_HOST=0.0.0.0` and `MANTHAN_AUTH__JWT__KEY_FILE`. Action: build the `Command`. Expect: child env is exactly the allow-list plus `LLAMA_API_KEY`; `env_passthrough = ["LLAMA_ARG_HOST"]` is a startup error.
 
 #### T-SIDE-04 Malicious or tampered model files
 - **STRIDE** T, E · **Attacker** A6, A5 · **Sev** Med

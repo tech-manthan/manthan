@@ -20,7 +20,7 @@ Derived values (computed by `manthan-config`, never configured separately):
 | Email links | `{public_url}{ui.base_path}/verify-email#token=…`, `{public_url}{ui.base_path}/reset-password#token=…`, invites `{public_url}{ui.base_path}/signup#invite=…`. Secrets go in the URL **fragment**, which browsers never send to the server or put in `Referer` (GAP-08) |
 | Device flow `verification_uri` | `{public_url}{ui.base_path}/device` |
 | CORS allowed origins | origin of `public_url` + `extra_origins` |
-| Cookie attributes | host-only (no `Domain` attribute), `Secure` when the scheme is `https` or the host is loopback |
+| Cookie attributes | host-only (no `Domain` attribute). `Secure` is set **unless** the scheme is `http` **and** the host is loopback (`localhost`, `127.0.0.0/8`, `::1`), where some browsers (Safari) drop a `Secure` cookie set over plain http. Any non-loopback `http` `public_url` is refused at startup and by `doctor` (below), so a cookie never travels without `Secure` off the machine |
 | OAuth redirect / passkey RP id (Phase 3) | `{public_url}/auth/callback/{provider}` / host of `public_url` |
 
 ### Client IP per provider (GAP-03)
@@ -35,6 +35,10 @@ Derived values (computed by `manthan-config`, never configured separately):
 If a trusted peer sends **no** client-IP header, the peer address is used and a warning is logged once per process. `doctor` checks end to end that a request through `public_url` arrives with a non-loopback client IP (test `doctor_checks_forwarded_client_ip`). Note that any local process connecting from loopback counts as a trusted proxy (see the threat model).
 
 If `public_url` is empty, `serve` uses `http://<server.bind>` and logs a warning; `doctor` reports it as an error when `exposure.provider != "none"`.
+
+**Scheme rules (provisional, confirm in the 0.X review):**
+- `http` is allowed only for a loopback host. `serve` refuses to start, and `doctor` reports an error, for an `http` `public_url` whose host is not loopback.
+- When `exposure.provider` is `tailscale-funnel` or `cloudflare-tunnel`, `public_url` **must** be `https` (both terminate TLS at the edge). `reverse-proxy` may use `http` only with a loopback host, like `none`.
 
 ## Keys
 
@@ -57,7 +61,7 @@ If `public_url` is empty, `serve` uses `http://<server.bind>` and logs a warning
 | Key | Type | Default | Env | Description |
 |---|---|---|---|---|
 | `exposure.provider` | enum `none` \| `tailscale-funnel` \| `cloudflare-tunnel` \| `reverse-proxy` | `"none"` | `MANTHAN_EXPOSURE__PROVIDER` | How the server is reached from outside. Manthan does not start the tunnel (ADR-0014); this drives checks in `doctor` and the bind check |
-| `exposure.public_url` | URL | `""` | `MANTHAN_EXPOSURE__PUBLIC_URL` | External base URL, e.g. `https://<machine>.<tailnet>.ts.net`. No path, no trailing slash |
+| `exposure.public_url` | URL | `""` | `MANTHAN_EXPOSURE__PUBLIC_URL` | External base URL, e.g. `https://<machine>.<tailnet>.ts.net`. No path, no trailing slash. Must be `https` for the tunnel providers; `http` only with a loopback host (scheme rules above) |
 | `exposure.extra_origins` | list of origins | `[]` | `MANTHAN_EXPOSURE__EXTRA_ORIGINS` | Extra CORS origins (e.g. the Vite dev server during UI work) |
 
 ### `[ui]` (embedded SPA, ADR-0013)
@@ -92,7 +96,7 @@ If `public_url` is empty, `serve` uses `http://<server.bind>` and logs a warning
 | `auth.jwt.previous_key_files` | list of paths | `[]` | `MANTHAN_AUTH__JWT__PREVIOUS_KEY_FILES` | Old keys still accepted for verification during rotation (ADR-0007, by `kid`) |
 | `auth.jwt.audience` | string | `"manthan"` | `MANTHAN_AUTH__JWT__AUDIENCE` | JWT `aud` |
 | `auth.jwt.leeway` | duration | `"30s"` | `MANTHAN_AUTH__JWT__LEEWAY` | Clock-skew allowance |
-| `auth.password.argon2_m_kib` | int ≥ 19456 | `19456` | `MANTHAN_AUTH__PASSWORD__ARGON2_M_KIB` | Argon2id memory (ADR-0008); lower values are rejected unless `t` compensates per the OWASP table |
+| `auth.password.argon2_m_kib` | int ≥ 19456 | `19456` | `MANTHAN_AUTH__PASSWORD__ARGON2_M_KIB` | Argon2id memory (ADR-0008). Values below 19456 KiB are rejected at startup |
 | `auth.password.argon2_t` | int ≥ 1 | `2` | `MANTHAN_AUTH__PASSWORD__ARGON2_T` | Iterations |
 | `auth.password.argon2_p` | int | `1` | `MANTHAN_AUTH__PASSWORD__ARGON2_P` | Parallelism |
 | `auth.password.max_concurrent_hashes` | int | `4` | `MANTHAN_AUTH__PASSWORD__MAX_CONCURRENT_HASHES` | Semaphore around hashing (ADR-0008) |
@@ -126,28 +130,41 @@ If `public_url` is empty, `serve` uses `http://<server.bind>` and logs a warning
 | `backends.llama_server.health_interval` | duration | `"5s"` | `MANTHAN_BACKENDS__LLAMA_SERVER__HEALTH_INTERVAL` | |
 | `backends.llama_server.restart_backoff_max` | duration | `"60s"` | `MANTHAN_BACKENDS__LLAMA_SERVER__RESTART_BACKOFF_MAX` | Crash restart backoff ceiling |
 | `backends.llama_server.extra_args` | list | `[]` | `MANTHAN_BACKENDS__LLAMA_SERVER__EXTRA_ARGS` | Appended to every sidecar's arguments. Reserved flags are rejected (see below) |
+| `backends.llama_server.env_passthrough` | list of env var names | `[]` | `MANTHAN_BACKENDS__LLAMA_SERVER__ENV_PASSTHROUGH` | Extra variables copied into the sidecar's otherwise empty environment (e.g. `CUDA_VISIBLE_DEVICES` on Linux). `LLAMA_*` and `MANTHAN_*` names are rejected (see below) |
 | `backends.verify_checksums` | enum `startup` \| `load` \| `off` | `"load"` | `MANTHAN_BACKENDS__VERIFY_CHECKSUMS` | When to check `sha256` of model files |
 
 #### Sidecar hardening (GAP-01, GAP-02)
 
-- **Per-spawn API key.** For each spawn the manager generates a random 32-byte key and passes it to `llama-server` through its API-key **environment variable** (`LLAMA_API_KEY`, never on argv, where `ps` shows it). It sends that key as `Authorization: Bearer` on every call. A sidecar that answers without it is a startup error (test `sidecar_rejects_request_without_api_key`). 0.E/1.D confirm the env var name against the installed `llama-server --help`.
-- **Fixed arguments** set by the manager, never by config: `--host 127.0.0.1 --port <port> -m <path> [--mmproj <path>] --no-webui --metrics --ctx-size --parallel --n-gpu-layers [--jinja] [--cache-type-k/v]`.
-- **Reserved flags** are rejected at startup in both `backends.llama_server.extra_args` and `[[models]].extra_args`, in their short, long and `--flag=value` forms: `--host`, `--port`, `-m`/`--model`, `--mmproj`, `--api-key`, `--api-key-file`, `--path`, `--log-file`, `-hf`/`--hf-repo`, `-hff`/`--hf-file`, `--hf-token`, `--model-url`/`-mu`, `--lora`, `--lora-scaled`, `--chat-template-file`, `--slot-save-path`, `--props`, `-v`/`--verbose`, `--log-verbosity`/`-lv`, `--webui`, `--no-webui`, `--ssl-key-file`, `--ssl-cert-file`.
+The launch contract for every `llama-server` sidecar. 1.D implements it in `SidecarSpec` ([interfaces.md § Backends](interfaces.md#backends-crate-manthan-backends)); flag behaviour was checked against build 11146 ([test-models.md § 5](test-models.md#5-llama-server-flags-and-endpoints-we-rely-on)).
+
+- **Per-spawn API key, env only.** For each spawn the manager generates a random 32-byte key (base64url) and passes it in the environment variable **`LLAMA_API_KEY`**. It is never on argv (where `ps` shows it) and never in a file (`--api-key` and `--api-key-file` are reserved). Every call to the sidecar sends `Authorization: Bearer <key>`.
+- **Clean environment.** The child is spawned with `env_clear()` and then only these variables: `LLAMA_API_KEY` (above), `HOME`, `TMPDIR`, `LANG`, `LC_ALL`, plus the names listed in `backends.llama_server.env_passthrough`. `PATH` is not passed: the binary is resolved to an absolute path before spawning. This matters because `llama-server` reads `LLAMA_ARG_*` variables as flags (`LLAMA_ARG_HOST`, `LLAMA_ARG_MODEL`, ...), so an inherited variable could rebind the host or swap the model. Names starting with `LLAMA_` or `MANTHAN_` are rejected in `env_passthrough` at startup.
+- **Fixed arguments**, set by the manager and never by config:
+  - always: `--host 127.0.0.1 --port <port> -m <path> --alias <model name> --no-webui --metrics --fit off --ctx-size <ctx_size> --parallel <parallel> --n-gpu-layers <gpu_layers>`. `--alias` keeps local file paths out of the `model` field; `--fit off` stops llama-server from silently changing context or offload to fit memory.
+  - chat and completions models: `--jinja` when `jinja = true` (the default), `--no-jinja` when `jinja = false`. `--mmproj <mmproj_path>` when set. `--cache-type-k/-v` when set.
+  - embedding models (`capabilities` contains `embeddings`): `--embedding --pooling <pooling>`. An embedding sidecar serves **only** `/v1/embeddings`; a model cannot have `embeddings` together with `chat` or `completions` (startup error), so the router never sends chat to it.
+- **Reserved flags** are rejected at startup in both `backends.llama_server.extra_args` and `[[models]].extra_args`, in their short, long and `--flag=value` forms. The list is a deny-list, so 1.D re-checks it against `llama-server --help` whenever the pinned build changes:
+  - Owned by the manager: `--host`, `--port`, `-m`/`--model`, `-a`/`--alias`, `-c`/`--ctx-size`, `-np`/`--parallel`, `-ngl`/`--gpu-layers`/`--n-gpu-layers`, `--mmproj`/`-mm`, `--metrics`, `-fit`/`--fit`, `-fitc`/`--fit-ctx`, `--jinja`/`--no-jinja`, `--embedding`/`--embeddings`, `--pooling`, `--api-key`, `--api-key-file`, `--webui`, `--no-webui`.
+  - Load other files or code: `-hf`/`--hf-repo`, `-hff`/`--hf-file`, `--hf-token`, `-mu`/`--model-url`, `-md`/`--model-draft`/`--spec-draft-model`, `-hfd`/`-hfrd`/`--hf-repo-draft`/`--spec-draft-hf`, `--lora`, `--lora-scaled`, `--control-vector`, `--control-vector-scaled`, `--control-vector-layer-range`, `--chat-template`, `--chat-template-file`, `--grammar-file`, `--media-path`, `--models-dir`, `--models-preset`, `--path`, `--slot-save-path`.
+  - Widen exposure or enable risky features: `--tools`, `--tools-runtime`, `--props`, `--cors-origins`, `--cors-methods`, `--cors-headers`, `--cors-credentials`/`--no-cors-credentials`, `--api-prefix`, `--reuse-port`, `--ssl-key-file`, `--ssl-cert-file`.
+  - Logging: `--log-file`, `-v`/`--verbose`, `-lv`/`--log-verbosity`.
+- **Health.** The manager polls `GET /health` (which needs no key). Connection refused or `503` → `BackendHealth::Loading` until `backends.llama_server.startup_timeout`, after which the spawn fails and the process is killed. `200` → `Ready`.
+- **Key check.** After `Ready`, the manager calls `GET /props` (or `/v1/models`) **without** the key and expects `401`; anything else is a startup error (test `sidecar_rejects_request_without_api_key`). `/health` cannot be used for this check because it is unauthenticated.
 - Sidecar stdout and stderr go to `{data.dir}/sidecars/<model>.log` (mode 0600) and are mirrored into tracing at debug level, with prompt-bearing lines dropped unless `privacy.log_prompts` is on.
 
 ### `[[models]]` (array; not settable by env)
 
-Each entry is upserted into the `models` table at start (`source = 'config'`). Fields that are also flags (`enabled`, `plans`, `load_mode`, `idle_unload`, `max_context`) are the flag default ([flags.md § Templated](flags.md#templated-model-flags)).
+Each entry is upserted into the `models` table at start (`source = 'config'`). The key names match the `models` columns and the admin API (`mmproj_path`, `load_mode`, `allowed_plans`). Fields that are also flags (`enabled`, `allowed_plans`, `load_mode`, `idle_unload`, `max_context`) are the flag default ([flags.md § Templated](flags.md#templated-model-flags)).
 
 | Key | Type | Default | Description |
 |---|---|---|---|
 | `name` | string `^[a-z0-9][a-z0-9._-]{0,63}$` | required | OpenAI-visible model id |
 | `display_name` | string | `name` | |
 | `backend` | enum `llama_server` \| `openai_compat` \| `mock` | required | |
-| `capabilities` | list of `chat` \| `completions` \| `embeddings` \| `tools` \| `vision` \| `json_schema` | `["chat", "completions"]` | What the model can serve; requests needing a missing one fail with `unsupported_parameter`/`unsupported_content_part` |
+| `capabilities` | list of `chat` \| `completions` \| `embeddings` \| `tools` \| `vision` \| `json_schema` | `["chat", "completions"]` (same default as the `models.capabilities` column) | What the model can serve; requests needing a missing one fail with `unsupported_parameter`/`unsupported_content_part`. `embeddings` cannot be combined with `chat` or `completions` |
 | `path` | path | — | GGUF file relative to `backends.models_dir` (required for `llama_server`) |
 | `sha256` | hex | — | Expected checksum of `path` |
-| `mmproj` | path | — | Vision projector (adds `--mmproj`) |
+| `mmproj_path` | path | — | Vision projector relative to `backends.models_dir` (adds `--mmproj`) |
 | `mmproj_sha256` | hex | — | |
 | `url` | URL | — | Base URL for `openai_compat` |
 | `api_key_env` | env var name (**secret by reference**) | — | Env var holding the upstream key for `openai_compat`. Config only |
@@ -157,13 +174,14 @@ Each entry is upserted into the `models` table at start (`source = 'config'`). F
 | `max_output_tokens` | int | `4096` | Model-level cap on `max_tokens` |
 | `gpu_layers` | `"auto"` \| `"all"` \| int | `"all"` | `--n-gpu-layers` |
 | `cache_type_k` / `cache_type_v` | string | — | `--cache-type-k/v` (e.g. `q8_0`) |
-| `jinja` | bool | `true` | `--jinja` (needed for tool calls) |
+| `jinja` | bool | `true` | `true` → `--jinja` (needed for tool calls), `false` → `--no-jinja` |
+| `pooling` | enum `none` \| `mean` \| `cls` \| `last` \| `rank` | required for embedding models | `--pooling` for an embedding sidecar (Qwen3-Embedding uses `last`). Rejected for non-embedding models |
 | `extra_args` | list | `[]` | Extra `llama-server` args for this model; reserved flags rejected (see above). Config only: the admin API cannot set it |
-| `load` | enum `always` \| `on_demand` | `"on_demand"` | Flag default for `load_mode` |
+| `load_mode` | enum `always` \| `on_demand` | `"on_demand"` | Flag default for `models.<name>.load_mode` |
 | `idle_unload` | duration | `"10m"` | Flag default |
 | `memory_estimate_mb` | int | from file size × 1.2 + KV estimate | Used against `models.memory_budget_mb` |
 | `aliases` | list | `[]` | Upserted into `model_aliases` (`source = 'config'`) |
-| `plans` | list | `["*"]` | Flag default for `models.<name>.plans` |
+| `allowed_plans` | list of plan names | `["*"]` | Flag default for `models.<name>.allowed_plans` |
 | `enabled` | bool | `true` | Flag default |
 | `owned_by` | string | `"manthan"` | `owned_by` in `/v1/models` |
 
@@ -177,8 +195,17 @@ path = "main-chat-q4_k_m.gguf"
 capabilities = ["chat", "completions", "tools", "json_schema"]
 ctx_size = 32768
 parallel = 4
-load = "always"
+load_mode = "always"
 aliases = ["manthan-fast"]
+
+[[models]]
+name = "embed"
+backend = "llama_server"
+path = "embed-q8_0.gguf"
+capabilities = ["embeddings"]
+pooling = "last"
+ctx_size = 8192
+parallel = 4
 ```
 
 ### `[telemetry]`

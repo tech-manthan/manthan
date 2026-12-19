@@ -148,7 +148,7 @@ For every registered model `<name>` there are these keys: `models.<name>.enabled
 | Key | Type | Default | Scopes | CV | RR | Description |
 |---|---|---|---|---|---|---|
 | `models.<name>.enabled` | bool | model definition (`true`) | role, plan, user | no | no | Kill switch. Off: the model and its aliases disappear from `/v1/models` and return `model_not_found`; in-flight requests finish |
-| `models.<name>.plans` | list | model definition (`["*"]`) | global | no | no | Plans allowed to use the model, intersected with the plan's `allowed_models` |
+| `models.<name>.allowed_plans` | list of plan names | model definition (`["*"]`) | global | no | no | Plans allowed to use the model. A caller may use it only if their plan is in this list **and** the model is in the plan's `allowed_models` |
 | `models.<name>.load_mode` | enum `always` \| `on_demand` | model definition | global | no | no | `always` loads at start and never idles out |
 | `models.<name>.idle_unload` | duration (`0s` = never) | model definition (`10m`) | global | no | no | Unload an `on_demand` model after this long without requests |
 | `models.<name>.max_context` | int | model definition | role, plan, user | no | no | Context cap for this model, further limited by the plan's `max_context` and the backend `ctx_size / parallel` |
@@ -201,7 +201,7 @@ For every registered model `<name>` there are these keys: `models.<name>.enabled
 | `privacy.usage_retention_days` | int (1–3650) | `90` | global | no | no | Delete `usage_events` older than this |
 | `privacy.audit_retention_days` | int (30–3650) | `365` | global | no | no | Delete `audit_log` entries older than this |
 
-**Count:** 87 fixed keys + 5 templated per-model keys (so 5 per registered model).
+**Count:** 76 fixed keys + 5 templated per-model keys (so 5 per registered model). The 1.A registry test parses every catalogue row whose first cell is a dotted key, and asserts that the registry has exactly these 76 fixed keys and 5 templates, with the same type, default, scope and client-visible values. Rows in other tables (rule match fields, examples) are not counted.
 
 ## Login throttling semantics (GAP-23)
 

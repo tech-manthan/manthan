@@ -132,7 +132,7 @@ Not in Phase 1 (deliberately): session listing, organisations, `/v1/messages` (A
 Is the process alive. Always 200 while the HTTP server runs: `{"status":"ok"}`. No dependencies are checked.
 
 ### `GET /readyz`
-200 `{"status":"ready"}` when the DB answers `SELECT 1` within 1 s **and** at least one enabled model is `ready` or loadable (its file exists, or its remote URL is configured). Otherwise 503, with a body in the error format: code `not_ready`, and `message` names the failing check (`database`, `models`). Unauthenticated callers get no further detail. Admins see per-check detail in `GET /admin/stats`. The result is cached for 2 s, so a flood of `/readyz` cannot load the DB (GAP-21).
+200 `{"status":"ready"}` when all of these hold: (1) the DB answers `SELECT 1` within 1 s; (2) every enabled model with `load_mode = always` is `ready`; (3) at least one enabled model exists and every enabled `on_demand` model is loadable (its file exists under `backends.models_dir`, or its remote URL is configured). Otherwise 503 in the error format with code `not_ready`; `message` is only the name of the first failing check (`database`, `models`), never paths or model names. Admins see per-check detail in `GET /admin/stats`. The result is cached for 2 s, so a flood of `/readyz` cannot load the DB (GAP-21).
 
 ### `GET /metrics`
 Prometheus text format (`text/plain; version=0.0.4`). Served on the **metrics listener** `telemetry.metrics.bind` (default loopback, which tunnels do not forward; optional bearer `telemetry.metrics.token`, compared in constant time; missing → 401 `missing_credentials`, wrong → 401 `invalid_access_token`; GAP-24). On the main listener, `/metrics` needs `admin`, so it **is not public**. The flag `ops.metrics.enabled` turns both off. Metric names are in ADR-0016 and [streaming.md](streaming.md#client-disconnect).
@@ -147,7 +147,7 @@ The OpenAPI 3.1 document generated from the code. Needs `jwt` unless the flag `a
 These follow the OpenAI API reference (checked 2026-12-19), so the official SDKs work unchanged. Differences are listed explicitly. The Rust types are in `manthan_protocol::openai`.
 
 ### Model resolution (all model routes)
-`model` is a model `name` or an alias. It is resolved to an enabled model that the caller's plan may use (the plan's `allowed_models` ∩ the flag `models.<name>.plans`). An unknown or disabled model → 404 `model_not_found`; known but not allowed → 403 `model_not_allowed`. A model without the needed capability (`chat`, `completions`, `embeddings`) → 400 `unsupported_parameter` with `param: "model"`. Responses carry `x-manthan-model: <resolved name>`, and the `model` field in the body is the resolved name.
+`model` is a model `name` or an alias. It is resolved to an enabled model that the caller's plan may use (the model is in the plan's `allowed_models` **and** the plan is in the flag `models.<name>.allowed_plans`). An unknown or disabled model → 404 `model_not_found`; known but not allowed → 403 `model_not_allowed`. A model without the needed capability (`chat`, `completions`, `embeddings`) → 400 `unsupported_parameter` with `param: "model"`. Responses carry `x-manthan-model: <resolved name>`, and the `model` field in the body is the resolved name.
 
 ### Priority
 Optional request header `x-manthan-priority: interactive | agent | batch`. The default is the API key's `priority` (JWT callers: `interactive`). A value above the plan's `priority_max` is clamped, or rejected with `priority_not_allowed` if the flag `ops.queue.reject_priority_overreach` is on.
@@ -169,7 +169,7 @@ Request (supported fields; everything else follows "unknown fields" above):
 | Field | Type | Notes |
 |---|---|---|
 | `model` | string | required |
-| `messages` | array | required, 1 to `limits.max_messages` entries. Roles: `system`, `developer` (treated like system), `user`, `assistant`, `tool`. `function` (deprecated) → 400 `unsupported_parameter` |
+| `messages` | array | required, 1 to `limits.max_messages` entries. Roles: `system`, `developer` (treated like system), `user`, `assistant`, `tool`. `function` (deprecated) and any other role → 400 `invalid_body` with `param: "messages[N].role"` and a message naming the role |
 | `messages[].content` | string \| array of parts \| null | Parts: `{"type":"text","text"}`, `{"type":"image_url","image_url":{"url","detail"}}` (needs the model's `vision` capability and flag `features.vision`; `url` must be a `data:` URL with MIME type `image/png`, `image/jpeg`, `image/webp` or `image/gif` and valid base64; at most `limits.max_images` images per request and `limits.max_image_bytes` decoded bytes each (GAP-13); **remote http(s) URLs are rejected**, which prevents SSRF). `input_audio` and `file` → 400 `unsupported_content_part`. `content` may be null on assistant messages with `tool_calls` |
 | `messages[].name` | string | optional |
 | `messages[].tool_calls` | array | assistant only: `[{"id","type":"function","function":{"name","arguments"}}]` |
@@ -193,7 +193,7 @@ Request (supported fields; everything else follows "unknown fields" above):
 | `response_format` | `{"type":"text"}` \| `{"type":"json_object"}` \| `{"type":"json_schema","json_schema":{"name","description","schema","strict"}}` | Flag `features.json_schema`. Enforced by the backend's grammar (llama-server converts JSON Schema to a grammar). This schema plus all tool `parameters` are limited to `limits.max_schema_bytes` in total and `limits.max_schema_depth` nesting, and `$ref` may only point inside the schema (`#/…`); otherwise 400 `invalid_response_format` / `invalid_tools` before the backend is called (GAP-12) |
 | `user`, `metadata`, `store`, `service_tier`, `reasoning_effort`, `modalities`, `prediction`, `audio`, `web_search_options` | | accepted; `user` is logged (hashed) for abuse tracing. The others are ignored in Phase 1 (`reasoning_effort` is forwarded) |
 
-Non-streaming response `200` (fields that OpenAI always sends, `logprobs` and `finish_reason` per choice and `content` in the message, are always present, possibly `null`; `system_fingerprint`, `refusal`, `tool_calls` and `reasoning_content` appear only when set):
+Non-streaming response `200` (fields that OpenAI always sends, `logprobs` and `finish_reason` per choice and `content` in the message, are always present, possibly `null`; `refusal`, `tool_calls` and `reasoning_content` appear only when set). **`system_fingerprint` is always stripped**: llama-server fills it with its build id (`b11146-…`), which would tell any caller the exact backend version. Clients treat the field as optional, and Phase 3 may fill it with a Manthan-chosen value behind a flag:
 ```json
 {
   "id": "chatcmpl-01jfz3k8w6m9t2q4r5s7v8x0yz",
@@ -217,6 +217,8 @@ Non-streaming response `200` (fields that OpenAI always sends, `logprobs` and `f
 ```
 `usage.prompt_tokens_details.cached_tokens` is always reported as `0` unless the flag `privacy.expose_cached_tokens` is on, because prefix-cache hits would otherwise reveal other users' prompts (GAP-14).
 With tool calls, `message.content` is `null`, `message.tool_calls` is `[{"id":"call_…","type":"function","function":{"name":"get_weather","arguments":"{\"city\":\"Pune\"}"}}]`, and `finish_reason` is `"tool_calls"`. Tool-call `id`s from the backend are kept; if the backend sends none, the gateway generates `call_<24 random alphanumerics>`.
+
+**Malformed tool-call arguments pass through unchanged.** `function.arguments` is a string produced by the model and may be invalid JSON or may not match the tool's `parameters`. The gateway does not parse, repair, or reject it (OpenAI behaves the same way); validating it is the client's job. In streams the fragments are forwarded as they arrive ([streaming.md](streaming.md)). `MockBackend` can emit malformed arguments so 1.F tests this path.
 
 Streaming: `200 text/event-stream` with `chat.completion.chunk` events, exactly as in [streaming.md](streaming.md).
 
@@ -410,7 +412,7 @@ Flag `auth.device_flow.enabled`. The body may be JSON or `application/x-www-form
   "interval": 5
 }
 ```
-Limits (GAP-21): at most `auth.device_flow.per_ip_limit` calls per client IP per hour and `auth.device_flow.max_pending_per_ip` unexpired pending codes per IP. Errors: 401 `invalid_client` (RFC format), 429 `too_many_attempts`, 403 `feature_disabled`.
+Limits (GAP-21): at most `auth.device_flow.per_ip_limit` calls per client IP per hour and `auth.device_flow.max_pending_per_ip` unexpired pending codes per IP. Errors: 400 `invalid_request` and 401 `invalid_client` use the **RFC format** (RFC 8628 §3.2 refers to RFC 6749 §5.2), like `/auth/device/token`. 429 `too_many_attempts` and 403 `feature_disabled` have no RFC code and use the normal error body.
 
 ### `POST /auth/device/token` (RFC 8628 §3.4)
 JSON or form: `grant_type=urn:ietf:params:oauth:grant-type:device_code`, `device_code`, `client_id`. 200 token response in body mode (`access_token`, `token_type`, `expires_in`, `refresh_token`, `user`); the session's `client_kind` is `device`. Errors use the **RFC format** ([errors.md](errors.md#device-token-errors-rfc-8628)).
@@ -451,7 +453,7 @@ Shared objects:
   "backend": "llama_server", "capabilities": ["chat","completions","tools","json_schema"],
   "path": "main-chat-q4_k_m.gguf", "mmproj_path": null, "url": null, "ctx_size": 32768, "parallel": 4,
   "max_output_tokens": 4096, "memory_estimate_mb": 5200, "aliases": ["manthan-fast"], "owned_by": "manthan",
-  "effective": { "enabled": true, "plans": ["*"], "load_mode": "always", "idle_unload": "10m", "max_context": 8192 },
+  "effective": { "enabled": true, "allowed_plans": ["*"], "load_mode": "always", "idle_unload": "10m", "max_context": 8192 },
   "runtime": { "state": "ready", "slots_total": 4, "slots_busy": 1, "queue_depth": 0, "loaded_at": 1797638400, "last_error": null },
   "created_at": 1797638400, "updated_at": 1797638400 }
 ```
@@ -478,9 +480,9 @@ Shared objects:
 | 49 | POST | `/admin/waitlist/{wl_id}/approve` | `{plan?, role?: "member", note?, expires_in?}` | 200 WaitlistEntry (with `invite_id`) | creates an email-locked, single-use invite and mails it; 409 `already_decided`; audited `waitlist.approve` |
 | 50 | POST | `/admin/waitlist/{wl_id}/deny` | `{note?}` | 200 WaitlistEntry | no email sent; 409 `already_decided`; audited `waitlist.deny` |
 | 51 | GET | `/admin/models` | query `include_deleted` | list of AdminModel (not paginated) | |
-| 52 | POST | `/admin/models` | AdminModel static fields (`name`, `backend`, `capabilities`, `path`/`url`, `mmproj_path`, `sha256`, `ctx_size`, `parallel`, `max_output_tokens`, `load_mode`, `idle_unload`, `plans`, `settings`) | 201 AdminModel (`source: admin`) | 400 `invalid_model_path`; `backend` must be `llama_server` or `mock` (see ¹); `settings.extra_args` and `settings.api_key_env` are refused with 400 `invalid_body` (config only, GAP-02); 409 `already_exists`; audited `model.create` |
+| 52 | POST | `/admin/models` | AdminModel static fields (`name`, `backend`, `capabilities`, `path`/`url`, `mmproj_path`, `sha256`, `ctx_size`, `parallel`, `max_output_tokens`, `load_mode`, `idle_unload`, `allowed_plans`, `pooling`, `settings`) | 201 AdminModel (`source: admin`) | 400 `invalid_model_path`; `backend` must be `llama_server` or `mock` (see ¹); `settings.extra_args` and `settings.api_key_env` are refused with 400 `invalid_body` (config only, GAP-02); 409 `already_exists`; audited `model.create` |
 | 53 | GET | `/admin/models/{model_id}` | | AdminModel | |
-| 54 | PATCH | `/admin/models/{model_id}` | `{enabled?, plans?, load_mode?, idle_unload?, max_context?}` → written as **flag overrides** `models.<name>.*`; plus `settings: {…}` holding static fields (names as in AdminModel) for `source: admin` models only | AdminModel | 409 `read_only_resource` for static fields of config models; `settings.extra_args` / `settings.api_key_env` → 400 `invalid_body`; audited `model.update` (+ `flag.override.set`) |
+| 54 | PATCH | `/admin/models/{model_id}` | `{enabled?, allowed_plans?, load_mode?, idle_unload?, max_context?}` → written as **flag overrides** `models.<name>.*`; plus `settings: {…}` holding static fields (names as in AdminModel) for `source: admin` models only | AdminModel | 409 `read_only_resource` for static fields of config models; `settings.extra_args` / `settings.api_key_env` → 400 `invalid_body`; audited `model.update` (+ `flag.override.set`) |
 | 55 | DELETE | `/admin/models/{model_id}` | | 204 | `source: admin` only (config models: 409 `read_only_resource`); unloads first; audited |
 | 56 | POST | `/admin/models/{model_id}/load` | | 202 AdminModel | 503 `model_unavailable` if the memory budget cannot fit it; audited `model.load` |
 | 57 | POST | `/admin/models/{model_id}/unload` | `{"force": false}` | 202 AdminModel | without force, waits for in-flight requests; audited `model.unload` |
@@ -498,11 +500,11 @@ Shared objects:
 | 69 | DELETE | `/admin/flags/{key}/override` | | FlagView | audited `flag.override.clear` |
 | 70 | GET | `/admin/flags/{key}/explain` | query `user` (`usr_…` or email) | `{"key","value","source":"default\|file\|env\|override\|rule","rule_id":null,"layers":[{"source","value"}]}` | |
 | 71 | POST | `/admin/flags/{key}/rules` | `{"match": {…}, "value": <json>, "priority": 100, "enabled": true, "description": ""}` | 201 Rule | 400 `invalid_flag_value` (also for disallowed scopes); audited `flag.rule.create` |
-| 72 | PATCH | `/admin/flags/{key}/rules/{rule_id}` | any Rule field | Rule | file rules (`rul_file_*`) → 409 `read_only_resource`; audited `flag.rule.update` |
-| 73 | DELETE | `/admin/flags/{key}/rules/{rule_id}` | | 204 | audited `flag.rule.delete` |
+| 72 | PATCH | `/admin/flags/{key}/rules/{rule_id}` | any Rule field | Rule | `{rule_id}` is parsed as `RuleRef` first: a file rule (`rul_file_<n>`) → 409 `read_only_resource` (even if `n` is out of range); a malformed id → 404 `not_found`; audited `flag.rule.update` |
+| 73 | DELETE | `/admin/flags/{key}/rules/{rule_id}` | | 204 | file rules (`rul_file_<n>`) → 409 `read_only_resource`, as for PATCH; audited `flag.rule.delete` |
 | 74 | GET | `/admin/flags/{key}/history` | pagination | list of audit entries for this flag | |
 | 75 | GET | `/admin/usage` | query `from`, `to` (Unix s; default the last 7 days), `group_by` = `day\|user\|model\|api_key` (default `day`), `user`, `model` | `{"object":"list","data":[{"bucket","requests","prompt_tokens","completion_tokens","errors","cancelled","rejected"}]}` | max range 366 days |
-| 76 | GET | `/admin/usage/events` | query `user`, `model`, `status`, `from`, `to`, pagination | list of `{id, request_id, user_id, api_key_id, model, requested_model, endpoint, stream, priority, status, error_code, prompt_tokens, completion_tokens, cached_tokens, queue_ms, ttft_ms, duration_ms, created_at}` | |
+| 76 | GET | `/admin/usage/events` | query `user`, `model`, `status`, `from`, `to`, pagination (`after` = a `use_…` id) | list of `{id ("use_…"), request_id, user_id, api_key_id, model, requested_model, endpoint, stream, priority, status, error_code, prompt_tokens, completion_tokens, cached_tokens, queue_ms, ttft_ms, duration_ms, created_at}` | |
 | 77 | GET | `/admin/audit` | query `actor`, `action` (prefix match), `target_kind`, `target_id`, `from`, `to`, pagination | list of `{id "aud_…", occurred_at, actor_kind, actor_user_id, actor_api_key_id, action, target_kind, target_id, outcome, ip, user_agent, request_id, details}` | |
 | 78 | GET | `/admin/stats` | | `{"models":{"ready":1,"loading":0,"total":2},"active_streams":3,"queued":1,"tokens_today":120345,"requests_today":402,"users":{"total":12,"active_today":4},"checks":{"database":"ok","models":"ok"},"version":"0.1.0","uptime_s":3600}` | dashboard |
 
