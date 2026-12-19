@@ -2,7 +2,7 @@
 
 Date: 2026-12-18. Product family **Manthan** (मंथन, "churning": the deep process that brings out what's valuable): **Manthan Server** (Part 1), **Manthan Agent**, **Manthan Editor**, CLI `manthan` (Part 2).
 
-> **Build plan:** see [`docs/phases/README.md`](docs/phases/README.md) (Phases 0–7, multi-agent rules). Where a phase document or ADR is more specific, it wins. Notably, Phase 0 (ADR-0004) runs llama.cpp as a **managed `llama-server` sidecar process** rather than embedding it in-process.
+> **Build plan:** see [`docs/phases/README.md`](docs/phases/README.md) (Phases 0–7, multi-agent rules). Where a phase document or ADR is more specific, it wins. Notably, Phase 0 (ADR-0004) runs llama.cpp as a **managed `llama-server` sidecar process** rather than embedding it in-process. ADRs in [`docs/adr/`](docs/adr/) override this plan where they differ, e.g. API keys are `mk_live_…` (ADR-0007, not `fk_live_`) and the workspace is a flat `crates/` layout (ADR-0002).
 
 ---
 

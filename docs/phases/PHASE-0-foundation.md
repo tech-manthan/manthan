@@ -138,7 +138,7 @@ Owns: `CLAUDE.md`, `AGENTS.md`, `CONTRIBUTING.md`, `docs/phases/requests.md`.
 
 ### 0.X Review gate — owner: coordinator + **user**
 - [x] Reviewer agent checks specs for consistency (API ↔ DB ↔ flags ↔ protocol types ↔ threat model). (review 2026-12-19; fixes `561860e`, `c6f4709`, `b6e64b9`)
-- [ ] Present to the user a one-page summary: the endpoints, the tables, the flags, the chosen test models and measured speed, and the open questions. **The user approves before Phase 1 starts.**
+- [x] Present to the user a one-page summary: the endpoints, the tables, the flags, the chosen test models and measured speed, and the open questions. **The user approves before Phase 1 starts.**
 
 ---
 

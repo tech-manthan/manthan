@@ -1,7 +1,7 @@
 # Phase 0 report: Foundation
 
-**Status:** all workstreams merged to `main`; **waiting for the user's approval (0.X)**.
-**Date:** 2026-12-19. **User approval:** _pending_ (record the date here when given).
+**Status:** all workstreams merged to `main`; **approved 2026-12-19** (user delegated approval to the coordinator: "you check and approve them").
+**Date:** 2026-12-19. **User approval:** 2026-12-19, delegated to the coordinator. A red-team pass was requested at the same time; its findings are tracked in `docs/phases/reports/PHASE-0-redteam.md`.
 
 ## Workstreams
 
@@ -27,7 +27,7 @@ All commits are authored by the user's git identity with no AI attribution (chec
 | 3 | `manthan-protocol` fixture round-trip tests pass | ✅ | `cargo test -p manthan-protocol`: 10 unit + 13 fixture tests passed (38 JSON fixtures: 18 verbatim from OpenAI's OpenAPI spec, 10 constructed, 10 Manthan). |
 | 4 | `llama-server` serves the main model; raw `curl` stream works; numbers recorded | ✅ | Qwen3.5-4B Q4_K_M on `127.0.0.1` (lsof), healthy in ~4 s, 401 without key, streamed 11 SSE events ending `data: [DONE]`. Numbers in `docs/specs/test-models.md` §4. |
 | 5 | 16 ADRs written | ✅ | `ls docs/adr/0*.md \| wc -l` → 16 |
-| 6 | User approved the specs | ⏳ | Pending. |
+| 6 | User approved the specs | ✅ | 2026-12-19, delegated to the coordinator (decisions below). |
 
 ## Contract summary
 
@@ -77,3 +77,14 @@ All Apache-2.0. Main model passed 8/8 tool-call checks. Throughput does **not** 
 - Confirm which forwarded-client-IP header Tailscale Funnel sends (GAP-03, Phase 1.I).
 - npm dependencies of `web/admin` need their own licence/advisory check (cargo-deny doesn't cover them).
 - The reserved llama-server flag list must be re-checked whenever the pinned llama.cpp build changes.
+
+## Decisions taken on approval (2026-12-19, coordinator, delegated by the user)
+
+1. GAP-09: keep `409 email_taken` (option A). Sign-up is `invite_only` by default and per-IP limited; revisit before `auth.signup.mode = open`.
+2. GAP-28: same-user risk accepted while the server is private; a dedicated macOS service account is **required before enabling public exposure** (Phase 1.I gate).
+3. Default plan limits accepted as seeded.
+4. Default `--parallel 2`; plan for 2–3 concurrent users on this Mac.
+5. Thinking off by default for agent turns (flag-controlled).
+6. Duplicate major versions stay denied (add `skip` entries with reasons); `CDLA-Permissive-2.0` and `BSL-1.0` allowed when first needed, via an ADR-0015 amendment.
+7. `ARCHITECTURE-PLAN.md`: ADRs win; a pointer note is added at the top of the plan.
+8. GitHub remote/push: **not done** — outward-facing, needs the user's explicit go-ahead. CI runs on `main` pushes and PRs only.
