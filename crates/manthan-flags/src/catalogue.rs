@@ -11,7 +11,7 @@ use manthan_protocol::manthan::flags::{FlagScope, FlagType};
 use crate::accessors::{duration, list, number, parsed, text, truth};
 use crate::{BackoffScope, CaptchaProvider, EvalContext, FlagDef, Flags, WhoCanInvite};
 
-/// The 76 fixed flags, in spec order.
+/// The 83 fixed flags, in spec order.
 pub static FIXED: &[FlagDef] = &[
     FlagDef {
         key: "auth.signup.mode",
@@ -206,6 +206,18 @@ pub static FIXED: &[FlagDef] = &[
         description: "Maximum length; bounds hashing work",
     },
     FlagDef {
+        key: "auth.password.breached_check",
+        flag_type: FlagType::Bool,
+        default_json: "true",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Global],
+        client_visible: false,
+        restart_required: false,
+        description: "Refuse new passwords that are in the bundled list of common breached passwords (R4-4)",
+    },
+    FlagDef {
         key: "auth.password.reset_token_ttl",
         flag_type: FlagType::Duration,
         default_json: "\"1h\"",
@@ -254,6 +266,30 @@ pub static FIXED: &[FlagDef] = &[
         description: "Absolute lifetime of a refresh family (ADR-0007)",
     },
     FlagDef {
+        key: "auth.session.reauth_window",
+        flag_type: FlagType::Duration,
+        default_json: "\"5m\"",
+        allowed: &[],
+        min: Some(0),
+        max: Some(3_600_000),
+        scopes: &[FlagScope::Global],
+        client_visible: false,
+        restart_required: false,
+        description: "How recent auth_time must be to create an API key without current_password (R4-1). 0s = always ask",
+    },
+    FlagDef {
+        key: "auth.session.refresh_replay_window",
+        flag_type: FlagType::Duration,
+        default_json: "\"10s\"",
+        allowed: &[],
+        min: Some(0),
+        max: Some(30_000),
+        scopes: &[FlagScope::Global],
+        client_visible: false,
+        restart_required: false,
+        description: "The same client may repeat a refresh this long and get the same successor (R4-6). 0s = off",
+    },
+    FlagDef {
         key: "auth.login.max_failures_per_account",
         flag_type: FlagType::Int,
         default_json: "5",
@@ -264,6 +300,18 @@ pub static FIXED: &[FlagDef] = &[
         client_visible: false,
         restart_required: false,
         description: "Failed logins for one account before backoff starts",
+    },
+    FlagDef {
+        key: "auth.login.max_failures_per_account_global",
+        flag_type: FlagType::Int,
+        default_json: "50",
+        allowed: &[],
+        min: Some(1),
+        max: Some(100_000),
+        scopes: &[FlagScope::Global],
+        client_visible: false,
+        restart_required: false,
+        description: "Failed logins for one account from **all** IPs per 24 h before every login to it needs a CAPTCHA (R4-4). Never a lockout",
     },
     FlagDef {
         key: "auth.login.lockout_base",
@@ -348,6 +396,18 @@ pub static FIXED: &[FlagDef] = &[
         client_visible: true,
         restart_required: false,
         description: "RFC 8628 device login for the CLI",
+    },
+    FlagDef {
+        key: "auth.device_flow.allow_admin",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Global],
+        client_visible: false,
+        restart_required: false,
+        description: "Let device-flow sessions use /admin/* (R4-2)",
     },
     FlagDef {
         key: "auth.device_flow.code_ttl",
@@ -475,11 +535,23 @@ pub static FIXED: &[FlagDef] = &[
         default_json: "2097152",
         allowed: &[],
         min: Some(1_024),
-        max: Some(67_108_864),
+        max: Some(8_388_608),
         scopes: &[FlagScope::Role, FlagScope::Plan, FlagScope::User],
         client_visible: true,
         restart_required: false,
         description: "Max request body for /v1/* (other routes: fixed 64 KiB). Over → 413",
+    },
+    FlagDef {
+        key: "limits.max_concurrent_parses",
+        flag_type: FlagType::Int,
+        default_json: "4",
+        allowed: &[],
+        min: Some(1),
+        max: Some(256),
+        scopes: &[FlagScope::Global],
+        client_visible: false,
+        restart_required: false,
+        description: "Model request bodies parsed at the same time; others wait (bounded by server.body_read_timeout). Bounds peak parse memory (R1-1)",
     },
     FlagDef {
         key: "limits.max_output_tokens",
@@ -535,7 +607,7 @@ pub static FIXED: &[FlagDef] = &[
         default_json: "1000",
         allowed: &[],
         min: Some(1),
-        max: Some(100_000),
+        max: Some(10_000),
         scopes: &[FlagScope::Global],
         client_visible: false,
         restart_required: false,
@@ -737,6 +809,18 @@ pub static FIXED: &[FlagDef] = &[
         description: "Pass the backend's reasoning_content (thinking text) through to clients; off = strip it",
     },
     FlagDef {
+        key: "features.logprobs",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Role, FlagScope::Plan, FlagScope::User],
+        client_visible: true,
+        restart_required: false,
+        description: "Accept logprobs/top_logprobs. Off: requests asking for them get feature_disabled (R5-3)",
+    },
+    FlagDef {
         key: "features.admin_ui",
         flag_type: FlagType::Bool,
         default_json: "true",
@@ -758,7 +842,7 @@ pub static FIXED: &[FlagDef] = &[
         scopes: &[FlagScope::Global],
         client_visible: false,
         restart_required: false,
-        description: "Non-OpenAI top-level request fields forwarded to the backend. Other unknown fields are accepted and dropped (see api.md § Unknown fields)",
+        description: "Non-OpenAI top-level request fields forwarded to the backend. May only contain names from FORWARDABLE_PARAMS (top_k, min_p, typical_p, repeat_penalty, repeat_last_n); anything else, such as n_predict or grammar, → invalid_flag_value (R1-2). Other unknown fields are accepted and dropped (see api.md § Unknown fields)",
     },
     FlagDef {
         key: "api.openapi.public",
@@ -1090,6 +1174,11 @@ pub trait FlagsExt: Flags {
         number(self, "auth.password.max_length", ctx)
     }
 
+    /// `auth.password.breached_check`
+    fn auth_password_breached_check(&self, ctx: &EvalContext) -> bool {
+        truth(self, "auth.password.breached_check", ctx)
+    }
+
     /// `auth.password.reset_token_ttl`
     fn auth_password_reset_token_ttl(&self, ctx: &EvalContext) -> Duration {
         duration(self, "auth.password.reset_token_ttl", ctx)
@@ -1110,9 +1199,24 @@ pub trait FlagsExt: Flags {
         duration(self, "auth.session.refresh_max_lifetime", ctx)
     }
 
+    /// `auth.session.reauth_window`
+    fn auth_session_reauth_window(&self, ctx: &EvalContext) -> Duration {
+        duration(self, "auth.session.reauth_window", ctx)
+    }
+
+    /// `auth.session.refresh_replay_window`
+    fn auth_session_refresh_replay_window(&self, ctx: &EvalContext) -> Duration {
+        duration(self, "auth.session.refresh_replay_window", ctx)
+    }
+
     /// `auth.login.max_failures_per_account`
     fn auth_login_max_failures_per_account(&self, ctx: &EvalContext) -> u32 {
         number(self, "auth.login.max_failures_per_account", ctx)
+    }
+
+    /// `auth.login.max_failures_per_account_global`
+    fn auth_login_max_failures_per_account_global(&self, ctx: &EvalContext) -> u32 {
+        number(self, "auth.login.max_failures_per_account_global", ctx)
     }
 
     /// `auth.login.lockout_base`
@@ -1148,6 +1252,11 @@ pub trait FlagsExt: Flags {
     /// `auth.device_flow.enabled`
     fn auth_device_flow_enabled(&self, ctx: &EvalContext) -> bool {
         truth(self, "auth.device_flow.enabled", ctx)
+    }
+
+    /// `auth.device_flow.allow_admin`
+    fn auth_device_flow_allow_admin(&self, ctx: &EvalContext) -> bool {
+        truth(self, "auth.device_flow.allow_admin", ctx)
     }
 
     /// `auth.device_flow.code_ttl`
@@ -1203,6 +1312,11 @@ pub trait FlagsExt: Flags {
     /// `limits.max_request_bytes`
     fn limits_max_request_bytes(&self, ctx: &EvalContext) -> u32 {
         number(self, "limits.max_request_bytes", ctx)
+    }
+
+    /// `limits.max_concurrent_parses`
+    fn limits_max_concurrent_parses(&self, ctx: &EvalContext) -> u32 {
+        number(self, "limits.max_concurrent_parses", ctx)
     }
 
     /// `limits.max_output_tokens`
@@ -1303,6 +1417,11 @@ pub trait FlagsExt: Flags {
     /// `features.reasoning_content`
     fn features_reasoning_content(&self, ctx: &EvalContext) -> bool {
         truth(self, "features.reasoning_content", ctx)
+    }
+
+    /// `features.logprobs`
+    fn features_logprobs(&self, ctx: &EvalContext) -> bool {
+        truth(self, "features.logprobs", ctx)
     }
 
     /// `features.admin_ui`
