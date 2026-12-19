@@ -36,6 +36,7 @@ Severity = likelihood × impact for a Mac on a public `*.ts.net` URL with 2–4 
 | T-SESS-03 | Refresh-token theft and reuse | High | 90-day credential | rotation + reuse detection (db-schema.md `sessions`) | `refresh_reuse_revokes_family` |
 | T-SESS-04 | Stale `role` claim after demotion | Med | Up to 15 min of admin after demotion | GAP-06 (authorise on current DB role) | `demoted_admin_jwt_rejected_on_admin_routes` |
 | T-SESS-05 | JWT signing-key theft | High | Key = forge admin tokens | `auth.jwt.key_file` 0600 in 0700 `data.dir`, rotation by `kid` | `jwt_key_file_generated_with_mode_0600` |
+| T-SESS-06 | Stolen session mints a long-lived API key | High | A 365-day key would outlive the reset | recent login for key creation, reset revokes keys, email to owner | `api_key_create_requires_recent_auth` |
 | T-CSRF-01 | CSRF on cookie routes | Med | Forced logout / refresh from a foreign site | SameSite=Strict + `x-csrf-token` + Origin check (api.md) | `csrf_refresh_rejected_without_matching_header` |
 | T-CSRF-02 | Ambient-credential CSRF / login CSRF | Med | Would hit model and admin routes | no cookies on `/v1/*`, `/admin/*`; JSON-only 415; CORS | `v1_and_admin_routes_ignore_cookies` |
 | T-CSRF-03 | Refresh race revokes a legitimate family | Low | Two tabs refresh at once → false reuse | SPA single-flight refresh; GAP-29 | `spa_refresh_is_single_flight` |
@@ -98,8 +99,9 @@ Severity = likelihood × impact for a Mac on a public `*.ts.net` URL with 2–4 
 | T-LOCAL-03 | Another local user poses as the tunnel | Med | Loopback is trusted, so they can forge any client IP | Unix socket 0600 or `server.proxy_secret_file` (config.md) | `forwarded_header_ignored_without_proxy_secret` |
 | T-EGR-01 | Mail channel leaks tokens / header injection | Med | `log` mailer prints live reset links | GAP-18, GAP-22 | `log_mailer_writes_owner_only_mail_file` |
 | T-EGR-02 | CAPTCHA verification bypass | Low | Off by default | server-side verify, fail closed | `captcha_verifier_fails_closed_on_network_error` |
+| T-SUP-01 | Developer tooling runs attacker input | Med | Symlinked `.part`, crafted directory names, unpinned tools | checks in `scripts/`, `lefthook.yml`, `justfile`; pinned versions; `deny.toml` build-script list | `scripts/test-tooling.sh` |
 
-**Counts:** 84 threats. High 25, Med 41, Low 18. The Phase 0 red team ([report](../phases/reports/PHASE-0-redteam.md)) added T-AUTH-08, T-SESS-06, T-SIDE-08, T-SIDE-09, T-DATA-07, T-LOCAL-03 and T-SUP-01 and raised T-DEV-01 and T-SIGN-05.
+**Counts:** 86 threats. High 26, Med 42, Low 18. The Phase 0 red team ([report](../phases/reports/PHASE-0-redteam.md)) added T-AUTH-08, T-SESS-06, T-SIDE-08, T-SIDE-09, T-DATA-07, T-LOCAL-03 and T-SUP-01 and raised T-DEV-01 and T-SIGN-05.
 
 ## Assets
 
