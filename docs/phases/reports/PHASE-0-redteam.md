@@ -29,3 +29,19 @@ Not covered by R4: concurrent reservation of daily tokens, SSE header injection,
 | R1-4 | Low | Big integers are silently turned into floats on re-serialization | Allow-listed parameters validated by type and range before forwarding | Open |
 | R1-5 | Low | No range checks (`top_logprobs:255`, `logit_bias` ±1e308 or non-numeric keys, `n`, `best_of`) | A `validate()` on each request → `invalid_body` with `param` | Open |
 | R1-6 | Low | Nil and max UUIDs parse as IDs | `FromStr` rejects UUIDs that are not v7 | Open |
+
+## R2: database schema (reproduced on SQLite 3.51 and a throwaway Postgres 16)
+
+| ID | Sev | Finding | Fix to apply | Status |
+|---|---|---|---|---|
+| R2-1 | High | `usage_events` token/ms columns are `INTEGER` (32-bit on Postgres) but `u32` in Rust: 3e9 → "integer out of range" fails the whole batch | `BIGINT`, or CHECK 0..2^31-1 and clamp; test both engines at `u32::MAX` | Open |
+| R2-2 | High | Negative token counts accepted, which lowers the daily quota sum | CHECK `>= 0` on every counter and duration | Open |
+| R2-3 | High | `ON DELETE CASCADE` on `usage_events.user_id` and `invite_redemptions.*`: deleting a user wipes billing and abuse history | `RESTRICT`; erasure becomes an explicit anonymise step | Open |
+| R2-4 | High | `max_uses` holds only with the exact conditional UPDATE; read-then-write over-redeems | Repository rule + concurrent test on both engines | Open |
+| R2-5 | Med | A refresh token can have two children; `family_id` not tied to the user | Partial unique index on `sessions(parent_id)`; CHECK pairing `revoked_at` with `revoked_reason` | Open |
+| R2-6 | Med | SQLite accepts text in BIGINT/bool columns (`expires_at='never'` never expires) | Portable range CHECKs on time columns; `enabled IN (0,1)`; consider STRICT tables | Open |
+| R2-7 | Med | Email uniqueness relies on normalization; `lower()`/`LIKE` differ between engines | Normalize only in Rust (NFC, trim, lowercase); CHECK trimmed and lowercase; never `lower()`/`LIKE` for identity | Open |
+| R2-8 | Med | Alias may equal a model name, aliases differ only by case, and an alias can point to a soft-deleted model | `soft_delete` repoints or deletes aliases in one transaction; resolve with `deleted_at IS NULL`; lowercase-only alias rule | Open |
+| R2-9 | Med | A soft-deleted user's key or token still resolves at the DB level | Every credential lookup joins `users` with `deleted_at IS NULL AND status='active'` | Open |
+| R2-10 | Low | CHECK gaps: expiry before creation, approved device code with no user, negative interval, unpaired revoked fields, non-hex hashes, empty ids, non-JSON text | Add the listed CHECKs | Open |
+| R2-11 | Low | Text ordering differs between engines | Paginate by UUIDv7 `id` only; no millisecond arithmetic in SQL | Open |
