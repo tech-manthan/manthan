@@ -50,7 +50,7 @@ Severity = likelihood × impact for a Mac on a public `*.ts.net` URL with 2–4 
 | T-DOS-03 | Many streams / queue flooding | High | 4 slots serve everyone | `concurrent_streams`, `limits.max_concurrent_per_key`, `ops.queue.*`, rpm, tokens/day | `concurrency_limit_returns_429_with_retry_after` |
 | T-DOS-04 | Slowloris, slow readers, connection exhaustion | Med | No server timeouts specified yet | GAP-04 | `slow_header_client_closed_after_header_timeout` |
 | T-DOS-05 | Pathological JSON Schema / tools | Med | Grammar build is CPU/memory heavy | `limits.max_tools`; GAP-12 | `oversized_response_schema_rejected` |
-| T-DOS-06 | Model load thrashing | Med | Alternating on-demand models | `models.memory_budget_mb`, `models.<name>.plans`; GAP-20 | `on_demand_model_not_evicted_before_min_residency` |
+| T-DOS-06 | Model load thrashing | Med | Alternating on-demand models | `models.memory_budget_mb`, `models.<name>.allowed_plans`; GAP-20 | `on_demand_model_not_evicted_before_min_residency` |
 | T-DOS-07 | Abandoned requests holding slots | Med | Slot stays busy after the client left | cancel on disconnect (streaming.md) | `client_disconnect_frees_slot_within_1s` |
 | T-DOS-08 | Floods on unauthenticated endpoints | Low | `/readyz`, `/auth/device/code` | `too_many_attempts`; GAP-21 | `device_code_creation_rate_limited_per_ip` |
 | T-SSRF-01 | SSRF via `image_url` | High | Would let anyone probe the Mac's LAN | only `data:` URLs (api.md); GAP-13 | `chat_image_url_non_data_scheme_rejected` |
@@ -528,7 +528,7 @@ Format: **STRIDE** letters · **Attacker** · **Severity**, then the threat, the
 #### T-DOS-06 Model load thrashing
 - **STRIDE** D · **Attacker** A2 · **Sev** Med
 - **Threat:** alternating requests between two `on_demand` models whose sum exceeds `models.memory_budget_mb` forces LRU eviction and reload every time; each load takes seconds and blocks everyone.
-- **Mitigation:** `models.memory_budget_mb`; `models.<name>.plans` / plan `allowed_models` can keep big models away from open sign-ups. **GAP-20:** flag `models.min_resident` (duration, e.g. `60s`): a model loaded less than this long ago is not evicted; a request that would need eviction gets 503 `model_unavailable` with `Retry-After`.
+- **Mitigation:** `models.memory_budget_mb`; `models.<name>.allowed_plans` / plan `allowed_models` can keep big models away from open sign-ups. **GAP-20:** flag `models.min_resident` (duration, e.g. `60s`): a model loaded less than this long ago is not evicted; a request that would need eviction gets 503 `model_unavailable` with `Retry-After`.
 - **Test:** `on_demand_model_not_evicted_before_min_residency` (integration, 1.E/1.D with mock sidecar manager). Setup: budget fits one model. Action: request A, then B 5 s later. Expect: B → 503 `model_unavailable` with `Retry-After`; A stays loaded.
 
 #### T-DOS-07 Abandoned requests holding slots
@@ -790,7 +790,7 @@ Change requests for 0.C's specs. Each is also a row in [`docs/phases/requests.md
 | GAP | Spec file | Change requested | Threats |
 |---|---|---|---|
 | GAP-01 | config.md, interfaces.md | Sidecar auth: the manager generates a random per-spawn key, passes it via `llama-server`'s API-key env var (not argv), sends it as bearer on every call; always pass `--no-webui`. Document in `[backends.llama_server]` and in the `Backend` trait's construction | T-SIDE-02, T-NET-04 |
-| GAP-02 | config.md, api.md | Reserved `llama-server` flags rejected in `backends.llama_server.extra_args` and `[[models]].extra_args` (`--host`, `--port`, `-m/--model`, `--mmproj`, `--api-key`, `--api-key-file`, `--path`, `--log-file`, `-hf/--hf-repo/--hf-file`, `--model-url`, `--lora`, `--chat-template-file`, `--slot-save-path`, `--props`, `-v/--verbose`, `--log-verbosity`). `POST/PATCH /admin/models` rejects `settings.extra_args` and `settings.api_key_env` with 400 `invalid_body` (config-only, like `openai_compat`) | T-SIDE-03, T-ADM-02, T-PRIV-03 |
+| GAP-02 | config.md, api.md | Reserved `llama-server` flags rejected in `backends.llama_server.extra_args` and `[[models]].extra_args`; the canonical list (checked against `llama-server --help`, build 11146) is in [config.md § Sidecar hardening](config.md#sidecar-hardening-gap-01-gap-02). Admin API rejects `extra_args` and `api_key_env` | T-SIDE-03, T-ADM-02, T-PRIV-03 |
 | GAP-03 | config.md | Per-provider client-IP rule: which header each of `tailscale-funnel`, `cloudflare-tunnel`, `reverse-proxy` must use, verified against real `tailscaled`/`cloudflared` in 1.I; behaviour when a trusted peer sends no header (log a warning once; per-IP limits fall back to the peer address); `doctor` end-to-end check | T-NET-03 |
 | GAP-04 | config.md, flags.md | HTTP server limits: config `server.header_read_timeout` (e.g. 10s), `server.body_read_timeout` (e.g. 60s), `server.max_connections` (e.g. 512), `server.http2_max_concurrent_streams` (e.g. 32); flag `limits.stream_write_stall_timeout` (e.g. 30s) | T-DOS-04 |
 | GAP-05 | api.md | Host allow-list on the main listener: host of `public_url`, loopback names/addresses, hosts of `exposure.extra_origins`; others → 421 (add `misdirected_request` to errors.md) or 400 | T-NET-04 |

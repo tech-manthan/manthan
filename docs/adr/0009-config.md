@@ -26,7 +26,7 @@ TOML file or in git (§1.4, §12.3).
   (`deny_unknown_fields`), so typos never fail silently. All values are validated after merge
   (URLs parse, paths exist, numbers in range); errors list every problem, not just the first.
 - **Secrets** (JWT signing key, SMTP password, OAuth client secrets, DB password) come only from
-  env vars or `*_file` paths (e.g. `MANTHAN_AUTH__JWT_KEY_FILE`); the loader refuses secrets found
+  env vars or `*_file` paths (e.g. `MANTHAN_AUTH__JWT__KEY_FILE`); the loader refuses secrets found
   in the TOML. Secret values are wrapped in a redacting type so they never appear in logs or
   `manthan doctor` output.
 - `public_url` is the single source for externally visible URLs; OAuth redirect URIs, e-mail
