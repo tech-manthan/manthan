@@ -4,7 +4,6 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use manthan_config::DatabaseConfig;
-use sqlx::ConnectOptions;
 use sqlx::migrate::{MigrateError, Migrator};
 use sqlx::postgres::{PgConnectOptions, PgPool, PgPoolOptions};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions};
@@ -129,11 +128,14 @@ async fn connect_sqlite(url: &str, config: &DatabaseConfig) -> Result<SqlitePool
         .parse::<SqliteConnectOptions>()?
         .foreign_keys(true)
         .busy_timeout(config.sqlite_busy_timeout);
-    let mode = options
-        .to_url_lossy()
-        .query_pairs()
-        .find_map(|(k, v)| (k == "mode").then(|| v.into_owned()))
-        .unwrap_or_default();
+    // sqlx keeps the mode private.
+    let (name, query) = url.split_once('?').unwrap_or((url, ""));
+    let mut modes = query.split('&').filter_map(|q| q.strip_prefix("mode="));
+    let mode = if name.ends_with(":memory:") {
+        "memory"
+    } else {
+        modes.next_back().unwrap_or("rw")
+    };
     let pool = SqlitePoolOptions::new().acquire_timeout(config.acquire_timeout);
     if mode == "memory" {
         // Each connection to `:memory:` is a separate database, so keep exactly one, forever.

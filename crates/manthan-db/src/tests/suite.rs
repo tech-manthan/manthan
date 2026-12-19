@@ -1,28 +1,38 @@
+//! What every repository implementation must do. `super::suite!` runs each function on all targets.
+
+#![allow(clippy::wildcard_imports)]
+
 use manthan_protocol::manthan::admin::{BackendKind, LoadMode};
-use manthan_protocol::manthan::{ApiKeyScope, SignupSource};
+use manthan_protocol::manthan::{ApiKeyScope, Priority, Role, SignupSource, UserStatus};
+use manthan_protocol::time::UnixMillis;
 use pretty_assertions::assert_eq;
+use serde_json::Value;
+use uuid::Uuid;
 
-use super::*;
+use crate::testing::{PLAN_ADMIN, PLAN_FREE, PLAN_MEMBER};
+use crate::{repo::*, rows::*};
 
-const T0: UnixMillis = UnixMillis(1_800_000_000_000);
-const FIRST: PageReq = PageReq {
+type Result<T> = std::result::Result<T, RepoError>;
+
+pub const T0: UnixMillis = UnixMillis(1_800_000_000_000);
+pub const FIRST: PageReq = PageReq {
     limit: 10,
     after: None,
 };
 
-fn at(ms: i64) -> UnixMillis {
+pub fn at(ms: i64) -> UnixMillis {
     UnixMillis(T0.0 + ms)
 }
 
-fn hash(n: u32) -> String {
+pub fn hash(n: u32) -> String {
     format!("{n:064x}")
 }
 
-fn conflict<T>(what: &'static str) -> Result<T> {
+pub fn conflict<T>(what: &'static str) -> Result<T> {
     Err(RepoError::Conflict(what))
 }
 
-fn new_user(email: &str) -> NewUser {
+pub fn new_user(email: &str) -> NewUser {
     NewUser {
         id: Uuid::now_v7(),
         email: email.to_owned(),
@@ -37,14 +47,14 @@ fn new_user(email: &str) -> NewUser {
     }
 }
 
-async fn user(r: &Repos, email: &str) -> Uuid {
+pub async fn user(r: &Repos, email: &str) -> Uuid {
     let row = r
         .users
         .create(new_user(email), Some("phc".to_owned()), None);
     row.await.unwrap().id
 }
 
-fn new_invite(n: u32, max_uses: u32) -> NewInvite {
+pub fn new_invite(n: u32, max_uses: u32) -> NewInvite {
     NewInvite {
         id: Uuid::now_v7(),
         code_hash: hash(n),
@@ -61,7 +71,7 @@ fn new_invite(n: u32, max_uses: u32) -> NewInvite {
     }
 }
 
-fn redeem(invite_id: Uuid) -> RedeemInvite {
+pub fn redeem(invite_id: Uuid) -> RedeemInvite {
     RedeemInvite {
         invite_id,
         redemption_id: Uuid::now_v7(),
@@ -69,7 +79,7 @@ fn redeem(invite_id: Uuid) -> RedeemInvite {
     }
 }
 
-fn new_session(user_id: Uuid, n: u32) -> NewSession {
+pub fn new_session(user_id: Uuid, n: u32) -> NewSession {
     let id = Uuid::now_v7();
     NewSession {
         id,
@@ -87,7 +97,7 @@ fn new_session(user_id: Uuid, n: u32) -> NewSession {
     }
 }
 
-fn new_key(user_id: Uuid, n: u32) -> NewApiKey {
+pub fn new_key(user_id: Uuid, n: u32) -> NewApiKey {
     NewApiKey {
         id: Uuid::now_v7(),
         user_id,
@@ -101,7 +111,7 @@ fn new_key(user_id: Uuid, n: u32) -> NewApiKey {
     }
 }
 
-fn new_model(name: &str) -> NewModel {
+pub fn new_model(name: &str) -> NewModel {
     NewModel {
         id: Uuid::now_v7(),
         name: name.to_owned(),
@@ -128,7 +138,7 @@ fn new_model(name: &str) -> NewModel {
     }
 }
 
-fn new_device(n: u32) -> NewDeviceCode {
+pub fn new_device(n: u32) -> NewDeviceCode {
     NewDeviceCode {
         id: Uuid::now_v7(),
         device_code_hash: hash(n),
@@ -142,7 +152,7 @@ fn new_device(n: u32) -> NewDeviceCode {
     }
 }
 
-fn new_usage(user_id: Uuid, at: UnixMillis) -> NewUsageEvent {
+pub fn new_usage(user_id: Uuid, at: UnixMillis) -> NewUsageEvent {
     NewUsageEvent {
         id: Uuid::now_v7(),
         request_id: manthan_protocol::ids::RequestId::new_v7(),
@@ -166,9 +176,7 @@ fn new_usage(user_id: Uuid, at: UnixMillis) -> NewUsageEvent {
     }
 }
 
-#[tokio::test]
-async fn user_create_redeems_the_invite_or_changes_nothing() {
-    let r = MemoryDb::repos();
+pub async fn user_create_redeems_the_invite_or_changes_nothing(r: Repos) {
     let invite = r.invites.create(new_invite(1, 1)).await.unwrap();
     let a = r
         .users
@@ -195,9 +203,7 @@ async fn user_create_redeems_the_invite_or_changes_nothing() {
     assert_eq!(late.await, conflict("invite"));
 }
 
-#[tokio::test]
-async fn email_is_unique_until_the_user_is_deleted() {
-    let r = MemoryDb::repos();
+pub async fn email_is_unique_until_the_user_is_deleted(r: Repos) {
     let id = user(&r, "a@x").await;
     let again = r.users.create(new_user("a@x"), None, None).await;
     assert_eq!(again, conflict("email"));
@@ -210,9 +216,7 @@ async fn email_is_unique_until_the_user_is_deleted() {
     assert_ne!(user(&r, "a@x").await, id);
 }
 
-#[tokio::test]
-async fn credentials_of_deleted_or_disabled_user_do_not_resolve() {
-    let r = MemoryDb::repos();
+pub async fn credentials_of_deleted_or_disabled_user_do_not_resolve(r: Repos) {
     let id = user(&r, "a@x").await;
     r.sessions.create(new_session(id, 1)).await.unwrap();
     r.api_keys.create(new_key(id, 1)).await.unwrap();
@@ -262,9 +266,7 @@ async fn credentials_of_deleted_or_disabled_user_do_not_resolve() {
     assert_eq!(again, Err(RepoError::NotFound));
 }
 
-#[tokio::test]
-async fn rotate_allows_one_child_and_copies_the_family_facts() {
-    let r = MemoryDb::repos();
+pub async fn rotate_allows_one_child_and_copies_the_family_facts(r: Repos) {
     let id = user(&r, "a@x").await;
     let root = r.sessions.create(new_session(id, 1)).await.unwrap();
     let child = |n| NewSession {
@@ -294,9 +296,7 @@ async fn rotate_allows_one_child_and_copies_the_family_facts() {
     assert_eq!(families, Ok(vec![root.id]));
 }
 
-#[tokio::test]
-async fn change_password_keeps_one_family() {
-    let r = MemoryDb::repos();
+pub async fn change_password_keeps_one_family(r: Repos) {
     let id = user(&r, "a@x").await;
     let keep = r.sessions.create(new_session(id, 1)).await.unwrap();
     r.sessions.create(new_session(id, 2)).await.unwrap();
@@ -317,9 +317,7 @@ async fn change_password_keeps_one_family() {
     assert_eq!(other.revoked_reason, Some(RevokeReason::PasswordChanged));
 }
 
-#[tokio::test]
-async fn anonymise_user_keeps_usage_history() {
-    let r = MemoryDb::repos();
+pub async fn anonymise_user_keeps_usage_history(r: Repos) {
     let id = user(&r, "a@x").await;
     r.sessions.create(new_session(id, 1)).await.unwrap();
     let key = r.api_keys.create(new_key(id, 1)).await.unwrap();
@@ -338,9 +336,7 @@ async fn anonymise_user_keeps_usage_history() {
     assert_eq!(keys.items, []);
 }
 
-#[tokio::test]
-async fn waitlist_decides_once_and_inserts_the_invite() {
-    let r = MemoryDb::repos();
+pub async fn waitlist_decides_once_and_inserts_the_invite(r: Repos) {
     let entry = |email: &str| NewWaitlistEntry {
         id: Uuid::now_v7(),
         email: email.to_owned(),
@@ -381,9 +377,7 @@ async fn waitlist_decides_once_and_inserts_the_invite() {
     assert_ne!(r.waitlist.join(entry("a@x")).await.unwrap().id, row.id);
 }
 
-#[tokio::test]
-async fn email_tokens_are_single_use_and_superseded() {
-    let r = MemoryDb::repos();
+pub async fn email_tokens_are_single_use_and_superseded(r: Repos) {
     let id = user(&r, "a@x").await;
     let purpose = EmailTokenPurpose::VerifyEmail;
     for n in 1..=2 {
@@ -407,9 +401,7 @@ async fn email_tokens_are_single_use_and_superseded() {
     assert!(consume(2, at(1)).await.is_ok());
 }
 
-#[tokio::test]
-async fn device_codes_move_through_their_states() {
-    let r = MemoryDb::repos();
+pub async fn device_codes_move_through_their_states(r: Repos) {
     let id = user(&r, "a@x").await;
     let codes = &r.device_codes;
     let code = codes.create(new_device(1)).await.unwrap();
@@ -426,9 +418,7 @@ async fn device_codes_move_through_their_states() {
     assert_eq!(late, conflict("decided"));
 }
 
-#[tokio::test]
-async fn models_and_aliases_share_one_namespace() {
-    let r = MemoryDb::repos();
+pub async fn models_and_aliases_share_one_namespace(r: Repos) {
     let m = r.models.create(new_model("big")).await.unwrap();
     r.models.set_alias("fast", m.id, T0).await.unwrap();
     assert_eq!(r.models.create(new_model("big")).await, conflict("name"));
@@ -439,9 +429,7 @@ async fn models_and_aliases_share_one_namespace() {
     r.models.create(new_model("fast")).await.unwrap();
 }
 
-#[tokio::test]
-async fn sync_config_upserts_by_name_and_drops_missing_models() {
-    let r = MemoryDb::repos();
+pub async fn sync_config_upserts_by_name_and_drops_missing_models(r: Repos) {
     let alias = |a: &str, m: &str| (a.to_owned(), m.to_owned());
     let admin = r.models.create(new_model("admin-made")).await.unwrap();
     let first = r.models.sync_config(
@@ -470,9 +458,7 @@ async fn sync_config_upserts_by_name_and_drops_missing_models() {
     assert_eq!(r.models.list(false).await.unwrap().len(), 2);
 }
 
-#[tokio::test]
-async fn plans_are_seeded_and_protected() {
-    let r = MemoryDb::repos();
+pub async fn plans_are_seeded_and_protected(r: Repos) {
     assert_eq!(r.plans.get_by_name("admin").await.unwrap().id, PLAN_ADMIN);
     let builtin = r.plans.soft_delete(PLAN_FREE, T0).await;
     assert_eq!(builtin, conflict("builtin"));
@@ -506,16 +492,17 @@ async fn plans_are_seeded_and_protected() {
     r.plans.soft_delete(plan.id, T0).await.unwrap();
 }
 
-#[tokio::test]
-async fn pages_are_newest_first_and_prefixes_unique() {
-    let r = MemoryDb::repos();
+pub async fn pages_are_newest_first_and_prefixes_unique(r: Repos) {
     let id = user(&r, "a@x").await;
     let mut ids = vec![];
     for n in 1..=3 {
         ids.push(r.api_keys.create(new_key(id, n)).await.unwrap().id);
     }
-    let dup = r.api_keys.create(new_key(id, 3)).await;
-    assert_eq!(dup, conflict("prefix"));
+    let dup = NewApiKey {
+        key_hash: hash(4),
+        ..new_key(id, 3)
+    };
+    assert_eq!(r.api_keys.create(dup).await, conflict("prefix"));
     ids.sort_unstable();
     let req = |after| PageReq { limit: 2, after };
     let first = r.api_keys.list_for_user(id, req(None)).await.unwrap();
@@ -528,9 +515,7 @@ async fn pages_are_newest_first_and_prefixes_unique() {
     assert_eq!(foreign, Err(RepoError::NotFound));
 }
 
-#[tokio::test]
-async fn usage_aggregates_by_utc_day() {
-    let r = MemoryDb::repos();
+pub async fn usage_aggregates_by_utc_day(r: Repos) {
     let id = user(&r, "a@x").await;
     let leap = UnixMillis(1_835_395_200_000); // 2028-02-29T00:00Z
     let events = vec![
@@ -562,9 +547,7 @@ async fn usage_aggregates_by_utc_day() {
     assert_eq!(r.usage.delete_before(leap).await, Ok(1));
 }
 
-#[tokio::test]
-async fn flag_overrides_return_the_previous_value() {
-    let r = MemoryDb::repos();
+pub async fn flag_overrides_return_the_previous_value(r: Repos) {
     let set = |v: Value| {
         let r = r.clone();
         async move { r.flags.set_override("k", &v, "", None, T0).await }
