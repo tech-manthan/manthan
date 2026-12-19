@@ -1,0 +1,1595 @@
+//! In-memory repositories with the semantics of `migrations/0001_init.sql`: conflicts, partial
+//! uniqueness, soft delete, active-user joins, keyset paging and the atomic methods.
+//!
+//! Every write runs on a copy of the state that replaces the original only on success, so a failed
+//! call changes nothing, like a rolled-back transaction. CHECK and foreign-key violations that a
+//! caller could cause are [`RepoError::Database`], as from a real engine.
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, PoisonError};
+
+use async_trait::async_trait;
+use manthan_protocol::manthan::admin::{UsageBucket, WaitlistStatus};
+use manthan_protocol::manthan::me::InviteStatus;
+use manthan_protocol::manthan::{Priority, Role, TokenTotals, UserStatus};
+use manthan_protocol::time::UnixMillis;
+use serde_json::Value;
+use uuid::Uuid;
+
+#[allow(clippy::wildcard_imports)]
+use crate::{repo::*, rows::*};
+
+/// Id of the seeded `free` plan.
+pub const PLAN_FREE: Uuid = Uuid::from_u128(0x01a2_8b99_2800_7000_8000_0000_0000_0001);
+/// Id of the seeded `member` plan.
+pub const PLAN_MEMBER: Uuid = Uuid::from_u128(0x01a2_8b99_2800_7000_8000_0000_0000_0002);
+/// Id of the seeded `admin` plan.
+pub const PLAN_ADMIN: Uuid = Uuid::from_u128(0x01a2_8b99_2800_7000_8000_0000_0000_0003);
+
+const SEEDED_AT: UnixMillis = UnixMillis(1_797_638_400_000);
+
+/// All tables behind one lock. Implements every repository trait.
+#[derive(Debug)]
+pub struct MemoryDb(Mutex<State>);
+
+impl Default for MemoryDb {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl MemoryDb {
+    /// An empty database with the three built-in plans.
+    pub fn new() -> Self {
+        Self(Mutex::new(State {
+            plans: seed_plans(),
+            ..State::default()
+        }))
+    }
+
+    /// A fresh database as the trait objects the rest of the code uses.
+    pub fn repos() -> Repos {
+        Arc::new(Self::new()).into_repos()
+    }
+
+    /// Every repository backed by this one database.
+    pub fn into_repos(self: Arc<Self>) -> Repos {
+        Repos {
+            users: self.clone(),
+            credentials: self.clone(),
+            sessions: self.clone(),
+            api_keys: self.clone(),
+            invites: self.clone(),
+            waitlist: self.clone(),
+            plans: self.clone(),
+            models: self.clone(),
+            flags: self.clone(),
+            usage: self.clone(),
+            audit: self.clone(),
+            email_tokens: self.clone(),
+            device_codes: self.clone(),
+            health: self,
+        }
+    }
+
+    fn read<T>(&self, f: impl FnOnce(&State) -> Result<T>) -> Result<T> {
+        f(&self.0.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    fn write<T>(&self, f: impl FnOnce(&mut State) -> Result<T>) -> Result<T> {
+        let mut state = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut next = state.clone();
+        let out = f(&mut next)?;
+        *state = next;
+        Ok(out)
+    }
+}
+
+type Result<T> = std::result::Result<T, RepoError>;
+
+#[derive(Clone, Debug, Default)]
+struct State {
+    plans: Vec<PlanRow>,
+    users: Vec<UserRow>,
+    passwords: BTreeMap<Uuid, String>,
+    sessions: Vec<SessionRow>,
+    api_keys: Vec<ApiKeyRow>,
+    invites: Vec<InviteRow>,
+    redemptions: Vec<RedemptionRow>,
+    waitlist: Vec<WaitlistRow>,
+    models: Vec<ModelRow>,
+    aliases: Vec<AliasRow>,
+    overrides: Vec<FlagOverrideRow>,
+    rules: Vec<FlagRuleRow>,
+    usage: Vec<UsageEventRow>,
+    audit: Vec<AuditRow>,
+    email_tokens: Vec<EmailTokenRow>,
+    device_codes: Vec<DeviceCodeRow>,
+}
+
+trait HasId: Clone {
+    fn id(&self) -> Uuid;
+}
+
+macro_rules! has_id {
+    ($($row:ty),+ $(,)?) => { $(impl HasId for $row { fn id(&self) -> Uuid { self.id } })+ };
+}
+
+has_id!(
+    PlanRow,
+    UserRow,
+    SessionRow,
+    ApiKeyRow,
+    InviteRow,
+    RedemptionRow,
+    WaitlistRow,
+    ModelRow,
+    AliasRow,
+    FlagOverrideRow,
+    FlagRuleRow,
+    UsageEventRow,
+    AuditRow,
+    EmailTokenRow,
+    DeviceCodeRow,
+);
+
+fn get<T: HasId>(rows: &[T], id: Uuid) -> Result<&T> {
+    rows.iter()
+        .find(|r| r.id() == id)
+        .ok_or(RepoError::NotFound)
+}
+
+fn get_mut<T: HasId>(rows: &mut [T], id: Uuid) -> Result<&mut T> {
+    rows.iter_mut()
+        .find(|r| r.id() == id)
+        .ok_or(RepoError::NotFound)
+}
+
+fn insert<T: HasId>(rows: &mut Vec<T>, row: T) -> Result<T> {
+    check(get(rows, row.id()).is_err(), "duplicate id")?;
+    rows.push(row.clone());
+    Ok(row)
+}
+
+fn page<'a, T: HasId + 'a>(rows: impl Iterator<Item = &'a T>, req: PageReq) -> Page<T> {
+    let mut items: Vec<T> = rows
+        .filter(|r| req.after.is_none_or(|after| r.id() < after))
+        .cloned()
+        .collect();
+    items.sort_by_key(|r| std::cmp::Reverse(r.id()));
+    let limit = usize::try_from(req.limit).unwrap_or(usize::MAX);
+    let has_more = items.len() > limit;
+    items.truncate(limit);
+    Page { items, has_more }
+}
+
+/// A CHECK or foreign-key constraint.
+fn check(ok: bool, what: &str) -> Result<()> {
+    if ok {
+        Ok(())
+    } else {
+        Err(RepoError::Database(format!("constraint failed: {what}")))
+    }
+}
+
+fn unique(ok: bool, what: &'static str) -> Result<()> {
+    if ok {
+        Ok(())
+    } else {
+        Err(RepoError::Conflict(what))
+    }
+}
+
+fn check_hash(hash: &str) -> Result<()> {
+    let hex = |b: u8| b.is_ascii_digit() || (b'a'..=b'f').contains(&b);
+    check(hash.len() == 64 && hash.bytes().all(hex), "sha-256 hex")
+}
+
+fn check_lower(text: &str, what: &str) -> Result<()> {
+    check(
+        !text.is_empty() && text.trim() == text && text == text.to_lowercase(),
+        what,
+    )
+}
+
+macro_rules! apply {
+    ($row:ident, $patch:ident: $($field:ident),+ $(,)?) => {
+        $(if let Some(value) = $patch.$field { $row.$field = value; })+
+    };
+}
+
+fn seed_plans() -> Vec<PlanRow> {
+    let plan =
+        |id, name: &str, display: &str, description: &str, limits: (u32, u64, u32, u32, u32)| {
+            PlanRow {
+                id,
+                name: name.to_owned(),
+                display_name: display.to_owned(),
+                description: description.to_owned(),
+                rpm: limits.0,
+                tokens_per_day: limits.1,
+                concurrent_streams: limits.2,
+                max_context: limits.3,
+                max_output_tokens: limits.4,
+                allowed_models: vec!["*".to_owned()],
+                priority_max: Priority::Interactive,
+                builtin: true,
+                created_at: SEEDED_AT,
+                updated_at: SEEDED_AT,
+                deleted_at: None,
+            }
+        };
+    vec![
+        plan(
+            PLAN_FREE,
+            "free",
+            "Free",
+            "Open sign-up default",
+            (10, 50_000, 1, 8192, 1024),
+        ),
+        plan(
+            PLAN_MEMBER,
+            "member",
+            "Member",
+            "Invited users default",
+            (30, 300_000, 2, 16_384, 4096),
+        ),
+        plan(
+            PLAN_ADMIN,
+            "admin",
+            "Admin",
+            "Operators",
+            (120, 2_000_000, 4, 32_768, 8192),
+        ),
+    ]
+}
+
+impl State {
+    fn live_user(&self, id: Uuid) -> Result<&UserRow> {
+        get(&self.users, id).and_then(|u| match u.deleted_at {
+            None => Ok(u),
+            Some(_) => Err(RepoError::NotFound),
+        })
+    }
+
+    /// The join every credential lookup makes: an active, non-deleted user.
+    fn active_user(&self, id: Uuid) -> Result<()> {
+        match self.live_user(id)?.status {
+            UserStatus::Active => Ok(()),
+            UserStatus::Disabled => Err(RepoError::NotFound),
+        }
+    }
+
+    fn live_plan(&self, id: Uuid) -> Result<&PlanRow> {
+        self.plans
+            .iter()
+            .find(|p| p.id == id && p.deleted_at.is_none())
+            .ok_or(RepoError::NotFound)
+    }
+
+    fn live_model(&self, name: &str) -> Option<&ModelRow> {
+        self.models
+            .iter()
+            .find(|m| m.name == name && m.deleted_at.is_none())
+    }
+
+    fn revoke_sessions(
+        &mut self,
+        which: impl Fn(&SessionRow) -> bool,
+        reason: RevokeReason,
+        now: UnixMillis,
+    ) -> u64 {
+        let mut count = 0;
+        for s in &mut self.sessions {
+            if s.revoked_at.is_none() && which(s) {
+                s.revoked_at = Some(now);
+                s.revoked_reason = Some(reason);
+                count += 1;
+            }
+        }
+        count
+    }
+
+    fn revoke_keys(&mut self, user_id: Uuid, now: UnixMillis) {
+        for k in self.api_keys.iter_mut().filter(|k| k.user_id == user_id) {
+            k.revoked_at.get_or_insert(now);
+        }
+    }
+
+    fn insert_session(&mut self, new: NewSession) -> Result<SessionRow> {
+        check_hash(&new.token_hash)?;
+        check(get(&self.users, new.user_id).is_ok(), "sessions.user_id")?;
+        check(
+            new.expires_at > new.created_at && new.family_expires_at > new.created_at,
+            "session expiry",
+        )?;
+        match new.parent_id {
+            None => check(new.family_id == new.id, "session family")?,
+            Some(parent) => {
+                let same_chain = |p: &SessionRow| {
+                    p.family_id == new.family_id && p.user_id == new.user_id && p.id != new.id
+                };
+                check(
+                    get(&self.sessions, parent).is_ok_and(same_chain),
+                    "session parent",
+                )?;
+                let childless = self.sessions.iter().all(|s| s.parent_id != Some(parent));
+                unique(childless, "reused")?;
+            }
+        }
+        let fresh = self.sessions.iter().all(|s| s.token_hash != new.token_hash);
+        unique(fresh, "token_hash")?;
+        insert(
+            &mut self.sessions,
+            SessionRow {
+                id: new.id,
+                family_id: new.family_id,
+                user_id: new.user_id,
+                token_hash: new.token_hash,
+                parent_id: new.parent_id,
+                client_kind: new.client_kind,
+                user_agent: new.user_agent,
+                ip: new.ip,
+                auth_time: new.auth_time,
+                created_at: new.created_at,
+                expires_at: new.expires_at,
+                family_expires_at: new.family_expires_at,
+                last_used_at: None,
+                rotated_at: None,
+                revoked_at: None,
+                revoked_reason: None,
+            },
+        )
+    }
+
+    fn insert_invite(&mut self, new: NewInvite) -> Result<InviteRow> {
+        check_hash(&new.code_hash)?;
+        check(get(&self.plans, new.plan_id).is_ok(), "invites.plan_id")?;
+        check(new.max_uses >= 1, "invites.max_uses")?;
+        check(new.expires_at > new.created_at, "invite expiry")?;
+        if let Some(email) = &new.email_lock {
+            check_lower(email, "invites.email_lock")?;
+        }
+        check(
+            new.role != Role::Admin || (new.email_lock.is_some() && new.max_uses == 1),
+            "admin invites are email-locked and single-use",
+        )?;
+        let fresh = self.invites.iter().all(|i| i.code_hash != new.code_hash);
+        unique(fresh, "code_hash")?;
+        insert(
+            &mut self.invites,
+            InviteRow {
+                id: new.id,
+                code_hash: new.code_hash,
+                code_hint: new.code_hint,
+                created_by: new.created_by,
+                role: new.role,
+                plan_id: new.plan_id,
+                max_uses: new.max_uses,
+                uses_count: 0,
+                email_lock: new.email_lock,
+                note: new.note,
+                source: new.source,
+                created_at: new.created_at,
+                expires_at: new.expires_at,
+                revoked_at: None,
+            },
+        )
+    }
+
+    fn insert_model(&mut self, new: NewModel) -> Result<ModelRow> {
+        check_lower(&new.name, "models.name")?;
+        unique(self.live_model(&new.name).is_none(), "name")?;
+        unique(self.aliases.iter().all(|a| a.alias != new.name), "alias")?;
+        insert(&mut self.models, model_row(new))
+    }
+
+    fn put_alias(
+        &mut self,
+        alias: &str,
+        model_id: Uuid,
+        source: ModelSource,
+        now: UnixMillis,
+    ) -> Result<AliasRow> {
+        check_lower(alias, "model_aliases.alias")?;
+        unique(self.live_model(alias).is_none(), "name")?;
+        if let Some(row) = self.aliases.iter_mut().find(|a| a.alias == alias) {
+            row.model_id = model_id;
+            row.source = source;
+            row.updated_at = now;
+            return Ok(row.clone());
+        }
+        insert(
+            &mut self.aliases,
+            AliasRow {
+                id: Uuid::now_v7(),
+                alias: alias.to_owned(),
+                model_id,
+                source,
+                created_at: now,
+                updated_at: now,
+            },
+        )
+    }
+
+    fn delete_model(&mut self, id: Uuid, now: UnixMillis) -> Result<()> {
+        let model = get_mut(&mut self.models, id)?;
+        if model.deleted_at.is_some() {
+            return Err(RepoError::NotFound);
+        }
+        model.deleted_at = Some(now);
+        model.updated_at = now;
+        self.aliases.retain(|a| a.model_id != id);
+        Ok(())
+    }
+}
+
+fn model_row(new: NewModel) -> ModelRow {
+    ModelRow {
+        id: new.id,
+        name: new.name,
+        display_name: new.display_name,
+        source: new.source,
+        backend: new.backend,
+        capabilities: new.capabilities,
+        path: new.path,
+        sha256: new.sha256,
+        mmproj_path: new.mmproj_path,
+        mmproj_sha256: new.mmproj_sha256,
+        url: new.url,
+        settings: new.settings,
+        ctx_size: new.ctx_size,
+        max_context: new.max_context,
+        max_output_tokens: new.max_output_tokens,
+        load_mode: new.load_mode,
+        idle_unload_ms: new.idle_unload_ms,
+        memory_estimate_mb: new.memory_estimate_mb,
+        allowed_plans: new.allowed_plans,
+        enabled: new.enabled,
+        owned_by: new.owned_by,
+        created_at: new.created_at,
+        updated_at: new.created_at,
+        deleted_at: None,
+    }
+}
+
+#[async_trait]
+impl HealthRepo for MemoryDb {
+    async fn ping(&self) -> Result<()> {
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl UserRepo for MemoryDb {
+    async fn get(&self, id: Uuid) -> Result<UserRow> {
+        self.read(|s| get(&s.users, id).cloned())
+    }
+
+    async fn get_by_email(&self, email_normalized: &str) -> Result<UserRow> {
+        self.read(|s| {
+            s.users
+                .iter()
+                .find(|u| u.email_normalized == email_normalized && u.deleted_at.is_none())
+                .cloned()
+                .ok_or(RepoError::NotFound)
+        })
+    }
+
+    async fn list(&self, filter: UserFilter, req: PageReq) -> Result<Page<UserRow>> {
+        let q = filter.q.map(|q| q.to_lowercase());
+        self.read(|s| {
+            let matches = |u: &&UserRow| {
+                (filter.include_deleted || u.deleted_at.is_none())
+                    && filter.role.is_none_or(|r| u.role == r)
+                    && filter.status.is_none_or(|x| u.status == x)
+                    && filter.plan_id.is_none_or(|p| u.plan_id == p)
+                    && q.as_ref().is_none_or(|q| {
+                        u.email.to_lowercase().contains(q)
+                            || u.display_name.to_lowercase().contains(q)
+                    })
+            };
+            Ok(page(s.users.iter().filter(matches), req))
+        })
+    }
+
+    async fn create(
+        &self,
+        new: NewUser,
+        password_hash: Option<String>,
+        invite: Option<RedeemInvite>,
+    ) -> Result<UserRow> {
+        self.write(|s| {
+            check_lower(&new.email_normalized, "users.email_normalized")?;
+            check(get(&s.plans, new.plan_id).is_ok(), "users.plan_id")?;
+            let free = s
+                .users
+                .iter()
+                .all(|u| u.deleted_at.is_some() || u.email_normalized != new.email_normalized);
+            unique(free, "email")?;
+            let now = new.created_at;
+            let user = insert(
+                &mut s.users,
+                UserRow {
+                    id: new.id,
+                    email: new.email,
+                    email_normalized: new.email_normalized,
+                    display_name: new.display_name,
+                    role: new.role,
+                    plan_id: new.plan_id,
+                    status: UserStatus::Active,
+                    signup_source: new.signup_source,
+                    invited_by: new.invited_by,
+                    email_verified_at: new.email_verified_at,
+                    last_login_at: None,
+                    created_at: now,
+                    updated_at: now,
+                    deleted_at: None,
+                },
+            )?;
+            if let Some(hash) = password_hash {
+                s.passwords.insert(user.id, hash);
+            }
+            if let Some(redeem) = invite {
+                let row = s
+                    .invites
+                    .iter_mut()
+                    .find(|i| i.id == redeem.invite_id && i.status(now) == InviteStatus::Active)
+                    .ok_or(RepoError::Conflict("invite"))?;
+                row.uses_count += 1;
+                insert(
+                    &mut s.redemptions,
+                    RedemptionRow {
+                        id: redeem.redemption_id,
+                        invite_id: redeem.invite_id,
+                        user_id: user.id,
+                        ip: redeem.ip,
+                        redeemed_at: now,
+                    },
+                )?;
+            }
+            Ok(user)
+        })
+    }
+
+    async fn update(&self, id: Uuid, patch: UserPatch, now: UnixMillis) -> Result<UserRow> {
+        self.write(|s| {
+            s.live_user(id)?;
+            if let Some(plan) = patch.plan_id {
+                check(get(&s.plans, plan).is_ok(), "users.plan_id")?;
+            }
+            let row = get_mut(&mut s.users, id)?;
+            apply!(row, patch: display_name, role, plan_id, status, email_verified_at);
+            row.updated_at = now;
+            Ok(row.clone())
+        })
+    }
+
+    async fn anonymise(&self, id: Uuid, now: UnixMillis) -> Result<()> {
+        self.write(|s| {
+            let user = get_mut(&mut s.users, id)?;
+            let alias = format!("deleted-{id}");
+            user.email.clone_from(&alias);
+            user.email_normalized.clone_from(&alias);
+            user.display_name = alias;
+            user.deleted_at.get_or_insert(now);
+            user.updated_at = now;
+            s.passwords.remove(&id);
+            s.sessions.retain(|r| r.user_id != id);
+            s.email_tokens.retain(|r| r.user_id != id);
+            s.device_codes.retain(|r| r.user_id != Some(id));
+            s.api_keys.retain(|r| r.user_id != id);
+            // ON DELETE SET NULL from the deleted keys.
+            for event in s.usage.iter_mut().filter(|e| e.user_id == id) {
+                event.api_key_id = None;
+            }
+            for r in s.redemptions.iter_mut().filter(|r| r.user_id == id) {
+                r.ip.clear();
+            }
+            for a in s.audit.iter_mut().filter(|a| a.actor.user_id() == Some(id)) {
+                a.ip.clear();
+                a.user_agent.clear();
+            }
+            Ok(())
+        })
+    }
+
+    async fn soft_delete(&self, id: Uuid, now: UnixMillis) -> Result<()> {
+        self.write(|s| {
+            s.live_user(id)?;
+            let user = get_mut(&mut s.users, id)?;
+            user.deleted_at = Some(now);
+            user.updated_at = now;
+            s.revoke_sessions(|r| r.user_id == id, RevokeReason::UserDisabled, now);
+            s.revoke_keys(id, now);
+            Ok(())
+        })
+    }
+
+    async fn count_active_admins(&self) -> Result<u64> {
+        self.read(|s| {
+            Ok(count(&s.users, |u| {
+                u.role == Role::Admin && u.status == UserStatus::Active && u.deleted_at.is_none()
+            }))
+        })
+    }
+
+    async fn counts(&self, since: UnixMillis) -> Result<(u64, u64)> {
+        self.read(|s| {
+            let live = |u: &UserRow| u.deleted_at.is_none();
+            let active = |u: &UserRow| {
+                let used = |e: &UsageEventRow| e.user_id == u.id && e.created_at >= since;
+                live(u) && (u.last_login_at.is_some_and(|t| t >= since) || s.usage.iter().any(used))
+            };
+            Ok((count(&s.users, live), count(&s.users, active)))
+        })
+    }
+
+    async fn touch_login(&self, id: Uuid, now: UnixMillis) -> Result<()> {
+        self.write(|s| {
+            get_mut(&mut s.users, id)?.last_login_at = Some(now);
+            Ok(())
+        })
+    }
+}
+
+fn count<T>(rows: &[T], matches: impl Fn(&T) -> bool) -> u64 {
+    rows.iter().filter(|r| matches(r)).count() as u64
+}
+
+#[async_trait]
+impl CredentialRepo for MemoryDb {
+    async fn get_password_hash(&self, user_id: Uuid) -> Result<Option<String>> {
+        self.read(|s| Ok(s.passwords.get(&user_id).cloned()))
+    }
+
+    async fn set_password_hash(&self, user_id: Uuid, phc: &str, _now: UnixMillis) -> Result<()> {
+        self.write(|s| {
+            check(
+                get(&s.users, user_id).is_ok(),
+                "credentials_password.user_id",
+            )?;
+            s.passwords.insert(user_id, phc.to_owned());
+            Ok(())
+        })
+    }
+
+    async fn change_password(
+        &self,
+        user_id: Uuid,
+        phc: &str,
+        keep_family: Option<Uuid>,
+        revoke_api_keys: bool,
+        now: UnixMillis,
+    ) -> Result<()> {
+        self.write(|s| {
+            s.live_user(user_id)?;
+            s.passwords.insert(user_id, phc.to_owned());
+            s.revoke_sessions(
+                |r| r.user_id == user_id && Some(r.family_id) != keep_family,
+                RevokeReason::PasswordChanged,
+                now,
+            );
+            if revoke_api_keys {
+                s.revoke_keys(user_id, now);
+            }
+            Ok(())
+        })
+    }
+}
+
+#[async_trait]
+impl SessionRepo for MemoryDb {
+    async fn create(&self, new: NewSession) -> Result<SessionRow> {
+        self.write(|s| s.insert_session(new))
+    }
+
+    async fn find_by_hash(&self, token_hash: &str) -> Result<SessionRow> {
+        self.read(|s| {
+            let row = s.sessions.iter().find(|r| r.token_hash == token_hash);
+            let row = row.ok_or(RepoError::NotFound)?;
+            s.active_user(row.user_id)?;
+            Ok(row.clone())
+        })
+    }
+
+    async fn rotate(&self, old_id: Uuid, new: NewSession, now: UnixMillis) -> Result<SessionRow> {
+        self.write(|s| {
+            let old = get_mut(&mut s.sessions, old_id)?;
+            unique(
+                old.rotated_at.is_none() && old.revoked_at.is_none(),
+                "reused",
+            )?;
+            old.rotated_at = Some(now);
+            old.last_used_at = Some(now);
+            let child = NewSession {
+                parent_id: Some(old_id),
+                client_kind: old.client_kind,
+                auth_time: old.auth_time,
+                family_expires_at: old.family_expires_at,
+                ..new
+            };
+            s.insert_session(child)
+        })
+    }
+
+    async fn revoke_family(
+        &self,
+        family_id: Uuid,
+        reason: RevokeReason,
+        now: UnixMillis,
+    ) -> Result<u64> {
+        self.write(|s| Ok(s.revoke_sessions(|r| r.family_id == family_id, reason, now)))
+    }
+
+    async fn revoke_all_for_user(
+        &self,
+        user_id: Uuid,
+        except_family: Option<Uuid>,
+        reason: RevokeReason,
+        now: UnixMillis,
+    ) -> Result<u64> {
+        self.write(|s| {
+            let which = |r: &SessionRow| r.user_id == user_id && Some(r.family_id) != except_family;
+            Ok(s.revoke_sessions(which, reason, now))
+        })
+    }
+
+    async fn revoked_families_since(&self, since: UnixMillis) -> Result<Vec<Uuid>> {
+        self.read(|s| {
+            let revoked = s
+                .sessions
+                .iter()
+                .filter(|r| r.revoked_at.is_some_and(|t| t >= since));
+            let mut families: Vec<Uuid> = revoked.map(|r| r.family_id).collect();
+            families.sort_unstable();
+            families.dedup();
+            Ok(families)
+        })
+    }
+}
+
+#[async_trait]
+impl ApiKeyRepo for MemoryDb {
+    async fn create(&self, new: NewApiKey) -> Result<ApiKeyRow> {
+        self.write(|s| {
+            check_hash(&new.key_hash)?;
+            check(new.prefix.len() == 12, "api_keys.prefix")?;
+            check(get(&s.users, new.user_id).is_ok(), "api_keys.user_id")?;
+            check(
+                new.expires_at.is_none_or(|t| t > new.created_at),
+                "key expiry",
+            )?;
+            unique(s.api_keys.iter().all(|k| k.prefix != new.prefix), "prefix")?;
+            unique(
+                s.api_keys.iter().all(|k| k.key_hash != new.key_hash),
+                "key_hash",
+            )?;
+            insert(
+                &mut s.api_keys,
+                ApiKeyRow {
+                    id: new.id,
+                    user_id: new.user_id,
+                    name: new.name,
+                    prefix: new.prefix,
+                    key_hash: new.key_hash,
+                    scopes: new.scopes,
+                    priority: new.priority,
+                    created_at: new.created_at,
+                    expires_at: new.expires_at,
+                    last_used_at: None,
+                    last_used_ip: None,
+                    revoked_at: None,
+                },
+            )
+        })
+    }
+
+    async fn find_by_prefix(&self, prefix: &str) -> Result<ApiKeyRow> {
+        self.read(|s| {
+            let row = s.api_keys.iter().find(|k| k.prefix == prefix);
+            let row = row.ok_or(RepoError::NotFound)?;
+            s.active_user(row.user_id)?;
+            Ok(row.clone())
+        })
+    }
+
+    async fn list_for_user(&self, user_id: Uuid, req: PageReq) -> Result<Page<ApiKeyRow>> {
+        self.read(|s| {
+            Ok(page(
+                s.api_keys.iter().filter(|k| k.user_id == user_id),
+                req,
+            ))
+        })
+    }
+
+    async fn count_active(&self, user_id: Uuid, now: UnixMillis) -> Result<u64> {
+        self.read(|s| {
+            Ok(count(&s.api_keys, |k| {
+                k.user_id == user_id
+                    && k.revoked_at.is_none()
+                    && k.expires_at.is_none_or(|t| t > now)
+            }))
+        })
+    }
+
+    async fn revoke(&self, id: Uuid, user_id: Option<Uuid>, now: UnixMillis) -> Result<()> {
+        self.write(|s| {
+            let key = get_mut(&mut s.api_keys, id)?;
+            if user_id.is_some_and(|u| u != key.user_id) {
+                return Err(RepoError::NotFound);
+            }
+            key.revoked_at.get_or_insert(now);
+            Ok(())
+        })
+    }
+
+    async fn touch_last_used(&self, batch: Vec<(Uuid, UnixMillis, String)>) -> Result<()> {
+        self.write(|s| {
+            for (id, at, ip) in batch {
+                // Like an UPDATE, a key deleted meanwhile matches no row.
+                if let Ok(key) = get_mut(&mut s.api_keys, id) {
+                    key.last_used_at = Some(at);
+                    key.last_used_ip = Some(ip);
+                }
+            }
+            Ok(())
+        })
+    }
+}
+
+#[async_trait]
+impl InviteRepo for MemoryDb {
+    async fn create(&self, new: NewInvite) -> Result<InviteRow> {
+        self.write(|s| s.insert_invite(new))
+    }
+
+    async fn find_by_hash(&self, code_hash: &str) -> Result<InviteRow> {
+        self.read(|s| {
+            let row = s.invites.iter().find(|i| i.code_hash == code_hash);
+            row.cloned().ok_or(RepoError::NotFound)
+        })
+    }
+
+    async fn get(&self, id: Uuid) -> Result<InviteRow> {
+        self.read(|s| get(&s.invites, id).cloned())
+    }
+
+    async fn list(&self, filter: InviteFilter, req: PageReq) -> Result<Page<InviteRow>> {
+        self.read(|s| {
+            let matches = |i: &&InviteRow| {
+                filter.status.is_none_or(|x| i.status(filter.now) == x)
+                    && filter.created_by.is_none_or(|u| i.created_by == Some(u))
+            };
+            Ok(page(s.invites.iter().filter(matches), req))
+        })
+    }
+
+    async fn count_active_by_creator(&self, user_id: Uuid, now: UnixMillis) -> Result<u64> {
+        self.read(|s| {
+            Ok(count(&s.invites, |i| {
+                i.created_by == Some(user_id) && i.status(now) == InviteStatus::Active
+            }))
+        })
+    }
+
+    async fn revoke(&self, id: Uuid, by: Option<Uuid>, now: UnixMillis) -> Result<()> {
+        self.write(|s| {
+            let invite = get_mut(&mut s.invites, id)?;
+            if by.is_some() && invite.created_by != by {
+                return Err(RepoError::NotFound);
+            }
+            invite.revoked_at.get_or_insert(now);
+            Ok(())
+        })
+    }
+
+    async fn redemptions(&self, id: Uuid) -> Result<Vec<RedemptionRow>> {
+        self.read(|s| {
+            let mut rows = s.redemptions.clone();
+            rows.retain(|r| r.invite_id == id);
+            rows.sort_by_key(|r| r.id);
+            Ok(rows)
+        })
+    }
+}
+
+#[async_trait]
+impl WaitlistRepo for MemoryDb {
+    async fn join(&self, new: NewWaitlistEntry) -> Result<WaitlistRow> {
+        self.write(|s| {
+            check_lower(&new.email_normalized, "waitlist.email_normalized")?;
+            let pending = s.waitlist.iter().find(|w| {
+                w.status == WaitlistStatus::Pending && w.email_normalized == new.email_normalized
+            });
+            if let Some(row) = pending {
+                return Ok(row.clone());
+            }
+            insert(
+                &mut s.waitlist,
+                WaitlistRow {
+                    id: new.id,
+                    email: new.email,
+                    email_normalized: new.email_normalized,
+                    display_name: new.display_name,
+                    message: new.message,
+                    status: WaitlistStatus::Pending,
+                    ip: new.ip,
+                    created_at: new.created_at,
+                    decided_at: None,
+                    decided_by: None,
+                    decision_note: String::new(),
+                    invite_id: None,
+                },
+            )
+        })
+    }
+
+    async fn list(
+        &self,
+        status: Option<WaitlistStatus>,
+        req: PageReq,
+    ) -> Result<Page<WaitlistRow>> {
+        self.read(|s| {
+            let rows = s.waitlist.iter();
+            Ok(page(
+                rows.filter(|w| status.is_none_or(|x| w.status == x)),
+                req,
+            ))
+        })
+    }
+
+    async fn decide(
+        &self,
+        id: Uuid,
+        decision: WaitlistDecision,
+        now: UnixMillis,
+    ) -> Result<WaitlistRow> {
+        self.write(|s| {
+            let pending = get(&s.waitlist, id)?.status == WaitlistStatus::Pending;
+            unique(pending, "decided")?;
+            let (status, by, note, invite_id) = match decision {
+                WaitlistDecision::Approve { by, note, invite } => {
+                    let invite = s.insert_invite(invite)?;
+                    (WaitlistStatus::Approved, by, note, Some(invite.id))
+                }
+                WaitlistDecision::Deny { by, note } => (WaitlistStatus::Denied, by, note, None),
+            };
+            let row = get_mut(&mut s.waitlist, id)?;
+            row.status = status;
+            row.decided_at = Some(now);
+            row.decided_by = by;
+            row.decision_note = note;
+            row.invite_id = invite_id;
+            Ok(row.clone())
+        })
+    }
+}
+
+#[async_trait]
+impl PlanRepo for MemoryDb {
+    async fn list(&self) -> Result<Vec<PlanRow>> {
+        self.read(|s| {
+            let mut rows = s.plans.clone();
+            rows.retain(|p| p.deleted_at.is_none());
+            rows.sort_by_key(|p| p.id);
+            Ok(rows)
+        })
+    }
+
+    async fn get(&self, id: Uuid) -> Result<PlanRow> {
+        self.read(|s| get(&s.plans, id).cloned())
+    }
+
+    async fn get_by_name(&self, name: &str) -> Result<PlanRow> {
+        self.read(|s| {
+            let mut live = s.plans.iter().filter(|p| p.deleted_at.is_none());
+            live.find(|p| p.name == name)
+                .cloned()
+                .ok_or(RepoError::NotFound)
+        })
+    }
+
+    async fn create(&self, new: NewPlan) -> Result<PlanRow> {
+        self.write(|s| {
+            check_lower(&new.name, "plans.name")?;
+            let taken = |p: &PlanRow| p.deleted_at.is_none() && p.name == new.name;
+            unique(!s.plans.iter().any(taken), "name")?;
+            insert(
+                &mut s.plans,
+                PlanRow {
+                    id: new.id,
+                    name: new.name,
+                    display_name: new.display_name,
+                    description: new.description,
+                    rpm: new.rpm,
+                    tokens_per_day: new.tokens_per_day,
+                    concurrent_streams: new.concurrent_streams,
+                    max_context: new.max_context,
+                    max_output_tokens: new.max_output_tokens,
+                    allowed_models: new.allowed_models,
+                    priority_max: new.priority_max,
+                    builtin: false,
+                    created_at: new.created_at,
+                    updated_at: new.created_at,
+                    deleted_at: None,
+                },
+            )
+        })
+    }
+
+    async fn update(&self, id: Uuid, patch: PlanPatch, now: UnixMillis) -> Result<PlanRow> {
+        self.write(|s| {
+            s.live_plan(id)?;
+            let row = get_mut(&mut s.plans, id)?;
+            apply!(
+                row, patch: display_name, description, rpm, tokens_per_day, concurrent_streams,
+                max_context, max_output_tokens, allowed_models, priority_max,
+            );
+            row.updated_at = now;
+            Ok(row.clone())
+        })
+    }
+
+    async fn count_users(&self, id: Uuid) -> Result<u64> {
+        self.read(|s| {
+            Ok(count(&s.users, |u| {
+                u.plan_id == id && u.deleted_at.is_none()
+            }))
+        })
+    }
+
+    async fn soft_delete(&self, id: Uuid, now: UnixMillis) -> Result<()> {
+        self.write(|s| {
+            unique(!s.live_plan(id)?.builtin, "builtin")?;
+            let by_user = |u: &UserRow| u.plan_id == id && u.deleted_at.is_none();
+            let by_invite =
+                |i: &InviteRow| i.plan_id == id && i.status(now) == InviteStatus::Active;
+            let in_use = s.users.iter().any(by_user) || s.invites.iter().any(by_invite);
+            unique(!in_use, "in_use")?;
+            let row = get_mut(&mut s.plans, id)?;
+            row.deleted_at = Some(now);
+            row.updated_at = now;
+            Ok(())
+        })
+    }
+}
+
+#[async_trait]
+impl ModelRepo for MemoryDb {
+    async fn list(&self, include_deleted: bool) -> Result<Vec<ModelRow>> {
+        self.read(|s| {
+            let mut rows = s.models.clone();
+            rows.retain(|m| include_deleted || m.deleted_at.is_none());
+            rows.sort_by_key(|m| m.id);
+            Ok(rows)
+        })
+    }
+
+    async fn get(&self, id: Uuid) -> Result<ModelRow> {
+        self.read(|s| get(&s.models, id).cloned())
+    }
+
+    async fn sync_config(
+        &self,
+        models: Vec<NewModel>,
+        aliases: Vec<(String, String)>,
+        now: UnixMillis,
+    ) -> Result<()> {
+        self.write(|s| {
+            let gone: Vec<Uuid> = s
+                .models
+                .iter()
+                .filter(|m| m.source == ModelSource::Config && m.deleted_at.is_none())
+                .filter(|m| models.iter().all(|new| new.name != m.name))
+                .map(|m| m.id)
+                .collect();
+            for id in gone {
+                s.delete_model(id, now)?;
+            }
+            s.aliases.retain(|a| {
+                a.source != ModelSource::Config
+                    || aliases.iter().any(|(alias, _)| *alias == a.alias)
+            });
+            for new in models {
+                let new = NewModel {
+                    source: ModelSource::Config,
+                    ..new
+                };
+                let Some(id) = s.live_model(&new.name).map(|m| m.id) else {
+                    s.insert_model(new)?;
+                    continue;
+                };
+                let row = get_mut(&mut s.models, id)?;
+                *row = ModelRow {
+                    id,
+                    created_at: row.created_at,
+                    updated_at: now,
+                    ..model_row(new)
+                };
+            }
+            for (alias, model) in aliases {
+                let id = s.live_model(&model).ok_or(RepoError::NotFound)?.id;
+                s.put_alias(&alias, id, ModelSource::Config, now)?;
+            }
+            Ok(())
+        })
+    }
+
+    async fn create(&self, new: NewModel) -> Result<ModelRow> {
+        self.write(|s| s.insert_model(new))
+    }
+
+    async fn update(&self, id: Uuid, patch: ModelPatch, now: UnixMillis) -> Result<ModelRow> {
+        self.write(|s| {
+            let row = get_mut(&mut s.models, id)?;
+            if row.deleted_at.is_some() {
+                return Err(RepoError::NotFound);
+            }
+            apply!(
+                row, patch: display_name, capabilities, path, sha256, mmproj_path, mmproj_sha256,
+                settings, ctx_size, max_output_tokens, memory_estimate_mb, owned_by,
+            );
+            row.updated_at = now;
+            Ok(row.clone())
+        })
+    }
+
+    async fn soft_delete(&self, id: Uuid, now: UnixMillis) -> Result<()> {
+        self.write(|s| s.delete_model(id, now))
+    }
+
+    async fn list_aliases(&self) -> Result<Vec<AliasRow>> {
+        self.read(|s| {
+            let mut rows = s.aliases.clone();
+            rows.retain(|a| get(&s.models, a.model_id).is_ok_and(|m| m.deleted_at.is_none()));
+            rows.sort_by_key(|a| a.id);
+            Ok(rows)
+        })
+    }
+
+    async fn set_alias(&self, alias: &str, model_id: Uuid, now: UnixMillis) -> Result<AliasRow> {
+        self.write(|s| {
+            if get(&s.models, model_id)?.deleted_at.is_some() {
+                return Err(RepoError::NotFound);
+            }
+            s.put_alias(alias, model_id, ModelSource::Admin, now)
+        })
+    }
+
+    async fn delete_alias(&self, alias: &str) -> Result<()> {
+        self.write(|s| {
+            let before = s.aliases.len();
+            s.aliases.retain(|a| a.alias != alias);
+            if s.aliases.len() == before {
+                return Err(RepoError::NotFound);
+            }
+            Ok(())
+        })
+    }
+}
+
+#[async_trait]
+impl FlagRepo for MemoryDb {
+    async fn overrides(&self) -> Result<Vec<FlagOverrideRow>> {
+        self.read(|s| Ok(s.overrides.clone()))
+    }
+
+    async fn rules(&self) -> Result<Vec<FlagRuleRow>> {
+        self.read(|s| {
+            let mut rows = s.rules.clone();
+            rows.sort_by_key(|r| (r.priority, r.id));
+            Ok(rows)
+        })
+    }
+
+    async fn set_override(
+        &self,
+        key: &str,
+        value: &Value,
+        note: &str,
+        by: Option<Uuid>,
+        now: UnixMillis,
+    ) -> Result<Option<Value>> {
+        self.write(|s| {
+            if let Some(row) = s.overrides.iter_mut().find(|o| o.flag_key == key) {
+                let old = std::mem::replace(&mut row.value, value.clone());
+                note.clone_into(&mut row.note);
+                row.updated_by = by;
+                row.updated_at = now;
+                return Ok(Some(old));
+            }
+            s.overrides.push(FlagOverrideRow {
+                id: Uuid::now_v7(),
+                flag_key: key.to_owned(),
+                value: value.clone(),
+                note: note.to_owned(),
+                updated_by: by,
+                created_at: now,
+                updated_at: now,
+            });
+            Ok(None)
+        })
+    }
+
+    async fn clear_override(&self, key: &str) -> Result<Option<Value>> {
+        self.write(|s| {
+            let index = s.overrides.iter().position(|o| o.flag_key == key);
+            Ok(index.map(|i| s.overrides.remove(i).value))
+        })
+    }
+
+    async fn create_rule(&self, new: NewFlagRule) -> Result<FlagRuleRow> {
+        self.write(|s| {
+            insert(
+                &mut s.rules,
+                FlagRuleRow {
+                    id: new.id,
+                    flag_key: new.flag_key,
+                    priority: new.priority,
+                    condition: new.condition,
+                    value: new.value,
+                    enabled: new.enabled,
+                    description: new.description,
+                    created_by: new.created_by,
+                    created_at: new.created_at,
+                    updated_at: new.created_at,
+                },
+            )
+        })
+    }
+
+    async fn update_rule(
+        &self,
+        id: Uuid,
+        patch: FlagRulePatch,
+        now: UnixMillis,
+    ) -> Result<(FlagRuleRow, FlagRuleRow)> {
+        self.write(|s| {
+            let row = get_mut(&mut s.rules, id)?;
+            let old = row.clone();
+            apply!(row, patch: priority, condition, value, enabled, description);
+            row.updated_at = now;
+            Ok((old, row.clone()))
+        })
+    }
+
+    async fn delete_rule(&self, id: Uuid) -> Result<FlagRuleRow> {
+        self.write(|s| {
+            let old = get(&s.rules, id)?.clone();
+            s.rules.retain(|r| r.id != id);
+            Ok(old)
+        })
+    }
+}
+
+impl UsageQuery {
+    fn matches(&self, e: &UsageEventRow) -> bool {
+        self.from <= e.created_at
+            && e.created_at < self.to
+            && self.user_id.is_none_or(|u| e.user_id == u)
+            && self.model_name.as_ref().is_none_or(|m| e.model_name == *m)
+            && self.status.is_none_or(|x| e.status == x)
+    }
+}
+
+/// UTC date of an instant (Howard Hinnant's `civil_from_days`).
+fn utc_date(at: UnixMillis) -> String {
+    let z = at.0.div_euclid(86_400_000) + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
+#[async_trait]
+impl UsageRepo for MemoryDb {
+    async fn insert_batch(&self, events: Vec<NewUsageEvent>) -> Result<()> {
+        self.write(|s| {
+            for e in events {
+                check(get(&s.users, e.user_id).is_ok(), "usage_events.user_id")?;
+                let key_ok = e.api_key_id.is_none_or(|k| get(&s.api_keys, k).is_ok());
+                check(key_ok, "usage_events.api_key_id")?;
+                let model_ok = e.model_id.is_none_or(|m| get(&s.models, m).is_ok());
+                check(model_ok, "usage_events.model_id")?;
+                insert(&mut s.usage, e)?;
+            }
+            Ok(())
+        })
+    }
+
+    async fn tokens_since(&self, user_id: Uuid, since: UnixMillis) -> Result<TokenTotals> {
+        self.read(|s| {
+            let mut t = TokenTotals::default();
+            let mine = |e: &&UsageEventRow| e.user_id == user_id && e.created_at >= since;
+            for e in s.usage.iter().filter(mine) {
+                t.prompt_tokens += u64::from(e.prompt_tokens);
+                t.completion_tokens += u64::from(e.completion_tokens);
+            }
+            t.total_tokens = t.prompt_tokens + t.completion_tokens;
+            Ok(t)
+        })
+    }
+
+    async fn aggregate(&self, q: UsageQuery) -> Result<Vec<UsageBucket>> {
+        self.read(|s| {
+            let mut buckets = BTreeMap::new();
+            for e in s.usage.iter().filter(|e| q.matches(e)) {
+                let bucket = match q.group_by {
+                    UsageGroupBy::Day => utc_date(e.created_at),
+                    UsageGroupBy::User => e.user_id.to_string(),
+                    UsageGroupBy::Model => e.model_name.clone(),
+                    UsageGroupBy::ApiKey => e.api_key_id.map(|k| k.to_string()).unwrap_or_default(),
+                };
+                let b = buckets
+                    .entry(bucket.clone())
+                    .or_insert_with(|| UsageBucket {
+                        bucket,
+                        requests: 0,
+                        prompt_tokens: 0,
+                        completion_tokens: 0,
+                        errors: 0,
+                        cancelled: 0,
+                        rejected: 0,
+                    });
+                b.requests += 1;
+                b.prompt_tokens += u64::from(e.prompt_tokens);
+                b.completion_tokens += u64::from(e.completion_tokens);
+                match e.status {
+                    UsageStatus::Ok => {}
+                    UsageStatus::Error => b.errors += 1,
+                    UsageStatus::Cancelled => b.cancelled += 1,
+                    UsageStatus::Rejected => b.rejected += 1,
+                }
+            }
+            Ok(buckets.into_values().collect())
+        })
+    }
+
+    async fn events(&self, q: UsageQuery, req: PageReq) -> Result<Page<UsageEventRow>> {
+        self.read(|s| Ok(page(s.usage.iter().filter(|e| q.matches(e)), req)))
+    }
+
+    async fn totals_since(&self, since: UnixMillis) -> Result<(u64, u64)> {
+        self.read(|s| {
+            let recent = s.usage.iter().filter(|e| e.created_at >= since);
+            Ok(recent.fold((0, 0), |(requests, tokens), e| {
+                let used = u64::from(e.prompt_tokens) + u64::from(e.completion_tokens);
+                (requests + 1, tokens + used)
+            }))
+        })
+    }
+
+    async fn delete_before(&self, before: UnixMillis) -> Result<u64> {
+        self.write(|s| {
+            let rows = s.usage.len();
+            s.usage.retain(|e| e.created_at >= before);
+            Ok((rows - s.usage.len()) as u64)
+        })
+    }
+}
+
+#[async_trait]
+impl AuditRepo for MemoryDb {
+    async fn insert(&self, row: NewAuditRow) -> Result<()> {
+        self.write(|s| {
+            check(row.details.is_object(), "audit_log.details")?;
+            insert(&mut s.audit, row).map(drop)
+        })
+    }
+
+    async fn list(&self, q: AuditQuery, req: PageReq) -> Result<Page<AuditRow>> {
+        self.read(|s| {
+            let matches = |a: &&AuditRow| {
+                q.actor_user_id.is_none_or(|u| a.actor.user_id() == Some(u))
+                    && q.action_prefix
+                        .as_ref()
+                        .is_none_or(|p| a.action.starts_with(p))
+                    && q.target_kind.as_ref().is_none_or(|k| a.target_kind == *k)
+                    && q.target_id.as_ref().is_none_or(|t| a.target_id == *t)
+                    && q.from.is_none_or(|t| a.occurred_at >= t)
+                    && q.to.is_none_or(|t| a.occurred_at < t)
+            };
+            Ok(page(s.audit.iter().filter(matches), req))
+        })
+    }
+
+    async fn delete_before(&self, before: UnixMillis) -> Result<u64> {
+        self.write(|s| {
+            let rows = s.audit.len();
+            s.audit.retain(|a| a.occurred_at >= before);
+            Ok((rows - s.audit.len()) as u64)
+        })
+    }
+}
+
+#[async_trait]
+impl EmailTokenRepo for MemoryDb {
+    async fn issue(&self, new: NewEmailToken) -> Result<()> {
+        self.write(|s| {
+            check_hash(&new.token_hash)?;
+            check(get(&s.users, new.user_id).is_ok(), "email_tokens.user_id")?;
+            check(new.expires_at > new.created_at, "email token expiry")?;
+            let fresh = s
+                .email_tokens
+                .iter()
+                .all(|t| t.token_hash != new.token_hash);
+            unique(fresh, "token_hash")?;
+            for t in &mut s.email_tokens {
+                if t.user_id == new.user_id && t.purpose == new.purpose {
+                    t.used_at.get_or_insert(new.created_at.max(t.created_at));
+                }
+            }
+            insert(
+                &mut s.email_tokens,
+                EmailTokenRow {
+                    id: new.id,
+                    user_id: new.user_id,
+                    purpose: new.purpose,
+                    token_hash: new.token_hash,
+                    email: new.email,
+                    created_at: new.created_at,
+                    expires_at: new.expires_at,
+                    used_at: None,
+                },
+            )
+            .map(drop)
+        })
+    }
+
+    async fn consume(
+        &self,
+        token_hash: &str,
+        purpose: EmailTokenPurpose,
+        now: UnixMillis,
+    ) -> Result<EmailTokenRow> {
+        self.write(|s| {
+            let usable = |t: &&EmailTokenRow| {
+                t.token_hash == token_hash
+                    && t.purpose == purpose
+                    && t.used_at.is_none()
+                    && t.expires_at > now
+            };
+            let row = s.email_tokens.iter().find(usable);
+            let (id, user_id) = row.map(|t| (t.id, t.user_id)).ok_or(RepoError::NotFound)?;
+            s.active_user(user_id)?;
+            let row = get_mut(&mut s.email_tokens, id)?;
+            row.used_at = Some(now);
+            Ok(row.clone())
+        })
+    }
+}
+
+#[async_trait]
+impl DeviceCodeRepo for MemoryDb {
+    async fn create(&self, new: NewDeviceCode) -> Result<DeviceCodeRow> {
+        self.write(|s| {
+            check_hash(&new.device_code_hash)?;
+            check(new.user_code.chars().count() == 8, "device_codes.user_code")?;
+            check(new.interval_secs >= 1, "device_codes.interval_secs")?;
+            check(new.expires_at > new.created_at, "device code expiry")?;
+            let hash_free = |d: &DeviceCodeRow| d.device_code_hash != new.device_code_hash;
+            unique(s.device_codes.iter().all(hash_free), "device_code_hash")?;
+            let code_free = |d: &DeviceCodeRow| {
+                d.status != DeviceStatus::Pending || d.user_code != new.user_code
+            };
+            unique(s.device_codes.iter().all(code_free), "user_code")?;
+            insert(
+                &mut s.device_codes,
+                DeviceCodeRow {
+                    id: new.id,
+                    device_code_hash: new.device_code_hash,
+                    user_code: new.user_code,
+                    client_id: new.client_id,
+                    scopes: new.scopes,
+                    status: DeviceStatus::Pending,
+                    user_id: None,
+                    interval_secs: new.interval_secs,
+                    ip: new.ip,
+                    created_at: new.created_at,
+                    expires_at: new.expires_at,
+                    decided_at: None,
+                    last_polled_at: None,
+                },
+            )
+        })
+    }
+
+    async fn find_by_device_hash(&self, hash: &str) -> Result<DeviceCodeRow> {
+        self.read(|s| {
+            let row = s.device_codes.iter().find(|d| d.device_code_hash == hash);
+            row.cloned().ok_or(RepoError::NotFound)
+        })
+    }
+
+    async fn find_pending_by_user_code(
+        &self,
+        user_code: &str,
+        now: UnixMillis,
+    ) -> Result<DeviceCodeRow> {
+        self.read(|s| {
+            let mut pending = s.device_codes.iter().filter(|d| is_pending(d, now));
+            pending
+                .find(|d| d.user_code == user_code)
+                .cloned()
+                .ok_or(RepoError::NotFound)
+        })
+    }
+
+    async fn decide(
+        &self,
+        id: Uuid,
+        user_id: Uuid,
+        approve: bool,
+        now: UnixMillis,
+    ) -> Result<DeviceCodeRow> {
+        self.write(|s| {
+            check(get(&s.users, user_id).is_ok(), "device_codes.user_id")?;
+            let row = get_mut(&mut s.device_codes, id)?;
+            unique(is_pending(row, now), "decided")?;
+            row.status = if approve {
+                DeviceStatus::Approved
+            } else {
+                DeviceStatus::Denied
+            };
+            row.user_id = Some(user_id);
+            row.decided_at = Some(now);
+            Ok(row.clone())
+        })
+    }
+
+    async fn consume(&self, id: Uuid, _now: UnixMillis) -> Result<DeviceCodeRow> {
+        self.write(|s| {
+            let row = get(&s.device_codes, id)?;
+            unique(row.status == DeviceStatus::Approved, "consumed")?;
+            s.active_user(row.user_id.ok_or(RepoError::NotFound)?)?;
+            let row = get_mut(&mut s.device_codes, id)?;
+            row.status = DeviceStatus::Consumed;
+            Ok(row.clone())
+        })
+    }
+
+    async fn record_poll(
+        &self,
+        id: Uuid,
+        now: UnixMillis,
+        new_interval_secs: Option<u32>,
+    ) -> Result<()> {
+        self.write(|s| {
+            let row = get_mut(&mut s.device_codes, id)?;
+            row.last_polled_at = Some(now);
+            row.interval_secs = new_interval_secs.unwrap_or(row.interval_secs);
+            Ok(())
+        })
+    }
+
+    async fn count_pending_for_ip(&self, ip: &str, now: UnixMillis) -> Result<u64> {
+        self.read(|s| Ok(count(&s.device_codes, |d| d.ip == ip && is_pending(d, now))))
+    }
+
+    async fn expire_before(&self, now: UnixMillis) -> Result<u64> {
+        self.write(|s| {
+            let mut expired = 0;
+            for d in &mut s.device_codes {
+                if d.status == DeviceStatus::Pending && d.expires_at <= now {
+                    d.status = DeviceStatus::Expired;
+                    expired += 1;
+                }
+            }
+            Ok(expired)
+        })
+    }
+}
+
+fn is_pending(d: &DeviceCodeRow, now: UnixMillis) -> bool {
+    d.status == DeviceStatus::Pending && d.expires_at > now
+}
+
+#[cfg(test)]
+#[path = "testing_tests.rs"]
+mod tests;

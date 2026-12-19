@@ -38,12 +38,25 @@ pub trait HealthRepo: Send + Sync + 'static {
 #[async_trait]
 pub trait UserRepo: Send + Sync + 'static {
     async fn get(&self, id: Uuid) -> Result<UserRow, RepoError>;
-    async fn get_by_email(&self, email_normalized: &str) -> Result<UserRow, RepoError>;   // non-deleted only
+    async fn get_by_email(&self, email_normalized: &str) -> Result<UserRow, RepoError>; // non-deleted only
     async fn list(&self, filter: UserFilter, page: PageReq) -> Result<Page<UserRow>, RepoError>;
     /// Atomic: insert user + password + (if Some) redeem the invite and insert the redemption.
     /// Invite no longer valid → Conflict("invite"); email exists → Conflict("email").
-    async fn create(&self, new: NewUser, password_hash: Option<String>, invite: Option<RedeemInvite>) -> Result<UserRow, RepoError>;
-    async fn update(&self, id: Uuid, patch: UserPatch, now: UnixMillis) -> Result<UserRow, RepoError>;
+    async fn create(
+        &self,
+        new: NewUser,
+        password_hash: Option<String>,
+        invite: Option<RedeemInvite>,
+    ) -> Result<UserRow, RepoError>;
+    async fn update(
+        &self,
+        id: Uuid,
+        patch: UserPatch,
+        now: UnixMillis,
+    ) -> Result<UserRow, RepoError>;
+    /// Erasure (db-schema.md § users): keeps usage and redemptions, removes personal data. One
+    /// transaction; also works on a user that is already soft-deleted.
+    async fn anonymise(&self, id: Uuid, now: UnixMillis) -> Result<(), RepoError>;
     /// Soft delete + revoke all sessions and keys, atomically.
     async fn soft_delete(&self, id: Uuid, now: UnixMillis) -> Result<(), RepoError>;
     async fn count_active_admins(&self) -> Result<u64, RepoError>;
@@ -55,30 +68,76 @@ pub trait UserRepo: Send + Sync + 'static {
 #[async_trait]
 pub trait CredentialRepo: Send + Sync + 'static {
     async fn get_password_hash(&self, user_id: Uuid) -> Result<Option<String>, RepoError>;
-    async fn set_password_hash(&self, user_id: Uuid, phc: &str, now: UnixMillis) -> Result<(), RepoError>;
+    async fn set_password_hash(
+        &self,
+        user_id: Uuid,
+        phc: &str,
+        now: UnixMillis,
+    ) -> Result<(), RepoError>;
+    /// Atomic: new hash + revoke sessions (except one family) + revoke API keys if asked.
+    async fn change_password(
+        &self,
+        user_id: Uuid,
+        phc: &str,
+        keep_family: Option<Uuid>,
+        revoke_api_keys: bool,
+        now: UnixMillis,
+    ) -> Result<(), RepoError>;
 }
 
 #[async_trait]
 pub trait SessionRepo: Send + Sync + 'static {
     async fn create(&self, new: NewSession) -> Result<SessionRow, RepoError>;
+    /// Only for an active, non-deleted user, else `NotFound`. Rotated and revoked rows are returned
+    /// (the caller detects reuse).
     async fn find_by_hash(&self, token_hash: &str) -> Result<SessionRow, RepoError>;
     /// Atomic rotate: marks `old` rotated and inserts `new` only if `old` was not yet rotated/revoked.
-    /// Already rotated → Conflict("reused") (caller then revokes the family).
-    async fn rotate(&self, old_id: Uuid, new: NewSession, now: UnixMillis) -> Result<SessionRow, RepoError>;
-    async fn revoke_family(&self, family_id: Uuid, reason: RevokeReason, now: UnixMillis) -> Result<u64, RepoError>;
-    async fn revoke_all_for_user(&self, user_id: Uuid, except_family: Option<Uuid>, reason: RevokeReason, now: UnixMillis) -> Result<u64, RepoError>;
+    /// Already rotated → Conflict("reused") (caller then revokes the family). `client_kind`,
+    /// `auth_time` and `family_expires_at` are copied from `old`, whatever `new` says.
+    async fn rotate(
+        &self,
+        old_id: Uuid,
+        new: NewSession,
+        now: UnixMillis,
+    ) -> Result<SessionRow, RepoError>;
+    async fn revoke_family(
+        &self,
+        family_id: Uuid,
+        reason: RevokeReason,
+        now: UnixMillis,
+    ) -> Result<u64, RepoError>;
+    async fn revoke_all_for_user(
+        &self,
+        user_id: Uuid,
+        except_family: Option<Uuid>,
+        reason: RevokeReason,
+        now: UnixMillis,
+    ) -> Result<u64, RepoError>;
     /// Family ids revoked since `since`, to keep the in-memory access-token revocation set fresh.
     async fn revoked_families_since(&self, since: UnixMillis) -> Result<Vec<Uuid>, RepoError>;
 }
 
 #[async_trait]
 pub trait ApiKeyRepo: Send + Sync + 'static {
-    async fn create(&self, new: NewApiKey) -> Result<ApiKeyRow, RepoError>;          // Conflict("prefix") → regenerate
+    async fn create(&self, new: NewApiKey) -> Result<ApiKeyRow, RepoError>; // Conflict("prefix") → regenerate
+    /// Only for an active, non-deleted user, else `NotFound`. Revoked and expired keys are returned.
     async fn find_by_prefix(&self, prefix: &str) -> Result<ApiKeyRow, RepoError>;
-    async fn list_for_user(&self, user_id: Uuid, page: PageReq) -> Result<Page<ApiKeyRow>, RepoError>;
+    async fn list_for_user(
+        &self,
+        user_id: Uuid,
+        page: PageReq,
+    ) -> Result<Page<ApiKeyRow>, RepoError>;
     async fn count_active(&self, user_id: Uuid, now: UnixMillis) -> Result<u64, RepoError>;
-    async fn revoke(&self, id: Uuid, user_id: Option<Uuid>, now: UnixMillis) -> Result<(), RepoError>; // Some(user) = must own it
-    async fn touch_last_used(&self, batch: Vec<(Uuid, UnixMillis, String)>) -> Result<(), RepoError>;
+    async fn revoke(
+        &self,
+        id: Uuid,
+        user_id: Option<Uuid>,
+        now: UnixMillis,
+    ) -> Result<(), RepoError>; // Some(user) = must own it
+    async fn touch_last_used(
+        &self,
+        batch: Vec<(Uuid, UnixMillis, String)>,
+    ) -> Result<(), RepoError>;
 }
 
 #[async_trait]
@@ -86,8 +145,14 @@ pub trait InviteRepo: Send + Sync + 'static {
     async fn create(&self, new: NewInvite) -> Result<InviteRow, RepoError>;
     async fn find_by_hash(&self, code_hash: &str) -> Result<InviteRow, RepoError>;
     async fn get(&self, id: Uuid) -> Result<InviteRow, RepoError>;
-    async fn list(&self, filter: InviteFilter, page: PageReq) -> Result<Page<InviteRow>, RepoError>;
-    async fn count_active_by_creator(&self, user_id: Uuid, now: UnixMillis) -> Result<u64, RepoError>;
+    async fn list(&self, filter: InviteFilter, page: PageReq)
+    -> Result<Page<InviteRow>, RepoError>;
+    async fn count_active_by_creator(
+        &self,
+        user_id: Uuid,
+        now: UnixMillis,
+    ) -> Result<u64, RepoError>;
+    /// `Some(user)` = must have created it, else `NotFound`. Idempotent.
     async fn revoke(&self, id: Uuid, by: Option<Uuid>, now: UnixMillis) -> Result<(), RepoError>;
     async fn redemptions(&self, id: Uuid) -> Result<Vec<RedemptionRow>, RepoError>;
 }
@@ -96,9 +161,18 @@ pub trait InviteRepo: Send + Sync + 'static {
 pub trait WaitlistRepo: Send + Sync + 'static {
     /// Idempotent for an email that already has a pending entry (returns it).
     async fn join(&self, new: NewWaitlistEntry) -> Result<WaitlistRow, RepoError>;
-    async fn list(&self, status: Option<WaitlistStatus>, page: PageReq) -> Result<Page<WaitlistRow>, RepoError>;
+    async fn list(
+        &self,
+        status: Option<WaitlistStatus>,
+        page: PageReq,
+    ) -> Result<Page<WaitlistRow>, RepoError>;
     /// Atomic: decide only if pending (else Conflict("decided")); on approve, insert the invite too.
-    async fn decide(&self, id: Uuid, decision: WaitlistDecision, now: UnixMillis) -> Result<WaitlistRow, RepoError>;
+    async fn decide(
+        &self,
+        id: Uuid,
+        decision: WaitlistDecision,
+        now: UnixMillis,
+    ) -> Result<WaitlistRow, RepoError>;
 }
 
 #[async_trait]
@@ -107,7 +181,12 @@ pub trait PlanRepo: Send + Sync + 'static {
     async fn get(&self, id: Uuid) -> Result<PlanRow, RepoError>;
     async fn get_by_name(&self, name: &str) -> Result<PlanRow, RepoError>;
     async fn create(&self, new: NewPlan) -> Result<PlanRow, RepoError>;
-    async fn update(&self, id: Uuid, patch: PlanPatch, now: UnixMillis) -> Result<PlanRow, RepoError>;
+    async fn update(
+        &self,
+        id: Uuid,
+        patch: PlanPatch,
+        now: UnixMillis,
+    ) -> Result<PlanRow, RepoError>;
     /// Non-deleted users on the plan (`users_count`).
     async fn count_users(&self, id: Uuid) -> Result<u64, RepoError>;
     async fn soft_delete(&self, id: Uuid, now: UnixMillis) -> Result<(), RepoError>; // Conflict("in_use") / Conflict("builtin")
@@ -119,12 +198,31 @@ pub trait ModelRepo: Send + Sync + 'static {
     async fn get(&self, id: Uuid) -> Result<ModelRow, RepoError>;
     /// Startup sync of [[models]]: upsert by name (source=config) and soft-delete config rows not in the list.
     /// The upsert targets the partial index: `ON CONFLICT (name) WHERE deleted_at IS NULL` (db-schema.md).
-    async fn sync_config(&self, models: Vec<NewModel>, aliases: Vec<(String, String)>, now: UnixMillis) -> Result<(), RepoError>;
+    async fn sync_config(
+        &self,
+        models: Vec<NewModel>,
+        aliases: Vec<(String, String)>,
+        now: UnixMillis,
+    ) -> Result<(), RepoError>;
+    /// Conflict("name") for a live model, Conflict("alias") for a name that is already an alias.
     async fn create(&self, new: NewModel) -> Result<ModelRow, RepoError>;
-    async fn update(&self, id: Uuid, patch: ModelPatch, now: UnixMillis) -> Result<ModelRow, RepoError>;
+    async fn update(
+        &self,
+        id: Uuid,
+        patch: ModelPatch,
+        now: UnixMillis,
+    ) -> Result<ModelRow, RepoError>;
+    /// Also deletes the model's aliases, in the same transaction.
     async fn soft_delete(&self, id: Uuid, now: UnixMillis) -> Result<(), RepoError>;
+    /// Only aliases of non-deleted models.
     async fn list_aliases(&self) -> Result<Vec<AliasRow>, RepoError>;
-    async fn set_alias(&self, alias: &str, model_id: Uuid, now: UnixMillis) -> Result<AliasRow, RepoError>;
+    /// Creates or repoints. Conflict("name") if a live model has this name.
+    async fn set_alias(
+        &self,
+        alias: &str,
+        model_id: Uuid,
+        now: UnixMillis,
+    ) -> Result<AliasRow, RepoError>;
     async fn delete_alias(&self, alias: &str) -> Result<(), RepoError>;
 }
 
@@ -133,17 +231,33 @@ pub trait FlagRepo: Send + Sync + 'static {
     async fn overrides(&self) -> Result<Vec<FlagOverrideRow>, RepoError>;
     async fn rules(&self) -> Result<Vec<FlagRuleRow>, RepoError>;
     /// Returns the previous value (for the audit old → new).
-    async fn set_override(&self, key: &str, value: &Value, note: &str, by: Option<Uuid>, now: UnixMillis) -> Result<Option<Value>, RepoError>;
+    async fn set_override(
+        &self,
+        key: &str,
+        value: &Value,
+        note: &str,
+        by: Option<Uuid>,
+        now: UnixMillis,
+    ) -> Result<Option<Value>, RepoError>;
     async fn clear_override(&self, key: &str) -> Result<Option<Value>, RepoError>;
     async fn create_rule(&self, new: NewFlagRule) -> Result<FlagRuleRow, RepoError>;
-    async fn update_rule(&self, id: Uuid, patch: FlagRulePatch, now: UnixMillis) -> Result<(FlagRuleRow, FlagRuleRow), RepoError>; // (old, new)
+    async fn update_rule(
+        &self,
+        id: Uuid,
+        patch: FlagRulePatch,
+        now: UnixMillis,
+    ) -> Result<(FlagRuleRow, FlagRuleRow), RepoError>; // (old, new)
     async fn delete_rule(&self, id: Uuid) -> Result<FlagRuleRow, RepoError>;
 }
 
 #[async_trait]
 pub trait UsageRepo: Send + Sync + 'static {
     async fn insert_batch(&self, events: Vec<NewUsageEvent>) -> Result<(), RepoError>;
-    async fn tokens_since(&self, user_id: Uuid, since: UnixMillis) -> Result<TokenTotals, RepoError>;
+    async fn tokens_since(
+        &self,
+        user_id: Uuid,
+        since: UnixMillis,
+    ) -> Result<TokenTotals, RepoError>;
     async fn aggregate(&self, q: UsageQuery) -> Result<Vec<UsageBucket>, RepoError>;
     async fn events(&self, q: UsageQuery, page: PageReq) -> Result<Page<UsageEventRow>, RepoError>;
     /// `(requests, tokens)` over all users since `since`, for the dashboard.
@@ -162,20 +276,41 @@ pub trait AuditRepo: Send + Sync + 'static {
 pub trait EmailTokenRepo: Send + Sync + 'static {
     /// Marks older unused tokens of the same (user, purpose) used, then inserts.
     async fn issue(&self, new: NewEmailToken) -> Result<(), RepoError>;
-    /// Atomic single use: sets used_at only if unused and unexpired; else NotFound.
-    async fn consume(&self, token_hash: &str, purpose: EmailTokenPurpose, now: UnixMillis) -> Result<EmailTokenRow, RepoError>;
+    /// Atomic single use: sets used_at only if unused, unexpired and of an active
+    /// user; else NotFound.
+    async fn consume(
+        &self,
+        token_hash: &str,
+        purpose: EmailTokenPurpose,
+        now: UnixMillis,
+    ) -> Result<EmailTokenRow, RepoError>;
 }
 
 #[async_trait]
 pub trait DeviceCodeRepo: Send + Sync + 'static {
-    async fn create(&self, new: NewDeviceCode) -> Result<DeviceCodeRow, RepoError>;   // Conflict("user_code") → regenerate
+    async fn create(&self, new: NewDeviceCode) -> Result<DeviceCodeRow, RepoError>; // Conflict("user_code") → regenerate
     async fn find_by_device_hash(&self, hash: &str) -> Result<DeviceCodeRow, RepoError>;
-    async fn find_pending_by_user_code(&self, user_code: &str, now: UnixMillis) -> Result<DeviceCodeRow, RepoError>;
+    async fn find_pending_by_user_code(
+        &self,
+        user_code: &str,
+        now: UnixMillis,
+    ) -> Result<DeviceCodeRow, RepoError>;
     /// pending → approved|denied (else Conflict("decided")).
-    async fn decide(&self, id: Uuid, user_id: Uuid, approve: bool, now: UnixMillis) -> Result<DeviceCodeRow, RepoError>;
-    /// approved → consumed exactly once (else Conflict("consumed")).
+    async fn decide(
+        &self,
+        id: Uuid,
+        user_id: Uuid,
+        approve: bool,
+        now: UnixMillis,
+    ) -> Result<DeviceCodeRow, RepoError>;
+    /// approved → consumed exactly once (else Conflict("consumed")). Inactive user → NotFound.
     async fn consume(&self, id: Uuid, now: UnixMillis) -> Result<DeviceCodeRow, RepoError>;
-    async fn record_poll(&self, id: Uuid, now: UnixMillis, new_interval_secs: Option<u32>) -> Result<(), RepoError>;
+    async fn record_poll(
+        &self,
+        id: Uuid,
+        now: UnixMillis,
+        new_interval_secs: Option<u32>,
+    ) -> Result<(), RepoError>;
     /// Unexpired `pending` codes from one client IP (`auth.device_flow.max_pending_per_ip`).
     async fn count_pending_for_ip(&self, ip: &str, now: UnixMillis) -> Result<u64, RepoError>;
     /// Marks overdue `pending` codes `expired`.
@@ -185,9 +320,18 @@ pub trait DeviceCodeRepo: Send + Sync + 'static {
 /// Everything the gateway needs, so tests can plug in fakes.
 #[derive(Clone)]
 pub struct Repos {
-    pub users: Arc<dyn UserRepo>, pub credentials: Arc<dyn CredentialRepo>, pub sessions: Arc<dyn SessionRepo>,
-    pub api_keys: Arc<dyn ApiKeyRepo>, pub invites: Arc<dyn InviteRepo>, pub waitlist: Arc<dyn WaitlistRepo>,
-    pub plans: Arc<dyn PlanRepo>, pub models: Arc<dyn ModelRepo>, pub flags: Arc<dyn FlagRepo>,
-    pub usage: Arc<dyn UsageRepo>, pub audit: Arc<dyn AuditRepo>, pub email_tokens: Arc<dyn EmailTokenRepo>,
-    pub device_codes: Arc<dyn DeviceCodeRepo>, pub health: Arc<dyn HealthRepo>,
+    pub users: Arc<dyn UserRepo>,
+    pub credentials: Arc<dyn CredentialRepo>,
+    pub sessions: Arc<dyn SessionRepo>,
+    pub api_keys: Arc<dyn ApiKeyRepo>,
+    pub invites: Arc<dyn InviteRepo>,
+    pub waitlist: Arc<dyn WaitlistRepo>,
+    pub plans: Arc<dyn PlanRepo>,
+    pub models: Arc<dyn ModelRepo>,
+    pub flags: Arc<dyn FlagRepo>,
+    pub usage: Arc<dyn UsageRepo>,
+    pub audit: Arc<dyn AuditRepo>,
+    pub email_tokens: Arc<dyn EmailTokenRepo>,
+    pub device_codes: Arc<dyn DeviceCodeRepo>,
+    pub health: Arc<dyn HealthRepo>,
 }

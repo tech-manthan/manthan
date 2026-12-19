@@ -255,6 +255,8 @@ pub struct SessionRow {
     pub client_kind: ClientKind,
     pub user_agent: String,
     pub ip: String,
+    /// Last password check of the family.
+    pub auth_time: UnixMillis,
     pub created_at: UnixMillis,
     pub expires_at: UnixMillis,
     pub family_expires_at: UnixMillis,
@@ -275,6 +277,8 @@ pub struct NewSession {
     pub client_kind: ClientKind,
     pub user_agent: String,
     pub ip: String,
+    /// Last password check of the family.
+    pub auth_time: UnixMillis,
     pub created_at: UnixMillis,
     pub expires_at: UnixMillis,
     pub family_expires_at: UnixMillis,
@@ -409,8 +413,15 @@ pub struct NewWaitlistEntry {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WaitlistDecision {
     /// Inserts `invite` and stores its id on the entry.
-    Approve { by: Option<Uuid>, note: String, invite: NewInvite },
-    Deny { by: Option<Uuid>, note: String },
+    Approve {
+        by: Option<Uuid>,
+        note: String,
+        invite: NewInvite,
+    },
+    Deny {
+        by: Option<Uuid>,
+        note: String,
+    },
 }
 
 // --- models --------------------------------------------------------------------------------------
