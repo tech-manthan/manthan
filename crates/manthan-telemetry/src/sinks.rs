@@ -1,0 +1,43 @@
+use std::net::IpAddr;
+
+use async_trait::async_trait;
+use manthan_db::{Actor, NewUsageEvent, Outcome, RepoError};
+use manthan_protocol::ids::RequestId;
+use serde_json::Value;
+
+/// One audited action. The sink adds the row id and the time.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AuditEvent {
+    /// Who acted.
+    pub actor: Actor,
+    /// Dotted verb from `docs/specs/api.md` § Audit actions.
+    pub action: &'static str,
+    /// Kind of the target: `user`, `invite`, `flag`, ...
+    pub target_kind: &'static str,
+    /// Public id or flag key.
+    pub target_id: String,
+    /// Whether the action took effect.
+    pub outcome: Outcome,
+    /// Client IP, if the action came over HTTP.
+    pub ip: Option<IpAddr>,
+    /// Client user agent, if any.
+    pub user_agent: Option<String>,
+    /// The HTTP request, if any.
+    pub request_id: Option<RequestId>,
+    /// JSON object with old and new values. Never secrets.
+    pub details: Value,
+}
+
+/// Writes the audit log.
+#[async_trait]
+pub trait AuditSink: Send + Sync + 'static {
+    /// Durable: returns after the row is written, because admin actions must not be lost.
+    async fn record(&self, event: AuditEvent) -> Result<(), RepoError>;
+}
+
+/// Collects usage events for batched writes.
+pub trait UsageSink: Send + Sync + 'static {
+    /// Never blocks: pushes into a bounded channel. When it is full, the event is counted in a
+    /// metric and dropped.
+    fn record(&self, event: NewUsageEvent);
+}
