@@ -50,6 +50,8 @@ def render(src: str, out: Path, cfg: Path) -> None:
             ["npx", "-y", "-p", MERMAID_CLI, "mmdc", "-q",
              "-p", str(cfg), "-b", "white", "-s", "2", "-i", mmd, "-o", str(out)],
             capture_output=True, text=True,
+            # The system Chrome is used, so do not let puppeteer download its own browser.
+            env={**os.environ, "PUPPETEER_SKIP_DOWNLOAD": "1"},
         )
         if r.returncode != 0:
             raise RuntimeError(r.stderr.strip()[-800:])
