@@ -35,7 +35,9 @@ pub struct Config {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ServerConfig {
-    pub bind: SocketAddr,
+    pub bind: BindAddr,
+    /// Secret the proxy sends as `x-manthan-proxy-secret`.
+    pub proxy_secret_file: Option<PathBuf>,
     #[serde(with = "crate::duration")]
     pub shutdown_grace: Duration,
     pub trusted_proxies: Vec<IpNet>,
@@ -52,7 +54,8 @@ pub struct ServerConfig {
 impl Default for ServerConfig {
     fn default() -> Self {
         Self {
-            bind: SocketAddr::from((Ipv4Addr::LOCALHOST, 8080)),
+            bind: BindAddr::Tcp(SocketAddr::from((Ipv4Addr::LOCALHOST, 8080))),
+            proxy_secret_file: None,
             shutdown_grace: Duration::from_secs(30),
             trusted_proxies: vec![
                 IpNet::from(IpAddr::from(Ipv4Addr::LOCALHOST)),
@@ -64,6 +67,38 @@ impl Default for ServerConfig {
             max_connections: 512,
             http2_max_concurrent_streams: 32,
             http2: true,
+        }
+    }
+}
+
+/// `server.bind`: a socket address, or `unix:<path>`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub enum BindAddr {
+    Tcp(SocketAddr),
+    Unix(PathBuf),
+}
+
+impl TryFrom<String> for BindAddr {
+    type Error = String;
+
+    fn try_from(text: String) -> Result<Self, String> {
+        match text.strip_prefix("unix:") {
+            Some("") => Err("`unix:` needs a path".to_owned()),
+            Some(path) => Ok(Self::Unix(PathBuf::from(path))),
+            None => text
+                .parse()
+                .map(Self::Tcp)
+                .map_err(|e| format!("`{text}`: {e}")),
+        }
+    }
+}
+
+impl From<BindAddr> for String {
+    fn from(bind: BindAddr) -> Self {
+        match bind {
+            BindAddr::Tcp(addr) => addr.to_string(),
+            BindAddr::Unix(path) => format!("unix:{}", path.display()),
         }
     }
 }
@@ -517,5 +552,20 @@ impl Default for MetricsConfig {
             token: None,
             token_file: None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bind_accepts_tcp_and_unix() {
+        for text in ["127.0.0.1:9000", "unix:data/run/manthan.sock"] {
+            let bind = BindAddr::try_from(text.to_owned()).unwrap();
+            assert_eq!(String::from(bind), text);
+        }
+        assert!(BindAddr::try_from("unix:".to_owned()).is_err());
+        assert!(BindAddr::try_from("localhost".to_owned()).is_err());
     }
 }
