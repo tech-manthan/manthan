@@ -95,14 +95,21 @@ impl Flags for StaticFlags {
             .model_default(key)
             .or_else(|| serde_json::from_str(def.default_json).ok())
             .unwrap_or_default();
-        Ok(Evaluation { value, source: FlagLayer::Default, rule_id: None })
+        Ok(Evaluation {
+            value,
+            source: FlagLayer::Default,
+            rule_id: None,
+        })
     }
 
     fn explain(&self, key: &str, ctx: &EvalContext) -> Result<FlagExplanation, FlagError> {
         let e = self.evaluate(key, ctx)?;
         Ok(FlagExplanation {
             key: key.to_owned(),
-            layers: vec![LayerValue { source: e.source, value: e.value.clone() }],
+            layers: vec![LayerValue {
+                source: e.source,
+                value: e.value.clone(),
+            }],
             value: e.value,
             source: e.source,
             rule_id: None,
@@ -126,7 +133,10 @@ impl Flags for StaticFlags {
 #[async_trait]
 impl FlagAdmin for StaticFlags {
     fn definitions(&self) -> Vec<(String, FlagDef)> {
-        let mut out: Vec<_> = catalogue::FIXED.iter().map(|d| (d.key.to_owned(), *d)).collect();
+        let mut out: Vec<_> = catalogue::FIXED
+            .iter()
+            .map(|d| (d.key.to_owned(), *d))
+            .collect();
         for m in lock(&self.models).iter() {
             for d in catalogue::MODEL_TEMPLATES {
                 out.push((d.key.replace("<name>", &m.name), *d));
@@ -136,7 +146,9 @@ impl FlagAdmin for StaticFlags {
     }
 
     fn validate_value(&self, key: &str, value: &Value) -> Result<Value, FlagError> {
-        definition(key).map(|_| value.clone()).ok_or_else(|| FlagError::Unknown(key.to_owned()))
+        definition(key)
+            .map(|_| value.clone())
+            .ok_or_else(|| FlagError::Unknown(key.to_owned()))
     }
 
     fn validate_rule(&self, key: &str, _: &RuleMatch, value: &Value) -> Result<Value, FlagError> {
@@ -178,9 +190,18 @@ mod tests {
         assert_eq!(flags.limits_max_images(&ctx), 9);
         assert_eq!(flags.auth_session_access_ttl(&ctx).as_secs(), 900);
         assert_eq!(flags.auth_signup_captcha(&ctx), crate::CaptchaProvider::Off);
-        assert_eq!(flags.auth_login_backoff_scope(&ctx), crate::BackoffScope::AccountIp);
-        assert_eq!(flags.auth_invites_who_can_invite(&ctx), crate::WhoCanInvite::Admins);
-        assert_eq!(flags.api_extra_params_allowlist(&ctx), ["top_k", "min_p", "repeat_penalty"]);
+        assert_eq!(
+            flags.auth_login_backoff_scope(&ctx),
+            crate::BackoffScope::AccountIp
+        );
+        assert_eq!(
+            flags.auth_invites_who_can_invite(&ctx),
+            crate::WhoCanInvite::Admins
+        );
+        assert_eq!(
+            flags.api_extra_params_allowlist(&ctx),
+            ["top_k", "min_p", "repeat_penalty"]
+        );
         assert!(flags.model_enabled("a.b", &ctx));
         let dynamic: &dyn Flags = &*flags;
         assert!(dynamic.features_tools(&ctx));

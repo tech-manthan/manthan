@@ -191,12 +191,16 @@ pub fn definition(key: &FlagKey) -> Option<&'static FlagDef> {
         return Some(def);
     }
     let (_, leaf) = split_model_key(key)?;
-    catalogue::MODEL_TEMPLATES.iter().find(|d| d.key.rsplit('.').next() == Some(leaf))
+    catalogue::MODEL_TEMPLATES
+        .iter()
+        .find(|d| d.key.rsplit('.').next() == Some(leaf))
 }
 
 /// Splits `models.<name>.<leaf>`; the name may contain dots.
 pub fn split_model_key(key: &FlagKey) -> Option<(&str, &str)> {
-    key.strip_prefix("models.")?.rsplit_once('.').filter(|(name, _)| !name.is_empty())
+    key.strip_prefix("models.")?
+        .rsplit_once('.')
+        .filter(|(name, _)| !name.is_empty())
 }
 
 #[cfg(test)]
@@ -205,8 +209,14 @@ mod tests {
 
     #[test]
     fn definitions_resolve_fixed_and_dotted_model_names() {
-        assert_eq!(definition("auth.signup.mode").unwrap().default_json, "\"invite_only\"");
-        assert_eq!(definition("models.qwen3.5-4b.load_mode").unwrap().flag_type, FlagType::Enum);
+        assert_eq!(
+            definition("auth.signup.mode").unwrap().default_json,
+            "\"invite_only\""
+        );
+        assert_eq!(
+            definition("models.qwen3.5-4b.load_mode").unwrap().flag_type,
+            FlagType::Enum
+        );
         assert!(definition("models.x.nope").is_none());
         assert!(definition("nope").is_none());
     }
