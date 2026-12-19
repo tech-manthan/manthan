@@ -10,8 +10,10 @@ mod body;
 mod client;
 mod files;
 mod http;
+mod log;
 mod manager;
 mod mock;
+mod process;
 mod sidecar;
 mod sse;
 #[cfg(feature = "test-util")]
