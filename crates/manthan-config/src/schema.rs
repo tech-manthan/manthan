@@ -1,0 +1,521 @@
+//! The typed config tree, with the defaults of `docs/specs/config.md` (the key reference, so
+//! fields are not documented twice here). Defaults are the only place hosts and ports appear.
+
+#![allow(missing_docs)]
+
+use std::collections::BTreeMap;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::path::PathBuf;
+use std::time::Duration;
+
+use ipnet::IpNet;
+use manthan_protocol::manthan::admin::{BackendKind, LoadMode};
+use serde::{Deserialize, Serialize};
+use url::Url;
+
+use crate::Secret;
+
+/// The merged configuration. `flags` is the raw `[flags]` table, interpreted by `manthan-flags`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Config {
+    pub server: ServerConfig,
+    pub exposure: ExposureConfig,
+    pub ui: UiConfig,
+    pub database: DatabaseConfig,
+    pub data: DataConfig,
+    pub auth: AuthConfig,
+    pub email: EmailConfig,
+    pub backends: BackendsConfig,
+    pub models: Vec<ModelConfig>,
+    pub telemetry: TelemetryConfig,
+    pub flags: BTreeMap<String, serde_json::Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ServerConfig {
+    pub bind: SocketAddr,
+    #[serde(with = "crate::duration")]
+    pub shutdown_grace: Duration,
+    pub trusted_proxies: Vec<IpNet>,
+    pub client_ip_header: ClientIpHeader,
+    #[serde(with = "crate::duration")]
+    pub header_read_timeout: Duration,
+    #[serde(with = "crate::duration")]
+    pub body_read_timeout: Duration,
+    pub max_connections: u32,
+    pub http2_max_concurrent_streams: u32,
+    pub http2: bool,
+}
+
+impl Default for ServerConfig {
+    fn default() -> Self {
+        Self {
+            bind: SocketAddr::from((Ipv4Addr::LOCALHOST, 8080)),
+            shutdown_grace: Duration::from_secs(30),
+            trusted_proxies: vec![
+                IpNet::from(IpAddr::from(Ipv4Addr::LOCALHOST)),
+                IpNet::from(IpAddr::from(std::net::Ipv6Addr::LOCALHOST)),
+            ],
+            client_ip_header: ClientIpHeader::Auto,
+            header_read_timeout: Duration::from_secs(10),
+            body_read_timeout: Duration::from_secs(60),
+            max_connections: 512,
+            http2_max_concurrent_streams: 32,
+            http2: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ClientIpHeader {
+    Auto,
+    None,
+    XForwardedFor,
+    CfConnectingIp,
+}
+
+/// `public_url` and `extra_origins` stay text here: an empty string is allowed and 1.A reports
+/// every URL problem together.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ExposureConfig {
+    pub provider: ExposureProvider,
+    pub public_url: String,
+    pub extra_origins: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ExposureProvider {
+    #[default]
+    None,
+    TailscaleFunnel,
+    CloudflareTunnel,
+    ReverseProxy,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct UiConfig {
+    pub base_path: String,
+    pub dev_proxy: String,
+}
+
+impl Default for UiConfig {
+    fn default() -> Self {
+        Self {
+            base_path: "/ui".to_owned(),
+            dev_proxy: String::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct DatabaseConfig {
+    pub url: Secret<String>,
+    pub url_file: Option<PathBuf>,
+    pub max_connections: u32,
+    #[serde(with = "crate::duration")]
+    pub acquire_timeout: Duration,
+    #[serde(with = "crate::duration")]
+    pub sqlite_busy_timeout: Duration,
+    pub auto_migrate: bool,
+}
+
+impl Default for DatabaseConfig {
+    fn default() -> Self {
+        Self {
+            url: Secret::new("sqlite://data/manthan.db?mode=rwc".to_owned()),
+            url_file: None,
+            max_connections: 8,
+            acquire_timeout: Duration::from_secs(5),
+            sqlite_busy_timeout: Duration::from_secs(5),
+            auto_migrate: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct DataConfig {
+    pub dir: PathBuf,
+}
+
+impl Default for DataConfig {
+    fn default() -> Self {
+        Self {
+            dir: PathBuf::from("data"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct AuthConfig {
+    pub jwt: JwtConfig,
+    pub password: PasswordConfig,
+    pub turnstile: TurnstileConfig,
+    pub device_flow: DeviceFlowConfig,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct JwtConfig {
+    /// `None` = `{data.dir}/jwt-ed25519.pem`, generated when missing.
+    pub key_file: Option<PathBuf>,
+    pub previous_key_files: Vec<PathBuf>,
+    pub audience: String,
+    #[serde(with = "crate::duration")]
+    pub leeway: Duration,
+}
+
+impl Default for JwtConfig {
+    fn default() -> Self {
+        Self {
+            key_file: None,
+            previous_key_files: Vec::new(),
+            audience: "manthan".to_owned(),
+            leeway: Duration::from_secs(30),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PasswordConfig {
+    pub argon2_m_kib: u32,
+    pub argon2_t: u32,
+    pub argon2_p: u32,
+    pub max_concurrent_hashes: u32,
+    #[serde(with = "crate::duration")]
+    pub hash_queue_timeout: Duration,
+}
+
+impl Default for PasswordConfig {
+    fn default() -> Self {
+        Self {
+            argon2_m_kib: 19_456,
+            argon2_t: 2,
+            argon2_p: 1,
+            max_concurrent_hashes: 4,
+            hash_queue_timeout: Duration::from_secs(5),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct TurnstileConfig {
+    pub site_key: String,
+    pub secret: Option<Secret<String>>,
+    pub secret_file: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct DeviceFlowConfig {
+    pub client_ids: Vec<String>,
+}
+
+impl Default for DeviceFlowConfig {
+    fn default() -> Self {
+        Self {
+            client_ids: vec!["manthan-cli".to_owned()],
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct EmailConfig {
+    pub mailer: MailerKind,
+    pub from: String,
+    pub smtp: SmtpConfig,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MailerKind {
+    #[default]
+    Log,
+    Smtp,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct SmtpConfig {
+    pub host: String,
+    pub port: u16,
+    pub tls: SmtpTls,
+    pub username: String,
+    pub password: Option<Secret<String>>,
+    pub password_file: Option<PathBuf>,
+    #[serde(with = "crate::duration")]
+    pub timeout: Duration,
+}
+
+impl Default for SmtpConfig {
+    fn default() -> Self {
+        Self {
+            host: String::new(),
+            port: 587,
+            tls: SmtpTls::Starttls,
+            username: String::new(),
+            password: None,
+            password_file: None,
+            timeout: Duration::from_secs(10),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SmtpTls {
+    Starttls,
+    Tls,
+    None,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct BackendsConfig {
+    pub models_dir: PathBuf,
+    pub llama_server: LlamaServerConfig,
+    pub verify_checksums: VerifyChecksums,
+}
+
+impl Default for BackendsConfig {
+    fn default() -> Self {
+        Self {
+            models_dir: PathBuf::from("models"),
+            llama_server: LlamaServerConfig::default(),
+            verify_checksums: VerifyChecksums::Load,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VerifyChecksums {
+    Startup,
+    Load,
+    Off,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct LlamaServerConfig {
+    pub binary: PathBuf,
+    /// Must be loopback (validated by 1.A, enforced again by 1.D).
+    pub host: IpAddr,
+    /// `"lo-hi"`; empty = ask the OS for a free port per sidecar.
+    pub port_range: String,
+    #[serde(with = "crate::duration")]
+    pub startup_timeout: Duration,
+    #[serde(with = "crate::duration")]
+    pub health_interval: Duration,
+    #[serde(with = "crate::duration")]
+    pub restart_backoff_max: Duration,
+    pub extra_args: Vec<String>,
+    pub env_passthrough: Vec<String>,
+}
+
+impl Default for LlamaServerConfig {
+    fn default() -> Self {
+        Self {
+            binary: PathBuf::from("llama-server"),
+            host: IpAddr::from(Ipv4Addr::LOCALHOST),
+            port_range: String::new(),
+            startup_timeout: Duration::from_secs(180),
+            health_interval: Duration::from_secs(5),
+            restart_backoff_max: Duration::from_secs(60),
+            extra_args: Vec::new(),
+            env_passthrough: Vec::new(),
+        }
+    }
+}
+
+/// One `[[models]]` entry. `None` means "use the documented default", which may depend on other
+/// fields (`max_context` = `ctx_size / parallel`, `display_name` = `name`, ...).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModelConfig {
+    pub name: String,
+    #[serde(default)]
+    pub display_name: Option<String>,
+    pub backend: BackendKind,
+    #[serde(default = "default_capabilities")]
+    pub capabilities: Vec<String>,
+    #[serde(default)]
+    pub path: Option<PathBuf>,
+    #[serde(default)]
+    pub sha256: Option<String>,
+    #[serde(default)]
+    pub mmproj_path: Option<PathBuf>,
+    #[serde(default)]
+    pub mmproj_sha256: Option<String>,
+    #[serde(default)]
+    pub url: Option<Url>,
+    #[serde(default)]
+    pub api_key_env: Option<String>,
+    #[serde(default = "default_ctx_size")]
+    pub ctx_size: u32,
+    #[serde(default = "default_parallel")]
+    pub parallel: u32,
+    #[serde(default)]
+    pub max_context: Option<u32>,
+    #[serde(default = "default_max_output_tokens")]
+    pub max_output_tokens: u32,
+    #[serde(default)]
+    pub gpu_layers: GpuLayers,
+    #[serde(default)]
+    pub cache_type_k: Option<String>,
+    #[serde(default)]
+    pub cache_type_v: Option<String>,
+    #[serde(default = "default_true")]
+    pub jinja: bool,
+    #[serde(default)]
+    pub pooling: Option<Pooling>,
+    #[serde(default)]
+    pub extra_args: Vec<String>,
+    #[serde(default = "default_load_mode")]
+    pub load_mode: LoadMode,
+    #[serde(default = "default_idle_unload", with = "crate::duration")]
+    pub idle_unload: Duration,
+    #[serde(default)]
+    pub memory_estimate_mb: Option<u32>,
+    #[serde(default)]
+    pub aliases: Vec<String>,
+    #[serde(default = "default_allowed_plans")]
+    pub allowed_plans: Vec<String>,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default = "default_owned_by")]
+    pub owned_by: String,
+}
+
+fn default_capabilities() -> Vec<String> {
+    vec!["chat".to_owned(), "completions".to_owned()]
+}
+const fn default_ctx_size() -> u32 {
+    8192
+}
+const fn default_parallel() -> u32 {
+    2
+}
+const fn default_max_output_tokens() -> u32 {
+    4096
+}
+const fn default_true() -> bool {
+    true
+}
+const fn default_load_mode() -> LoadMode {
+    LoadMode::OnDemand
+}
+const fn default_idle_unload() -> Duration {
+    Duration::from_secs(600)
+}
+fn default_allowed_plans() -> Vec<String> {
+    vec!["*".to_owned()]
+}
+fn default_owned_by() -> String {
+    "manthan".to_owned()
+}
+
+/// `--n-gpu-layers`: `"auto"`, `"all"` or a number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum GpuLayers {
+    Count(u32),
+    Named(GpuLayersNamed),
+}
+
+impl Default for GpuLayers {
+    fn default() -> Self {
+        Self::Named(GpuLayersNamed::All)
+    }
+}
+
+/// The word forms of [`GpuLayers`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GpuLayersNamed {
+    Auto,
+    All,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Pooling {
+    None,
+    Mean,
+    Cls,
+    Last,
+    Rank,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct TelemetryConfig {
+    pub log_format: LogFormat,
+    pub otlp: OtlpConfig,
+    pub service_name: String,
+    pub metrics: MetricsConfig,
+}
+
+impl Default for TelemetryConfig {
+    fn default() -> Self {
+        Self {
+            log_format: LogFormat::Auto,
+            otlp: OtlpConfig::default(),
+            service_name: "manthan-server".to_owned(),
+            metrics: MetricsConfig::default(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LogFormat {
+    Auto,
+    Pretty,
+    Json,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct OtlpConfig {
+    pub endpoint: String,
+    pub protocol: OtlpProtocol,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OtlpProtocol {
+    #[default]
+    Grpc,
+    Http,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct MetricsConfig {
+    /// Socket address of the separate metrics listener; empty = no separate listener.
+    pub bind: String,
+    pub token: Option<Secret<String>>,
+    pub token_file: Option<PathBuf>,
+}
+
+impl Default for MetricsConfig {
+    fn default() -> Self {
+        Self {
+            bind: "127.0.0.1:9464".to_owned(),
+            token: None,
+            token_file: None,
+        }
+    }
+}

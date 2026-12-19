@@ -1,4 +1,12 @@
-//! Layered configuration loading and validation (defaults, manthan.toml, MANTHAN_* env, CLI flags).
+//! Layered configuration: defaults → `manthan.toml` → `MANTHAN_*` env → CLI (ADR-0009).
 //!
-//! Part of Manthan. See `ARCHITECTURE-PLAN.md` and `docs/specs/` for the design.
-//! This crate is an empty stub created in Phase 0.A.
+//! Phase 1.0 fixes the shared shapes: [`Secret`], flag-syntax durations and the typed config tree
+//! ([`Config`]). Loading, validation and derived URLs are workstream 1.A. The key reference is
+//! `docs/specs/config.md`.
+
+pub mod duration;
+pub mod schema;
+mod secret;
+
+pub use schema::*;
+pub use secret::Secret;

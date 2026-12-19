@@ -12,6 +12,36 @@ name = "manthan-server"
 path = "src/main.rs"
 
 [dependencies]
+manthan-protocol = { workspace = true }
+manthan-config = { workspace = true }
+manthan-db = { workspace = true }
+manthan-telemetry = { workspace = true }
+manthan-flags = { workspace = true }
+manthan-auth = { workspace = true }
+manthan-backends = { workspace = true }
+manthan-router = { workspace = true }
+manthan-gateway = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+uuid = { workspace = true }
+tracing = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+clap = { workspace = true }
+url = { workspace = true }
+reqwest = { workspace = true }
+rand = { workspace = true }
+
+[dev-dependencies]
+manthan-db = { workspace = true, features = ["test-util"] }
+manthan-telemetry = { workspace = true, features = ["test-util"] }
+manthan-flags = { workspace = true, features = ["test-util"] }
+manthan-auth = { workspace = true, features = ["test-util"] }
+manthan-backends = { workspace = true, features = ["test-util"] }
+manthan-router = { workspace = true, features = ["test-util"] }
+pretty_assertions = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }
+tempfile = { workspace = true }
 
 [lints]
 workspace = true

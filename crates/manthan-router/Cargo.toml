@@ -7,7 +7,35 @@ rust-version.workspace = true
 license.workspace = true
 publish = false
 
+[features]
+# In-memory fakes for tests (`testing` module).
+test-util = ["manthan-db/test-util", "manthan-flags/test-util", "manthan-backends/test-util"]
+
 [dependencies]
+manthan-protocol = { workspace = true }
+manthan-config = { workspace = true }
+manthan-db = { workspace = true }
+manthan-flags = { workspace = true }
+manthan-backends = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+uuid = { workspace = true }
+tracing = { workspace = true }
+async-trait = { workspace = true }
+futures = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+arc-swap = { workspace = true }
+metrics = { workspace = true }
+
+[dev-dependencies]
+manthan-db = { workspace = true, features = ["test-util"] }
+manthan-flags = { workspace = true, features = ["test-util"] }
+manthan-backends = { workspace = true, features = ["test-util"] }
+pretty_assertions = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }
+proptest = { workspace = true }
 
 [lints]
 workspace = true

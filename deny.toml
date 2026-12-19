@@ -38,6 +38,8 @@ version = 2
 #     (used by wasi, rustix, linux-raw-sys, and other low-level crates).
 #   - "Unicode-3.0": the Unicode data licence (MIT-like); required by unicode-ident, which every
 #     proc-macro crate (serde_derive, thiserror, ...) depends on.
+#   - "CDLA-Permissive-2.0": permissive data licence of webpki-roots (the Mozilla CA list, via sqlx).
+#     Approved at the end of Phase 0 (PHASE-0-report.md, decision 6).
 allow = [
     "MIT",
     "Apache-2.0",
@@ -48,6 +50,7 @@ allow = [
     "Zlib",
     "MPL-2.0",
     "Unicode-3.0",
+    "CDLA-Permissive-2.0",
 ]
 confidence-threshold = 0.9
 # Several allowed licences are not used yet (no dependencies so far); don't warn about that.
@@ -72,7 +75,15 @@ wildcards = "deny"
 allow-wildcard-paths = true
 highlight = "all"
 skip = [
-    # { crate = "windows-sys@0.52", reason = "..." },
+    # Each entry names the OLD copy, so it goes stale (and warns) once the dependency upgrades.
+    { crate = "base64@0.22", reason = "sqlx-core 0.9 still uses 0.22; hyper-util and we use 0.23" },
+    { crate = "hashbrown@0.16", reason = "hashlink (sqlx-core 0.9) still uses 0.16; indexmap uses 0.17" },
+    { crate = "rand@0.9", reason = "opentelemetry_sdk 0.33 still uses rand 0.9" },
+    { crate = "rand_core@0.9", reason = "via rand 0.9 (opentelemetry_sdk 0.33)" },
+    { crate = "getrandom@0.3", reason = "via rand_core 0.9 (opentelemetry_sdk 0.33)" },
+    { crate = "syn@2", reason = "proc-macro ecosystem is migrating to syn 3; build-time only" },
+    { crate = "windows-link@0.2", reason = "parking_lot/windows-sys 0.61; Windows only" },
+    { crate = "windows-sys@0.61", reason = "tokio/mio/errno; Windows only" },
 ]
 skip-tree = []
 deny = [

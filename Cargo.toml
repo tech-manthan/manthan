@@ -16,14 +16,78 @@ members = [
 [workspace.package]
 version = "0.0.0"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.94"
 license = "LicenseRef-Proprietary"
 
 [workspace.dependencies]
 # Shared dependency versions live here (coordinator-owned). Check crates.io for the latest stable
 # release when adding one. Crates use `dep = { workspace = true }`.
 
-# Internal crates are added here in Phase 1 when one crate first depends on another.
+# Internal crates (DAG in docs/specs/interfaces.md § Crate homes).
+manthan-protocol = { path = "crates/manthan-protocol" }
+manthan-config = { path = "crates/manthan-config" }
+manthan-db = { path = "crates/manthan-db" }
+manthan-telemetry = { path = "crates/manthan-telemetry" }
+manthan-flags = { path = "crates/manthan-flags" }
+manthan-auth = { path = "crates/manthan-auth" }
+manthan-backends = { path = "crates/manthan-backends" }
+manthan-router = { path = "crates/manthan-router" }
+manthan-gateway = { path = "crates/manthan-gateway" }
+
+# Contract crates (interfaces.md)
+async-trait = "0.1.92"
+futures = "0.3.34"
+tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros", "sync", "time", "net", "signal", "process", "fs", "io-util"] }
+tokio-util = { version = "0.7.20", features = ["io", "rt"] }
+url = { version = "2.5.9", features = ["serde"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "json", "stream", "http2"] }
+
+# Config and flags
+figment = { version = "0.10.19", features = ["toml", "env"] }
+toml = "0.8.23"       # same major as figment uses
+ipnet = { version = "2.12.3", features = ["serde"] }
+arc-swap = "1.9.5"
+open-feature = "0.3.0"
+
+# Database (runtime-checked queries: one SQL text for both engines, so no `macros`)
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "tls-rustls-aws-lc-rs", "sqlite", "postgres", "migrate", "macros"] }
+
+# Auth
+argon2 = "0.6.0"
+ed25519-dalek = { version = "3.0.0", features = ["pkcs8", "pem", "rand_core"] }
+sha2 = "0.11.0"
+subtle = "2.6.1"
+rand = "0.10.5"
+base64 = "0.23.1"
+
+# Telemetry
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.24", features = ["env-filter", "json"] }
+tracing-opentelemetry = "0.34.0"
+opentelemetry = "0.33.1"
+opentelemetry_sdk = "0.33.1"
+opentelemetry-otlp = { version = "0.33.1", default-features = false, features = ["trace", "grpc-tonic", "http-proto", "reqwest-client"] }
+metrics = "0.25.1"
+metrics-exporter-prometheus = { version = "0.19.0", default-features = false }
+
+# HTTP
+axum = { version = "0.8.9", features = ["macros"] }
+tower = { version = "0.5.3", features = ["util", "limit", "timeout"] }
+tower-http = { version = "0.6.11", features = ["cors", "set-header", "trace", "request-id", "limit", "timeout", "sensitive-headers"] }
+http = "1.6.0"
+http-body = "1"
+http-body-util = "0.1.5"
+hyper = { version = "1.13.1", features = ["server", "http1", "http2"] }
+hyper-util = { version = "0.1.22", features = ["server-auto", "service", "tokio"] }
+bytes = "1.12.2"
+utoipa = { version = "5.5.0", features = ["axum_extras", "uuid"] }
+rust-embed = "8.14.0"
+mime_guess = "2.0.5"
+clap = { version = "4.6.10", features = ["derive", "env"] }
+
+# Dev only
+proptest = "1.11.0"
+tempfile = "3.27.0"
 
 # Wire types (0.C, docs/phases/requests.md #1)
 serde = { version = "1.0.230", features = ["derive"] }
@@ -39,6 +103,17 @@ missing_docs = "warn"
 [workspace.lints.clippy]
 pedantic = { level = "warn", priority = -1 }
 module_name_repetitions = "allow"
+# Errors are typed enums documented on the type; product names are not code identifiers.
+missing_errors_doc = "allow"
+must_use_candidate = "allow"
+doc_markdown = "allow"
+
+# Several worktrees build at once on a small disk: keep line numbers, drop the rest.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
 
 [profile.release]
 lto = "thin"
