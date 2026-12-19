@@ -5,7 +5,7 @@ use serde_json::Value;
 
 use super::common::{Priority, Role, SignupSource, UserStatus};
 use super::me::User;
-use crate::ids::{ApiKeyId, AuditId, InviteId, ModelId, UserId, WaitlistId};
+use crate::ids::{ApiKeyId, AuditId, InviteId, ModelId, UsageEventId, UserId, WaitlistId};
 
 /// A user in the admin API.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -311,8 +311,8 @@ pub struct UsageBucket {
 /// One row of `GET /admin/usage/events`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UsageEvent {
-    /// Row id (UUID text).
-    pub id: String,
+    /// `use_…`.
+    pub id: UsageEventId,
     /// `req_…`.
     pub request_id: String,
     /// User.

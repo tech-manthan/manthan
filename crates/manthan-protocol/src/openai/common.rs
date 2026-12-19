@@ -127,3 +127,16 @@ impl TextOrTokens {
         self.len() == 0
     }
 }
+
+/// Deserializes a field that may be absent (`None`, via `#[serde(default)]`), `null`
+/// (`Some(None)`) or a value (`Some(Some(v))`).
+///
+/// # Errors
+/// Propagates the inner deserialization error.
+pub fn double_option<'de, T, D>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    T: Deserialize<'de>,
+    D: serde::Deserializer<'de>,
+{
+    Option::<T>::deserialize(deserializer).map(Some)
+}

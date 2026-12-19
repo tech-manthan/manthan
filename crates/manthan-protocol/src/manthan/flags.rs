@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::common::Role;
-use crate::ids::UserId;
+use crate::ids::{RuleId, UserId};
 
 /// `GET /v1/flags`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -148,7 +148,47 @@ pub struct RuleMatch {
     pub percent: Option<u16>,
 }
 
-/// A targeting rule. `id` is `rul_…` or `rul_file_<n>` for file rules.
+/// A rule id as it appears in a URL path: a DB rule (`rul_…`, editable) or a file rule
+/// (`rul_file_<n>`, read-only). Handlers parse the path with this first, so PATCH/DELETE on a
+/// file rule answer 409 `read_only_resource` instead of 404 or 400.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RuleRef {
+    /// A rule stored in `flag_rules`.
+    Db(RuleId),
+    /// The `n`th `[[flag_rules]]` entry of `manthan.toml` (0-based).
+    File(u32),
+}
+
+impl std::str::FromStr for RuleRef {
+    type Err = crate::ids::IdParseError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        if let Some(n) = s.strip_prefix("rul_file_") {
+            // Digits only, no sign, no leading zeros except "0".
+            let canonical = !n.is_empty()
+                && n.bytes().all(|b| b.is_ascii_digit())
+                && (n == "0" || !n.starts_with('0'));
+            return n
+                .parse()
+                .ok()
+                .filter(|_| canonical)
+                .map(Self::File)
+                .ok_or(crate::ids::IdParseError::Malformed);
+        }
+        s.parse().map(Self::Db)
+    }
+}
+
+impl std::fmt::Display for RuleRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Db(id) => id.fmt(f),
+            Self::File(n) => write!(f, "rul_file_{n}"),
+        }
+    }
+}
+
+/// A targeting rule. `id` is `rul_…` or `rul_file_<n>` for file rules (parse with [`RuleRef`]).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FlagRule {
     /// Rule id.
@@ -220,4 +260,28 @@ pub struct LayerValue {
     pub source: FlagLayer,
     /// Value in that layer.
     pub value: Value,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::RuleRef;
+
+    #[test]
+    fn rule_ref_parses_file_and_db_ids() {
+        assert_eq!("rul_file_0".parse::<RuleRef>(), Ok(RuleRef::File(0)));
+        assert_eq!("rul_file_12".parse::<RuleRef>(), Ok(RuleRef::File(12)));
+        for bad in [
+            "rul_file_",
+            "rul_file_01",
+            "rul_file_-1",
+            "rul_file_x",
+            "rul_bad",
+        ] {
+            assert!(bad.parse::<RuleRef>().is_err(), "{bad}");
+        }
+        let db = "rul_0000000000000000000000001a".parse::<RuleRef>().unwrap();
+        assert!(matches!(db, RuleRef::Db(_)));
+        assert_eq!(db.to_string(), "rul_0000000000000000000000001a");
+        assert_eq!(RuleRef::File(3).to_string(), "rul_file_3");
+    }
 }

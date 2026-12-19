@@ -244,7 +244,14 @@ fn streamed_tool_calls_with_usage() {
         };
         let original: Value = serde_json::from_str(data).unwrap();
         let chunk: ChatCompletionChunk = round_trip_value(&original, "tool chunk");
-        if let Some(u) = chunk.usage {
+        // `normalize` hides nulls, so check the tri-state `usage` exactly: absent stays absent,
+        // `"usage": null` stays `null`.
+        let back: Value = serde_json::to_value(&chunk).unwrap();
+        assert_eq!(
+            back.get("usage").map(Value::is_null),
+            original.get("usage").map(Value::is_null)
+        );
+        if let Some(Some(u)) = chunk.usage {
             assert!(chunk.choices.is_empty(), "usage chunk has no choices");
             usage = Some(u.total_tokens);
         }
