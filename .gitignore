@@ -26,3 +26,7 @@ web/**/dist/
 
 # Worktrees for parallel workstreams
 /.worktrees/
+
+# Python bytecode
+__pycache__/
+*.pyc

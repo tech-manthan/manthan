@@ -41,3 +41,15 @@ web:
 # Install the lefthook pre-commit hook (rustfmt + clippy on changed crates). Needs `brew install lefthook`.
 hooks:
     lefthook install
+
+# Install/check the Mac toolchain (llama.cpp, just, sqlx-cli, oha, node). Idempotent.
+setup-mac *ARGS:
+    scripts/setup-mac.sh {{ARGS}}
+
+# Download test models with SHA-256 verification (default set: main, vision-mmproj, embed, tiny).
+models *NAMES:
+    scripts/download-models.sh {{NAMES}}
+
+# Benchmark llama-server with a GGUF model, e.g. `just bench models/x.gguf --parallel 4`.
+bench MODEL *ARGS:
+    python3 scripts/bench_llama_server.py --model {{MODEL}} {{ARGS}}
