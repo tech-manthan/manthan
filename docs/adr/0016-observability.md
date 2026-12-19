@@ -33,7 +33,7 @@ and there is **no telemetry** sent anywhere unless the operator enables it (§1.
 - **Audit log** is separate from tracing: admin and security events (flag changes, invites, key
   create/revoke, role changes, login failures, refresh-token reuse) are written to the `audit_log`
   table, append-only, and visible in the admin UI.
-- `/healthz` (process alive) and `/readyz` (DB reachable, at least one model ready) are separate
+- `/healthz` (process alive) and `/readyz` (DB reachable, at least one model ready or loadable on demand, per `docs/specs/api.md`) are separate
   from `/metrics`. Whether `/metrics` is reachable through the public tunnel is a flag/config
   decision (default: not public; threat model).
 

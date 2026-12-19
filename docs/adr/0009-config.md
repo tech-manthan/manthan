@@ -30,10 +30,10 @@ TOML file or in git (§1.4, §12.3).
   in the TOML. Secret values are wrapped in a redacting type so they never appear in logs or
   `manthan doctor` output.
 - `public_url` is the single source for externally visible URLs; OAuth redirect URIs, e-mail
-  links, CORS origins, cookie domain and passkey RP ID are derived from it (§12.1).
+  links, CORS origins, the cookie `Secure` rule and passkey RP ID are derived from it (§12.1).
 - `manthan-server config show` prints the merged config with the source of each value and secrets
-  redacted. Reloadable sections can be re-read on SIGHUP; non-reloadable keys are marked in
-  `docs/specs/config.md`.
+  redacted. In Phase 1 config changes take effect on restart (runtime changes go through flags); keys that
+  could later become reloadable are marked in `docs/specs/config.md`.
 - **Config vs flags:** boot-time infrastructure is config; anything an admin may change at runtime
   or target to users is a flag. A setting is never both.
 - The full key list, types, defaults and env names are the contract in `docs/specs/config.md`.

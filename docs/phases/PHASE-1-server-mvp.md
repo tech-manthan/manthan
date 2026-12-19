@@ -41,7 +41,7 @@ All workstreams after 1.0 start at the same time against the traits from `docs/s
 
 ### 1.A Config + feature flags — owns `crates/manthan-config`, `crates/manthan-flags`
 - [ ] `manthan.toml` loading via figment: defaults → file → `MANTHAN_*` env → CLI; validation with clear errors naming the key and file; unknown keys rejected.
-- [ ] `public_url` derivations (§12.1): OAuth redirect base, email link base, CORS origins, cookie domain.
+- [ ] `public_url` derivations (§12.1): OAuth redirect base, email link base, CORS origins, cookie `Secure` attribute (cookies are host-only: no `Domain` attribute).
 - [ ] Flag registry: typed declarations (bool, enum, int, duration, string, list, json), defaults, scopes, `client_visible`, `restart_required`. Declared with a macro or builder; catalogue matches `docs/specs/flags.md` (test enforces it).
 - [ ] Evaluation layers: default → file `[flags]` → env `MANTHAN_FLAG_*` → DB override → targeting rules (user, role, plan, % rollout with stable hashing).
 - [ ] `explain(key, context)` returns the value **and** which layer/rule decided it.
@@ -70,7 +70,7 @@ All workstreams after 1.0 start at the same time against the traits from `docs/s
 ### 1.D Backends + llama-server sidecar — owns `crates/manthan-backends`
 - [ ] `Backend` trait impls: `LlamaServerBackend` (HTTP to a sidecar), `OpenAiCompatBackend` (any remote OpenAI-format URL, e.g. later vLLM), `MockBackend` (deterministic tokens, configurable latency/errors).
 - [ ] Sidecar manager: spawns `llama-server` per model with flags from config (`--host 127.0.0.1`, random free port, `--parallel`, `--ctx-size`, `--jinja`, `--mmproj` when set, `--metrics`), waits for `/health`, restarts on crash with backoff, captures logs into tracing.
-- [ ] Load modes per model: `always` and `on_demand` (load on first request, unload after `idle_unload`); LRU eviction when the memory budget (config, default 9 GB on this Mac) would be exceeded. While loading, queued requests get keep-alives.
+- [ ] Load modes per model: `always` and `on_demand` (load on first request, unload after `idle_unload`); LRU eviction when the memory budget (flag `models.memory_budget_mb`, default 9 GB on this Mac) would be exceeded. While loading, queued requests get keep-alives.
 - [ ] Streaming: parse upstream SSE → typed chunks → re-emit. Tool calls passed through in OpenAI shape. Cancellation: dropping the stream aborts the upstream request.
 - [ ] Capacity reporting: slots busy/free from llama-server `/slots` or `/metrics` → used by the router.
 - [ ] Tokenize endpoint passthrough (for token counting).
@@ -90,7 +90,7 @@ All workstreams after 1.0 start at the same time against the traits from `docs/s
 - [ ] SSE: correct headers, no compression on streams, keep-alive comment every 15 s, `[DONE]`, disconnect detection.
 - [ ] OpenAPI generated with utoipa at `/openapi.json`; CI test diffs it against `docs/specs/api.md` endpoints.
 - [ ] `/healthz` (process up), `/readyz` (DB ok + at least one model ready or loadable), `/metrics`.
-- [ ] Serves the embedded admin UI at `/admin`.
+- [ ] Serves the embedded admin UI at `{ui.base_path}` (default `/ui`; `/admin/*` is the JSON API — see `docs/specs/api.md`, ADR-0013).
 - [ ] `manthan-server` binary subcommands: `serve`, `migrate`, `admin create-user|invite|reset-password`, `flags list|get|set|explain`, `doctor`, `version`.
 - [ ] Graceful shutdown: stop accepting, drain streams (bounded), stop sidecars.
 

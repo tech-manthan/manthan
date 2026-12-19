@@ -20,8 +20,8 @@ hand drifts from code; documentation generated from code is only as good as the 
 - The generated document is checked into the repo as a snapshot (path fixed in Phase 1, e.g.
   `docs/specs/openapi.json`); a test regenerates it and fails on any diff, so API changes show up
   in review. A second check compares the path/method/status list against `api.md`.
-- The live document is served at a config-defined path behind a flag (off on public instances by
-  default if the threat model says so); an interactive viewer is optional and also flag-gated.
+- The live document is served at `/openapi.json` (fixed path, `docs/specs/api.md`) and needs a
+  valid access token unless the flag `api.openapi.public` is on (default off; threat model); an interactive viewer is optional and also flag-gated.
 - OpenAI-compatible routes (`/v1/chat/completions`, `/v1/completions`, `/v1/embeddings`,
   `/v1/models`) must stay wire-compatible with OpenAI: fixtures of real OpenAI JSON
   (`crates/manthan-protocol/tests/fixtures/`) are the reference, and our OpenAPI must not be
