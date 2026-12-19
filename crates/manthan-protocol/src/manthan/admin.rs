@@ -5,7 +5,7 @@ use serde_json::Value;
 
 use super::common::{Priority, Role, SignupSource, UserStatus};
 use super::me::User;
-use crate::ids::{ApiKeyId, AuditId, InviteId, ModelId, UserId, WaitlistId};
+use crate::ids::{ApiKeyId, AuditId, InviteId, ModelId, UsageEventId, UserId, WaitlistId};
 
 /// A user in the admin API.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -175,8 +175,8 @@ pub enum LoadMode {
 pub struct ModelEffective {
     /// `models.<name>.enabled`.
     pub enabled: bool,
-    /// `models.<name>.plans`.
-    pub plans: Vec<String>,
+    /// `models.<name>.allowed_plans`.
+    pub allowed_plans: Vec<String>,
     /// `models.<name>.load_mode`.
     pub load_mode: LoadMode,
     /// `models.<name>.idle_unload`.
@@ -259,9 +259,9 @@ pub struct UpdateModelRequest {
     /// Writes override `models.<name>.enabled`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub enabled: Option<bool>,
-    /// Writes override `models.<name>.plans`.
+    /// Writes override `models.<name>.allowed_plans`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub plans: Option<Vec<String>>,
+    pub allowed_plans: Option<Vec<String>>,
     /// Writes override `models.<name>.load_mode`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub load_mode: Option<LoadMode>,
@@ -311,8 +311,8 @@ pub struct UsageBucket {
 /// One row of `GET /admin/usage/events`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UsageEvent {
-    /// Row id (UUID text).
-    pub id: String,
+    /// `use_…`.
+    pub id: UsageEventId,
     /// `req_…`.
     pub request_id: String,
     /// User.

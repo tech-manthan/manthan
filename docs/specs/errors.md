@@ -19,7 +19,11 @@ Every error response on `/v1/*`, `/auth/*`, `/admin/*` and the health routes use
 - `param`: the offending request field as a JSON path (`messages[2].content`, `tools[0].function.parameters`), or `null`.
 - Every response, success or error, carries `x-request-id: req_…`.
 - Every 429 and every 503 caused by load carries `Retry-After` in seconds (integer). 429s also carry the `x-ratelimit-*` headers described in [api.md](api.md#rate-limit-headers).
-- The single exception to this body is `POST /auth/device/token`, which answers in the RFC 8628 / RFC 6749 format (`{"error": "authorization_pending", "error_description": "..."}`) so that standard OAuth device-flow clients work. Its codes are listed [at the end](#device-token-errors-rfc-8628).
+- The two exceptions to this body are the RFC 8628 device-flow endpoints, which answer in the RFC 6749 §5.2 format (`{"error": "authorization_pending", "error_description": "..."}`) so that standard OAuth device-flow clients work:
+  - `POST /auth/device/code`: `invalid_request` (400) and `invalid_client` (401) only. Its 429 `too_many_attempts` and 403 `feature_disabled` have no RFC code and use the normal body.
+  - `POST /auth/device/token`: every error.
+
+  The codes are listed [at the end](#device-token-errors-rfc-8628).
 - Mid-stream errors (after SSE headers are sent) use the same object inside one `data:` event; see [streaming.md](streaming.md#errors-after-the-stream-started).
 
 ## Types
@@ -140,7 +144,7 @@ After SSE headers are sent, only these codes can appear (in a `data: {"error": �
 
 ## Device token errors (RFC 8628)
 
-`POST /auth/device/token` only. Body: `{"error": "<code>", "error_description": "<text>"}`.
+`POST /auth/device/token` (all rows) and `POST /auth/device/code` (`invalid_request`, `invalid_client`). Body: `{"error": "<code>", "error_description": "<text>"}`.
 
 | Status | `error` | When |
 |---|---|---|

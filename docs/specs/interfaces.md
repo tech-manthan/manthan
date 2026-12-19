@@ -3,35 +3,176 @@
 These are the trait signatures that let Phase 1 workstreams build in parallel and mock each other (`docs/phases/PHASE-1-server-mvp.md` §1.0). **Signatures only.** The coordinator's 1.0 step copies them into the named crates without logic, plus in-memory fakes in a `testing` module behind a `test-util` Cargo feature.
 
 Conventions:
-- Async traits use `#[async_trait::async_trait]` so they stay object-safe (`Arc<dyn Trait>` in `AppState`). Phase 1.0 adds the `async-trait`, `futures` and `tokio-util` crates (MIT/Apache) to the workspace.
+- Async traits use `#[async_trait::async_trait]`, not native `async fn` in traits: the gateway holds them as `Arc<dyn Trait>` in `AppState`, and native async trait methods are not object-safe on stable Rust. Plain `fn` methods stay sync (they read in-memory snapshots).
 - `Send + Sync + 'static` on every trait object. No method blocks the async runtime: CPU-heavy work (Argon2) uses `spawn_blocking`.
-- Wire types come from `manthan-protocol` (`openai::*`, `manthan::*`, `ids::*`, `error::*`).
+- Wire types come from `manthan-protocol` (`openai::*`, `manthan::*`, `ids::*`, `error::*`, `time::*`).
 - `Secret<T>` is the redacting wrapper from `manthan-config` (ADR-0009).
-- Time is always `UnixMillis` from `Clock`. Nothing calls `SystemTime::now()` directly.
+- Time is always `UnixMillis` from a `Clock` (`manthan_protocol::time`). Nothing calls `SystemTime::now()` directly.
 - Each trait error is a `thiserror` enum. The gateway maps it to an `ErrorCode` ([errors.md](errors.md)).
+- Every type used in a signature below is either defined in this file, a wire type from `manthan-protocol`, or a row/`New*`/`*Patch`/`*Filter`/`*Query` struct from db-schema.md (see [Repositories](#repositories-crate-manthan-db)). Wire types used by name: `Role`, `UserStatus`, `Priority`, `ApiKeyScope`, `FlagLayer`, `FlagRule`, `FlagExplanation`, `ModelRuntime`, `ModelList`, `DeviceTokenError`, and the request/response bodies of `manthan::auth`.
+
+## Crate homes and Phase 1.0 dependencies
+
+Each trait lives in exactly one crate, and the crates form a DAG (no cycles). `UnixMillis` and `Clock` sit in `manthan-protocol` because both `manthan-db` and `manthan-telemetry` need them, and `manthan-telemetry` already depends on `manthan-db` (its sinks write rows).
+
+| Crate | Owns (this file) | Depends on (internal) |
+|---|---|---|
+| `manthan-protocol` | `UnixMillis`, `Clock`, `SystemClock`, `FakeClock` (module `time`, already in the crate); all wire types | none |
+| `manthan-config` | `Secret<T>`, config structs | protocol |
+| `manthan-db` | `RepoError`, every `*Repo`, `Repos`, rows, `PlanLimits`, `NewUsageEvent`, `Actor`, `Outcome`, `RevokeReason`, `PageReq`, `Page` | protocol, config |
+| `manthan-telemetry` | `AuditEvent`, `AuditSink`, `UsageSink` | protocol, config, db |
+| `manthan-flags` | `Flags`, `FlagSource`, `EvalContext`, `Evaluation`, `FlagError` | protocol, config, db |
+| `manthan-auth` | `Auth`, `TokenService`, `PasswordHasher`, `Principal`, `UserAuth`, `ApiKeyAuth`, `AuthError`, `Mailer`, `CaptchaVerifier`, `CaptchaError`, `AttemptLimiter`, `CredentialCache` | protocol, config, db, telemetry, flags |
+| `manthan-backends` | `Backend`, `ModelManager`, `BackendError`, `SidecarSpec`, `validate_extra_args` | protocol, config, db, flags |
+| `manthan-router` | `Router`, `Admission`, `ResolvedModel`, `QueueTicket`, `Lease`, `AdmissionError`, `RateLimitStore` | protocol, config, db, flags, backends |
+| `manthan-gateway` | (HTTP handlers; uses all of the above) | all except server |
+| `manthan-server` | binary | all |
+
+External crates the 1.0 step adds to `[workspace.dependencies]` for these signatures (all MIT/Apache-2.0): `async-trait`, `futures` (`BoxStream`), `tokio` (`watch`, `time`), `tokio-util` (`CancellationToken`), `url` (`Url`), `uuid` (already present), `reqwest` (in `manthan-backends` only, for `LlamaServerBackend::new`).
 
 ```rust
 use std::sync::Arc;
 use futures::stream::BoxStream;
 use tokio_util::sync::CancellationToken;
-use manthan_protocol::{ids::*, openai::*, manthan::*, error::ErrorCode};
-
-/// Unix epoch milliseconds, UTC (same unit as every `_at` DB column).
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-pub struct UnixMillis(pub i64);
+use uuid::Uuid;
+use manthan_protocol::{ids::*, openai::*, manthan::*, error::ErrorCode, time::{Clock, UnixMillis}};
 ```
 
-## `Clock` (crate `manthan-telemetry`, re-exported where needed)
+## `Clock` (crate `manthan-protocol`, module `time`)
 
+Implemented in this branch (`crates/manthan-protocol/src/time.rs`), so 1.0 only re-exports it:
 ```rust
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct UnixMillis(pub i64);               // as_secs(), saturating_add(Duration)
+
 pub trait Clock: Send + Sync + 'static {
     /// Wall-clock time, UTC.
     fn now(&self) -> UnixMillis;
 }
 pub struct SystemClock;                       // real
-pub struct FakeClock { /* AtomicI64 */ }      // testing: set(), advance(Duration)
+pub struct FakeClock(/* AtomicI64 */);        // testing: new(start), set(t), advance(Duration)
 ```
 Timers and timeouts use `tokio::time` (tests use `tokio::time::pause()`). `Clock` is used for anything that is stored or compared with stored values (expiry, `created_at`, rate windows).
+
+## Auth (crate `manthan-auth`)
+
+The one seam between 1.C (auth) and 1.F (gateway): 1.F's extractors and handlers call only these traits, so 1.F can run against a fake while 1.C is unfinished.
+
+```rust
+/// Who is calling, after authentication. Built per request; cheap to clone.
+#[derive(Clone, Debug)]
+pub struct Principal {
+    pub user: Arc<UserAuth>,
+    pub via: AuthMethod,
+}
+#[derive(Clone, Debug)]
+pub enum AuthMethod {
+    /// `Authorization: Bearer <JWT>` (SPA, CLI, device flow).
+    AccessToken { session_family: Uuid, expires_at: UnixMillis },
+    /// `Authorization: Bearer mk_live_…`.
+    ApiKey(Arc<ApiKeyAuth>),
+}
+
+/// The authorisation source: always read from the DB (via `CredentialCache`), never from JWT claims (GAP-06).
+#[derive(Clone, Debug)]
+pub struct UserAuth {
+    pub id: Uuid,                       // users.id; public form UserId::from_uuid(id)
+    pub email: String,
+    pub role: Role,
+    pub status: UserStatus,             // only `active` passes authenticate_*
+    pub email_verified: bool,
+    pub prompt_logging: bool,
+    pub plan: Arc<PlanLimits>,          // plan row with flag caps applied
+}
+
+#[derive(Clone, Debug)]
+pub struct ApiKeyAuth {
+    pub id: Uuid,                       // api_keys.id
+    pub user_id: Uuid,
+    pub prefix: String,                 // 12 chars, the lookup key
+    pub key_hash: String,               // lowercase hex SHA-256, compared in constant time
+    pub scopes: Vec<ApiKeyScope>,
+    pub priority: Priority,
+    pub expires_at: Option<UnixMillis>,
+    pub revoked_at: Option<UnixMillis>,
+}
+
+/// Request facts auth needs (client IP is already resolved per config.md § Client IP).
+#[derive(Clone, Debug)]
+pub struct RequestMeta {
+    pub request_id: RequestId,
+    pub ip: Option<std::net::IpAddr>,
+    pub user_agent: String,
+    pub origin: Option<String>,
+}
+
+/// Access and refresh tokens for a successful login, refresh, or device grant.
+pub struct IssuedTokens {
+    pub access_token: Secret<String>,
+    pub access_expires_in: std::time::Duration,
+    pub refresh_token: Secret<String>,             // body mode, or set as the `manthan_refresh` cookie
+    pub csrf_token: Option<Secret<String>>,        // cookie mode only (`manthan_csrf`)
+    pub user: manthan_protocol::manthan::me::User,
+}
+
+/// Every auth failure, already mapped to its errors.md code.
+#[derive(thiserror::Error, Debug)]
+#[error("{code:?}")]
+pub struct AuthError {
+    pub code: ErrorCode,
+    pub retry_after: Option<std::time::Duration>,  // → Retry-After for too_many_attempts
+    pub param: Option<&'static str>,
+}
+
+/// EdDSA access JWTs (ADR-0007): iss = public_url, aud = auth.jwt.audience, 15 min.
+pub trait TokenService: Send + Sync + 'static {
+    fn issue_access(&self, user: &UserAuth, session_family: Uuid, now: UnixMillis)
+        -> Result<(Secret<String>, UnixMillis), AuthError>;          // (jwt, expires_at)
+    /// Signature, alg, kid, iss, aud, exp (with leeway), and the family revocation set.
+    fn verify_access(&self, jwt: &str, now: UnixMillis) -> Result<AccessClaims, AuthError>;
+}
+pub struct AccessClaims { pub user_id: Uuid, pub session_family: Uuid, pub expires_at: UnixMillis, pub jti: String }
+
+/// Argon2id (ADR-0008). Runs on `spawn_blocking`, bounded by `auth.password.max_concurrent_hashes`.
+#[async_trait]
+pub trait PasswordHasher: Send + Sync + 'static {
+    async fn hash(&self, password: Secret<String>) -> Result<String, AuthError>;        // PHC string
+    /// `needs_rehash` = the stored parameters are weaker than config.
+    async fn verify(&self, password: Secret<String>, phc: &str) -> Result<PasswordCheck, AuthError>;
+    /// Same cost as `verify`, for unknown accounts (no timing oracle).
+    async fn verify_dummy(&self, password: Secret<String>);
+}
+pub struct PasswordCheck { pub ok: bool, pub needs_rehash: bool }
+
+/// The auth flows of api.md § Auth. Throttling, CAPTCHA, audit and mail are inside.
+#[async_trait]
+pub trait Auth: Send + Sync + 'static {
+    /// `Authorization: Bearer` value → Principal. Tells a JWT from `mk_live_…` by prefix.
+    /// Errors: missing_credentials, invalid_access_token, invalid_api_key, account_disabled, ...
+    async fn authenticate_bearer(&self, bearer: &str, meta: &RequestMeta) -> Result<Principal, AuthError>;
+
+    async fn signup(&self, req: SignupRequest, meta: &RequestMeta) -> Result<SignupOutcome, AuthError>;
+    async fn login(&self, req: LoginRequest, meta: &RequestMeta) -> Result<IssuedTokens, AuthError>;
+    /// Rotates; reuse of a rotated token revokes the family. Serialised per family (api.md § refresh).
+    async fn refresh(&self, refresh_token: Secret<String>, meta: &RequestMeta) -> Result<IssuedTokens, AuthError>;
+    async fn logout(&self, refresh_token: Secret<String>, meta: &RequestMeta) -> Result<(), AuthError>;
+
+    async fn verify_email(&self, token: Secret<String>, meta: &RequestMeta) -> Result<(), AuthError>;
+    async fn resend_verification(&self, who: &Principal, meta: &RequestMeta) -> Result<(), AuthError>;
+    async fn forgot_password(&self, email: &str, meta: &RequestMeta) -> Result<(), AuthError>;   // always Ok to the caller
+    async fn reset_password(&self, req: ResetPasswordRequest, meta: &RequestMeta) -> Result<(), AuthError>;
+    async fn change_password(&self, who: &Principal, req: ChangePasswordRequest, meta: &RequestMeta) -> Result<(), AuthError>;
+
+    async fn device_start(&self, req: DeviceCodeRequest, meta: &RequestMeta) -> Result<DeviceCodeResponse, AuthError>;
+    async fn device_lookup(&self, who: &Principal, user_code: &str, meta: &RequestMeta) -> Result<DeviceLookupResponse, AuthError>;
+    async fn device_decide(&self, who: &Principal, req: DeviceApproveRequest, meta: &RequestMeta) -> Result<DeviceApproveResponse, AuthError>;
+    /// RFC 8628 errors (authorization_pending, slow_down, ...) are their own type.
+    async fn device_token(&self, req: DeviceTokenRequest, meta: &RequestMeta) -> Result<IssuedTokens, DeviceTokenError>;
+}
+pub enum SignupOutcome { Created(IssuedTokens), Waitlisted }
+```
+Fakes (1.0, `test-util`): `StaticAuth` (a fixed map bearer → `Principal`; every flow returns a canned value or a configured `AuthError`), `FixedTokenService` (unsigned test tokens), `PlainHasher` (no Argon2, for fast tests).
 
 ## `Mailer` (crate `manthan-auth`)
 
@@ -63,6 +204,15 @@ pub trait CaptchaVerifier: Send + Sync + 'static {
     async fn verify(&self, token: &str, client_ip: Option<std::net::IpAddr>) -> Result<bool, CaptchaError>;
 }
 ```
+```rust
+#[derive(thiserror::Error, Debug)]
+pub enum CaptchaError {
+    #[error("transport: {0}")] Transport(String),          // network/timeout talking to the verifier
+    #[error("bad response: {0}")] BadResponse(String),     // non-JSON or unexpected body
+    #[error("not configured")] NotConfigured,             // captcha on but no secret: startup should have refused
+}
+```
+Every `CaptchaError` → 400 `captcha_failed` to the client (fail closed) and a warning log.
 Implementations: `TurnstileVerifier` (POSTs to the Cloudflare siteverify URL with the secret from config), `AlwaysPass` / `AlwaysFail` (testing).
 
 ## `AttemptLimiter` (crate `manthan-auth`)
@@ -208,15 +358,25 @@ pub trait ModelManager: Send + Sync + 'static {
     fn subscribe(&self) -> tokio::sync::watch::Receiver<u64>;
 }
 ```
-Implementations: `LlamaServerBackend` + `SidecarManager`, `OpenAiCompatBackend`, and `MockBackend` (deterministic tokens, configurable latency, failure injection, and tool-call output).
+Implementations: `LlamaServerBackend` + `SidecarManager`, `OpenAiCompatBackend`, and `MockBackend` (deterministic tokens, configurable latency, failure injection, and tool-call output, including an option to emit **malformed** `function.arguments`, e.g. truncated JSON, which the gateway must pass through unchanged; api.md § chat).
 
 Sidecar construction (GAP-01, GAP-02; details in [config.md § Sidecar hardening](config.md#sidecar-hardening-gap-01-gap-02)):
 ```rust
 pub struct SidecarSpec {
     pub model: ModelRow,
+    pub binary: std::path::PathBuf,   // absolute, resolved before spawn (PATH is not passed to the child)
     pub port: u16,
-    pub api_key: Secret<String>,      // fresh 32 random bytes per spawn; passed via env LLAMA_API_KEY, never argv
-    pub args: Vec<String>,            // fixed args (incl. --host 127.0.0.1, --no-webui) + validated extra_args
+    pub api_key: Secret<String>,      // fresh 32 random bytes per spawn; passed via env LLAMA_API_KEY only, never argv or file
+    /// Fixed args from config.md § Sidecar hardening (--host 127.0.0.1, --alias <name>, --fit off, --no-webui,
+    /// --metrics, --jinja|--no-jinja, or --embedding --pooling <x> for embedding models) + validated extra_args.
+    pub args: Vec<String>,
+    /// The complete child environment: the command is built with env_clear() and then exactly these pairs:
+    /// LLAMA_API_KEY, HOME, TMPDIR, LANG, LC_ALL (when set) + backends.llama_server.env_passthrough.
+    pub env: Vec<(String, Secret<String>)>,
+}
+impl SidecarSpec {
+    /// The only way to build the child process; applies env_clear() + `env`, stdout/stderr to the sidecar log.
+    pub fn command(&self) -> tokio::process::Command;
 }
 impl LlamaServerBackend {
     /// Every HTTP call to the sidecar sends `Authorization: Bearer <api_key>`.
@@ -224,7 +384,10 @@ impl LlamaServerBackend {
 }
 /// Rejects reserved llama-server flags (short, long and `--flag=value` forms).
 pub fn validate_extra_args(args: &[String]) -> Result<(), Vec<String>>;
+/// Rejects LLAMA_* / MANTHAN_* names.
+pub fn validate_env_passthrough(names: &[String]) -> Result<(), Vec<String>>;
 ```
+Health while starting: `GET /health` connection refused or `503` → `BackendHealth::Loading` until `startup_timeout`; `200` → `Ready`. The API-key check probes `GET /props` (or `/v1/models`) without the key and expects `401` (`/health` is unauthenticated).
 
 ## Router and admission (crate `manthan-router`)
 
@@ -233,7 +396,7 @@ pub struct Admission {
     pub request_id: RequestId,
     pub user_id: UserId,
     pub api_key_id: Option<ApiKeyId>,
-    pub plan: Arc<PlanLimits>,             // plan row + flag caps already applied
+    pub plan: Arc<PlanLimits>,             // plan row + flag caps already applied (defined under Repositories)
     pub model: String,                     // resolved model name (aliases already resolved)
     pub priority: Priority,
     pub estimated_tokens: u32,             // prompt tokens + max_tokens, for daily-quota pre-check
@@ -241,10 +404,25 @@ pub struct Admission {
 
 #[async_trait]
 pub trait Router: Send + Sync + 'static {
-    /// Synchronous checks (rpm, tokens/day, concurrency, queue depth). Err → 429 before any byte is sent.
-    fn admit(&self, a: Admission) -> Result<QueueTicket, AdmissionError>;
-    /// Resolve name or alias → model, checking enabled flag and plan access.
-    fn resolve_model(&self, requested: &str, plan: &PlanLimits) -> Result<ResolvedModel, ErrorCode>;
+    /// Checks rpm, tokens/day, concurrency and queue depth, then enqueues. Async because the checks go
+    /// through `RateLimitStore` (memory now, Valkey in Phase 3). Err → 429 before any byte is sent.
+    async fn admit(&self, a: Admission) -> Result<QueueTicket, AdmissionError>;
+    /// Resolve name or alias → model, checking `models.<name>.enabled` (for `who`) and plan access.
+    /// Errors: model_not_found, model_not_allowed.
+    fn resolve_model(&self, requested: &str, who: &EvalContext, plan: &PlanLimits) -> Result<ResolvedModel, ErrorCode>;
+    /// `GET /v1/models`: the enabled models this plan may use, plus their aliases, sorted by id.
+    fn list_models(&self, who: &EvalContext, plan: &PlanLimits) -> ModelList;
+}
+
+/// Result of resolving `model` in a request.
+#[derive(Clone, Debug)]
+pub struct ResolvedModel {
+    pub model_id: Uuid,
+    pub name: String,                      // resolved model name (`x-manthan-model`, body `model`)
+    pub requested: String,                 // what the client sent (name or alias), for usage_events
+    pub capabilities: Vec<String>,         // chat | completions | embeddings | tools | vision | json_schema
+    pub max_context: u32,                  // min(model flag max_context, plan.max_context)
+    pub max_output_tokens: u32,            // min(model, plan, flag limits.max_output_tokens)
 }
 
 /// Held while queued. Dropping it removes the request from the queue.
@@ -290,7 +468,7 @@ Auth throttles do not use `RateLimitStore`; they use `AttemptLimiter` (above). A
 
 ```rust
 pub struct AuditEvent {
-    pub actor: Actor,                      // User(UserId) | ApiKey(UserId, ApiKeyId) | System | Cli | Anonymous
+    pub actor: Actor,                      // manthan_db::Actor
     pub action: &'static str,              // from api.md § Audit actions
     pub target_kind: &'static str,
     pub target_id: String,
@@ -303,13 +481,13 @@ pub struct AuditEvent {
 #[async_trait]
 pub trait AuditSink: Send + Sync + 'static {
     /// Durable: returns after the row is written (admin actions must not be lost).
-    async fn record(&self, event: AuditEvent) -> Result<(), RepoError>;
+    async fn record(&self, event: AuditEvent) -> Result<(), manthan_db::RepoError>;
 }
 
 pub trait UsageSink: Send + Sync + 'static {
     /// Non-blocking: pushes into a bounded channel flushed every 1 s or N events (1.B).
     /// When the channel is full, the event is counted in a metric and dropped, never awaited.
-    fn record(&self, event: NewUsageEvent);
+    fn record(&self, event: manthan_db::NewUsageEvent);
 }
 ```
 
@@ -323,6 +501,60 @@ pub enum RepoError {
     #[error("not found")] NotFound,
     #[error("conflict: {0}")] Conflict(&'static str),      // unique violation: "email", "name", "alias", ...
     #[error("database: {0}")] Database(String),
+}
+
+/// The plan as enforced: the `plans` row with the global `limits.*` flag caps applied (min of both).
+/// Built by manthan-auth for each `UserAuth`; read by the router and the gateway.
+#[derive(Clone, Debug)]
+pub struct PlanLimits {
+    pub plan_id: Uuid,
+    pub name: String,
+    pub rpm: u32,
+    pub tokens_per_day: u64,
+    pub concurrent_streams: u32,
+    pub max_context: u32,
+    pub max_output_tokens: u32,
+    pub allowed_models: Vec<String>,       // ["*"] = all
+    pub priority_max: Priority,
+}
+
+/// audit_log.actor_kind + actor_user_id + actor_api_key_id.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Actor { User(Uuid), ApiKey { user_id: Uuid, api_key_id: Uuid }, System, Cli, Anonymous }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome { Success, Failure }
+
+/// sessions.revoked_reason (the CHECK list in 0001_init.sql).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RevokeReason { Logout, ReuseDetected, PasswordChanged, Admin, UserDisabled, Expired }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UsageEndpoint { Chat, Completions, Embeddings }          // usage_events.endpoint
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UsageStatus { Ok, Error, Cancelled, Rejected }           // usage_events.status
+
+/// One usage_events row to insert (id = new UUIDv7, public form `use_…`).
+#[derive(Clone, Debug)]
+pub struct NewUsageEvent {
+    pub id: Uuid,
+    pub request_id: RequestId,
+    pub user_id: Uuid,
+    pub api_key_id: Option<Uuid>,
+    pub model_id: Option<Uuid>,
+    pub model_name: String,
+    pub requested_model: String,
+    pub endpoint: UsageEndpoint,           // Chat | Completions | Embeddings
+    pub stream: bool,
+    pub priority: Priority,
+    pub status: UsageStatus,               // Ok | Error | Cancelled | Rejected
+    pub error_code: Option<ErrorCode>,
+    pub prompt_tokens: u32,
+    pub completion_tokens: u32,
+    pub cached_tokens: u32,
+    pub queue_ms: u32,
+    pub ttft_ms: Option<u32>,
+    pub duration_ms: u32,
+    pub created_at: UnixMillis,            // request arrival
 }
 
 #[async_trait] pub trait UserRepo: Send + Sync + 'static {
@@ -396,6 +628,7 @@ pub enum RepoError {
     async fn list(&self, include_deleted: bool) -> Result<Vec<ModelRow>, RepoError>;
     async fn get(&self, id: Uuid) -> Result<ModelRow, RepoError>;
     /// Startup sync of [[models]]: upsert by name (source=config) and soft-delete config rows not in the list.
+    /// The upsert targets the partial index: `ON CONFLICT (name) WHERE deleted_at IS NULL` (db-schema.md).
     async fn sync_config(&self, models: Vec<NewModel>, aliases: Vec<(String, String)>, now: UnixMillis) -> Result<(), RepoError>;
     async fn create(&self, new: NewModel) -> Result<ModelRow, RepoError>;
     async fn update(&self, id: Uuid, patch: ModelPatch, now: UnixMillis) -> Result<ModelRow, RepoError>;
@@ -466,7 +699,8 @@ The row, `New*`, `*Patch`, `*Filter` and `*Query` structs are the column lists f
 
 | Trait | Real implementation (workstream) | Fake for tests (1.0, `test-util`) |
 |---|---|---|
-| `Clock` | `SystemClock` (1.G) | `FakeClock` |
+| `Clock` | `SystemClock` (done, `manthan-protocol`) | `FakeClock` (done) |
+| `Auth`, `TokenService`, `PasswordHasher` | `AuthService`, `JwtService`, `Argon2Hasher` (1.C) | `StaticAuth`, `FixedTokenService`, `PlainHasher` |
 | `Mailer` | `LogMailer`, `SmtpMailer` (1.C) | `RecordingMailer` |
 | `CaptchaVerifier` | `TurnstileVerifier` (1.C) | `AlwaysPass`/`AlwaysFail` |
 | `AttemptLimiter` | `MemoryAttemptLimiter` (1.C; also used by 1.F for device and resend limits) | the same, with `FakeClock` |

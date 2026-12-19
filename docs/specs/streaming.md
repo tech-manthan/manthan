@@ -35,9 +35,9 @@ data: [DONE]
 
 Rules (identical to OpenAI):
 1. The first chunk's delta carries `"role":"assistant"`.
-2. All chunks of one response share `id`, `created` and `model` (and `system_fingerprint` when the backend reports one; it is omitted otherwise).
+2. All chunks of one response share `id`, `created` and `model` `system_fingerprint` is always stripped, as in non-streaming responses ([api.md](api.md#post-v1chatcompletions)).
 3. Every chunk has `choices[].finish_reason`: `null` until the last content chunk, which has `stop`, `length`, `tool_calls` or `content_filter`. The field is always present, as `null`, never missing.
-4. **Tool calls** stream as `delta.tool_calls[]` items with `index`. The first fragment of each call carries `id`, `type: "function"` and `function.name`; later fragments carry only `index` and `function.arguments` pieces, which the client concatenates. The finish reason is then `tool_calls`.
+4. **Tool calls** stream as `delta.tool_calls[]` items with `index`. The first fragment of each call carries `id`, `type: "function"` and `function.name`; later fragments carry only `index` and `function.arguments` pieces, which the client concatenates. The finish reason is then `tool_calls`. Fragments are forwarded unchanged; the gateway never buffers, parses or repairs `arguments`, so the concatenation may be invalid JSON and the client must handle that ([api.md](api.md#post-v1chatcompletions)).
 5. With `stream_options: {"include_usage": true}`, every chunk carries `"usage": null`, and one extra chunk with `"choices": []` and the full `usage` object is sent **after** the finish chunk and **before** `[DONE]`. Without it, chunks carry no `usage` field.
 6. The stream ends with `data: [DONE]\n\n`. Then the server closes the response body.
 7. `reasoning_content` deltas (thinking models) are passed through in `delta.reasoning_content` when the flag `features.reasoning_content` is on.

@@ -1,7 +1,7 @@
 //! Shared wire types: OpenAI-compatible requests and responses, error bodies, public IDs, SSE
 //! framing and the Manthan JSON API bodies.
 //!
-//! This crate holds **types only** (plus tiny encode/parse helpers). It is the Rust form of the
+//! This crate holds **types only** (plus tiny encode/parse helpers and the shared `Clock`). It is the Rust form of the
 //! contracts in `docs/specs/` (`api.md`, `streaming.md`, `errors.md`, `db-schema.md`).
 //!
 //! # Unknown fields
@@ -24,6 +24,7 @@ pub mod ids;
 pub mod manthan;
 pub mod openai;
 pub mod sse;
+pub mod time;
 
 /// JSON object map used for unknown fields (`extra`).
 pub type ExtraFields = serde_json::Map<String, serde_json::Value>;

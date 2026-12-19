@@ -505,9 +505,14 @@ pub struct ChatCompletionChunk {
     pub system_fingerprint: Option<String>,
     /// Choices; empty in the final usage chunk.
     pub choices: Vec<ChunkChoice>,
-    /// Usage, only in the final chunk with `include_usage`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub usage: Option<Usage>,
+    /// Tri-state: `None` = field absent (no `include_usage`); `Some(None)` = `"usage": null`
+    /// (every chunk but the last with `include_usage`); `Some(Some(u))` = the final usage chunk.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::openai::common::double_option"
+    )]
+    pub usage: Option<Option<Usage>>,
     /// Unknown fields.
     #[serde(flatten)]
     pub extra: ExtraFields,

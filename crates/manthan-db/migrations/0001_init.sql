@@ -194,13 +194,13 @@ CREATE TABLE models (
     display_name        TEXT    NOT NULL DEFAULT '',
     source              TEXT    NOT NULL CHECK (source IN ('config', 'admin')),
     backend             TEXT    NOT NULL CHECK (backend IN ('llama_server', 'openai_compat', 'mock')),
-    capabilities        TEXT    NOT NULL DEFAULT '["chat"]', -- JSON: chat|completions|embeddings|tools|vision|json_schema
+    capabilities        TEXT    NOT NULL DEFAULT '["chat","completions"]', -- JSON: chat|completions|embeddings|tools|vision|json_schema
     path                TEXT,                           -- GGUF path relative to backends.models_dir
     sha256              TEXT    CHECK (sha256 IS NULL OR length(sha256) = 64),
     mmproj_path         TEXT,
     mmproj_sha256       TEXT    CHECK (mmproj_sha256 IS NULL OR length(mmproj_sha256) = 64),
     url                 TEXT,                           -- openai_compat base URL
-    settings            TEXT    NOT NULL DEFAULT '{}',  -- JSON: ctx_size, parallel, gpu_layers, extra_args...
+    settings            TEXT    NOT NULL DEFAULT '{}',  -- JSON: parallel, gpu_layers, jinja, pooling, cache types, extra_args...
     ctx_size            INTEGER NOT NULL,
     max_context         INTEGER NOT NULL,
     max_output_tokens   INTEGER NOT NULL,

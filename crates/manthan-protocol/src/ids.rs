@@ -208,6 +208,8 @@ id_kinds! {
     RequestKind, RequestId, "req";
     /// Marker: flag targeting rule (`rul_`).
     RuleKind, RuleId, "rul";
+    /// Marker: usage event (`use_`).
+    UsageKind, UsageEventId, "use";
 }
 
 #[cfg(test)]
