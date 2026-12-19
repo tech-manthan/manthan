@@ -6,6 +6,8 @@ use manthan_config::{DatabaseConfig, Secret};
 use crate::testing::MemoryDb;
 use crate::{Database, Repos};
 
+mod concurrency;
+mod schema;
 mod suite;
 
 /// A migrated database and what has to be kept or removed with it.
@@ -101,4 +103,59 @@ suite!(
     suite::pages_are_newest_first_and_prefixes_unique,
     suite::usage_aggregates_by_utc_day,
     suite::flag_overrides_return_the_previous_value,
+    suite::anonymise_leaves_no_address_anywhere,
+    suite::admin_user_search_with_sql_metacharacters_is_literal,
+    suite::audit_retention_deletes_only_expired_entries,
+    suite::audit_rows_round_trip_and_filter,
+    suite::usage_batch_accepts_u32_max,
+    suite::usage_events_round_trip_filter_and_group,
+    suite::model_soft_delete_removes_aliases,
+    suite::model_and_plan_patches_change_only_what_they_name,
+    suite::email_normalization_is_engine_independent,
+    suite::user_counts_and_filters,
+    suite::invites_list_by_derived_status,
+    suite::key_use_is_recorded,
+    suite::flag_rules_round_trip,
 );
+
+mod concurrent {
+    use super::{Target, concurrency};
+
+    suite!(
+        "multi_thread",
+        concurrency::invite_concurrent_redemption_respects_max_uses,
+        concurrency::refresh_rotation_creates_at_most_one_child,
+        concurrency::revocation_also_reaches_a_token_being_rotated,
+        concurrency::single_use_tokens_are_consumed_once,
+        concurrency::waitlist_join_and_decide_race_safely,
+        concurrency::model_names_and_aliases_never_collide,
+    );
+    use super::{MemoryDb, Repos};
+}
+
+/// Tests that look at the tables themselves.
+macro_rules! schema_tests {
+    ($($name:ident),+ $(,)?) => {
+        schema_tests!(@on sqlite_file, $($name),+);
+        #[cfg(feature = "pg-tests")]
+        schema_tests!(@on postgres, $($name),+);
+    };
+    (@on $target:ident, $($name:ident),+) => {
+        mod $target {
+            $(#[tokio::test]
+            async fn $name() {
+                let target = super::super::Target::$target().await;
+                super::super::schema::$name(&target.db).await;
+                target.close().await;
+            })+
+        }
+    };
+}
+
+mod tables {
+    schema_tests!(
+        schema_rejects_out_of_range_values,
+        user_with_usage_cannot_be_hard_deleted,
+        totals_survive_a_restart,
+    );
+}

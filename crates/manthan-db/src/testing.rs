@@ -570,7 +570,7 @@ impl UserRepo for MemoryDb {
             let user = get_mut(&mut s.users, id)?;
             let alias = format!("deleted-{id}");
             user.email.clone_from(&alias);
-            user.email_normalized.clone_from(&alias);
+            let address = std::mem::replace(&mut user.email_normalized, alias.clone());
             user.display_name = alias;
             user.deleted_at.get_or_insert(now);
             user.updated_at = now;
@@ -589,6 +589,28 @@ impl UserRepo for MemoryDb {
             for a in s.audit.iter_mut().filter(|a| a.actor.user_id() == Some(id)) {
                 a.ip.clear();
                 a.user_agent.clear();
+            }
+            for w in &mut s.waitlist {
+                if w.email_normalized != address {
+                    continue;
+                }
+                w.email = format!("deleted-{}", w.id);
+                w.email_normalized.clone_from(&w.email);
+                w.display_name.clear();
+                w.message.clear();
+                w.ip.clear();
+                w.decision_note.clear();
+                if w.status == WaitlistStatus::Pending {
+                    w.status = WaitlistStatus::Denied;
+                }
+                w.decided_at.get_or_insert(now);
+            }
+            for i in &mut s.invites {
+                if i.email_lock.as_ref() == Some(&address) {
+                    i.email_lock = Some(format!("deleted-{}", i.id));
+                    i.note.clear();
+                    i.revoked_at.get_or_insert(now);
+                }
             }
             Ok(())
         })
