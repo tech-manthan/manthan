@@ -6,7 +6,7 @@ Self-hosted LLM platform + Claude Code-class coding agent, built in Rust.
 - **Manthan Agent / CLI `manthan`**: headless agent engine + terminal UI; later VS Code extension, ACP adapter, and Manthan Editor (rscode fork).
 
 ## Current state (2026-12-19)
-**Phase 0 (foundation) in progress.** 0.A done 2026-12-19: git repo on `main`, Cargo workspace with stub crates under `crates/` (`manthan-config`, `-flags`, `-protocol`, `-db`, `-telemetry`, `-auth`, `-backends`, `-router`, `-gateway`, `-server` binary), toolchain stable + edition 2024, `justfile`, baseline `deny.toml`. Workstreams 0.B–0.G run in parallel; no product features yet.
+**Phase 0 (foundation) complete, waiting for the user's approval at 0.X** (see `docs/phases/reports/PHASE-0-report.md`). All workstreams merged to `main`; specs in `docs/specs/`, 16 ADRs in `docs/adr/`, test models via `just models`. Do not start Phase 1 until the user approves.
 
 ## Read before working
 1. `docs/phases/README.md`: phase order and the **multi-agent working rules** (contracts first, path ownership, worktrees, definition of done). Follow them.
