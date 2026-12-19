@@ -29,7 +29,8 @@ memory on a 16 GB fanless Mac (threat model: credential stuffing, resource exhau
 - Unknown e-mail addresses still run a verify against a fixed dummy hash, so response time does
   not reveal whether an account exists.
 - Password policy: minimum 8 characters (NIST SP 800-63B guidance), maximum 128 to bound work, no
-  composition rules; an optional breached-password check is a later flag.
+  composition rules; a breached-password check against a bundled offline list is on
+  by default in Phase 1 (flag `auth.password.breached_check`; red team R4-4).
 - No pepper for now. Adding one later (a secret-file key, never in the DB) needs an ADR update.
 
 ## Consequences

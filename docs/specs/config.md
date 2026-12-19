@@ -32,7 +32,8 @@ Derived values (computed by `manthan-config`, never configured separately):
 | `cloudflare-tunnel` | `cf-connecting-ip` | Set by Cloudflare's edge and not client-controllable. **1.I verifies** with `cloudflared` |
 | `reverse-proxy` | `x-forwarded-for` | The proxy must be in `trusted_proxies` |
 
-If a trusted peer sends **no** client-IP header, the peer address is used and a warning is logged once per process. `doctor` checks end to end that a request through `public_url` arrives with a non-loopback client IP (test `doctor_checks_forwarded_client_ip`). Note that any local process connecting from loopback counts as a trusted proxy (see the threat model).
+If a trusted peer sends **no** client-IP header, the peer address is used and a warning is logged once per process. `doctor` checks end to end that a request through `public_url` arrives with a non-loopback client IP (test `doctor_checks_forwarded_client_ip`). 
+**Who may set the client IP (R4-5).** On loopback TCP, any process of any local user looks like the tunnel. So with `exposure.provider` other than `none`, the forwarding header is believed only when the request (a) arrives on the Unix socket (`server.bind = "unix:…"`), or (b) carries the right `x-manthan-proxy-secret`. `serve` refuses to start with a tunnel or proxy provider when neither is configured. With a secret configured, a request without it is handled as a direct local connection: its forwarding headers are ignored and the peer address is used. **1.I must confirm** that the installed `tailscaled` and `cloudflared` can forward to a Unix socket. If one cannot, put a small reverse proxy that adds the secret in front and record it here.
 
 If `public_url` is empty, `serve` uses `http://<server.bind>` and logs a warning; `doctor` reports it as an error when `exposure.provider != "none"`.
 
@@ -46,9 +47,10 @@ If `public_url` is empty, `serve` uses `http://<server.bind>` and logs a warning
 
 | Key | Type | Default | Env | Description |
 |---|---|---|---|---|
-| `server.bind` | socket address | `"127.0.0.1:8080"` | `MANTHAN_SERVER__BIND` | Main HTTP listener. Must be a loopback address when `exposure.provider` is a tunnel (ADR-0014) |
+| `server.bind` | socket address or `unix:<path>` | `"127.0.0.1:8080"` | `MANTHAN_SERVER__BIND` | Main HTTP listener. `unix:<path>` listens on a Unix socket, created 0600 in a 0700 directory. Must be a loopback address when `exposure.provider` is a tunnel (ADR-0014) |
 | `server.shutdown_grace` | duration | `"30s"` | `MANTHAN_SERVER__SHUTDOWN_GRACE` | How long to drain in-flight streams on SIGTERM |
 | `server.trusted_proxies` | list of CIDR | `["127.0.0.1/32", "::1/128"]` | `MANTHAN_SERVER__TRUSTED_PROXIES` | Peers whose forwarding header is believed |
+| `server.proxy_secret_file` | path (**secret**) | `""` | `MANTHAN_SERVER__PROXY_SECRET_FILE` | Shared secret the proxy sends as `x-manthan-proxy-secret` (constant-time check). The header is always removed before logging and handling |
 | `server.client_ip_header` | enum `auto` \| `none` \| `x-forwarded-for` \| `cf-connecting-ip` | `"auto"` | `MANTHAN_SERVER__CLIENT_IP_HEADER` | Where the client IP comes from when the peer is in `trusted_proxies`. `auto` picks it from `exposure.provider` (table below). For `x-forwarded-for` the **rightmost entry that is not a trusted proxy** is used; other headers are ignored. Used for per-IP limits and audit |
 | `server.header_read_timeout` | duration | `"10s"` | `MANTHAN_SERVER__HEADER_READ_TIMEOUT` | Close connections that have not sent complete request headers in this time (slowloris, GAP-04) |
 | `server.body_read_timeout` | duration | `"60s"` | `MANTHAN_SERVER__BODY_READ_TIMEOUT` | Max time to receive the request body |
@@ -152,6 +154,26 @@ The launch contract for every `llama-server` sidecar. 1.D implements it in `Side
 - **Key check.** After `Ready`, the manager calls `GET /props` (or `/v1/models`) **without** the key and expects `401`; anything else is a startup error (test `sidecar_rejects_request_without_api_key`). `/health` cannot be used for this check because it is unauthenticated.
 - Sidecar stdout and stderr go to `{data.dir}/sidecars/<model>.log` (mode 0600) and are mirrored into tracing at debug level, with prompt-bearing lines dropped unless `privacy.log_prompts` is on.
 
+#### Backend request body (R1-2, R5-1)
+
+`LlamaServerBackend` builds every request body itself; it never forwards the client's JSON. The body holds the typed OpenAI fields, the checked `backend_params()`, and these gateway-owned values, which always win:
+
+| Field | Value | Why |
+|---|---|---|
+| `max_tokens` and `n_predict` | the effective `max_tokens`, ≤ plan and `limits.max_output_tokens`; never absent, never negative | `-1` generates until the context is full |
+| `ignore_eos` | `false` | otherwise a request always runs to the cap |
+| `n_keep` | `0` | a huge value disables context handling |
+| `t_max_predict_ms` | remaining `limits.request_timeout` | second line of defence only: llama-server checks it after a newline, so the gateway **also** enforces the wall clock itself and drops the upstream request |
+| `n_probs` / `logprobs` | only from typed `logprobs`/`top_logprobs`, and only with flag `features.logprobs` | R5-3 |
+
+`id_slot`, `slot_id` (slot choice belongs to the sidecar: a tenant could pin or evict a slot, R5-2), `lora`, `grammar`, `samplers`, `cache_prompt` and `chat_template_kwargs` are never sent. When a stream is abandoned or times out, dropping the upstream request frees the slot ([streaming.md](streaming.md#client-disconnect)).
+
+#### Sidecar facts to rely on (R5-4 to R5-6)
+
+- `/props`, `/slots`, `/metrics` and the raw `/v1/models` are internal. `/props` shows the local model path, build and template.
+- llama-server also accepts the key as `X-Api-Key` and as a bare `Authorization: <key>`. This is harmless while the gateway is the only caller; the gateway sends only `Bearer`.
+- The environment hides `LLAMA_API_KEY` from **other** users only. On macOS `ps eww` shows it to the same user, so isolation from your own apps needs the dedicated service account (GAP-28, T-LOCAL-01).
+
 ### `[[models]]` (array; not settable by env)
 
 Each entry is upserted into the `models` table at start (`source = 'config'`). The key names match the `models` columns and the admin API (`mmproj_path`, `load_mode`, `allowed_plans`). Fields that are also flags (`enabled`, `allowed_plans`, `load_mode`, `idle_unload`, `max_context`) are the flag default ([flags.md § Templated](flags.md#templated-model-flags)).
@@ -233,6 +255,7 @@ Secrets come **only** from env vars or `*_file` paths and are never read from th
 | Database URL with password | `MANTHAN_DATABASE__URL` | `MANTHAN_DATABASE__URL_FILE` |
 | SMTP password | `MANTHAN_EMAIL__SMTP__PASSWORD` | `MANTHAN_EMAIL__SMTP__PASSWORD_FILE` |
 | Turnstile secret | `MANTHAN_AUTH__TURNSTILE__SECRET` | `MANTHAN_AUTH__TURNSTILE__SECRET_FILE` |
+| Proxy shared secret | — | `server.proxy_secret_file` / `MANTHAN_SERVER__PROXY_SECRET_FILE` |
 | Metrics bearer token | `MANTHAN_TELEMETRY__METRICS__TOKEN` | `MANTHAN_TELEMETRY__METRICS__TOKEN_FILE` |
 | Upstream API keys for `openai_compat` models | the env var named by `[[models]].api_key_env` | — |
 
@@ -248,7 +271,7 @@ Secrets come **only** from env vars or `*_file` paths and are never read from th
 
 ```toml
 [server]
-bind = "127.0.0.1:8080"
+bind = "unix:data/run/manthan.sock"   # or a loopback address plus proxy_secret_file
 
 [exposure]
 provider = "tailscale-funnel"

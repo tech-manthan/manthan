@@ -20,7 +20,7 @@ x-ratelimit-…: (see api.md)
 
 ## Framing
 
-Every event is one line `data: <json>` followed by a blank line, so the bytes are `data: {...}\n\n`. JSON is compact (no newlines inside). Manthan never sends `event:`, `id:` or `retry:` fields, which matches OpenAI.
+Every event is one line `data: <json>` followed by a blank line, so the bytes are `data: {...}\n\n`. JSON is compact (no newlines inside). If a payload ever contains a line break, each line gets its own `data:` prefix, so it stays one event. Comments containing CR or LF are refused (`SseFrame::to_wire` returns an error). Lines from a backend end at CR, LF or CR LF, as in browsers. **Backend bytes are never relayed**: the gateway parses each event into a typed chunk and writes a new frame, and drops backend comments (R1-3). Manthan never sends `event:`, `id:` or `retry:` fields, which matches OpenAI.
 
 ```
 data: {"id":"chatcmpl-…","object":"chat.completion.chunk","created":1797638400,"model":"main-chat","choices":[{"index":0,"delta":{"role":"assistant","content":""},"logprobs":null,"finish_reason":null}]}
