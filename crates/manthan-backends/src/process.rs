@@ -11,6 +11,7 @@ use std::time::Duration;
 use manthan_flags::Flags;
 use tokio::process::{Child, Command};
 use tokio::time::Instant;
+use tokio_util::sync::CancellationToken;
 use url::Url;
 
 use crate::log::SidecarLog;
@@ -34,16 +35,20 @@ pub(crate) enum StartError {
     Timeout,
     #[error("llama-server answers without an API key; refusing to use it")]
     KeyNotEnforced,
+    #[error("the model was unloaded while loading")]
+    Cancelled,
 }
 
-/// `""` or `"lo-hi"`.
-pub(crate) fn parse_port_range(text: &str) -> Option<Option<(u16, u16)>> {
+/// `""` (any port) or `"lo-hi"`. The error is the text if it is neither.
+pub(crate) fn parse_port_range(text: &str) -> Result<Option<(u16, u16)>, &str> {
     if text.trim().is_empty() {
-        return Some(None);
+        return Ok(None);
     }
-    let (low, high) = text.split_once('-')?;
-    let (low, high) = (low.trim().parse().ok()?, high.trim().parse().ok()?);
-    (0 < low && low <= high).then_some(Some((low, high)))
+    let range = text.split_once('-').and_then(|(low, high)| {
+        let (low, high) = (low.trim().parse().ok()?, high.trim().parse().ok()?);
+        (0 < low && low <= high).then_some((low, high))
+    });
+    range.ok_or(text).map(Some)
 }
 
 /// A port that is free now. If another process takes it first, llama-server exits and the load
@@ -100,6 +105,7 @@ pub(crate) async fn start(
     http: &reqwest::Client,
     flags: Arc<dyn Flags>,
     startup_timeout: Duration,
+    cancel: &CancellationToken,
 ) -> Result<Sidecar, StartError> {
     let deadline = Instant::now() + startup_timeout;
     let model = &spec.model;
@@ -141,6 +147,7 @@ pub(crate) async fn start(
         status = child.wait() => {
             Err(StartError::Exited(status.map_or_else(|_| "unknown".to_owned(), |s| s.to_string())))
         }
+        () = cancel.cancelled() => Err(StartError::Cancelled),
         () = tokio::time::sleep_until(deadline) => Err(StartError::Timeout),
         result = ready => result,
     };
@@ -264,10 +271,10 @@ mod tests {
 
     #[test]
     fn ports_come_from_the_range() {
-        assert_eq!(parse_port_range(""), Some(None));
-        assert_eq!(parse_port_range("9000-9002"), Some(Some((9000, 9002))));
+        assert_eq!(parse_port_range(""), Ok(None));
+        assert_eq!(parse_port_range("9000-9002"), Ok(Some((9000, 9002))));
         for bad in ["9000", "2-1", "a-b", "0-5", "1-70000"] {
-            assert_eq!(parse_port_range(bad), None, "{bad}");
+            assert_eq!(parse_port_range(bad), Err(bad), "{bad}");
         }
         let used = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = used.local_addr().unwrap().port();

@@ -15,6 +15,7 @@ mod manager;
 mod mock;
 mod process;
 mod sidecar;
+mod sidecar_manager;
 mod sse;
 #[cfg(feature = "test-util")]
 pub mod testing;
@@ -26,3 +27,4 @@ pub use http::{LlamaServerBackend, OpenAiCompatBackend, backend_http_client};
 pub use manager::ModelManager;
 pub use mock::{MockBackend, MockBehaviour, MockFailure, MockToolCall};
 pub use sidecar::{SidecarLaunch, SidecarSpec, SidecarSpecError};
+pub use sidecar_manager::{ManagerError, SidecarManager};

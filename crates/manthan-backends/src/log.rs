@@ -95,10 +95,10 @@ impl SidecarLog {
         let line = line.replace(self.key.expose(), "<redacted>");
         tracing::debug!(target: "manthan_backends::sidecar", model = self.model, "{line}");
         let mut file = self.file.lock().unwrap_or_else(PoisonError::into_inner);
-        if file.1 > MAX_FILE {
-            if let Ok(new) = rotate(&self.path) {
-                *file = (new, 0);
-            }
+        if file.1 > MAX_FILE
+            && let Ok(new) = rotate(&self.path)
+        {
+            *file = (new, 0);
         }
         file.1 += line.len() as u64 + 1;
         // A full disk must not stop the model; the line is in tracing.
