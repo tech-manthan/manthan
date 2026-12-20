@@ -293,6 +293,23 @@ fn json_lines_carry_level_target_fields_and_spans() {
     );
 }
 
+/// The `log` bridge puts the origin of a record into fields.
+#[test]
+fn log_crate_records_keep_their_target() {
+    let (dispatch, _telemetry, out) = capture(LogFormat::Json, "info");
+    with_default(&dispatch, || {
+        tracing::info!(
+            log.target = "lettre::smtp",
+            log.line = 7,
+            log.file = "f",
+            "sent"
+        );
+    });
+    let line = &out.json()[0];
+    assert_eq!(line["target"], "lettre::smtp");
+    assert_eq!(line["fields"], serde_json::json!({}));
+}
+
 #[test]
 fn pretty_lines_cannot_be_forged() {
     let (dispatch, _telemetry, out) = capture(LogFormat::Pretty, "info");
