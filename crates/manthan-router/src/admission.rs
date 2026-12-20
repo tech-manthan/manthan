@@ -5,6 +5,7 @@ use std::time::Duration;
 use futures::future::BoxFuture;
 use manthan_backends::{Backend, BackendError};
 use manthan_db::PlanLimits;
+use manthan_protocol::error::ErrorCode;
 use manthan_protocol::ids::{ApiKeyId, RequestId, UserId};
 use manthan_protocol::manthan::Priority;
 use tokio::sync::watch;
@@ -58,6 +59,37 @@ pub enum AdmissionError {
     /// The model could not be loaded.
     #[error(transparent)]
     Backend(#[from] BackendError),
+}
+
+impl AdmissionError {
+    /// The code for the client (`docs/specs/errors.md`).
+    pub fn code(&self) -> ErrorCode {
+        match self {
+            Self::RateLimited { .. } => ErrorCode::RateLimitExceeded,
+            Self::TokensPerDay { .. } => ErrorCode::TokensPerDayExceeded,
+            Self::Concurrency => ErrorCode::ConcurrencyLimitExceeded,
+            Self::QueueFull { .. } => ErrorCode::QueueFull,
+            Self::QueueTimeout => ErrorCode::QueueTimeout,
+            Self::Backend(error) => match error {
+                BackendError::Upstream { .. } | BackendError::Cancelled => ErrorCode::BackendError,
+                BackendError::Timeout => ErrorCode::BackendTimeout,
+                BackendError::Unavailable(_) => ErrorCode::ModelUnavailable,
+                BackendError::BadRequest { code, .. } => *code,
+            },
+        }
+    }
+
+    /// For the `Retry-After` header (round up to seconds). Every 429 has one.
+    pub fn retry_after(&self) -> Option<Duration> {
+        match self {
+            Self::RateLimited { retry_after }
+            | Self::TokensPerDay { retry_after }
+            | Self::QueueFull { retry_after } => Some(*retry_after),
+            // When one of the user's own requests ends is unknown.
+            Self::Concurrency => Some(Duration::from_secs(1)),
+            Self::QueueTimeout | Self::Backend(_) => None,
+        }
+    }
 }
 
 /// Where a queued request stands.
