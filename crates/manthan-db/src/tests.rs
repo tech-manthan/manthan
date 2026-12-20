@@ -136,6 +136,7 @@ suite!(
     suite::invites_list_by_derived_status,
     suite::key_use_is_recorded,
     suite::flag_rules_round_trip,
+    suite::refused_rows_are_told_apart,
     suite::password_rehash_is_a_compare_and_set,
     suite::session_create_checks_the_user_and_the_verified_hash,
     suite::rotate_refuses_an_inactive_user,

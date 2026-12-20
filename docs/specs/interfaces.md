@@ -513,7 +513,9 @@ Rows are plain structs mirroring [db-schema.md](db-schema.md), with UUIDs as `uu
 pub enum RepoError {
     #[error("not found")] NotFound,
     #[error("conflict: {0}")] Conflict(&'static str),      // unique violation or failed precondition: "email", "last_admin", ...
-    #[error("database: {0}")] Database(String),
+    #[error("foreign key: {0}")] ForeignKey(String),       // refers to a row that does not exist (any more)
+    #[error("constraint: {0}")] Constraint(String),        // the row itself is refused (CHECK, NOT NULL, ...); a retry cannot help
+    #[error("database: {0}")] Database(String),            // everything else: unreachable, locked, read-only, undecodable
 }
 
 /// The plan as enforced: the `plans` row with the global `limits.*` flag caps applied (min of both).

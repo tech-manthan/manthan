@@ -3,7 +3,8 @@
 //!
 //! Every write runs on a copy of the state that replaces the original only on success, so a failed
 //! call changes nothing, like a rolled-back transaction. CHECK and foreign-key violations that a
-//! caller could cause are [`RepoError::Database`], as from a real engine.
+//! caller could cause are [`RepoError::Constraint`] and [`RepoError::ForeignKey`], as from a real
+//! engine.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -163,12 +164,21 @@ fn page<'a, T: HasId + 'a>(rows: impl Iterator<Item = &'a T>, req: PageReq) -> P
     Page { items, has_more }
 }
 
-/// A CHECK or foreign-key constraint.
+/// A CHECK constraint.
 fn check(ok: bool, what: &str) -> Result<()> {
     if ok {
         Ok(())
     } else {
-        Err(RepoError::Database(format!("constraint failed: {what}")))
+        Err(RepoError::Constraint(what.to_owned()))
+    }
+}
+
+/// A foreign key: the row it names, if any, must exist.
+fn refers<T: HasId>(rows: &[T], id: impl Into<Option<Uuid>>, what: &str) -> Result<()> {
+    if id.into().is_none_or(|id| get(rows, id).is_ok()) {
+        Ok(())
+    } else {
+        Err(RepoError::ForeignKey(what.to_owned()))
     }
 }
 
@@ -311,7 +321,7 @@ impl State {
 
     fn insert_session(&mut self, new: NewSession) -> Result<SessionRow> {
         check_hash(&new.token_hash)?;
-        check(get(&self.users, new.user_id).is_ok(), "sessions.user_id")?;
+        refers(&self.users, new.user_id, "sessions.user_id")?;
         check(
             new.expires_at > new.created_at && new.family_expires_at > new.created_at,
             "session expiry",
@@ -319,13 +329,12 @@ impl State {
         match new.parent_id {
             None => check(new.family_id == new.id, "session family")?,
             Some(parent) => {
-                let same_chain = |p: &SessionRow| {
-                    p.family_id == new.family_id && p.user_id == new.user_id && p.id != new.id
-                };
-                check(
-                    get(&self.sessions, parent).is_ok_and(same_chain),
-                    "session parent",
-                )?;
+                check(parent != new.id, "session parent")?;
+                let same_chain =
+                    |p: &SessionRow| p.family_id == new.family_id && p.user_id == new.user_id;
+                if !get(&self.sessions, parent).is_ok_and(same_chain) {
+                    return Err(RepoError::ForeignKey("sessions.parent_id".to_owned()));
+                }
                 let childless = self.sessions.iter().all(|s| s.parent_id != Some(parent));
                 unique(childless, "reused")?;
             }
@@ -357,7 +366,7 @@ impl State {
 
     fn insert_invite(&mut self, new: NewInvite) -> Result<InviteRow> {
         check_hash(&new.code_hash)?;
-        check(get(&self.plans, new.plan_id).is_ok(), "invites.plan_id")?;
+        refers(&self.plans, new.plan_id, "invites.plan_id")?;
         check(new.max_uses >= 1, "invites.max_uses")?;
         check(new.expires_at > new.created_at, "invite expiry")?;
         if let Some(email) = &new.email_lock {
@@ -514,7 +523,7 @@ impl UserRepo for MemoryDb {
     ) -> Result<UserRow> {
         self.write(|s| {
             check_lower(&new.email_normalized, "users.email_normalized")?;
-            check(get(&s.plans, new.plan_id).is_ok(), "users.plan_id")?;
+            refers(&s.plans, new.plan_id, "users.plan_id")?;
             let free = s
                 .users
                 .iter()
@@ -572,7 +581,7 @@ impl UserRepo for MemoryDb {
                 s.keep_an_admin_without(id)?;
             }
             if let Some(plan) = patch.plan_id {
-                check(get(&s.plans, plan).is_ok(), "users.plan_id")?;
+                refers(&s.plans, plan, "users.plan_id")?;
             }
             let row = get_mut(&mut s.users, id)?;
             apply!(row, patch: display_name, role, plan_id, status, email_verified_at);
@@ -1347,11 +1356,9 @@ impl UsageRepo for MemoryDb {
     async fn insert_batch(&self, events: Vec<NewUsageEvent>) -> Result<()> {
         self.write(|s| {
             for e in events {
-                check(get(&s.users, e.user_id).is_ok(), "usage_events.user_id")?;
-                let key_ok = e.api_key_id.is_none_or(|k| get(&s.api_keys, k).is_ok());
-                check(key_ok, "usage_events.api_key_id")?;
-                let model_ok = e.model_id.is_none_or(|m| get(&s.models, m).is_ok());
-                check(model_ok, "usage_events.model_id")?;
+                refers(&s.users, e.user_id, "usage_events.user_id")?;
+                refers(&s.api_keys, e.api_key_id, "usage_events.api_key_id")?;
+                refers(&s.models, e.model_id, "usage_events.model_id")?;
                 insert(&mut s.usage, e)?;
             }
             Ok(())
@@ -1468,7 +1475,7 @@ impl EmailTokenRepo for MemoryDb {
     async fn issue(&self, new: NewEmailToken) -> Result<()> {
         self.write(|s| {
             check_hash(&new.token_hash)?;
-            check(get(&s.users, new.user_id).is_ok(), "email_tokens.user_id")?;
+            refers(&s.users, new.user_id, "email_tokens.user_id")?;
             check(new.expires_at > new.created_at, "email token expiry")?;
             let fresh = s
                 .email_tokens
@@ -1584,7 +1591,7 @@ impl DeviceCodeRepo for MemoryDb {
         now: UnixMillis,
     ) -> Result<DeviceCodeRow> {
         self.write(|s| {
-            check(get(&s.users, user_id).is_ok(), "device_codes.user_id")?;
+            refers(&s.users, user_id, "device_codes.user_id")?;
             let row = get_mut(&mut s.device_codes, id)?;
             unique(is_pending(row, now), "decided")?;
             row.status = if approve {

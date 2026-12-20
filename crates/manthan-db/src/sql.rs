@@ -21,7 +21,7 @@ use manthan_protocol::time::UnixMillis;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use sqlx::postgres::PgRow;
-use sqlx::sqlite::SqliteRow;
+use sqlx::sqlite::{SqliteError, SqliteRow};
 use sqlx::{Postgres, Row as _, Sqlite, Transaction};
 use uuid::Uuid;
 
@@ -482,10 +482,14 @@ const CONFLICTS: &[(&str, &str, &str)] = &[
 
 #[allow(clippy::needless_pass_by_value)] // for `map_err`
 fn db_error(error: sqlx::Error) -> RepoError {
-    if let Some(e) = error
-        .as_database_error()
-        .filter(|e| e.is_unique_violation())
-    {
+    let text = error.to_string();
+    let Some(e) = error.as_database_error() else {
+        return RepoError::Database(text);
+    };
+    if e.is_foreign_key_violation() {
+        return RepoError::ForeignKey(text);
+    }
+    if e.is_unique_violation() {
         let columns = e.message().strip_prefix("UNIQUE constraint failed: ");
         let hit = CONFLICTS
             .iter()
@@ -494,5 +498,18 @@ fn db_error(error: sqlx::Error) -> RepoError {
             return RepoError::Conflict(what);
         }
     }
-    RepoError::Database(error.to_string())
+    let code = e.code().unwrap_or_default();
+    let refused = if e.try_downcast_ref::<SqliteError>().is_some() {
+        // The low byte of an extended code is its class: TOOBIG, CONSTRAINT, MISMATCH.
+        code.parse::<u32>()
+            .is_ok_and(|c| matches!(c & 0xff, 18..=20))
+    } else {
+        // Data exception, integrity constraint violation.
+        code.starts_with("22") || code.starts_with("23")
+    };
+    if refused {
+        RepoError::Constraint(text)
+    } else {
+        RepoError::Database(text)
+    }
 }

@@ -291,7 +291,7 @@ pub async fn rotate_allows_one_child_and_copies_the_family_facts(r: Repos) {
     assert_eq!(replay, conflict("reused"));
     // A child in another family breaks the composite foreign key, and nothing is rotated.
     let foreign = r.sessions.rotate(next.id, new_session(id, 4), at(6)).await;
-    assert!(matches!(foreign, Err(RepoError::Database(_))));
+    assert!(matches!(foreign, Err(RepoError::ForeignKey(_))));
     let next = r.sessions.find_by_hash(&hash(2)).await.unwrap();
     assert_eq!(next.rotated_at, None);
 
@@ -366,7 +366,7 @@ pub async fn waitlist_decides_once_and_inserts_the_invite(r: Repos) {
         ..new_invite(1, 1)
     };
     let refused = r.waitlist.decide(row.id, approve(admin), at(1)).await;
-    assert!(matches!(refused, Err(RepoError::Database(_))));
+    assert!(matches!(refused, Err(RepoError::Constraint(_))));
 
     let invite = new_invite(1, 1);
     let invite_id = invite.id;
@@ -782,7 +782,7 @@ pub async fn audit_rows_round_trip_and_filter(r: Repos) {
     };
     assert!(matches!(
         r.audit.insert(bad).await,
-        Err(RepoError::Database(_))
+        Err(RepoError::Constraint(_))
     ));
 }
 
@@ -1004,7 +1004,7 @@ pub async fn email_normalization_is_engine_independent(r: Repos) {
     };
     assert_eq!(r.users.create(twin, None, None).await, conflict("email"));
     let upper = r.users.create(new_user("B@x"), None, None).await;
-    assert!(matches!(upper, Err(RepoError::Database(_))));
+    assert!(matches!(upper, Err(RepoError::Constraint(_))));
 }
 
 pub async fn user_counts_and_filters(r: Repos) {
@@ -1460,4 +1460,22 @@ pub async fn an_expired_device_code_is_not_consumed(r: Repos) {
     let late = r.device_codes.consume(code, at(1000)).await;
     assert_eq!(late, conflict("consumed"));
     assert!(r.device_codes.consume(code, at(999)).await.is_ok());
+}
+
+/// The usage writer repairs or drops an event only on the first two.
+pub async fn refused_rows_are_told_apart(r: Repos) {
+    let id = user(&r, "a@x").await;
+    let insert = |event: NewUsageEvent| r.usage.insert_batch(vec![event]);
+    let stranger = insert(new_usage(Uuid::now_v7(), T0)).await;
+    assert!(matches!(stranger, Err(RepoError::ForeignKey(_))));
+    let no_model = NewUsageEvent {
+        model_id: Some(Uuid::now_v7()),
+        ..new_usage(id, T0)
+    };
+    let no_model = insert(no_model).await;
+    assert!(matches!(no_model, Err(RepoError::ForeignKey(_))));
+    let event = new_usage(id, T0);
+    insert(event.clone()).await.unwrap();
+    let twice = insert(event).await;
+    assert!(matches!(twice, Err(RepoError::Constraint(_))), "{twice:?}");
 }

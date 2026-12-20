@@ -26,6 +26,14 @@ pub enum RepoError {
     /// names its own.
     #[error("conflict: {0}")]
     Conflict(&'static str),
+    /// The row refers to something that does not exist (any more).
+    #[error("foreign key: {0}")]
+    ForeignKey(String),
+    /// The database refuses the row itself, so trying again cannot help: a CHECK, NOT NULL or other
+    /// constraint, or a value the column cannot hold.
+    #[error("constraint: {0}")]
+    Constraint(String),
+    /// Anything else: unreachable, locked, read-only, full, or a stored value that does not decode.
     #[error("database: {0}")]
     Database(String),
 }
