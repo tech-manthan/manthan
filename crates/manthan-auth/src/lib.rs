@@ -7,18 +7,23 @@
 mod accounts;
 mod auth;
 mod bounded;
+mod breached;
 mod cache;
 mod captcha;
 mod credentials;
+mod emails;
 mod jwt;
 mod limiter;
 mod mail;
+mod outbox;
 mod password;
 mod secrets;
+mod service;
 mod sessions;
 mod smtp;
 #[cfg(any(test, feature = "test-util"))]
 pub mod testing;
+mod text;
 
 pub use accounts::{Accounts, Caller};
 pub use auth::{
@@ -35,5 +40,8 @@ pub use limiter::{
 pub use mail::{EmailKind, EmailMessage, LogMailer, MailError, Mailer};
 pub use password::Argon2Hasher;
 pub use secrets::ct_eq;
+pub use service::{
+    AuthDeps, AuthService, AuthSettings, api_key_view, invite_view, require_admin, waitlist_view,
+};
 pub use sessions::{FamilyState, SessionRegistry};
 pub use smtp::SmtpMailer;
