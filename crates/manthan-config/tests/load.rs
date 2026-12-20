@@ -617,3 +617,33 @@ fn the_spec_tables_match_the_schema() {
     }
     assert!(seen >= 45, "only {seen} rows were read");
 }
+
+/// Threat: T-LOCAL-03
+#[test]
+fn a_client_ip_header_needs_a_proven_proxy() {
+    for header in ["x-forwarded-for", "cf-connecting-ip"] {
+        let toml = format!("[server]\nclient_ip_header = \"{header}\"\n");
+        Setup::new(&toml).rejects("server.client_ip_header");
+        let s = Setup::new(&toml);
+        let secret = s.file("proxy", "s3cret\n");
+        assert!(
+            s.env("MANTHAN_SERVER__PROXY_SECRET_FILE", &secret)
+                .load()
+                .is_ok()
+        );
+        let socket = Setup::new(&toml)
+            .env("MANTHAN_SERVER__BIND", "unix:m.sock")
+            .env("MANTHAN_EXPOSURE__PUBLIC_URL", "http://localhost:8080");
+        assert!(socket.load().is_ok());
+    }
+    let none = Setup::new("[server]\nclient_ip_header = \"none\"\n");
+    assert!(none.load().is_ok());
+}
+
+#[test]
+fn jwt_leeway_is_at_most_five_minutes() {
+    let leeway = |text: &str| Setup::new(&format!("[auth.jwt]\nleeway = \"{text}\"\n"));
+    assert!(leeway("0s").load().is_ok());
+    assert!(leeway("5m").load().is_ok());
+    leeway("5m1ms").rejects("auth.jwt.leeway");
+}

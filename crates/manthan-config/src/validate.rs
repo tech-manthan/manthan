@@ -11,7 +11,7 @@ use manthan_protocol::manthan::admin::BackendKind;
 use url::Url;
 
 use crate::urls::{is_localhost, parse_http_url};
-use crate::{BindAddr, Config, ExposureProvider, MailerKind, ModelConfig, SmtpTls};
+use crate::{BindAddr, ClientIpHeader, Config, ExposureProvider, MailerKind, ModelConfig, SmtpTls};
 
 /// Problems and warnings as `(key, message)`.
 #[derive(Default)]
@@ -56,6 +56,8 @@ const CAPABILITIES: [&str; 6] = [
 ];
 /// OWASP minimum for Argon2id with two iterations (ADR-0008).
 const ARGON2_MIN_KIB: u32 = 19_456;
+/// Expired access tokens stay valid this much longer, so it must stay a clock-skew allowance.
+const MAX_JWT_LEEWAY: Duration = Duration::from_mins(5);
 /// Largest value of the INTEGER and duration columns a model is stored in (`db-schema.md`).
 const MAX_DB_INT: u32 = i32::MAX as u32;
 const MAX_DB_MILLIS: u128 = 1_000_000_000_000;
@@ -125,9 +127,16 @@ fn check_server(c: &Config, f: &mut Findings) {
                 "must be a loopback address or unix:<path> with a tunnel provider",
             );
         }
-        if provider != ExposureProvider::None && c.server.proxy_secret_file.is_none() {
+        let trusts_header = c.client_ip_header() != ClientIpHeader::None;
+        if (provider != ExposureProvider::None || trusts_header)
+            && c.server.proxy_secret_file.is_none()
+        {
             f.error(
-                "exposure.provider",
+                if provider == ExposureProvider::None {
+                    "server.client_ip_header"
+                } else {
+                    "exposure.provider"
+                },
                 "needs server.bind = \"unix:<path>\" or server.proxy_secret_file, \
                  so that other local processes cannot pose as the proxy",
             );
@@ -197,6 +206,11 @@ fn check_auth(c: &Config, f: &mut Findings) {
         !jwt.audience.is_empty(),
         "auth.jwt.audience",
         "must not be empty",
+    );
+    f.require(
+        jwt.leeway <= MAX_JWT_LEEWAY,
+        "auth.jwt.leeway",
+        "must be at most 5m",
     );
     if let Some(path) = &jwt.key_file {
         require_file(path, "auth.jwt.key_file", f);
