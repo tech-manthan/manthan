@@ -16,6 +16,7 @@ mod mail;
 mod password;
 mod secrets;
 mod sessions;
+mod smtp;
 #[cfg(any(test, feature = "test-util"))]
 pub mod testing;
 
@@ -31,7 +32,8 @@ pub use jwt::{JwtService, SetupError};
 pub use limiter::{
     AttemptDecision, AttemptKey, AttemptLimiter, AttemptPolicy, MemoryAttemptLimiter, ip_key,
 };
-pub use mail::{EmailKind, EmailMessage, MailError, Mailer};
+pub use mail::{EmailKind, EmailMessage, LogMailer, MailError, Mailer};
 pub use password::Argon2Hasher;
 pub use secrets::ct_eq;
 pub use sessions::{FamilyState, SessionRegistry};
+pub use smtp::SmtpMailer;
