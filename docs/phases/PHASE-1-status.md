@@ -49,4 +49,11 @@ All R4 findings, R5-1 to R5-4, R2-4, R2-9, R2-11 and the R1-1 parse semaphore ar
 |---|---|
 | 1.0 | done: contract code in all crates, fakes, red-team set 1 |
 | Red-team set 2 | done: merged as `a3b7e68` |
-| 1.A, 1.B, 1.C, 1.D | in progress |
+| 1.A | done: merged as `4db17cd` |
+| 1.B | done: merged as `6a36959`; also run against Postgres 16 (152 passed) |
+| 1.D | done: merged as `8092072`; also run against a real llama-server with the tiny model (6 passed) |
+| 1.C, 1.E, 1.G | in progress (2026-12-20) |
+| 1.F | next, when a slot is free |
+
+## Coordinator to do
+- Act on request rows 33 to 37 (spec texts, `RuleMatch` `deny_unknown_fields`, `just test-pg` and its CI job); row 35 (a), (b) go to 1.F.
