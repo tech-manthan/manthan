@@ -128,6 +128,7 @@ async fn a_full_queue_drops_and_counts_without_blocking() {
     let (db, repos, id) = Flaky::new().await;
     db.gate.forget_permits(Semaphore::MAX_PERMITS);
     let writer = UsageWriter::spawn(&repos, options(5, 2));
+    settle().await; // past the interval's immediate first tick
     for _ in 0..2 {
         writer.record(new_usage(id, T0));
     }
