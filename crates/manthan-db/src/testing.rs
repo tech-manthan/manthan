@@ -570,7 +570,7 @@ impl UserRepo for MemoryDb {
             let user = get_mut(&mut s.users, id)?;
             let alias = format!("deleted-{id}");
             user.email.clone_from(&alias);
-            user.email_normalized.clone_from(&alias);
+            let address = std::mem::replace(&mut user.email_normalized, alias.clone());
             user.display_name = alias;
             user.deleted_at.get_or_insert(now);
             user.updated_at = now;
@@ -589,6 +589,28 @@ impl UserRepo for MemoryDb {
             for a in s.audit.iter_mut().filter(|a| a.actor.user_id() == Some(id)) {
                 a.ip.clear();
                 a.user_agent.clear();
+            }
+            for w in &mut s.waitlist {
+                if w.email_normalized != address {
+                    continue;
+                }
+                w.email = format!("deleted-{}", w.id);
+                w.email_normalized.clone_from(&w.email);
+                w.display_name.clear();
+                w.message.clear();
+                w.ip.clear();
+                w.decision_note.clear();
+                if w.status == WaitlistStatus::Pending {
+                    w.status = WaitlistStatus::Denied;
+                }
+                w.decided_at.get_or_insert(now);
+            }
+            for i in &mut s.invites {
+                if i.email_lock.as_ref() == Some(&address) {
+                    i.email_lock = Some(format!("deleted-{}", i.id));
+                    i.note.clear();
+                    i.revoked_at.get_or_insert(now);
+                }
             }
             Ok(())
         })
@@ -1273,20 +1295,6 @@ impl UsageQuery {
     }
 }
 
-/// UTC date of an instant (Howard Hinnant's `civil_from_days`).
-fn utc_date(at: UnixMillis) -> String {
-    let z = at.0.div_euclid(86_400_000) + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + i64::from(month <= 2);
-    format!("{year:04}-{month:02}-{day:02}")
-}
-
 #[async_trait]
 impl UsageRepo for MemoryDb {
     async fn insert_batch(&self, events: Vec<NewUsageEvent>) -> Result<()> {
@@ -1589,7 +1597,3 @@ impl DeviceCodeRepo for MemoryDb {
 fn is_pending(d: &DeviceCodeRow, now: UnixMillis) -> bool {
     d.status == DeviceStatus::Pending && d.expires_at > now
 }
-
-#[cfg(test)]
-#[path = "testing_tests.rs"]
-mod tests;

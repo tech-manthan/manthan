@@ -1,0 +1,181 @@
+//! One suite, run on every implementation: the in-memory fakes, SQLite in memory, SQLite in a file
+//! and (feature `pg-tests`) Postgres.
+
+use manthan_config::{DatabaseConfig, Secret};
+
+use crate::testing::MemoryDb;
+use crate::{Database, Repos};
+
+mod concurrency;
+mod schema;
+pub mod suite;
+
+/// A migrated database and what has to be kept or removed with it.
+struct Target {
+    db: Database,
+    dir: Option<tempfile::TempDir>,
+    /// The server and the name of the database to drop.
+    #[cfg(feature = "pg-tests")]
+    created: Option<(sqlx::postgres::PgConnectOptions, String)>,
+}
+
+impl Target {
+    async fn open(url: String, dir: Option<tempfile::TempDir>) -> Self {
+        let config = DatabaseConfig {
+            url: Secret::new(url),
+            ..DatabaseConfig::default()
+        };
+        let db = Database::connect(&config).await.unwrap();
+        db.migrate().await.unwrap();
+        Self {
+            db,
+            dir,
+            #[cfg(feature = "pg-tests")]
+            created: None,
+        }
+    }
+
+    async fn sqlite_memory() -> Self {
+        Self::open("sqlite::memory:".to_owned(), None).await
+    }
+
+    async fn sqlite_file() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let url = format!("sqlite://{}?mode=rwc", dir.path().join("t.db").display());
+        Self::open(url, Some(dir)).await
+    }
+
+    /// A new database on the server in `MANTHAN_TEST_POSTGRES_URL`.
+    #[cfg(feature = "pg-tests")]
+    async fn postgres() -> Self {
+        let url = std::env::var("MANTHAN_TEST_POSTGRES_URL")
+            .expect("feature pg-tests needs MANTHAN_TEST_POSTGRES_URL");
+        let server: sqlx::postgres::PgConnectOptions = url.parse().unwrap();
+        let name = format!("manthan_test_{}", uuid::Uuid::now_v7().simple());
+        pg_admin(&server, format!("CREATE DATABASE {name}")).await;
+        let url = sqlx::ConnectOptions::to_url_lossy(&server.clone().database(&name));
+        Self {
+            created: Some((server, name)),
+            ..Self::open(url.to_string(), None).await
+        }
+    }
+
+    async fn close(self) {
+        self.db.close().await;
+        drop(self.dir);
+        #[cfg(feature = "pg-tests")]
+        if let Some((server, name)) = self.created {
+            pg_admin(&server, format!("DROP DATABASE {name}")).await;
+        }
+    }
+}
+
+#[cfg(feature = "pg-tests")]
+async fn pg_admin(server: &sqlx::postgres::PgConnectOptions, sql: String) {
+    use sqlx::Connection;
+    let mut admin = sqlx::PgConnection::connect_with(server).await.unwrap();
+    let sql = sqlx::AssertSqlSafe(sql);
+    sqlx::raw_sql(sql).execute(&mut admin).await.unwrap();
+    admin.close().await.unwrap();
+}
+
+/// Runs `$module::$name(Repos)` on every target.
+macro_rules! suite {
+    ($flavor:literal, $($module:ident::$name:ident),+ $(,)?) => {
+        mod memory {
+            $(#[tokio::test(flavor = $flavor)]
+            async fn $name() {
+                super::$module::$name(super::MemoryDb::repos()).await;
+            })+
+        }
+        suite!(@sql sqlite_memory, $flavor, $($module::$name),+);
+        suite!(@sql sqlite_file, $flavor, $($module::$name),+);
+        #[cfg(feature = "pg-tests")]
+        suite!(@sql postgres, $flavor, $($module::$name),+);
+    };
+    (@sql $target:ident, $flavor:literal, $($module:ident::$name:ident),+) => {
+        mod $target {
+            $(#[tokio::test(flavor = $flavor)]
+            async fn $name() {
+                let target = super::Target::$target().await;
+                let repos: super::Repos = target.db.repos();
+                super::$module::$name(repos).await;
+                target.close().await;
+            })+
+        }
+    };
+}
+
+suite!(
+    "current_thread",
+    suite::user_create_redeems_the_invite_or_changes_nothing,
+    suite::email_is_unique_until_the_user_is_deleted,
+    suite::credentials_of_deleted_or_disabled_user_do_not_resolve,
+    suite::rotate_allows_one_child_and_copies_the_family_facts,
+    suite::change_password_keeps_one_family,
+    suite::anonymise_user_keeps_usage_history,
+    suite::waitlist_decides_once_and_inserts_the_invite,
+    suite::email_tokens_are_single_use_and_superseded,
+    suite::device_codes_move_through_their_states,
+    suite::models_and_aliases_share_one_namespace,
+    suite::sync_config_upserts_by_name_and_drops_missing_models,
+    suite::plans_are_seeded_and_protected,
+    suite::pages_are_newest_first_and_prefixes_unique,
+    suite::usage_aggregates_by_utc_day,
+    suite::flag_overrides_return_the_previous_value,
+    suite::anonymise_leaves_no_address_anywhere,
+    suite::admin_user_search_with_sql_metacharacters_is_literal,
+    suite::audit_retention_deletes_only_expired_entries,
+    suite::audit_rows_round_trip_and_filter,
+    suite::usage_batch_accepts_u32_max,
+    suite::usage_events_round_trip_filter_and_group,
+    suite::model_soft_delete_removes_aliases,
+    suite::model_and_plan_patches_change_only_what_they_name,
+    suite::email_normalization_is_engine_independent,
+    suite::user_counts_and_filters,
+    suite::invites_list_by_derived_status,
+    suite::key_use_is_recorded,
+    suite::flag_rules_round_trip,
+);
+
+mod concurrent {
+    use super::{Target, concurrency};
+
+    suite!(
+        "multi_thread",
+        concurrency::invite_concurrent_redemption_respects_max_uses,
+        concurrency::refresh_rotation_creates_at_most_one_child,
+        concurrency::revocation_also_reaches_a_token_being_rotated,
+        concurrency::single_use_tokens_are_consumed_once,
+        concurrency::waitlist_join_and_decide_race_safely,
+        concurrency::model_names_and_aliases_never_collide,
+    );
+    use super::{MemoryDb, Repos};
+}
+
+/// Tests that look at the tables themselves.
+macro_rules! schema_tests {
+    ($($name:ident),+ $(,)?) => {
+        schema_tests!(@on sqlite_file, $($name),+);
+        #[cfg(feature = "pg-tests")]
+        schema_tests!(@on postgres, $($name),+);
+    };
+    (@on $target:ident, $($name:ident),+) => {
+        mod $target {
+            $(#[tokio::test]
+            async fn $name() {
+                let target = super::super::Target::$target().await;
+                super::super::schema::$name(&target.db).await;
+                target.close().await;
+            })+
+        }
+    };
+}
+
+mod tables {
+    schema_tests!(
+        schema_rejects_out_of_range_values,
+        user_with_usage_cannot_be_hard_deleted,
+        totals_survive_a_restart,
+    );
+}

@@ -1,0 +1,1212 @@
+//! What every repository implementation must do. `super::suite!` runs each function on all targets.
+
+#![allow(clippy::wildcard_imports)]
+
+use manthan_protocol::manthan::admin::{BackendKind, LoadMode, WaitlistStatus};
+use manthan_protocol::manthan::me::InviteStatus;
+use manthan_protocol::manthan::{ApiKeyScope, Priority, Role, SignupSource, UserStatus};
+use manthan_protocol::time::UnixMillis;
+use pretty_assertions::assert_eq;
+use serde_json::Value;
+use uuid::Uuid;
+
+use crate::testing::{PLAN_ADMIN, PLAN_FREE, PLAN_MEMBER};
+use crate::{repo::*, rows::*};
+
+type Result<T> = std::result::Result<T, RepoError>;
+
+pub const T0: UnixMillis = UnixMillis(1_800_000_000_000);
+pub const FIRST: PageReq = PageReq {
+    limit: 10,
+    after: None,
+};
+
+pub fn at(ms: i64) -> UnixMillis {
+    UnixMillis(T0.0 + ms)
+}
+
+pub fn hash(n: u32) -> String {
+    format!("{n:064x}")
+}
+
+pub fn conflict<T>(what: &'static str) -> Result<T> {
+    Err(RepoError::Conflict(what))
+}
+
+pub fn new_user(email: &str) -> NewUser {
+    NewUser {
+        id: Uuid::now_v7(),
+        email: email.to_owned(),
+        email_normalized: email.to_owned(),
+        display_name: "U".to_owned(),
+        role: Role::Member,
+        plan_id: PLAN_MEMBER,
+        signup_source: SignupSource::Invite,
+        invited_by: None,
+        email_verified_at: None,
+        created_at: T0,
+    }
+}
+
+pub async fn user(r: &Repos, email: &str) -> Uuid {
+    let row = r
+        .users
+        .create(new_user(email), Some("phc".to_owned()), None);
+    row.await.unwrap().id
+}
+
+pub fn new_invite(n: u32, max_uses: u32) -> NewInvite {
+    NewInvite {
+        id: Uuid::now_v7(),
+        code_hash: hash(n),
+        code_hint: "abcd".to_owned(),
+        created_by: None,
+        role: Role::Member,
+        plan_id: PLAN_MEMBER,
+        max_uses,
+        email_lock: None,
+        note: String::new(),
+        source: InviteSource::Admin,
+        created_at: T0,
+        expires_at: at(1000),
+    }
+}
+
+pub fn redeem(invite_id: Uuid) -> RedeemInvite {
+    RedeemInvite {
+        invite_id,
+        redemption_id: Uuid::now_v7(),
+        ip: "192.0.2.1".to_owned(),
+    }
+}
+
+pub fn new_session(user_id: Uuid, n: u32) -> NewSession {
+    let id = Uuid::now_v7();
+    NewSession {
+        id,
+        family_id: id,
+        user_id,
+        token_hash: hash(n),
+        parent_id: None,
+        client_kind: ClientKind::Device,
+        user_agent: "ua".to_owned(),
+        ip: "192.0.2.1".to_owned(),
+        auth_time: T0,
+        created_at: T0,
+        expires_at: at(1000),
+        family_expires_at: at(9000),
+    }
+}
+
+pub fn new_key(user_id: Uuid, n: u32) -> NewApiKey {
+    NewApiKey {
+        id: Uuid::now_v7(),
+        user_id,
+        name: "k".to_owned(),
+        prefix: format!("{n:012}"),
+        key_hash: hash(n),
+        scopes: vec![ApiKeyScope::Inference],
+        priority: Priority::Interactive,
+        created_at: T0,
+        expires_at: None,
+    }
+}
+
+pub fn new_model(name: &str) -> NewModel {
+    NewModel {
+        id: Uuid::now_v7(),
+        name: name.to_owned(),
+        display_name: name.to_owned(),
+        source: ModelSource::Admin,
+        backend: BackendKind::Mock,
+        capabilities: vec!["chat".to_owned()],
+        path: None,
+        sha256: None,
+        mmproj_path: None,
+        mmproj_sha256: None,
+        url: None,
+        settings: ModelSettings::default(),
+        ctx_size: 4096,
+        max_context: 4096,
+        max_output_tokens: 1024,
+        load_mode: LoadMode::OnDemand,
+        idle_unload_ms: 0,
+        memory_estimate_mb: 0,
+        allowed_plans: vec!["*".to_owned()],
+        enabled: true,
+        owned_by: "manthan".to_owned(),
+        created_at: T0,
+    }
+}
+
+pub fn new_device(n: u32) -> NewDeviceCode {
+    NewDeviceCode {
+        id: Uuid::now_v7(),
+        device_code_hash: hash(n),
+        user_code: "WDJBMJHT".to_owned(),
+        client_id: "cli".to_owned(),
+        scopes: vec![],
+        interval_secs: 5,
+        ip: "192.0.2.1".to_owned(),
+        created_at: T0,
+        expires_at: at(1000),
+    }
+}
+
+pub fn new_usage(user_id: Uuid, at: UnixMillis) -> NewUsageEvent {
+    NewUsageEvent {
+        id: Uuid::now_v7(),
+        request_id: manthan_protocol::ids::RequestId::new_v7(),
+        user_id,
+        api_key_id: None,
+        model_id: None,
+        model_name: "m".to_owned(),
+        requested_model: "m".to_owned(),
+        endpoint: UsageEndpoint::Chat,
+        stream: false,
+        priority: Priority::Interactive,
+        status: UsageStatus::Ok,
+        error_code: None,
+        prompt_tokens: u32::MAX,
+        completion_tokens: 1,
+        cached_tokens: 0,
+        queue_ms: 0,
+        ttft_ms: None,
+        duration_ms: 1,
+        created_at: at,
+    }
+}
+
+pub async fn user_create_redeems_the_invite_or_changes_nothing(r: Repos) {
+    let invite = r.invites.create(new_invite(1, 1)).await.unwrap();
+    let a = r
+        .users
+        .create(new_user("a@x"), None, Some(redeem(invite.id)));
+    let a = a.await.unwrap();
+    assert_eq!(r.invites.get(invite.id).await.unwrap().uses_count, 1);
+    assert_eq!(
+        r.invites.redemptions(invite.id).await.unwrap()[0].user_id,
+        a.id
+    );
+
+    let second = r
+        .users
+        .create(new_user("b@x"), None, Some(redeem(invite.id)));
+    assert_eq!(second.await, conflict("invite"));
+    assert_eq!(r.users.get_by_email("b@x").await, Err(RepoError::NotFound));
+
+    let expired = r.invites.create(new_invite(2, 5)).await.unwrap();
+    let late = NewUser {
+        created_at: at(1000),
+        ..new_user("c@x")
+    };
+    let late = r.users.create(late, None, Some(redeem(expired.id)));
+    assert_eq!(late.await, conflict("invite"));
+}
+
+pub async fn email_is_unique_until_the_user_is_deleted(r: Repos) {
+    let id = user(&r, "a@x").await;
+    let again = r.users.create(new_user("a@x"), None, None).await;
+    assert_eq!(again, conflict("email"));
+    r.users.soft_delete(id, at(1)).await.unwrap();
+    assert_eq!(
+        r.users.soft_delete(id, at(2)).await,
+        Err(RepoError::NotFound)
+    );
+    assert!(r.users.get(id).await.unwrap().deleted_at.is_some());
+    assert_ne!(user(&r, "a@x").await, id);
+}
+
+pub async fn credentials_of_deleted_or_disabled_user_do_not_resolve(r: Repos) {
+    let id = user(&r, "a@x").await;
+    r.sessions.create(new_session(id, 1)).await.unwrap();
+    r.api_keys.create(new_key(id, 1)).await.unwrap();
+    let token = NewEmailToken {
+        id: Uuid::now_v7(),
+        user_id: id,
+        purpose: EmailTokenPurpose::PasswordReset,
+        token_hash: hash(1),
+        email: "a@x".to_owned(),
+        created_at: T0,
+        expires_at: at(1000),
+    };
+    r.email_tokens.issue(token).await.unwrap();
+    let device = r.device_codes.create(new_device(1)).await.unwrap();
+    let decided = r.device_codes.decide(device.id, id, true, at(1)).await;
+    assert_eq!(decided.unwrap().status, DeviceStatus::Approved);
+
+    let set = |status| {
+        let patch = UserPatch {
+            status: Some(status),
+            ..UserPatch::default()
+        };
+        r.users.update(id, patch, at(2))
+    };
+    set(UserStatus::Disabled).await.unwrap();
+    let purpose = EmailTokenPurpose::PasswordReset;
+    let gone = RepoError::NotFound;
+    assert_eq!(r.sessions.find_by_hash(&hash(1)).await.unwrap_err(), gone);
+    let key = r.api_keys.find_by_prefix("000000000001").await;
+    assert_eq!(key.unwrap_err(), gone);
+    let token = r.email_tokens.consume(&hash(1), purpose, at(3)).await;
+    assert_eq!(token.unwrap_err(), gone);
+    assert_eq!(
+        r.device_codes.consume(device.id, at(3)).await.unwrap_err(),
+        gone
+    );
+
+    // The refused attempts consumed nothing.
+    set(UserStatus::Active).await.unwrap();
+    assert!(r.sessions.find_by_hash(&hash(1)).await.is_ok());
+    assert!(r.device_codes.consume(device.id, at(4)).await.is_ok());
+    let again = r.device_codes.consume(device.id, at(5)).await;
+    assert_eq!(again, conflict("consumed"));
+    let used = r.email_tokens.consume(&hash(1), purpose, at(4)).await;
+    assert_eq!(used.unwrap().used_at, Some(at(4)));
+    let again = r.email_tokens.consume(&hash(1), purpose, at(5)).await;
+    assert_eq!(again, Err(RepoError::NotFound));
+}
+
+pub async fn rotate_allows_one_child_and_copies_the_family_facts(r: Repos) {
+    let id = user(&r, "a@x").await;
+    let root = r.sessions.create(new_session(id, 1)).await.unwrap();
+    let child = |n| NewSession {
+        family_id: root.id,
+        client_kind: ClientKind::Browser,
+        auth_time: at(500),
+        family_expires_at: at(99_999),
+        ..new_session(id, n)
+    };
+    let next = r.sessions.rotate(root.id, child(2), at(5)).await.unwrap();
+    assert_eq!(next.parent_id, Some(root.id));
+    assert_eq!(next.client_kind, root.client_kind);
+    assert_eq!(next.auth_time, root.auth_time);
+    assert_eq!(next.family_expires_at, root.family_expires_at);
+    let replay = r.sessions.rotate(root.id, child(3), at(6)).await;
+    assert_eq!(replay, conflict("reused"));
+    // A child in another family breaks the composite foreign key, and nothing is rotated.
+    let foreign = r.sessions.rotate(next.id, new_session(id, 4), at(6)).await;
+    assert!(matches!(foreign, Err(RepoError::Database(_))));
+    let next = r.sessions.find_by_hash(&hash(2)).await.unwrap();
+    assert_eq!(next.rotated_at, None);
+
+    let reason = RevokeReason::ReuseDetected;
+    let revoked = r.sessions.revoke_family(root.id, reason, at(7)).await;
+    assert_eq!(revoked, Ok(2));
+    let families = r.sessions.revoked_families_since(at(7)).await;
+    assert_eq!(families, Ok(vec![root.id]));
+}
+
+pub async fn change_password_keeps_one_family(r: Repos) {
+    let id = user(&r, "a@x").await;
+    let keep = r.sessions.create(new_session(id, 1)).await.unwrap();
+    r.sessions.create(new_session(id, 2)).await.unwrap();
+    r.api_keys.create(new_key(id, 1)).await.unwrap();
+    let change = |keys| {
+        r.credentials
+            .change_password(id, "new", Some(keep.id), keys, at(1))
+    };
+    change(false).await.unwrap();
+    assert_eq!(r.api_keys.count_active(id, at(1)).await, Ok(1));
+    change(true).await.unwrap();
+    assert_eq!(r.api_keys.count_active(id, at(1)).await, Ok(0));
+    let hash_now = r.credentials.get_password_hash(id).await.unwrap();
+    assert_eq!(hash_now.as_deref(), Some("new"));
+    let kept = r.sessions.find_by_hash(&hash(1)).await.unwrap();
+    assert_eq!(kept.revoked_at, None);
+    let other = r.sessions.find_by_hash(&hash(2)).await.unwrap();
+    assert_eq!(other.revoked_reason, Some(RevokeReason::PasswordChanged));
+}
+
+pub async fn anonymise_user_keeps_usage_history(r: Repos) {
+    let id = user(&r, "a@x").await;
+    r.sessions.create(new_session(id, 1)).await.unwrap();
+    let key = r.api_keys.create(new_key(id, 1)).await.unwrap();
+    let event = NewUsageEvent {
+        api_key_id: Some(key.id),
+        ..new_usage(id, T0)
+    };
+    r.usage.insert_batch(vec![event]).await.unwrap();
+    r.users.anonymise(id, at(1)).await.unwrap();
+    let row = r.users.get(id).await.unwrap();
+    assert_eq!(row.email, format!("deleted-{id}"));
+    assert_eq!(row.deleted_at, Some(at(1)));
+    assert_eq!(r.credentials.get_password_hash(id).await, Ok(None));
+    assert_eq!(r.usage.totals_since(T0).await, Ok((1, 1 << 32)));
+    let keys = r.api_keys.list_for_user(id, FIRST).await.unwrap();
+    assert_eq!(keys.items, []);
+}
+
+pub async fn waitlist_decides_once_and_inserts_the_invite(r: Repos) {
+    let entry = |email: &str| NewWaitlistEntry {
+        id: Uuid::now_v7(),
+        email: email.to_owned(),
+        email_normalized: email.to_owned(),
+        display_name: String::new(),
+        message: String::new(),
+        ip: String::new(),
+        created_at: T0,
+    };
+    let row = r.waitlist.join(entry("a@x")).await.unwrap();
+    assert_eq!(r.waitlist.join(entry("a@x")).await.unwrap().id, row.id);
+
+    let approve = |invite| WaitlistDecision::Approve {
+        by: None,
+        note: "ok".to_owned(),
+        invite,
+    };
+    // A refused invite leaves the entry pending.
+    let admin = NewInvite {
+        role: Role::Admin,
+        ..new_invite(1, 1)
+    };
+    let refused = r.waitlist.decide(row.id, approve(admin), at(1)).await;
+    assert!(matches!(refused, Err(RepoError::Database(_))));
+
+    let invite = new_invite(1, 1);
+    let invite_id = invite.id;
+    let done = r.waitlist.decide(row.id, approve(invite), at(1)).await;
+    assert_eq!(done.unwrap().invite_id, Some(invite_id));
+    assert!(r.invites.get(invite_id).await.is_ok());
+    let deny = WaitlistDecision::Deny {
+        by: None,
+        note: String::new(),
+    };
+    let again = r.waitlist.decide(row.id, deny, at(2)).await;
+    assert_eq!(again, conflict("decided"));
+    // Only pending entries are unique per email.
+    assert_ne!(r.waitlist.join(entry("a@x")).await.unwrap().id, row.id);
+}
+
+pub async fn email_tokens_are_single_use_and_superseded(r: Repos) {
+    let id = user(&r, "a@x").await;
+    let purpose = EmailTokenPurpose::VerifyEmail;
+    for n in 1..=2 {
+        let token = NewEmailToken {
+            id: Uuid::now_v7(),
+            user_id: id,
+            purpose,
+            token_hash: hash(n),
+            email: "a@x".to_owned(),
+            created_at: T0,
+            expires_at: at(1000),
+        };
+        r.email_tokens.issue(token).await.unwrap();
+    }
+    let consume = |n, now| {
+        let r = r.clone();
+        async move { r.email_tokens.consume(&hash(n), purpose, now).await }
+    };
+    assert_eq!(consume(1, at(1)).await, Err(RepoError::NotFound));
+    assert_eq!(consume(2, at(1000)).await, Err(RepoError::NotFound));
+    assert!(consume(2, at(1)).await.is_ok());
+}
+
+pub async fn device_codes_move_through_their_states(r: Repos) {
+    let id = user(&r, "a@x").await;
+    let codes = &r.device_codes;
+    let code = codes.create(new_device(1)).await.unwrap();
+    assert_eq!(codes.create(new_device(2)).await, conflict("user_code"));
+    assert_eq!(codes.count_pending_for_ip("192.0.2.1", T0).await, Ok(1));
+    assert_eq!(codes.consume(code.id, at(1)).await, conflict("consumed"));
+    codes.decide(code.id, id, false, at(1)).await.unwrap();
+    let again = codes.decide(code.id, id, true, at(2)).await;
+    assert_eq!(again, conflict("decided"));
+    // The user code is free again once the first is decided.
+    let second = codes.create(new_device(2)).await.unwrap();
+    assert_eq!(codes.expire_before(at(1000)).await, Ok(1));
+    let late = codes.decide(second.id, id, true, at(1000)).await;
+    assert_eq!(late, conflict("decided"));
+}
+
+pub async fn models_and_aliases_share_one_namespace(r: Repos) {
+    let m = r.models.create(new_model("big")).await.unwrap();
+    r.models.set_alias("fast", m.id, T0).await.unwrap();
+    assert_eq!(r.models.create(new_model("big")).await, conflict("name"));
+    assert_eq!(r.models.create(new_model("fast")).await, conflict("alias"));
+    assert_eq!(r.models.set_alias("big", m.id, T0).await, conflict("name"));
+    r.models.soft_delete(m.id, at(1)).await.unwrap();
+    assert_eq!(r.models.list_aliases().await, Ok(vec![]));
+    r.models.create(new_model("fast")).await.unwrap();
+}
+
+pub async fn sync_config_upserts_by_name_and_drops_missing_models(r: Repos) {
+    let alias = |a: &str, m: &str| (a.to_owned(), m.to_owned());
+    let admin = r.models.create(new_model("admin-made")).await.unwrap();
+    let first = r.models.sync_config(
+        vec![new_model("a"), new_model("b")],
+        vec![alias("x", "a"), alias("y", "b")],
+        at(1),
+    );
+    first.await.unwrap();
+    let id_of = |rows: &[ModelRow], name: &str| rows.iter().find(|m| m.name == name).map(|m| m.id);
+    let before = r.models.list(false).await.unwrap();
+    let second = r
+        .models
+        .sync_config(vec![new_model("a")], vec![alias("z", "a")], at(2));
+    second.await.unwrap();
+    let after = r.models.list(false).await.unwrap();
+    assert_eq!(after.len(), 2);
+    assert_eq!(id_of(&after, "a"), id_of(&before, "a"));
+    assert_eq!(id_of(&after, "admin-made"), Some(admin.id));
+    let aliases = r.models.list_aliases().await.unwrap();
+    assert_eq!(aliases.len(), 1);
+    assert_eq!(aliases[0].alias, "z");
+    let bad = r
+        .models
+        .sync_config(vec![], vec![alias("q", "nope")], at(3));
+    assert_eq!(bad.await, Err(RepoError::NotFound));
+    assert_eq!(r.models.list(false).await.unwrap().len(), 2);
+}
+
+pub async fn plans_are_seeded_and_protected(r: Repos) {
+    assert_eq!(r.plans.get_by_name("admin").await.unwrap().id, PLAN_ADMIN);
+    let builtin = r.plans.soft_delete(PLAN_FREE, T0).await;
+    assert_eq!(builtin, conflict("builtin"));
+    let new = NewPlan {
+        id: Uuid::now_v7(),
+        name: "pro".to_owned(),
+        display_name: "Pro".to_owned(),
+        description: String::new(),
+        rpm: 1,
+        tokens_per_day: 1,
+        concurrent_streams: 1,
+        max_context: 1,
+        max_output_tokens: 1,
+        allowed_models: vec![],
+        priority_max: Priority::Batch,
+        created_at: T0,
+    };
+    let plan = r.plans.create(new.clone()).await.unwrap();
+    let twin = NewPlan {
+        id: Uuid::now_v7(),
+        ..new
+    };
+    assert_eq!(r.plans.create(twin).await, conflict("name"));
+    let on_plan = NewUser {
+        plan_id: plan.id,
+        ..new_user("a@x")
+    };
+    let member = r.users.create(on_plan, None, None).await.unwrap();
+    assert_eq!(r.plans.soft_delete(plan.id, T0).await, conflict("in_use"));
+    r.users.soft_delete(member.id, T0).await.unwrap();
+    r.plans.soft_delete(plan.id, T0).await.unwrap();
+}
+
+pub async fn pages_are_newest_first_and_prefixes_unique(r: Repos) {
+    let id = user(&r, "a@x").await;
+    let mut ids = vec![];
+    for n in 1..=3 {
+        ids.push(r.api_keys.create(new_key(id, n)).await.unwrap().id);
+    }
+    let dup = NewApiKey {
+        key_hash: hash(4),
+        ..new_key(id, 3)
+    };
+    assert_eq!(r.api_keys.create(dup).await, conflict("prefix"));
+    ids.sort_unstable();
+    let req = |after| PageReq { limit: 2, after };
+    let first = r.api_keys.list_for_user(id, req(None)).await.unwrap();
+    let got: Vec<Uuid> = first.items.iter().map(|k| k.id).collect();
+    assert_eq!((got, first.has_more), (vec![ids[2], ids[1]], true));
+    let rest = r.api_keys.list_for_user(id, req(Some(ids[1]))).await;
+    let rest = rest.unwrap();
+    assert_eq!((rest.items[0].id, rest.has_more), (ids[0], false));
+    let foreign = r.api_keys.revoke(ids[0], Some(Uuid::nil()), T0).await;
+    assert_eq!(foreign, Err(RepoError::NotFound));
+}
+
+pub async fn usage_aggregates_by_utc_day(r: Repos) {
+    let id = user(&r, "a@x").await;
+    let leap = UnixMillis(1_835_395_200_000); // 2028-02-29T00:00Z
+    let events = vec![
+        new_usage(id, UnixMillis(leap.0 - 1)),
+        new_usage(id, leap),
+        new_usage(id, UnixMillis(leap.0 + 86_400_000)),
+    ];
+    r.usage.insert_batch(events).await.unwrap();
+    let q = UsageQuery {
+        from: UnixMillis(0),
+        to: UnixMillis(i64::MAX),
+        group_by: UsageGroupBy::Day,
+        user_id: None,
+        model_name: None,
+        status: None,
+    };
+    let days: Vec<String> = r
+        .usage
+        .aggregate(q)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|b| b.bucket)
+        .collect();
+    assert_eq!(days, ["2028-02-28", "2028-02-29", "2028-03-01"]);
+    // One bad row fails the whole batch.
+    let bad = vec![new_usage(id, T0), new_usage(Uuid::nil(), T0)];
+    assert!(r.usage.insert_batch(bad).await.is_err());
+    assert_eq!(r.usage.delete_before(leap).await, Ok(1));
+}
+
+pub async fn flag_overrides_return_the_previous_value(r: Repos) {
+    let set = |v: Value| {
+        let r = r.clone();
+        async move { r.flags.set_override("k", &v, "", None, T0).await }
+    };
+    assert_eq!(set(1.into()).await, Ok(None));
+    assert_eq!(set(2.into()).await, Ok(Some(1.into())));
+    assert_eq!(r.flags.clear_override("k").await, Ok(Some(2.into())));
+    assert_eq!(r.flags.clear_override("k").await, Ok(None));
+}
+
+fn join(email: &str) -> NewWaitlistEntry {
+    NewWaitlistEntry {
+        id: Uuid::now_v7(),
+        email: email.to_uppercase(),
+        email_normalized: email.to_owned(),
+        display_name: "Asha".to_owned(),
+        message: "hi, Asha here".to_owned(),
+        ip: "192.0.2.1".to_owned(),
+        created_at: T0,
+    }
+}
+
+pub fn new_audit(actor: Actor, action: &str, at: UnixMillis) -> NewAuditRow {
+    NewAuditRow {
+        id: Uuid::now_v7(),
+        occurred_at: at,
+        actor,
+        action: action.to_owned(),
+        target_kind: "flag".to_owned(),
+        target_id: "k".to_owned(),
+        outcome: Outcome::Success,
+        ip: "192.0.2.1".to_owned(),
+        user_agent: "ua".to_owned(),
+        request_id: "req_x".to_owned(),
+        details: serde_json::json!({"old": 1, "new": [2]}),
+    }
+}
+
+/// Erasure also covers the tables that know the person only by address.
+pub async fn anonymise_leaves_no_address_anywhere(r: Repos) {
+    let id = user(&r, "a@x").await;
+    let other = user(&r, "b@x").await;
+    let decided = r.waitlist.join(join("a@x")).await.unwrap().id;
+    let invite = NewInvite {
+        email_lock: Some("a@x".to_owned()),
+        note: "for Asha".to_owned(),
+        ..new_invite(1, 1)
+    };
+    let approve = WaitlistDecision::Approve {
+        by: None,
+        note: "Asha is fine".to_owned(),
+        invite: invite.clone(),
+    };
+    r.waitlist.decide(decided, approve, at(1)).await.unwrap();
+    let pending = r.waitlist.join(join("a@x")).await.unwrap().id;
+    let kept = r.waitlist.join(join("b@x")).await.unwrap();
+    let admin_invite = NewInvite {
+        role: Role::Admin,
+        ..NewInvite {
+            email_lock: invite.email_lock.clone(),
+            ..new_invite(2, 1)
+        }
+    };
+    let admin_invite = r.invites.create(admin_invite).await.unwrap().id;
+    let other_invite = NewInvite {
+        email_lock: Some("b@x".to_owned()),
+        ..new_invite(3, 1)
+    };
+    let other_invite = r.invites.create(other_invite).await.unwrap();
+    for actor in [Actor::User(id), Actor::User(other)] {
+        r.audit.insert(new_audit(actor, "x", T0)).await.unwrap();
+    }
+
+    r.users.anonymise(id, at(5)).await.unwrap();
+    r.users.anonymise(id, at(6)).await.unwrap(); // again is harmless
+
+    let entries = r.waitlist.list(None, FIRST).await.unwrap().items;
+    assert_eq!(entries.len(), 3);
+    for entry in &entries {
+        if entry.id == kept.id {
+            assert_eq!(*entry, kept);
+            continue;
+        }
+        let alias = format!("deleted-{}", entry.id);
+        assert_eq!((&entry.email, &entry.email_normalized), (&alias, &alias));
+        let free_text = [
+            &entry.display_name,
+            &entry.message,
+            &entry.ip,
+            &entry.decision_note,
+        ];
+        assert_eq!(free_text, [""; 4]);
+        let (status, decided_at) = if entry.id == pending {
+            (WaitlistStatus::Denied, at(5))
+        } else {
+            (WaitlistStatus::Approved, at(1))
+        };
+        assert_eq!((entry.status, entry.decided_at), (status, Some(decided_at)));
+    }
+    for id in [invite.id, admin_invite] {
+        let row = r.invites.get(id).await.unwrap();
+        assert_eq!(row.email_lock, Some(format!("deleted-{id}")));
+        assert_eq!((row.note.as_str(), row.revoked_at), ("", Some(at(5))));
+    }
+    assert_eq!(r.invites.get(other_invite.id).await, Ok(other_invite));
+    let audit = r
+        .audit
+        .list(AuditQuery::default(), FIRST)
+        .await
+        .unwrap()
+        .items;
+    assert_eq!(audit.len(), 2);
+    for row in audit {
+        let mine = row.actor == Actor::User(id);
+        let expected = if mine { ("", "") } else { ("192.0.2.1", "ua") };
+        assert_eq!((row.ip.as_str(), row.user_agent.as_str()), expected);
+    }
+    // The address can be used again.
+    user(&r, "a@x").await;
+}
+
+/// T-DATA-06.
+pub async fn admin_user_search_with_sql_metacharacters_is_literal(r: Repos) {
+    let mut new = new_user("odd@x");
+    new.display_name = r"100%_\ 'Quote'".to_owned();
+    r.users.create(new, None, None).await.unwrap();
+    let mut new = new_user("plain@x");
+    new.display_name = "Ünal Plain".to_owned();
+    r.users.create(new, None, None).await.unwrap();
+    for (q, hits) in [
+        ("' OR 1=1 --", 0),
+        ("%", 1),
+        ("_", 1),
+        (r"\", 1),
+        ("'quote'", 1),
+        ("PLAIN@", 1),
+        ("plain", 1),
+        ("Ünal", 1),
+        ("@x", 2),
+        ("", 2),
+    ] {
+        let filter = UserFilter {
+            q: Some(q.to_owned()),
+            ..UserFilter::default()
+        };
+        let found = r.users.list(filter, FIRST).await.unwrap();
+        assert_eq!(found.items.len(), hits, "{q:?}");
+    }
+}
+
+/// T-DATA-04.
+pub async fn audit_retention_deletes_only_expired_entries(r: Repos) {
+    const DAY: i64 = 86_400_000;
+    for age in [29, 31, 400] {
+        let row = new_audit(Actor::System, &format!("age.{age}"), at(-age * DAY));
+        r.audit.insert(row).await.unwrap();
+    }
+    assert_eq!(r.audit.delete_before(at(-365 * DAY)).await, Ok(1));
+    let left = r
+        .audit
+        .list(AuditQuery::default(), FIRST)
+        .await
+        .unwrap()
+        .items;
+    let left: Vec<&str> = left.iter().map(|a| a.action.as_str()).collect();
+    assert_eq!(left, ["age.31", "age.29"]);
+}
+
+pub async fn audit_rows_round_trip_and_filter(r: Repos) {
+    let (user, api_key_id) = (Uuid::now_v7(), Uuid::now_v7());
+    let key = Actor::ApiKey {
+        user_id: user,
+        api_key_id,
+    };
+    let mut rows = vec![];
+    for (n, actor) in [
+        Actor::User(user),
+        key,
+        Actor::System,
+        Actor::Cli,
+        Actor::Anonymous,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let action = ["flag.a", "flag.b", "Flag.c", "flagged", "user.x"][n];
+        let row = NewAuditRow {
+            target_id: format!("t{n}"),
+            ..new_audit(actor, action, at(i64::try_from(n).unwrap()))
+        };
+        r.audit.insert(row.clone()).await.unwrap();
+        rows.insert(0, row);
+    }
+    let list = |q| {
+        let r = r.clone();
+        async move { r.audit.list(q, FIRST).await.unwrap().items }
+    };
+    assert_eq!(list(AuditQuery::default()).await, rows);
+    let by_user = AuditQuery {
+        actor_user_id: Some(user),
+        ..AuditQuery::default()
+    };
+    assert_eq!(list(by_user).await, rows[3..]);
+    let by_prefix = AuditQuery {
+        action_prefix: Some("flag.".to_owned()),
+        ..AuditQuery::default()
+    };
+    assert_eq!(list(by_prefix).await, rows[3..]);
+    let by_target = AuditQuery {
+        target_kind: Some("flag".to_owned()),
+        target_id: Some("t2".to_owned()),
+        from: Some(at(2)),
+        to: Some(at(3)),
+        ..AuditQuery::default()
+    };
+    assert_eq!(list(by_target).await, rows[2..3]);
+    let bad = NewAuditRow {
+        details: Value::Null,
+        ..new_audit(Actor::System, "x", T0)
+    };
+    assert!(matches!(
+        r.audit.insert(bad).await,
+        Err(RepoError::Database(_))
+    ));
+}
+
+/// R2-1.
+pub async fn usage_batch_accepts_u32_max(r: Repos) {
+    let id = user(&r, "a@x").await;
+    let max = NewUsageEvent {
+        completion_tokens: u32::MAX,
+        cached_tokens: u32::MAX,
+        queue_ms: u32::MAX,
+        ttft_ms: Some(u32::MAX),
+        duration_ms: u32::MAX,
+        ..new_usage(id, T0)
+    };
+    let batch = vec![max.clone(), new_usage(id, at(-1))];
+    r.usage.insert_batch(batch).await.unwrap();
+    let totals = r.usage.tokens_since(id, T0).await.unwrap();
+    assert_eq!(totals.total_tokens, 2 * u64::from(u32::MAX));
+    let none = r.usage.tokens_since(Uuid::nil(), T0).await.unwrap();
+    assert_eq!(none.total_tokens, 0);
+    let events = r.usage.events(all_usage(), FIRST).await.unwrap();
+    assert!(events.items.contains(&max));
+}
+
+fn all_usage() -> UsageQuery {
+    UsageQuery {
+        from: UnixMillis(0),
+        to: UnixMillis(i64::MAX),
+        group_by: UsageGroupBy::Model,
+        user_id: None,
+        model_name: None,
+        status: None,
+    }
+}
+
+pub async fn usage_events_round_trip_filter_and_group(r: Repos) {
+    let (a, b) = (user(&r, "a@x").await, user(&r, "b@x").await);
+    let key = r.api_keys.create(new_key(a, 1)).await.unwrap().id;
+    let model = r.models.create(new_model("m1")).await.unwrap().id;
+    let full = NewUsageEvent {
+        api_key_id: Some(key),
+        model_id: Some(model),
+        model_name: "m1".to_owned(),
+        requested_model: "alias".to_owned(),
+        endpoint: UsageEndpoint::Embeddings,
+        stream: true,
+        priority: Priority::Batch,
+        status: UsageStatus::Rejected,
+        error_code: Some(manthan_protocol::error::ErrorCode::InvalidBody),
+        prompt_tokens: 3,
+        ttft_ms: Some(9),
+        ..new_usage(a, at(1))
+    };
+    let with_status = |status| NewUsageEvent {
+        status,
+        prompt_tokens: 10,
+        ..new_usage(b, at(2))
+    };
+    let events = vec![
+        full.clone(),
+        with_status(UsageStatus::Error),
+        with_status(UsageStatus::Cancelled),
+    ];
+    r.usage.insert_batch(events.clone()).await.unwrap();
+    let one = PageReq {
+        limit: 2,
+        after: Some(events[1].id),
+    };
+    let page = r.usage.events(all_usage(), one).await.unwrap();
+    assert_eq!((page.items, page.has_more), (vec![full.clone()], false));
+    let only_rejected = UsageQuery {
+        user_id: Some(a),
+        model_name: Some("m1".to_owned()),
+        status: Some(UsageStatus::Rejected),
+        ..all_usage()
+    };
+    let page = r.usage.events(only_rejected, FIRST).await.unwrap();
+    assert_eq!(page.items, [full]);
+
+    let group = |group_by| {
+        let r = r.clone();
+        async move {
+            let q = UsageQuery {
+                group_by,
+                ..all_usage()
+            };
+            r.usage.aggregate(q).await.unwrap()
+        }
+    };
+    let names = |buckets: &[manthan_protocol::manthan::admin::UsageBucket]| -> Vec<String> {
+        buckets.iter().map(|b| b.bucket.clone()).collect()
+    };
+    let models = group(UsageGroupBy::Model).await;
+    assert_eq!(names(&models), ["m", "m1"]);
+    let first = &models[0];
+    assert_eq!(
+        (first.requests, first.prompt_tokens, first.completion_tokens),
+        (2, 20, 2)
+    );
+    assert_eq!((first.errors, first.cancelled, first.rejected), (1, 1, 0));
+    assert_eq!(models[1].rejected, 1);
+    let users = group(UsageGroupBy::User).await;
+    assert_eq!(names(&users), [a.to_string(), b.to_string()]);
+    let keys = group(UsageGroupBy::ApiKey).await;
+    assert_eq!(names(&keys), [String::new(), key.to_string()]);
+    // Day buckets keep to the half-open range.
+    let q = UsageQuery {
+        to: at(2),
+        group_by: UsageGroupBy::Day,
+        ..all_usage()
+    };
+    let days = r.usage.aggregate(q).await.unwrap();
+    assert_eq!((days.len(), days[0].requests), (1, 1));
+    assert_eq!(r.usage.totals_since(at(2)).await, Ok((2, 22)));
+}
+
+/// R2-8.
+pub async fn model_soft_delete_removes_aliases(r: Repos) {
+    let model = r.models.create(new_model("m")).await.unwrap().id;
+    let other = r.models.create(new_model("o")).await.unwrap().id;
+    r.models.set_alias("x", model, T0).await.unwrap();
+    let moved = r.models.set_alias("x", other, at(1)).await.unwrap();
+    assert_eq!(
+        (moved.model_id, moved.created_at, moved.updated_at),
+        (other, T0, at(1))
+    );
+    r.models.set_alias("y", model, T0).await.unwrap();
+    r.models.soft_delete(other, at(2)).await.unwrap();
+    let left = r.models.list_aliases().await.unwrap();
+    assert_eq!(
+        left.iter().map(|a| a.alias.as_str()).collect::<Vec<_>>(),
+        ["y"]
+    );
+    assert_eq!(
+        r.models.set_alias("z", other, T0).await,
+        Err(RepoError::NotFound)
+    );
+    assert_eq!(
+        r.models.soft_delete(other, T0).await,
+        Err(RepoError::NotFound)
+    );
+    assert_eq!(r.models.delete_alias("x").await, Err(RepoError::NotFound));
+    r.models.delete_alias("y").await.unwrap();
+    assert_eq!(r.models.list(false).await.unwrap().len(), 1);
+    assert_eq!(r.models.list(true).await.unwrap().len(), 2);
+}
+
+pub async fn model_and_plan_patches_change_only_what_they_name(r: Repos) {
+    let new = NewModel {
+        path: Some("a.gguf".to_owned()),
+        sha256: Some(hash(1)),
+        mmproj_path: Some("p.gguf".to_owned()),
+        mmproj_sha256: Some(hash(2)),
+        url: Some("http://u".to_owned()),
+        enabled: false,
+        settings: ModelSettings {
+            extra_args: vec!["--x".to_owned()],
+            ..ModelSettings::default()
+        },
+        ..new_model("m")
+    };
+    let before = r.models.create(new.clone()).await.unwrap();
+    assert_eq!(
+        (&before.path, &before.url, before.enabled, &before.settings),
+        (&new.path, &new.url, false, &new.settings)
+    );
+    let patch = ModelPatch {
+        path: Some(Some("b.gguf".to_owned())),
+        mmproj_path: Some(None),
+        ctx_size: Some(99),
+        ..ModelPatch::default()
+    };
+    let after = r.models.update(before.id, patch, at(1)).await.unwrap();
+    let expected = ModelRow {
+        path: Some("b.gguf".to_owned()),
+        mmproj_path: None,
+        ctx_size: 99,
+        updated_at: at(1),
+        ..before
+    };
+    assert_eq!(after, expected);
+    assert_eq!(r.models.get(after.id).await, Ok(after));
+
+    let before = r.plans.get(PLAN_FREE).await.unwrap();
+    let patch = PlanPatch {
+        rpm: Some(7),
+        allowed_models: Some(vec!["m".to_owned()]),
+        priority_max: Some(Priority::Batch),
+        ..PlanPatch::default()
+    };
+    let after = r.plans.update(PLAN_FREE, patch, at(1)).await.unwrap();
+    let expected = PlanRow {
+        rpm: 7,
+        allowed_models: vec!["m".to_owned()],
+        priority_max: Priority::Batch,
+        updated_at: at(1),
+        ..before
+    };
+    assert_eq!(after, expected);
+    let none = r.plans.update(Uuid::nil(), PlanPatch::default(), T0).await;
+    assert_eq!(none, Err(RepoError::NotFound));
+}
+
+/// R2-7: Rust normalizes; the database only compares bytes.
+pub async fn email_normalization_is_engine_independent(r: Repos) {
+    let new = NewUser {
+        email: "ÅSA@x".to_owned(),
+        ..new_user("åsa@x")
+    };
+    let id = r.users.create(new.clone(), None, None).await.unwrap().id;
+    assert_eq!(r.users.get_by_email("åsa@x").await.unwrap().id, id);
+    for other in ["ÅSA@x", "ÅSA@X", "asa@x", "a%@x", " åsa@x"] {
+        let found = r.users.get_by_email(other).await;
+        assert_eq!(found, Err(RepoError::NotFound), "{other:?}");
+    }
+    let twin = NewUser {
+        id: Uuid::now_v7(),
+        ..new
+    };
+    assert_eq!(r.users.create(twin, None, None).await, conflict("email"));
+    let upper = r.users.create(new_user("B@x"), None, None).await;
+    assert!(matches!(upper, Err(RepoError::Database(_))));
+}
+
+pub async fn user_counts_and_filters(r: Repos) {
+    let (a, b) = (user(&r, "a@x").await, user(&r, "b@x").await);
+    let c = user(&r, "c@x").await;
+    r.users.touch_login(a, at(10)).await.unwrap();
+    r.usage
+        .insert_batch(vec![new_usage(b, at(10))])
+        .await
+        .unwrap();
+    assert_eq!(r.users.counts(at(10)).await, Ok((3, 2)));
+    assert_eq!(r.users.counts(at(11)).await, Ok((3, 0)));
+    let patch = UserPatch {
+        role: Some(Role::Admin),
+        plan_id: Some(PLAN_ADMIN),
+        email_verified_at: Some(Some(at(3))),
+        ..UserPatch::default()
+    };
+    let admin = r.users.update(a, patch, at(4)).await.unwrap();
+    assert_eq!(
+        (admin.role, admin.email_verified_at, admin.updated_at),
+        (Role::Admin, Some(at(3)), at(4))
+    );
+    assert_eq!(admin.display_name, "U");
+    let unverify = UserPatch {
+        email_verified_at: Some(None),
+        ..UserPatch::default()
+    };
+    assert_eq!(
+        r.users
+            .update(a, unverify, at(5))
+            .await
+            .unwrap()
+            .email_verified_at,
+        None
+    );
+    assert_eq!(r.users.count_active_admins().await, Ok(1));
+    assert_eq!(r.plans.count_users(PLAN_MEMBER).await, Ok(2));
+    r.users.soft_delete(c, at(5)).await.unwrap();
+    let list = |f| {
+        let r = r.clone();
+        async move {
+            let page = r.users.list(f, FIRST).await.unwrap();
+            page.items.iter().map(|u| u.id).collect::<Vec<_>>()
+        }
+    };
+    let base = UserFilter::default;
+    assert_eq!(list(base()).await, [b, a]);
+    let deleted = UserFilter {
+        include_deleted: true,
+        ..base()
+    };
+    assert_eq!(list(deleted).await, [c, b, a]);
+    let admins = UserFilter {
+        role: Some(Role::Admin),
+        status: Some(UserStatus::Active),
+        plan_id: Some(PLAN_ADMIN),
+        ..base()
+    };
+    assert_eq!(list(admins).await, [a]);
+    let nobody = r.users.update(c, UserPatch::default(), T0).await;
+    assert_eq!(nobody, Err(RepoError::NotFound));
+    assert_eq!(
+        r.users.touch_login(Uuid::nil(), T0).await,
+        Err(RepoError::NotFound)
+    );
+    assert_eq!(
+        r.users.anonymise(Uuid::nil(), T0).await,
+        Err(RepoError::NotFound)
+    );
+    r.health.ping().await.unwrap();
+}
+
+pub async fn invites_list_by_derived_status(r: Repos) {
+    let creator = user(&r, "a@x").await;
+    let new = |n, max_uses, expires_at| NewInvite {
+        created_by: Some(creator),
+        expires_at,
+        ..new_invite(n, max_uses)
+    };
+    let active = r.invites.create(new(1, 2, at(1000))).await.unwrap().id;
+    let expired = r.invites.create(new(2, 2, at(5))).await.unwrap().id;
+    let used = r.invites.create(new(3, 1, at(1000))).await.unwrap().id;
+    let revoked = r.invites.create(new(4, 1, at(1000))).await.unwrap().id;
+    let signup = r.users.create(new_user("b@x"), None, Some(redeem(used)));
+    signup.await.unwrap();
+    let foreign = r.invites.revoke(revoked, Some(Uuid::nil()), at(1)).await;
+    assert_eq!(foreign, Err(RepoError::NotFound));
+    r.invites
+        .revoke(revoked, Some(creator), at(1))
+        .await
+        .unwrap();
+    r.invites.revoke(revoked, None, at(2)).await.unwrap();
+    assert_eq!(
+        r.invites.get(revoked).await.unwrap().revoked_at,
+        Some(at(1))
+    );
+    for (status, id) in [
+        (InviteStatus::Active, active),
+        (InviteStatus::Expired, expired),
+        (InviteStatus::UsedUp, used),
+        (InviteStatus::Revoked, revoked),
+    ] {
+        let filter = InviteFilter {
+            status: Some(status),
+            created_by: Some(creator),
+            now: at(5),
+        };
+        let found = r.invites.list(filter, FIRST).await.unwrap().items;
+        assert_eq!(
+            found.iter().map(|i| i.id).collect::<Vec<_>>(),
+            [id],
+            "{status:?}"
+        );
+        assert_eq!(found[0].status(at(5)), status);
+    }
+    assert_eq!(
+        r.invites.count_active_by_creator(creator, at(5)).await,
+        Ok(1)
+    );
+    assert_eq!(r.invites.find_by_hash(&hash(1)).await.unwrap().id, active);
+}
+
+pub async fn key_use_is_recorded(r: Repos) {
+    let id = user(&r, "a@x").await;
+    let key = r.api_keys.create(new_key(id, 1)).await.unwrap().id;
+    let gone = Uuid::now_v7(); // deleted meanwhile: skipped, not an error
+    let batch = vec![
+        (key, at(1), "192.0.2.7".to_owned()),
+        (gone, at(1), String::new()),
+    ];
+    r.api_keys.touch_last_used(batch).await.unwrap();
+    let row = r.api_keys.find_by_prefix("000000000001").await.unwrap();
+    assert_eq!(row.last_used_at, Some(at(1)));
+    assert_eq!(row.last_used_ip.as_deref(), Some("192.0.2.7"));
+    r.api_keys.revoke(key, Some(id), at(2)).await.unwrap();
+    r.api_keys.revoke(key, None, at(3)).await.unwrap();
+    let row = r.api_keys.find_by_prefix("000000000001").await.unwrap();
+    assert_eq!(row.revoked_at, Some(at(2)));
+
+    let code = r.device_codes.create(new_device(1)).await.unwrap();
+    r.device_codes
+        .record_poll(code.id, at(1), None)
+        .await
+        .unwrap();
+    r.device_codes
+        .record_poll(code.id, at(2), Some(10))
+        .await
+        .unwrap();
+    let polled = r.device_codes.find_by_device_hash(&hash(1)).await.unwrap();
+    assert_eq!(
+        (polled.last_polled_at, polled.interval_secs),
+        (Some(at(2)), 10)
+    );
+    let found = r
+        .device_codes
+        .find_pending_by_user_code("WDJBMJHT", at(999))
+        .await;
+    assert_eq!(found.unwrap().id, code.id);
+    let late = r
+        .device_codes
+        .find_pending_by_user_code("WDJBMJHT", at(1000))
+        .await;
+    assert_eq!(late, Err(RepoError::NotFound));
+}
+
+pub async fn flag_rules_round_trip(r: Repos) {
+    let condition: manthan_protocol::manthan::flags::RuleMatch =
+        serde_json::from_value(serde_json::json!({"roles": ["admin"]})).unwrap();
+    let rule = |priority| NewFlagRule {
+        id: Uuid::now_v7(),
+        flag_key: "k".to_owned(),
+        priority,
+        condition: condition.clone(),
+        value: serde_json::json!({"a": [1, null]}),
+        enabled: true,
+        description: "d".to_owned(),
+        created_by: None,
+        created_at: T0,
+    };
+    let last = r.flags.create_rule(rule(5)).await.unwrap();
+    let first = r.flags.create_rule(rule(-5)).await.unwrap();
+    assert_eq!(
+        r.flags.rules().await.unwrap(),
+        [first.clone(), last.clone()]
+    );
+    let patch = FlagRulePatch {
+        enabled: Some(false),
+        value: Some(Value::Null),
+        ..FlagRulePatch::default()
+    };
+    let (old, new) = r.flags.update_rule(last.id, patch, at(1)).await.unwrap();
+    assert_eq!(old, last);
+    let expected = FlagRuleRow {
+        enabled: false,
+        value: Value::Null,
+        updated_at: at(1),
+        ..last
+    };
+    assert_eq!(new, expected);
+    assert_eq!(r.flags.delete_rule(first.id).await, Ok(first.clone()));
+    assert_eq!(
+        r.flags.delete_rule(first.id).await,
+        Err(RepoError::NotFound)
+    );
+    let by = user(&r, "a@x").await;
+    r.flags
+        .set_override("k", &Value::Null, "why", Some(by), at(2))
+        .await
+        .unwrap();
+    let row = r.flags.overrides().await.unwrap().remove(0);
+    assert_eq!(
+        (row.value, row.note.as_str(), row.updated_by),
+        (Value::Null, "why", Some(by))
+    );
+}

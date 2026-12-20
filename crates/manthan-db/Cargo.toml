@@ -10,6 +10,9 @@ publish = false
 [features]
 # In-memory fakes for tests (`testing` module).
 test-util = []
+# Also run the repository suite against Postgres. Needs MANTHAN_TEST_POSTGRES_URL: a throwaway server
+# and a role that may create databases. Without the variable those tests fail, they never skip.
+pg-tests = []
 
 [dependencies]
 manthan-protocol = { workspace = true }
@@ -22,9 +25,9 @@ tracing = { workspace = true }
 async-trait = { workspace = true }
 sqlx = { workspace = true }
 tokio = { workspace = true }
-futures = { workspace = true }
 
 [dev-dependencies]
+futures = { workspace = true }
 pretty_assertions = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
 tempfile = { workspace = true }
