@@ -50,19 +50,25 @@ pub(crate) fn provider(
 }
 
 /// Batches spans and exports them through [`Cleaned`].
+///
+/// The provider is never freed. Freeing it logs, and the last owner can be the subscriber, which
+/// `tracing-core` may free while it holds the lock that logging needs: a deadlock, seen when tests
+/// replace subscribers. A server has one provider until it exits.
 pub(crate) fn with_exporter<E: trace::SpanExporter + 'static>(
     exporter: E,
     runtime: Handle,
     service_name: &str,
 ) -> SdkTracerProvider {
     let resource = Resource::builder().with_service_name(service_name.to_owned());
-    SdkTracerProvider::builder()
+    let provider = SdkTracerProvider::builder()
         .with_resource(resource.build())
         .with_batch_exporter(Cleaned {
             exporter: Arc::new(exporter),
             runtime,
         })
-        .build()
+        .build();
+    std::mem::forget(provider.clone());
+    provider
 }
 
 fn traces_url(endpoint: &str) -> String {
