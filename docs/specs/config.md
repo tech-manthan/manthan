@@ -250,7 +250,7 @@ Flag values and rules, hot-reloaded. Syntax in [flags.md](flags.md#example-manth
 
 ## Secrets
 
-Secrets come **only** from env vars or `*_file` paths and are never read from the TOML. If a TOML file contains a secret key, startup fails with "secret `<key>` must come from env or a file". Values are wrapped in a redacting type (`Secret<String>`) that prints as `<redacted>`.
+Secrets come **only** from env vars or `*_file` paths and are never read from the TOML. If a TOML file contains a secret key, startup fails with "secret `<key>` must come from env or a file". Values are wrapped in a redacting type (`Secret<String>`) that prints as `<redacted>`. Error messages never repeat a refused value, whatever its key: they name the key, the source and what is expected. So `MANTHAN_DATABASE=postgres://…`, which gives a section a value, does not print the password.
 
 | Secret | Env | File variant |
 |---|---|---|

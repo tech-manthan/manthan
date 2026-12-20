@@ -281,7 +281,7 @@ fn check_telemetry(c: &Config, f: &mut Findings) {
     }
     let key = "telemetry.metrics.bind";
     match t.metrics.bind.parse::<SocketAddr>() {
-        Err(e) => f.error(key, format!("`{}`: {e}", t.metrics.bind)),
+        Err(_) => f.error(key, "must be <ip>:<port>"),
         Ok(addr) => {
             f.require(
                 addr.ip().is_loopback() || t.metrics.token.is_some(),
@@ -313,7 +313,8 @@ fn check_backends(c: &Config, f: &mut Findings) {
         let upper = name.to_ascii_uppercase();
         let key = "backends.llama_server.env_passthrough";
         if !is_env_name(name) {
-            f.error(key, format!("`{name}` is not a variable name"));
+            // Perhaps `NAME=value`, so it is not repeated.
+            f.error(key, "must hold only names of variables");
         } else if upper.starts_with("LLAMA_") || upper.starts_with("MANTHAN_") {
             f.error(
                 key,

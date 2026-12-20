@@ -1,7 +1,8 @@
 //! The loader: defaults → `manthan.toml` → `MANTHAN_*` → CLI flags (ADR-0009).
 //!
 //! Every value is checked on its own first, so one mistake does not hide the next, and then the
-//! good ones are merged with figment. Values that come from a secret key are never echoed.
+//! good ones are merged with figment. Error messages never repeat a value: it may be a misplaced
+//! secret, and the key and its source are enough to find it.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -329,7 +330,7 @@ impl Loader {
                         self.sources.insert(key, at(item.line));
                     }
                     Err(e) => {
-                        self.problem(&key, at(item.line), e.to_string());
+                        self.problem(&key, at(item.line), what_is_wrong(&e));
                         good = false;
                     }
                 }
@@ -406,7 +407,9 @@ impl Loader {
         let mut config: Config = match self.figment.extract() {
             Ok(config) => config,
             Err(e) => {
-                self.problem("", Source::Default, e.to_string());
+                // Not reached: every value was checked alone. Figment's own text repeats the value.
+                let key = e.path.join(".");
+                self.problem(&key, Source::Default, "does not fit the other values");
                 return Err(ConfigErrors(self.problems));
             }
         };
@@ -529,6 +532,10 @@ fn clear_empty_paths(c: &mut Config) {
 
 /// Checks that `key` exists and accepts `value`, with everything else at its default.
 fn check_leaf(key: &str, value: &Value) -> Result<(), String> {
+    // Serde would also fill a struct from an array, field by field.
+    if !value.is_object() && is_section(key) {
+        return Err("is a section, not a value".into());
+    }
     let nested = key
         .rsplit('.')
         .fold(value.clone(), |inner, part| json!({ part: inner }));
@@ -536,7 +543,37 @@ fn check_leaf(key: &str, value: &Value) -> Result<(), String> {
     match serde_json::from_value::<Config>(nested) {
         Ok(_) => Ok(()),
         Err(_) if secret => Err("must be text".into()),
-        Err(e) => Err(e.to_string()),
+        Err(e) => Err(what_is_wrong(&e)),
+    }
+}
+
+fn is_section(key: &str) -> bool {
+    let defaults = serde_json::to_value(Config::default()).unwrap_or_default();
+    defaults
+        .pointer(&format!("/{}", key.replace('.', "/")))
+        .and_then(Value::as_object)
+        .is_some_and(|fields| !fields.is_empty())
+}
+
+/// A serde message without the refused value, which serde puts first.
+fn what_is_wrong(error: &serde_json::Error) -> String {
+    const VALUE_FIRST: [&str; 4] = [
+        "invalid type: ",
+        "invalid value: ",
+        "invalid length ",
+        "unknown variant `",
+    ];
+    let text = error.to_string();
+    // `must be`: the types of this crate, which do not repeat the value either.
+    if text.starts_with("unknown field `") || text.starts_with("must be ") {
+        return text;
+    }
+    let expected = text
+        .rsplit_once(", expected ")
+        .filter(|_| VALUE_FIRST.iter().any(|start| text.starts_with(start)));
+    match expected {
+        Some((_, what)) => format!("expected {what}"),
+        None => "is not valid".into(),
     }
 }
 
