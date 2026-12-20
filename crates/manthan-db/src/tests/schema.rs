@@ -17,7 +17,7 @@ async fn raw(db: &Database, sql: &'static str) -> Result<u64, sqlx::Error> {
 pub async fn schema_rejects_out_of_range_values(db: &Database) {
     let r = db.repos();
     let id = user(&r, "a@x").await;
-    r.sessions.create(new_session(id, 1)).await.unwrap();
+    r.sessions.create(new_session(id, 1), None).await.unwrap();
     r.invites.create(new_invite(1, 1)).await.unwrap();
     r.device_codes.create(new_device(1)).await.unwrap();
     r.usage.insert_batch(vec![new_usage(id, T0)]).await.unwrap();

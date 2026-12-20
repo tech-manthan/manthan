@@ -260,6 +260,13 @@ impl State {
         }
     }
 
+    /// Refuses to take the active admin role from `id` if nobody else has it.
+    fn keep_an_admin_without(&self, id: Uuid) -> Result<()> {
+        let mut admins = self.users.iter().filter(|u| is_active_admin(u));
+        let last = admins.next().is_some_and(|u| u.id == id) && admins.next().is_none();
+        unique(!last, "last_admin")
+    }
+
     fn live_plan(&self, id: Uuid) -> Result<&PlanRow> {
         self.plans
             .iter()
@@ -288,6 +295,12 @@ impl State {
             }
         }
         count
+    }
+
+    fn count_active_keys(&self, user_id: Uuid, now: UnixMillis) -> u64 {
+        count(&self.api_keys, |k| {
+            k.user_id == user_id && k.revoked_at.is_none() && k.expires_at.is_none_or(|t| t > now)
+        })
     }
 
     fn revoke_keys(&mut self, user_id: Uuid, now: UnixMillis) {
@@ -555,6 +568,9 @@ impl UserRepo for MemoryDb {
     async fn update(&self, id: Uuid, patch: UserPatch, now: UnixMillis) -> Result<UserRow> {
         self.write(|s| {
             s.live_user(id)?;
+            if patch.removes_admin() {
+                s.keep_an_admin_without(id)?;
+            }
             if let Some(plan) = patch.plan_id {
                 check(get(&s.plans, plan).is_ok(), "users.plan_id")?;
             }
@@ -567,6 +583,7 @@ impl UserRepo for MemoryDb {
 
     async fn anonymise(&self, id: Uuid, now: UnixMillis) -> Result<()> {
         self.write(|s| {
+            s.keep_an_admin_without(id)?;
             let user = get_mut(&mut s.users, id)?;
             let alias = format!("deleted-{id}");
             user.email.clone_from(&alias);
@@ -619,6 +636,7 @@ impl UserRepo for MemoryDb {
     async fn soft_delete(&self, id: Uuid, now: UnixMillis) -> Result<()> {
         self.write(|s| {
             s.live_user(id)?;
+            s.keep_an_admin_without(id)?;
             let user = get_mut(&mut s.users, id)?;
             user.deleted_at = Some(now);
             user.updated_at = now;
@@ -629,11 +647,7 @@ impl UserRepo for MemoryDb {
     }
 
     async fn count_active_admins(&self) -> Result<u64> {
-        self.read(|s| {
-            Ok(count(&s.users, |u| {
-                u.role == Role::Admin && u.status == UserStatus::Active && u.deleted_at.is_none()
-            }))
-        })
+        self.read(|s| Ok(count(&s.users, is_active_admin)))
     }
 
     async fn counts(&self, since: UnixMillis) -> Result<(u64, u64)> {
@@ -655,6 +669,10 @@ impl UserRepo for MemoryDb {
     }
 }
 
+fn is_active_admin(u: &UserRow) -> bool {
+    u.role == Role::Admin && u.status == UserStatus::Active && u.deleted_at.is_none()
+}
+
 fn count<T>(rows: &[T], matches: impl Fn(&T) -> bool) -> u64 {
     rows.iter().filter(|r| matches(r)).count() as u64
 }
@@ -667,12 +685,26 @@ impl CredentialRepo for MemoryDb {
 
     async fn set_password_hash(&self, user_id: Uuid, phc: &str, _now: UnixMillis) -> Result<()> {
         self.write(|s| {
-            check(
-                get(&s.users, user_id).is_ok(),
-                "credentials_password.user_id",
-            )?;
+            s.live_user(user_id)?;
             s.passwords.insert(user_id, phc.to_owned());
             Ok(())
+        })
+    }
+
+    async fn replace_password_hash(
+        &self,
+        user_id: Uuid,
+        old_phc: &str,
+        new_phc: &str,
+        _now: UnixMillis,
+    ) -> Result<bool> {
+        self.write(|s| {
+            let unchanged = s.live_user(user_id).is_ok()
+                && s.passwords.get(&user_id).is_some_and(|phc| phc == old_phc);
+            if unchanged {
+                s.passwords.insert(user_id, new_phc.to_owned());
+            }
+            Ok(unchanged)
         })
     }
 
@@ -702,8 +734,14 @@ impl CredentialRepo for MemoryDb {
 
 #[async_trait]
 impl SessionRepo for MemoryDb {
-    async fn create(&self, new: NewSession) -> Result<SessionRow> {
-        self.write(|s| s.insert_session(new))
+    async fn create(&self, new: NewSession, verified_phc: Option<&str>) -> Result<SessionRow> {
+        self.write(|s| {
+            s.active_user(new.user_id)?;
+            let stored = s.passwords.get(&new.user_id).map(String::as_str);
+            let unchanged = verified_phc.is_none() || verified_phc == stored;
+            unique(unchanged, "credentials_changed")?;
+            s.insert_session(new)
+        })
     }
 
     async fn find_by_hash(&self, token_hash: &str) -> Result<SessionRow> {
@@ -717,6 +755,7 @@ impl SessionRepo for MemoryDb {
 
     async fn rotate(&self, old_id: Uuid, new: NewSession, now: UnixMillis) -> Result<SessionRow> {
         self.write(|s| {
+            s.active_user(get(&s.sessions, old_id)?.user_id)?;
             let old = get_mut(&mut s.sessions, old_id)?;
             unique(
                 old.rotated_at.is_none() && old.revoked_at.is_none(),
@@ -773,11 +812,25 @@ impl SessionRepo for MemoryDb {
 
 #[async_trait]
 impl ApiKeyRepo for MemoryDb {
-    async fn create(&self, new: NewApiKey) -> Result<ApiKeyRow> {
+    async fn create(&self, new: NewApiKey, guard: ApiKeyGuard) -> Result<ApiKeyRow> {
         self.write(|s| {
+            s.active_user(new.user_id)?;
+            let now = new.created_at;
+            if let Some(family) = guard.session_family {
+                let live = |r: &SessionRow| {
+                    (r.family_id, r.user_id) == (family, new.user_id)
+                        && r.revoked_at.is_none()
+                        && r.rotated_at.is_none()
+                        && r.expires_at > now
+                        && r.family_expires_at > now
+                };
+                unique(s.sessions.iter().any(live), "session_revoked")?;
+            }
+            if let Some(max) = guard.max_active {
+                unique(s.count_active_keys(new.user_id, now) < max, "key_limit")?;
+            }
             check_hash(&new.key_hash)?;
             check(new.prefix.len() == 12, "api_keys.prefix")?;
-            check(get(&s.users, new.user_id).is_ok(), "api_keys.user_id")?;
             check(
                 new.expires_at.is_none_or(|t| t > new.created_at),
                 "key expiry",
@@ -826,13 +879,7 @@ impl ApiKeyRepo for MemoryDb {
     }
 
     async fn count_active(&self, user_id: Uuid, now: UnixMillis) -> Result<u64> {
-        self.read(|s| {
-            Ok(count(&s.api_keys, |k| {
-                k.user_id == user_id
-                    && k.revoked_at.is_none()
-                    && k.expires_at.is_none_or(|t| t > now)
-            }))
-        })
+        self.read(|s| Ok(s.count_active_keys(user_id, now)))
     }
 
     async fn revoke(&self, id: Uuid, user_id: Option<Uuid>, now: UnixMillis) -> Result<()> {
@@ -1551,10 +1598,11 @@ impl DeviceCodeRepo for MemoryDb {
         })
     }
 
-    async fn consume(&self, id: Uuid, _now: UnixMillis) -> Result<DeviceCodeRow> {
+    async fn consume(&self, id: Uuid, now: UnixMillis) -> Result<DeviceCodeRow> {
         self.write(|s| {
             let row = get(&s.device_codes, id)?;
-            unique(row.status == DeviceStatus::Approved, "consumed")?;
+            let usable = row.status == DeviceStatus::Approved && row.expires_at > now;
+            unique(usable, "consumed")?;
             s.active_user(row.user_id.ok_or(RepoError::NotFound)?)?;
             let row = get_mut(&mut s.device_codes, id)?;
             row.status = DeviceStatus::Consumed;

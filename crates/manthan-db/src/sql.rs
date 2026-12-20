@@ -392,6 +392,44 @@ impl Tx {
         Ok(())
     }
 
+    /// [`Self::lock_user`] for a user who exists and is not deleted, else `NotFound`.
+    async fn lock_live_user(&mut self, id: Uuid) -> Result<()> {
+        let sql = "UPDATE users SET updated_at = updated_at WHERE id = $1 AND deleted_at IS NULL";
+        match self.execute(sql, args![id]).await? {
+            0 => Err(RepoError::NotFound),
+            _ => Ok(()),
+        }
+    }
+
+    /// [`Self::lock_user`] for a user who may use credentials (R2-9), else `NotFound`.
+    async fn lock_active_user(&mut self, id: Uuid) -> Result<()> {
+        let sql = "UPDATE users SET updated_at = updated_at
+            WHERE id = $1 AND deleted_at IS NULL AND status = 'active'";
+        match self.execute(sql, args![id]).await? {
+            0 => Err(RepoError::NotFound),
+            _ => Ok(()),
+        }
+    }
+
+    /// Call it before any write that takes the active admin role away from `id`: refuses if nobody
+    /// else has it. The removals must see each other, so they queue on one row (the built-in
+    /// `admin` plan, as in [`Self::lock_model_names`]) until commit, and then lock the user.
+    async fn keep_an_admin_without(&mut self, id: Uuid) -> Result<()> {
+        const LOCK: &str = "UPDATE plans SET updated_at = updated_at WHERE id = '01a28b99-2800-7000-8000-000000000003'";
+        if matches!(self, Self::Postgres(_)) {
+            self.execute(LOCK, args![]).await?;
+        }
+        self.lock_user(id).await?;
+        let sql = "SELECT COUNT(*) AS n FROM users WHERE id = $1 AND role = 'admin'
+            AND status = 'active' AND deleted_at IS NULL
+            AND NOT EXISTS (SELECT 1 FROM users o WHERE o.id <> $1 AND o.role = 'admin'
+                            AND o.status = 'active' AND o.deleted_at IS NULL)";
+        match self.number(sql, args![id]).await? {
+            0 => Ok(()),
+            _ => Err(RepoError::Conflict("last_admin")),
+        }
+    }
+
     /// Serialises changes to the namespace shared by model names and aliases, which no index can
     /// cover (R2-8). Locks the built-in `free` plan's row as a mutex, because it always exists and
     /// foreign-key checks do not wait for it.

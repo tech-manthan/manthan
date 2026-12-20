@@ -136,6 +136,12 @@ suite!(
     suite::invites_list_by_derived_status,
     suite::key_use_is_recorded,
     suite::flag_rules_round_trip,
+    suite::password_rehash_is_a_compare_and_set,
+    suite::session_create_checks_the_user_and_the_verified_hash,
+    suite::rotate_refuses_an_inactive_user,
+    suite::api_key_guard_is_checked_with_the_insert,
+    suite::the_last_active_admin_stays,
+    suite::an_expired_device_code_is_not_consumed,
 );
 
 mod concurrent {
@@ -149,6 +155,9 @@ mod concurrent {
         concurrency::single_use_tokens_are_consumed_once,
         concurrency::waitlist_join_and_decide_race_safely,
         concurrency::model_names_and_aliases_never_collide,
+        concurrency::admins_removing_each_other_leave_one,
+        concurrency::the_key_limit_holds_under_a_race,
+        concurrency::credentials_created_during_a_revocation_do_not_survive,
     );
     use super::{MemoryDb, Repos};
 }

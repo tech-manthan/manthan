@@ -225,6 +225,13 @@ pub struct UserPatch {
     pub email_verified_at: Option<Option<UnixMillis>>,
 }
 
+impl UserPatch {
+    /// Whether this would stop an active admin from being one.
+    pub(crate) fn removes_admin(&self) -> bool {
+        self.role == Some(Role::Member) || self.status == Some(UserStatus::Disabled)
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct UserFilter {
     /// Case-insensitive substring of email or display name.
@@ -313,6 +320,16 @@ pub struct NewApiKey {
     pub priority: Priority,
     pub created_at: UnixMillis,
     pub expires_at: Option<UnixMillis>,
+}
+
+/// What else must hold when an API key is inserted. The default checks nothing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ApiKeyGuard {
+    /// The session that asks for the key: the user must still have an unrevoked, unexpired token in
+    /// this family.
+    pub session_family: Option<Uuid>,
+    /// Keys the user may have that are neither revoked nor expired, including the new one.
+    pub max_active: Option<u64>,
 }
 
 // --- invites and waitlist ------------------------------------------------------------------------

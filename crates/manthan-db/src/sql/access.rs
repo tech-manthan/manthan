@@ -9,8 +9,8 @@ use super::users::REVOKE_SESSIONS;
 use super::{FromRow, Result, Row, SqlRepos, Tx, args, json, limit, page, text};
 use crate::repo::{ApiKeyRepo, DeviceCodeRepo, EmailTokenRepo, RepoError, SessionRepo};
 use crate::rows::{
-    ApiKeyRow, DeviceCodeRow, DeviceStatus, EmailTokenPurpose, EmailTokenRow, NewApiKey,
-    NewDeviceCode, NewEmailToken, NewSession, Page, PageReq, RevokeReason, SessionRow,
+    ApiKeyGuard, ApiKeyRow, DeviceCodeRow, DeviceStatus, EmailTokenPurpose, EmailTokenRow,
+    NewApiKey, NewDeviceCode, NewEmailToken, NewSession, Page, PageReq, RevokeReason, SessionRow,
 };
 
 impl FromRow for SessionRow {
@@ -115,8 +115,16 @@ async fn insert_session(tx: &mut Tx, new: NewSession) -> Result<SessionRow> {
 
 #[async_trait]
 impl SessionRepo for SqlRepos {
-    async fn create(&self, new: NewSession) -> Result<SessionRow> {
+    async fn create(&self, new: NewSession, verified_phc: Option<&str>) -> Result<SessionRow> {
         let mut tx = self.begin().await?;
+        tx.lock_active_user(new.user_id).await?;
+        if let Some(phc) = verified_phc {
+            let sql = "SELECT COUNT(*) AS n FROM credentials_password
+                WHERE user_id = $1 AND password_hash = $2";
+            if tx.number(sql, args![new.user_id, phc]).await? == 0 {
+                return Err(RepoError::Conflict("credentials_changed"));
+            }
+        }
         let row = insert_session(&mut tx, new).await?;
         tx.commit().await?;
         Ok(row)
@@ -135,7 +143,7 @@ impl SessionRepo for SqlRepos {
         const GET: &str = "SELECT * FROM sessions WHERE id = $1";
         let mut tx = self.begin().await?;
         let old: SessionRow = tx.one(GET, args![old_id]).await?;
-        tx.lock_user(old.user_id).await?;
+        tx.lock_active_user(old.user_id).await?;
         let rotated = tx
             .execute(
                 "UPDATE sessions SET rotated_at = $2, last_used_at = $2
@@ -205,10 +213,30 @@ impl SessionRepo for SqlRepos {
     }
 }
 
+const COUNT_ACTIVE_KEYS: &str = "SELECT COUNT(*) AS n FROM api_keys
+    WHERE user_id = $1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $2)";
+
 #[async_trait]
 impl ApiKeyRepo for SqlRepos {
-    async fn create(&self, new: NewApiKey) -> Result<ApiKeyRow> {
-        self.one(
+    async fn create(&self, new: NewApiKey, guard: ApiKeyGuard) -> Result<ApiKeyRow> {
+        let mut tx = self.begin().await?;
+        tx.lock_active_user(new.user_id).await?;
+        if let Some(family) = guard.session_family {
+            let sql = "SELECT COUNT(*) AS n FROM sessions WHERE family_id = $1 AND user_id = $2
+                AND revoked_at IS NULL AND rotated_at IS NULL
+                AND expires_at > $3 AND family_expires_at > $3";
+            let args = args![family, new.user_id, new.created_at];
+            if tx.number(sql, args).await? == 0 {
+                return Err(RepoError::Conflict("session_revoked"));
+            }
+        }
+        if let Some(max) = guard.max_active {
+            let args = args![new.user_id, new.created_at];
+            if tx.number(COUNT_ACTIVE_KEYS, args).await? >= max {
+                return Err(RepoError::Conflict("key_limit"));
+            }
+        }
+        let insert = tx.one(
             "INSERT INTO api_keys (id, user_id, name, prefix, key_hash, scopes, priority, created_at,
                 expires_at)
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *",
@@ -223,8 +251,10 @@ impl ApiKeyRepo for SqlRepos {
                 new.created_at,
                 new.expires_at,
             ],
-        )
-        .await
+        );
+        let row = insert.await?;
+        tx.commit().await?;
+        Ok(row)
     }
 
     async fn find_by_prefix(&self, prefix: &str) -> Result<ApiKeyRow> {
@@ -246,12 +276,7 @@ impl ApiKeyRepo for SqlRepos {
     }
 
     async fn count_active(&self, user_id: Uuid, now: UnixMillis) -> Result<u64> {
-        self.number(
-            "SELECT COUNT(*) AS n FROM api_keys
-            WHERE user_id = $1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $2)",
-            args![user_id, now],
-        )
-        .await
+        self.number(COUNT_ACTIVE_KEYS, args![user_id, now]).await
     }
 
     async fn revoke(&self, id: Uuid, user_id: Option<Uuid>, now: UnixMillis) -> Result<()> {
@@ -388,26 +413,23 @@ impl DeviceCodeRepo for SqlRepos {
         Err(RepoError::Conflict("decided"))
     }
 
-    async fn consume(&self, id: Uuid, _now: UnixMillis) -> Result<DeviceCodeRow> {
+    async fn consume(&self, id: Uuid, now: UnixMillis) -> Result<DeviceCodeRow> {
         let consumed = self.opt(
             "UPDATE device_codes SET status = 'consumed'
-            WHERE id = $1 AND status = 'approved'
+            WHERE id = $1 AND status = 'approved' AND expires_at > $2
               AND EXISTS (SELECT 1 FROM users u WHERE u.id = device_codes.user_id
                           AND u.deleted_at IS NULL AND u.status = 'active')
             RETURNING *",
-            args![id],
+            args![id, now],
         );
         if let Some(row) = consumed.await? {
             return Ok(row);
         }
-        match self
-            .one::<DeviceCodeRow>(GET_DEVICE_CODE, args![id])
-            .await?
-            .status
-        {
-            DeviceStatus::Approved => Err(RepoError::NotFound), // the user is not active
-            _ => Err(RepoError::Conflict("consumed")),
+        let row: DeviceCodeRow = self.one(GET_DEVICE_CODE, args![id]).await?;
+        if row.status == DeviceStatus::Approved && row.expires_at > now {
+            return Err(RepoError::NotFound); // the user is not active
         }
+        Err(RepoError::Conflict("consumed"))
     }
 
     async fn record_poll(

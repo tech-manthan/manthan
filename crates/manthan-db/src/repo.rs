@@ -22,7 +22,8 @@ use crate::rows::*;
 pub enum RepoError {
     #[error("not found")]
     NotFound,
-    /// Unique violation or failed precondition: `"email"`, `"name"`, `"alias"`, ...
+    /// Unique violation or failed precondition: `"email"`, `"name"`, `"last_admin"`, ... Each method
+    /// names its own.
     #[error("conflict: {0}")]
     Conflict(&'static str),
     #[error("database: {0}")]
@@ -48,6 +49,9 @@ pub trait UserRepo: Send + Sync + 'static {
         password_hash: Option<String>,
         invite: Option<RedeemInvite>,
     ) -> Result<UserRow, RepoError>;
+    /// Like [`Self::soft_delete`] and [`Self::anonymise`], refuses with `Conflict("last_admin")` to
+    /// leave the server without an active admin. The check and the write are one transaction, and
+    /// such changes are serialised, so two admins cannot demote each other.
     async fn update(
         &self,
         id: Uuid,
@@ -55,9 +59,9 @@ pub trait UserRepo: Send + Sync + 'static {
         now: UnixMillis,
     ) -> Result<UserRow, RepoError>;
     /// Erasure (db-schema.md § users): keeps usage and redemptions, removes personal data. One
-    /// transaction; also works on a user that is already soft-deleted.
+    /// transaction; also works on a user that is already soft-deleted. `Conflict("last_admin")`.
     async fn anonymise(&self, id: Uuid, now: UnixMillis) -> Result<(), RepoError>;
-    /// Soft delete + revoke all sessions and keys, atomically.
+    /// Soft delete + revoke all sessions and keys, atomically. `Conflict("last_admin")`.
     async fn soft_delete(&self, id: Uuid, now: UnixMillis) -> Result<(), RepoError>;
     async fn count_active_admins(&self) -> Result<u64, RepoError>;
     /// `(all non-deleted users, those with last_login_at or usage since `since`)` for the dashboard.
@@ -68,12 +72,22 @@ pub trait UserRepo: Send + Sync + 'static {
 #[async_trait]
 pub trait CredentialRepo: Send + Sync + 'static {
     async fn get_password_hash(&self, user_id: Uuid) -> Result<Option<String>, RepoError>;
+    /// Creates or replaces the hash. `NotFound` for a deleted or unknown user.
     async fn set_password_hash(
         &self,
         user_id: Uuid,
         phc: &str,
         now: UnixMillis,
     ) -> Result<(), RepoError>;
+    /// Rehash with new parameters: replaces the hash only if it is still `old_phc`. `false` = it
+    /// changed meanwhile (or the user is deleted) and nothing was written; that is not an error.
+    async fn replace_password_hash(
+        &self,
+        user_id: Uuid,
+        old_phc: &str,
+        new_phc: &str,
+        now: UnixMillis,
+    ) -> Result<bool, RepoError>;
     /// Atomic: new hash + revoke sessions (except one family) + revoke API keys if asked.
     async fn change_password(
         &self,
@@ -87,13 +101,21 @@ pub trait CredentialRepo: Send + Sync + 'static {
 
 #[async_trait]
 pub trait SessionRepo: Send + Sync + 'static {
-    async fn create(&self, new: NewSession) -> Result<SessionRow, RepoError>;
+    /// `NotFound` unless the user is active. `verified_phc` is the hash the password was checked
+    /// against: if it is no longer the stored one → `Conflict("credentials_changed")`, so a login that
+    /// overlaps a password change gets no session. `None` when no password was checked.
+    async fn create(
+        &self,
+        new: NewSession,
+        verified_phc: Option<&str>,
+    ) -> Result<SessionRow, RepoError>;
     /// Only for an active, non-deleted user, else `NotFound`. Rotated and revoked rows are returned
     /// (the caller detects reuse).
     async fn find_by_hash(&self, token_hash: &str) -> Result<SessionRow, RepoError>;
     /// Atomic rotate: marks `old` rotated and inserts `new` only if `old` was not yet rotated/revoked.
     /// Already rotated → Conflict("reused") (caller then revokes the family). `client_kind`,
-    /// `auth_time` and `family_expires_at` are copied from `old`, whatever `new` says.
+    /// `auth_time` and `family_expires_at` are copied from `old`, whatever `new` says. `NotFound`
+    /// unless the user is active.
     async fn rotate(
         &self,
         old_id: Uuid,
@@ -119,7 +141,10 @@ pub trait SessionRepo: Send + Sync + 'static {
 
 #[async_trait]
 pub trait ApiKeyRepo: Send + Sync + 'static {
-    async fn create(&self, new: NewApiKey) -> Result<ApiKeyRow, RepoError>; // Conflict("prefix") → regenerate
+    /// `NotFound` unless the user is active. `guard` is checked in the same transaction, at
+    /// `new.created_at`: → `Conflict("session_revoked")`, `Conflict("key_limit")`. `Conflict("prefix")` →
+    /// regenerate.
+    async fn create(&self, new: NewApiKey, guard: ApiKeyGuard) -> Result<ApiKeyRow, RepoError>;
     /// Only for an active, non-deleted user, else `NotFound`. Revoked and expired keys are returned.
     async fn find_by_prefix(&self, prefix: &str) -> Result<ApiKeyRow, RepoError>;
     async fn list_for_user(
@@ -303,7 +328,8 @@ pub trait DeviceCodeRepo: Send + Sync + 'static {
         approve: bool,
         now: UnixMillis,
     ) -> Result<DeviceCodeRow, RepoError>;
-    /// approved → consumed exactly once (else Conflict("consumed")). Inactive user → NotFound.
+    /// approved and unexpired → consumed exactly once (else Conflict("consumed")). Inactive user →
+    /// NotFound.
     async fn consume(&self, id: Uuid, now: UnixMillis) -> Result<DeviceCodeRow, RepoError>;
     async fn record_poll(
         &self,
