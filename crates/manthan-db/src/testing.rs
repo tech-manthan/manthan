@@ -1171,6 +1171,13 @@ impl ModelRepo for MemoryDb {
                 a.source != ModelSource::Config
                     || aliases.iter().any(|(alias, _)| *alias == a.alias)
             });
+            let config_names: Vec<&String> = models
+                .iter()
+                .map(|m| &m.name)
+                .chain(aliases.iter().map(|(alias, _)| alias))
+                .collect();
+            s.aliases
+                .retain(|a| a.source == ModelSource::Config || !config_names.contains(&&a.alias));
             for new in models {
                 let new = NewModel {
                     source: ModelSource::Config,
@@ -1190,6 +1197,9 @@ impl ModelRepo for MemoryDb {
             }
             for (alias, model) in aliases {
                 let id = s.live_model(&model).ok_or(RepoError::NotFound)?.id;
+                if s.live_model(&alias).is_some() {
+                    return Err(RepoError::AliasIsModel(alias));
+                }
                 s.put_alias(&alias, id, ModelSource::Config, now)?;
             }
             Ok(())

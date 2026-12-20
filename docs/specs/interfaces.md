@@ -513,6 +513,7 @@ Rows are plain structs mirroring [db-schema.md](db-schema.md), with UUIDs as `uu
 pub enum RepoError {
     #[error("not found")] NotFound,
     #[error("conflict: {0}")] Conflict(&'static str),      // unique violation or failed precondition: "email", "last_admin", ...
+    #[error("...")] AliasIsModel(String),                  // sync_config: a config alias is the name of an admin-made model
     #[error("foreign key: {0}")] ForeignKey(String),       // refers to a row that does not exist (any more)
     #[error("constraint: {0}")] Constraint(String),        // the row itself is refused (CHECK, NOT NULL, ...); a retry cannot help
     #[error("database: {0}")] Database(String),            // everything else: unreachable, locked, read-only, undecodable
@@ -671,6 +672,8 @@ pub struct ApiKeyGuard { pub session_family: Option<Uuid>, pub max_active: Optio
     async fn get(&self, id: Uuid) -> Result<ModelRow, RepoError>;
     /// Startup sync of [[models]]: upsert by name (source=config) and soft-delete config rows not in the list.
     /// The upsert targets the partial index: `ON CONFLICT (name) WHERE deleted_at IS NULL` (db-schema.md).
+    /// The config wins over an admin-made alias: one that equals a config model or alias is removed,
+    /// with a warning in the log. A config alias that equals an admin-made model → AliasIsModel(alias).
     async fn sync_config(&self, models: Vec<NewModel>, aliases: Vec<(String, String)>, now: UnixMillis) -> Result<(), RepoError>;
     async fn create(&self, new: NewModel) -> Result<ModelRow, RepoError>;
     async fn update(&self, id: Uuid, patch: ModelPatch, now: UnixMillis) -> Result<ModelRow, RepoError>;

@@ -26,6 +26,9 @@ pub enum RepoError {
     /// names its own.
     #[error("conflict: {0}")]
     Conflict(&'static str),
+    /// An alias in the config is also the name of a model that an admin made.
+    #[error("the configured alias `{0}` is the name of a model made in the admin UI; rename one")]
+    AliasIsModel(String),
     /// The row refers to something that does not exist (any more).
     #[error("foreign key: {0}")]
     ForeignKey(String),
@@ -231,6 +234,9 @@ pub trait ModelRepo: Send + Sync + 'static {
     async fn get(&self, id: Uuid) -> Result<ModelRow, RepoError>;
     /// Startup sync of [[models]]: upsert by name (source=config) and soft-delete config rows not in the list.
     /// The upsert targets the partial index: `ON CONFLICT (name) WHERE deleted_at IS NULL` (db-schema.md).
+    /// The config wins over an admin-made alias: one that equals a config model or alias is removed,
+    /// with a warning in the log. A config alias that equals an admin-made model is refused with
+    /// [`RepoError::AliasIsModel`].
     async fn sync_config(
         &self,
         models: Vec<NewModel>,

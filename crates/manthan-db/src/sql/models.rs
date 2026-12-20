@@ -145,6 +145,13 @@ impl Tx {
         .await
     }
 
+    /// Takes a name back for the config. Returns the admin-made alias that had it.
+    async fn remove_admin_alias(&mut self, name: &str) -> Result<Option<String>> {
+        let sql = "DELETE FROM model_aliases WHERE alias = $1 AND source = 'admin' RETURNING *";
+        let removed: Option<AliasRow> = self.opt(sql, args![name]).await?;
+        Ok(removed.map(|a| a.alias))
+    }
+
     async fn delete_model(&mut self, id: Uuid, now: UnixMillis) -> Result<()> {
         let sql = "UPDATE models SET deleted_at = $2, updated_at = $2
             WHERE id = $1 AND deleted_at IS NULL";
@@ -189,7 +196,9 @@ impl ModelRepo for SqlRepos {
                 tx.execute(sql, args![old.id]).await?;
             }
         }
+        let mut removed = Vec::new();
         for model in models {
+            removed.extend(tx.remove_admin_alias(&model.name).await?);
             tx.name_is_not_an_alias(&model.name).await?;
             let mut args = insert_args(NewModel {
                 source: ModelSource::Config,
@@ -200,10 +209,23 @@ impl ModelRepo for SqlRepos {
         }
         for (alias, model) in aliases {
             let model: ModelRow = tx.one(LIVE_BY_NAME, args![model]).await?;
-            tx.put_alias(&alias, model.id, ModelSource::Config, now)
-                .await?;
+            removed.extend(tx.remove_admin_alias(&alias).await?);
+            match tx
+                .put_alias(&alias, model.id, ModelSource::Config, now)
+                .await
+            {
+                Err(RepoError::Conflict("name")) => return Err(RepoError::AliasIsModel(alias)),
+                result => result?,
+            };
         }
-        tx.commit().await
+        tx.commit().await?;
+        for alias in removed {
+            tracing::warn!(
+                alias,
+                "removed an alias made in the admin UI: the config uses its name"
+            );
+        }
+        Ok(())
     }
 
     async fn create(&self, new: NewModel) -> Result<ModelRow> {

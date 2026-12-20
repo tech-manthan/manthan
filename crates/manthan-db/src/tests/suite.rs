@@ -464,6 +464,39 @@ pub async fn sync_config_upserts_by_name_and_drops_missing_models(r: Repos) {
     assert_eq!(r.models.list(false).await.unwrap().len(), 2);
 }
 
+pub async fn config_names_win_over_admin_aliases(r: Repos) {
+    let alias = |a: &str, m: &str| (a.to_owned(), m.to_owned());
+    let admin = r.models.create(new_model("made")).await.unwrap().id;
+    for name in ["m", "a", "kept"] {
+        r.models.set_alias(name, admin, T0).await.unwrap();
+    }
+    r.models
+        .sync_config(vec![new_model("m")], vec![alias("a", "m")], at(1))
+        .await
+        .unwrap();
+    let aliases = || async {
+        let mut rows = r.models.list_aliases().await.unwrap();
+        rows.sort_by(|a, b| a.alias.cmp(&b.alias));
+        rows.into_iter()
+            .map(|a| (a.alias, a.model_id == admin, a.source))
+            .collect::<Vec<_>>()
+    };
+    let expected = [
+        ("a".to_owned(), false, ModelSource::Config),
+        ("kept".to_owned(), true, ModelSource::Admin),
+    ];
+    assert_eq!(aliases().await, expected);
+
+    // The other way round nothing is taken away from the admin, and nothing else changes.
+    let clash = r
+        .models
+        .sync_config(vec![new_model("n")], vec![alias("made", "n")], at(2))
+        .await;
+    assert_eq!(clash, Err(RepoError::AliasIsModel("made".to_owned())));
+    assert!(clash.unwrap_err().to_string().contains("`made`"));
+    assert_eq!(aliases().await, expected);
+}
+
 pub async fn plans_are_seeded_and_protected(r: Repos) {
     assert_eq!(r.plans.get_by_name("admin").await.unwrap().id, PLAN_ADMIN);
     let builtin = r.plans.soft_delete(PLAN_FREE, T0).await;
