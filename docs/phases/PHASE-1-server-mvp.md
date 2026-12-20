@@ -68,13 +68,13 @@ All workstreams after 1.0 start at the same time against the traits from `docs/s
 - [ ] Tests for every threat-model item that belongs to auth.
 
 ### 1.D Backends + llama-server sidecar — owns `crates/manthan-backends`
-- [ ] `Backend` trait impls: `LlamaServerBackend` (HTTP to a sidecar), `OpenAiCompatBackend` (any remote OpenAI-format URL, e.g. later vLLM), `MockBackend` (deterministic tokens, configurable latency/errors).
-- [ ] Sidecar manager: spawns `llama-server` per model with flags from config (`--host 127.0.0.1`, random free port, `--parallel`, `--ctx-size`, `--jinja`, `--mmproj` when set, `--metrics`), waits for `/health`, restarts on crash with backoff, captures logs into tracing.
-- [ ] Load modes per model: `always` and `on_demand` (load on first request, unload after `idle_unload`); LRU eviction when the memory budget (flag `models.memory_budget_mb`, default 9 GB on this Mac) would be exceeded. While loading, queued requests get keep-alives.
-- [ ] Streaming: parse upstream SSE → typed chunks → re-emit. Tool calls passed through in OpenAI shape. Cancellation: dropping the stream aborts the upstream request.
-- [ ] Capacity reporting: slots busy/free from llama-server `/slots` or `/metrics` → used by the router.
-- [ ] Tokenize endpoint passthrough (for token counting).
-- [ ] Integration test with the tiny CI model (skipped if the model file is absent, with a clear message).
+- [x] `Backend` trait impls: `LlamaServerBackend` (HTTP to a sidecar), `OpenAiCompatBackend` (any remote OpenAI-format URL, e.g. later vLLM), `MockBackend` (deterministic tokens, configurable latency/errors). (`bae716b`)
+- [x] Sidecar manager: spawns `llama-server` per model with flags from config (`--host 127.0.0.1`, random free port, `--parallel`, `--ctx-size`, `--jinja`, `--mmproj` when set, `--metrics`), waits for `/health`, restarts on crash with backoff, captures logs into tracing. (`d907d6b`)
+- [x] Load modes per model: `always` and `on_demand` (load on first request, unload after `idle_unload`); LRU eviction when the memory budget (flag `models.memory_budget_mb`, default 9 GB on this Mac) would be exceeded. While loading, queued requests get keep-alives. (`ea0ee85`)
+- [x] Streaming: parse upstream SSE → typed chunks → re-emit. Tool calls passed through in OpenAI shape. Cancellation: dropping the stream aborts the upstream request. (`bae716b`)
+- [x] Capacity reporting: slots busy/free from llama-server `/slots` or `/metrics` → used by the router. (`bae716b`)
+- [x] Tokenize endpoint passthrough (for token counting). (`bae716b`)
+- [x] Integration test with the tiny CI model (skipped if the model file is absent, with a clear message). (`5c24b3b`)
 
 ### 1.E Router + queues — owns `crates/manthan-router`
 - [ ] Model registry from config + DB: ids, aliases (`manthan-fast` …), enabled flag, allowed plans, max context.

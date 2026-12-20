@@ -1,0 +1,360 @@
+//! The deny-list for operator-supplied llama-server arguments and environment names
+//! (`docs/specs/config.md` § Sidecar hardening, T-SIDE-03).
+//!
+//! Checked against `llama-server --help` of build 11146. Re-check it when the pinned build changes:
+//! `tests/tiny_model.rs` fails if the installed binary has a flag that takes a path, URL, repository
+//! or command and is not listed here.
+
+/// Flags that Manthan owns or refuses, without the leading dashes. llama-server treats `_` in long
+/// flags as `-`, and so does the check.
+const RESERVED: &[&str] = &[
+    // Owned by the manager.
+    "host",
+    "port",
+    "m",
+    "model",
+    "a",
+    "alias",
+    "c",
+    "ctx-size",
+    "np",
+    "parallel",
+    "ngl",
+    "gpu-layers",
+    "n-gpu-layers",
+    "mm",
+    "mmproj",
+    "mmproj-auto",
+    "no-mmproj",
+    "no-mmproj-auto",
+    "metrics",
+    "fit",
+    "fitc",
+    "fit-ctx",
+    "fitt",
+    "fit-target",
+    "jinja",
+    "no-jinja",
+    "embedding",
+    "embeddings",
+    "rerank",
+    "reranking",
+    "pooling",
+    "api-key",
+    "api-key-file",
+    "ui",
+    "webui",
+    "no-ui",
+    "no-webui",
+    "slots",
+    "no-slots",
+    "sleep-idle-seconds",
+    "n",
+    "predict",
+    "n-predict",
+    "ignore-eos",
+    "tags",
+    "sse-ping-interval",
+    // Load other files, models or code.
+    "hf",
+    "hfr",
+    "hf-repo",
+    "hff",
+    "hf-file",
+    "hft",
+    "hf-token",
+    "dr",
+    "docker-repo",
+    "mu",
+    "model-url",
+    "mmu",
+    "mmproj-url",
+    "md",
+    "model-draft",
+    "spec-draft-model",
+    "hfd",
+    "hfrd",
+    "hf-repo-draft",
+    "spec-draft-hf",
+    "spec-default",
+    "lora",
+    "lora-scaled",
+    "lora-init-without-apply",
+    "control-vector",
+    "control-vector-scaled",
+    "control-vector-layer-range",
+    "chat-template",
+    "chat-template-file",
+    "grammar",
+    "grammar-file",
+    "j",
+    "json-schema",
+    "jf",
+    "json-schema-file",
+    "media-path",
+    "models-dir",
+    "models-preset",
+    "models-max",
+    "models-autoload",
+    "no-models-autoload",
+    "path",
+    "slot-save-path",
+    "lcs",
+    "lookup-cache-static",
+    "lcd",
+    "lookup-cache-dynamic",
+    "video-ffmpeg-dir",
+    "ui-config",
+    "webui-config",
+    "ui-config-file",
+    "webui-config-file",
+    // Widen exposure or enable risky features.
+    "tools",
+    "tools-runtime",
+    "ag",
+    "agent",
+    "no-ag",
+    "no-agent",
+    "mcp-servers-config",
+    "mcp-servers-json",
+    "ui-mcp-proxy",
+    "webui-mcp-proxy",
+    "no-ui-mcp-proxy",
+    "no-webui-mcp-proxy",
+    "props",
+    "cors-origins",
+    "cors-methods",
+    "cors-headers",
+    "cors-credentials",
+    "no-cors-credentials",
+    "api-prefix",
+    "reuse-port",
+    "ssl-key-file",
+    "ssl-cert-file",
+    // Logging: verbose logs hold prompts.
+    "log-file",
+    "log-prompts-dir",
+    "v",
+    "verbose",
+    "log-verbose",
+    "lv",
+    "verbosity",
+    "log-verbosity",
+    // Print something and exit.
+    "h",
+    "help",
+    "usage",
+    "version",
+    "cl",
+    "cache-list",
+    "completion-bash",
+    "list-devices",
+];
+
+/// `--fim-qwen-7b-default`, `--gpt-oss-20b-default`, ...: presets that download a model and set
+/// the port.
+fn is_preset(name: &str) -> bool {
+    name.ends_with("-default") || name.starts_with("fim-")
+}
+
+/// True if `arg` is a reserved flag, in its short, long or `--flag=value` form.
+pub(crate) fn is_reserved(arg: &str) -> bool {
+    let Some(rest) = arg.strip_prefix('-') else {
+        return false;
+    };
+    let name = rest.trim_start_matches('-');
+    let name = name.split_once('=').map_or(name, |(name, _)| name);
+    let name = name.trim().replace('_', "-").to_ascii_lowercase();
+    // `-C` (CPU mask) is not `-c` (context): only long flags compare without case.
+    let short = !rest.starts_with('-') && !arg.contains('_');
+    if short {
+        let exact = rest.split_once('=').map_or(rest, |(name, _)| name).trim();
+        return RESERVED.contains(&exact) || (exact.len() > 3 && RESERVED.contains(&&*name));
+    }
+    RESERVED.contains(&&*name) || is_preset(&name)
+}
+
+/// Rejects reserved llama-server flags (short, long and `--flag=value` forms), returning the
+/// offending arguments. Values after a flag are only refused if they look like a reserved flag.
+pub fn validate_extra_args(args: &[String]) -> Result<(), Vec<String>> {
+    refuse(args, |arg| is_reserved(arg) || arg.contains('\0'))
+}
+
+/// Rejects `LLAMA_*` and `MANTHAN_*` names, returning the offending ones. Also refuses names that
+/// are no variable names, and loader variables that inject code into the child.
+pub fn validate_env_passthrough(names: &[String]) -> Result<(), Vec<String>> {
+    refuse(names, |name| {
+        let upper = name.to_ascii_uppercase();
+        let valid = !name.is_empty()
+            && !name.starts_with(|c: char| c.is_ascii_digit())
+            && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+        let reserved = ["LLAMA_", "MANTHAN_", "DYLD_", "LD_"];
+        !valid || reserved.iter().any(|prefix| upper.starts_with(prefix))
+    })
+}
+
+fn refuse(items: &[String], bad: impl Fn(&str) -> bool) -> Result<(), Vec<String>> {
+    let refused: Vec<String> = items.iter().filter(|i| bad(i)).cloned().collect();
+    if refused.is_empty() {
+        Ok(())
+    } else {
+        Err(refused)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn strings(items: &[&str]) -> Vec<String> {
+        items.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    #[test]
+    fn sidecar_args_reject_reserved_flags() {
+        for name in RESERVED {
+            let dashes = if name.len() <= 4 { "-" } else { "--" };
+            let flag = format!("{dashes}{name}");
+            for form in [
+                vec![flag.clone()],
+                vec![flag.clone(), "x".to_owned()],
+                vec![format!("{flag}=x")],
+                vec![format!("--{name}")],
+                vec![format!("--{name}=x")],
+            ] {
+                let refused = validate_extra_args(&form).unwrap_err();
+                assert_eq!(refused, vec![form[0].clone()], "{form:?}");
+            }
+        }
+        // Every flag config.md lists, as written there.
+        for flag in [
+            "--host",
+            "--port",
+            "-m",
+            "--model",
+            "-a",
+            "--alias",
+            "-c",
+            "--ctx-size",
+            "-np",
+            "--parallel",
+            "-ngl",
+            "--gpu-layers",
+            "--n-gpu-layers",
+            "--mmproj",
+            "-mm",
+            "--metrics",
+            "-fit",
+            "--fit",
+            "-fitc",
+            "--fit-ctx",
+            "--jinja",
+            "--no-jinja",
+            "--embedding",
+            "--embeddings",
+            "--pooling",
+            "--api-key",
+            "--api-key-file",
+            "--webui",
+            "--no-webui",
+            "-hf",
+            "--hf-repo",
+            "-hff",
+            "--hf-file",
+            "--hf-token",
+            "-mu",
+            "--model-url",
+            "-md",
+            "--model-draft",
+            "--spec-draft-model",
+            "-hfd",
+            "-hfrd",
+            "--hf-repo-draft",
+            "--spec-draft-hf",
+            "--lora",
+            "--lora-scaled",
+            "--control-vector",
+            "--control-vector-scaled",
+            "--control-vector-layer-range",
+            "--chat-template",
+            "--chat-template-file",
+            "--grammar-file",
+            "--media-path",
+            "--models-dir",
+            "--models-preset",
+            "--path",
+            "--slot-save-path",
+            "--tools",
+            "--tools-runtime",
+            "--props",
+            "--cors-origins",
+            "--cors-methods",
+            "--cors-headers",
+            "--cors-credentials",
+            "--no-cors-credentials",
+            "--api-prefix",
+            "--reuse-port",
+            "--ssl-key-file",
+            "--ssl-cert-file",
+            "--log-file",
+            "-v",
+            "--verbose",
+            "-lv",
+            "--log-verbosity",
+        ] {
+            assert!(is_reserved(flag), "{flag}");
+        }
+        // llama-server reads `--api_key` as `--api-key`.
+        for arg in [
+            "--api_key",
+            "--ctx_size=1",
+            "--HOST",
+            "--gpt-oss-20b-default",
+        ] {
+            assert!(is_reserved(arg), "{arg}");
+        }
+    }
+
+    #[test]
+    fn harmless_arguments_pass() {
+        let ok = [
+            "--threads",
+            "4",
+            "-C",
+            "0xff",
+            "--flash-attn",
+            "on",
+            "-ub",
+            "512",
+            "--temp=-1",
+        ];
+        assert_eq!(validate_extra_args(&strings(&ok)), Ok(()));
+        let mixed = strings(&["--threads", "4", "--host=0.0.0.0", "-v"]);
+        let refused = validate_extra_args(&mixed).unwrap_err();
+        assert_eq!(refused, strings(&["--host=0.0.0.0", "-v"]));
+    }
+
+    #[test]
+    fn env_passthrough_rejects_reserved_names() {
+        assert_eq!(
+            validate_env_passthrough(&strings(&["CUDA_VISIBLE_DEVICES"])),
+            Ok(())
+        );
+        for name in [
+            "LLAMA_ARG_HOST",
+            "llama_api_key",
+            "MANTHAN_AUTH__JWT__KEY_FILE",
+            "LD_PRELOAD",
+            "DYLD_INSERT_LIBRARIES",
+            "",
+            "A=B",
+            "A B",
+            "1A",
+        ] {
+            assert!(
+                validate_env_passthrough(&strings(&[name])).is_err(),
+                "{name}"
+            );
+        }
+    }
+}

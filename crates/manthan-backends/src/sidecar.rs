@@ -1,10 +1,17 @@
 use std::path::PathBuf;
+use std::process::Stdio;
 
-use manthan_config::Secret;
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use manthan_config::{GpuLayers, GpuLayersNamed, Pooling, Secret};
 use manthan_db::ModelRow;
 
+use crate::args::{validate_env_passthrough, validate_extra_args};
+
+/// Variables the child gets when they are set here.
+const INHERITED_ENV: [&str; 4] = ["HOME", "TMPDIR", "LANG", "LC_ALL"];
+
 /// Everything needed to spawn one llama-server, as in `docs/specs/config.md` § Sidecar hardening.
-/// Workstream 1.D adds `command()`, the only way to build the child process.
 #[derive(Clone, Debug)]
 pub struct SidecarSpec {
     /// The model to serve.
@@ -22,25 +29,301 @@ pub struct SidecarSpec {
     pub env: Vec<(String, Secret<String>)>,
 }
 
-/// Rejects reserved llama-server flags (short, long and `--flag=value` forms), returning the
-/// offending arguments.
-///
-/// The deny-list is workstream 1.D. Until then this fails closed: every argument is refused.
-pub fn validate_extra_args(args: &[String]) -> Result<(), Vec<String>> {
-    refuse_all(args)
+/// The inputs of [`SidecarSpec::build`] that do not come from the model row.
+#[derive(Clone, Debug)]
+pub struct SidecarLaunch {
+    /// Absolute path of llama-server.
+    pub binary: PathBuf,
+    /// Port on 127.0.0.1.
+    pub port: u16,
+    /// The model file, resolved by [`crate::resolve_model_path`].
+    pub model_file: PathBuf,
+    /// The vision projector, resolved the same way.
+    pub mmproj_file: Option<PathBuf>,
+    /// `backends.llama_server.extra_args`.
+    pub extra_args: Vec<String>,
+    /// `backends.llama_server.env_passthrough`.
+    pub env_passthrough: Vec<String>,
 }
 
-/// Rejects `LLAMA_*` and `MANTHAN_*` names, returning the offending ones.
-///
-/// The check is workstream 1.D. Until then this fails closed: every name is refused.
-pub fn validate_env_passthrough(names: &[String]) -> Result<(), Vec<String>> {
-    refuse_all(names)
+/// Why a model cannot be launched as configured.
+#[derive(thiserror::Error, Clone, Debug, PartialEq, Eq)]
+pub enum SidecarSpecError {
+    /// Reserved flags in `extra_args`.
+    #[error("extra_args contains reserved llama-server flags: {}", .0.join(", "))]
+    ReservedArgs(Vec<String>),
+    /// Reserved names in `env_passthrough`.
+    #[error("env_passthrough contains reserved names: {}", .0.join(", "))]
+    ReservedEnv(Vec<String>),
+    /// The model row contradicts itself.
+    #[error("{0}")]
+    InvalidModel(&'static str),
 }
 
-fn refuse_all(items: &[String]) -> Result<(), Vec<String>> {
-    if items.is_empty() {
-        Ok(())
+impl SidecarSpec {
+    /// Builds the launch contract with a fresh API key. `env` reads the parent environment.
+    pub fn build(
+        model: &ModelRow,
+        launch: SidecarLaunch,
+        env: impl Fn(&str) -> Option<String>,
+    ) -> Result<Self, SidecarSpecError> {
+        validate_extra_args(&launch.extra_args).map_err(SidecarSpecError::ReservedArgs)?;
+        validate_extra_args(&model.settings.extra_args).map_err(SidecarSpecError::ReservedArgs)?;
+        validate_env_passthrough(&launch.env_passthrough).map_err(SidecarSpecError::ReservedEnv)?;
+        let mut args = fixed_args(model, &launch)?;
+        args.extend(launch.extra_args);
+        args.extend(model.settings.extra_args.iter().cloned());
+
+        let api_key = Secret::new(URL_SAFE_NO_PAD.encode(rand::random::<[u8; 32]>()));
+        let inherited = INHERITED_ENV.into_iter().map(str::to_owned);
+        let names = inherited.chain(launch.env_passthrough);
+        let mut env: Vec<_> = names
+            .filter_map(|name| env(&name).map(|value| (name, Secret::new(value))))
+            .collect();
+        env.push(("LLAMA_API_KEY".to_owned(), api_key.clone()));
+        Ok(Self {
+            model: model.clone(),
+            binary: launch.binary,
+            port: launch.port,
+            api_key,
+            args,
+            env,
+        })
+    }
+
+    /// The only way to build the child process. It is killed when its handle is dropped, has its
+    /// own process group (so Ctrl-C reaches Manthan, which drains first), and its output is piped
+    /// to the manager, which filters it into the sidecar log.
+    pub fn command(&self) -> tokio::process::Command {
+        let mut command = tokio::process::Command::new(&self.binary);
+        command
+            .args(&self.args)
+            .env_clear()
+            .envs(self.env.iter().map(|(name, value)| (name, value.expose())))
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .process_group(0)
+            .kill_on_drop(true);
+        command
+    }
+}
+
+fn fixed_args(model: &ModelRow, launch: &SidecarLaunch) -> Result<Vec<String>, SidecarSpecError> {
+    let has = |name: &str| model.capabilities.iter().any(|c| c == name);
+    let settings = &model.settings;
+    let embeds = has("embeddings");
+    if embeds && (has("chat") || has("completions")) {
+        return Err(SidecarSpecError::InvalidModel(
+            "embeddings cannot be combined with chat or completions",
+        ));
+    }
+    let path = |p: &std::path::Path| {
+        p.to_str()
+            .map(str::to_owned)
+            .ok_or(SidecarSpecError::InvalidModel("model path is not UTF-8"))
+    };
+    let gpu_layers = match settings.gpu_layers {
+        GpuLayers::Count(n) => n.to_string(),
+        GpuLayers::Named(GpuLayersNamed::Auto) => "auto".to_owned(),
+        GpuLayers::Named(GpuLayersNamed::All) => "all".to_owned(),
+    };
+    let mut args: Vec<String> = Vec::new();
+    let mut add = |items: &[&str]| args.extend(items.iter().map(|s| (*s).to_owned()));
+    add(&["--host", "127.0.0.1", "--port", &launch.port.to_string()]);
+    add(&["-m", &path(&launch.model_file)?, "--alias", &model.name]);
+    add(&["--no-webui", "--metrics", "--fit", "off"]);
+    add(&["--ctx-size", &model.ctx_size.to_string()]);
+    add(&["--parallel", &settings.parallel.max(1).to_string()]);
+    add(&["--n-gpu-layers", &gpu_layers]);
+    if embeds {
+        let pooling = match settings.pooling {
+            Some(Pooling::None) => "none",
+            Some(Pooling::Mean) => "mean",
+            Some(Pooling::Cls) => "cls",
+            Some(Pooling::Last) => "last",
+            Some(Pooling::Rank) => "rank",
+            None => {
+                return Err(SidecarSpecError::InvalidModel(
+                    "embedding models need pooling",
+                ));
+            }
+        };
+        add(&["--embedding", "--pooling", pooling]);
+        return Ok(args);
+    }
+    if settings.pooling.is_some() {
+        return Err(SidecarSpecError::InvalidModel(
+            "pooling is only for embedding models",
+        ));
+    }
+    add(&[if settings.jinja {
+        "--jinja"
     } else {
-        Err(items.to_vec())
+        "--no-jinja"
+    }]);
+    if let Some(mmproj) = &launch.mmproj_file {
+        add(&["--mmproj", &path(mmproj)?]);
+    }
+    for (flag, value) in [
+        ("--cache-type-k", &settings.cache_type_k),
+        ("--cache-type-v", &settings.cache_type_v),
+    ] {
+        let Some(value) = value else { continue };
+        let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+        if value.is_empty() || !value.chars().all(word) {
+            return Err(SidecarSpecError::InvalidModel("invalid KV cache type"));
+        }
+        add(&[flag, value]);
+    }
+    Ok(args)
+}
+
+#[cfg(test)]
+mod tests {
+    use manthan_db::{ModelSettings, ModelSource};
+    use manthan_protocol::manthan::admin::{BackendKind, LoadMode};
+    use manthan_protocol::time::UnixMillis;
+    use pretty_assertions::assert_eq;
+
+    use super::*;
+
+    fn row() -> ModelRow {
+        ModelRow {
+            id: uuid::Uuid::now_v7(),
+            name: "m".into(),
+            display_name: "m".into(),
+            source: ModelSource::Config,
+            backend: BackendKind::LlamaServer,
+            capabilities: vec!["chat".into()],
+            path: Some("m.gguf".into()),
+            sha256: None,
+            mmproj_path: None,
+            mmproj_sha256: None,
+            url: None,
+            settings: ModelSettings::default(),
+            ctx_size: 8192,
+            max_context: 4096,
+            max_output_tokens: 1024,
+            load_mode: LoadMode::OnDemand,
+            idle_unload_ms: 0,
+            memory_estimate_mb: 100,
+            allowed_plans: vec!["*".into()],
+            enabled: true,
+            owned_by: "manthan".into(),
+            created_at: UnixMillis(0),
+            updated_at: UnixMillis(0),
+            deleted_at: None,
+        }
+    }
+
+    fn launch() -> SidecarLaunch {
+        SidecarLaunch {
+            binary: "/usr/bin/env".into(),
+            port: 4242,
+            model_file: "/models/m.gguf".into(),
+            mmproj_file: None,
+            extra_args: vec![],
+            env_passthrough: vec![],
+        }
+    }
+
+    fn build(model: &ModelRow, launch: SidecarLaunch) -> Result<SidecarSpec, SidecarSpecError> {
+        SidecarSpec::build(model, launch, |name| Some(format!("{name}-value")))
+    }
+
+    #[test]
+    fn sidecar_spawn_args_bind_loopback() {
+        let mut model = row();
+        model.settings.extra_args = vec!["--threads".into(), "4".into()];
+        model.settings.cache_type_k = Some("q8_0".into());
+        let mut with = launch();
+        with.mmproj_file = Some("/models/p.gguf".into());
+        with.extra_args = vec!["--no-warmup".into()];
+        let spec = build(&model, with).unwrap();
+        let expected = "--host 127.0.0.1 --port 4242 -m /models/m.gguf --alias m --no-webui \
+                        --metrics --fit off --ctx-size 8192 --parallel 2 --n-gpu-layers all \
+                        --jinja --mmproj /models/p.gguf --cache-type-k q8_0 --no-warmup --threads 4";
+        assert_eq!(spec.args.join(" "), expected);
+        assert_eq!(spec.args.iter().filter(|a| *a == "--host").count(), 1);
+
+        for args in [["--host", "0.0.0.0"], ["--host=0.0.0.0", "x"]] {
+            let mut global = launch();
+            global.extra_args = args.map(str::to_owned).to_vec();
+            assert!(matches!(
+                build(&row(), global),
+                Err(SidecarSpecError::ReservedArgs(_))
+            ));
+            let mut model = row();
+            model.settings.extra_args = args.map(str::to_owned).to_vec();
+            assert!(matches!(
+                build(&model, launch()),
+                Err(SidecarSpecError::ReservedArgs(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn embedding_models_only_embed() {
+        let mut model = row();
+        model.capabilities = vec!["embeddings".into()];
+        assert!(build(&model, launch()).is_err(), "pooling missing");
+        model.settings.pooling = Some(Pooling::Last);
+        let args = build(&model, launch()).unwrap().args.join(" ");
+        assert!(args.ends_with("--embedding --pooling last"), "{args}");
+        model.capabilities.push("chat".into());
+        assert!(build(&model, launch()).is_err());
+        let mut chat = row();
+        chat.settings.pooling = Some(Pooling::Last);
+        assert!(build(&chat, launch()).is_err());
+        chat.settings.pooling = None;
+        chat.settings.cache_type_v = Some("--host".into());
+        assert!(build(&chat, launch()).is_err());
+    }
+
+    #[test]
+    fn every_spawn_has_a_fresh_key_kept_out_of_argv_and_debug() {
+        let [a, b] = [(); 2].map(|()| build(&row(), launch()).unwrap());
+        let key = a.api_key.expose();
+        assert_ne!(key, b.api_key.expose());
+        assert_eq!(URL_SAFE_NO_PAD.decode(key).unwrap().len(), 32);
+        assert!(!a.args.iter().any(|arg| arg.contains(key)));
+        assert!(!format!("{a:?} {:?}", a.args).contains(key));
+    }
+
+    /// Runs `/usr/bin/env` as the child: this test process has `PATH`, `CARGO_*` and more, and
+    /// none of it may arrive.
+    #[tokio::test]
+    async fn sidecar_env_is_cleared() {
+        assert!(std::env::var_os("PATH").is_some());
+        let mut with = launch();
+        with.env_passthrough = vec!["CUDA_VISIBLE_DEVICES".into()];
+        let mut spec = build(&row(), with).unwrap();
+        spec.args.clear();
+        let output = spec.command().output().await.unwrap();
+        let text = String::from_utf8(output.stdout).unwrap();
+        // macOS adds this one itself.
+        let mut vars: Vec<&str> = text
+            .lines()
+            .filter(|l| !l.starts_with("__CF_USER_TEXT_ENCODING"))
+            .collect();
+        vars.sort_unstable();
+        let key = format!("LLAMA_API_KEY={}", spec.api_key.expose());
+        let expected = [
+            "CUDA_VISIBLE_DEVICES=CUDA_VISIBLE_DEVICES-value",
+            "HOME=HOME-value",
+            "LANG=LANG-value",
+            "LC_ALL=LC_ALL-value",
+            &key,
+            "TMPDIR=TMPDIR-value",
+        ];
+        assert_eq!(vars, expected);
+
+        let mut bad = launch();
+        bad.env_passthrough = vec!["LLAMA_ARG_HOST".into()];
+        assert!(matches!(
+            build(&row(), bad),
+            Err(SidecarSpecError::ReservedEnv(_))
+        ));
     }
 }
