@@ -77,13 +77,13 @@ All workstreams after 1.0 start at the same time against the traits from `docs/s
 - [x] Integration test with the tiny CI model (skipped if the model file is absent, with a clear message). (`5c24b3b`)
 
 ### 1.E Router + queues — owns `crates/manthan-router`
-- [ ] Model registry from config + DB: ids, aliases (`manthan-fast` …), enabled flag, allowed plans, max context.
-- [ ] Per-model bounded queue; priority classes (interactive > agent > batch, from key scope or header); weighted fair share across users.
-- [ ] Admission: per-key/per-user concurrent-stream limits, RPM and tokens/day from the user's plan (token bucket; in-memory store behind a trait so Valkey can replace it in Phase 3).
-- [ ] Queue full or limits hit → typed error → 429 with `Retry-After`.
-- [ ] Queue position + wait time exposed to the gateway (for keep-alive comments and metrics).
-- [ ] Cancellation propagates: client gone → remove from queue or abort in-flight.
-- [ ] Property tests: fairness (one heavy user can't starve others), no lost requests, limits exact.
+- [x] Model registry from config + DB: ids, aliases (`manthan-fast` …), enabled flag, allowed plans, max context. (`f64317c`)
+- [x] Per-model bounded queue; priority classes (interactive > agent > batch, from key scope or header); weighted fair share across users. (`f64317c`)
+- [x] Admission: per-key/per-user concurrent-stream limits, RPM and tokens/day from the user's plan (token bucket; in-memory store behind a trait so Valkey can replace it in Phase 3). (`9495b73`, `f64317c`)
+- [x] Queue full or limits hit → typed error → 429 with `Retry-After`. (`2274241`, `f64317c`)
+- [x] Queue position + wait time exposed to the gateway (for keep-alive comments and metrics). (`f64317c`)
+- [x] Cancellation propagates: client gone → remove from queue or abort in-flight. (`f64317c`)
+- [x] Property tests: fairness (one heavy user can't starve others), no lost requests, limits exact. (`9495b73`, `f64317c`)
 
 ### 1.F Gateway — owns `crates/manthan-gateway`, `crates/manthan-server`
 - [ ] All routes from `docs/specs/api.md`, request validation, OpenAI-compatible errors, request-ID header, body size limits, timeouts, CORS from config, security headers.

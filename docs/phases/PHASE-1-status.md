@@ -52,9 +52,12 @@ All R4 findings, R5-1 to R5-4, R2-4, R2-9, R2-11 and the R1-1 parse semaphore ar
 | 1.A | done: merged as `4db17cd` |
 | 1.B | done: merged as `6a36959`; also run against Postgres 16 (152 passed) |
 | 1.D | done: merged as `8092072`; also run against a real llama-server with the tiny model (6 passed) |
-| 1.C, 1.E, 1.G | in progress (2026-12-20) |
+| 1.E | done: merged; the review fixed a stale quota read (test `an_old_counter_value_is_noticed_...`) |
+| Review of 1.A, 1.B | fixes in progress on `fix/p1-ab-review`; they change repository contracts, so merge them before 1.C |
+| 1.C, 1.G | in progress (2026-12-20) |
 | 1.F | next, when a slot is free |
 
 ## Coordinator to do
+- After `fix/p1-ab-review` is merged: rows 50 (`role` in `Admission`), 51 (`retry_after` in `BackendError::Unavailable`) and 52 (spec texts), before 1.F starts. Row 53 goes to 1.F and 1.G.
 - Request row 35 (a) and (b) go to 1.F; rows 33 to 37 are otherwise done.
 - Windows CI: `manthan-backends` uses `std::os::unix` without a fallback, so the Windows job will fail when CI first runs. Decide when the deployment laptop's OS is known.
