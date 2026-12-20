@@ -1,0 +1,530 @@
+//! Rules between keys and ranges that types cannot express (`docs/specs/config.md`).
+//!
+//! Reserved `llama-server` arguments are checked by `manthan-backends`, which owns that list.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::net::SocketAddr;
+use std::path::{Component, Path};
+use std::time::Duration;
+
+use manthan_protocol::manthan::admin::BackendKind;
+use url::Url;
+
+use crate::urls::{is_localhost, parse_http_url};
+use crate::{BindAddr, Config, ExposureProvider, MailerKind, ModelConfig, SmtpTls};
+
+/// Problems and warnings as `(key, message)`.
+#[derive(Default)]
+pub struct Findings {
+    pub errors: Vec<(String, String)>,
+    pub warnings: Vec<(String, String)>,
+}
+
+impl Findings {
+    pub fn error(&mut self, key: impl Into<String>, message: impl Into<String>) {
+        self.errors.push((key.into(), message.into()));
+    }
+
+    fn warn(&mut self, key: impl Into<String>, message: impl Into<String>) {
+        self.warnings.push((key.into(), message.into()));
+    }
+
+    fn require(&mut self, ok: bool, key: &str, message: &str) {
+        if !ok {
+            self.error(key, message);
+        }
+    }
+}
+
+/// Routes of the API; the UI may not be mounted on or under them (`ui.base_path`).
+const RESERVED_PATHS: [&str; 7] = [
+    "/v1",
+    "/auth",
+    "/admin",
+    "/healthz",
+    "/readyz",
+    "/metrics",
+    "/openapi.json",
+];
+const CAPABILITIES: [&str; 6] = [
+    "chat",
+    "completions",
+    "embeddings",
+    "tools",
+    "vision",
+    "json_schema",
+];
+/// OWASP minimum for Argon2id with two iterations (ADR-0008).
+const ARGON2_MIN_KIB: u32 = 19_456;
+/// Largest value of the INTEGER and duration columns a model is stored in (`db-schema.md`).
+const MAX_DB_INT: u32 = i32::MAX as u32;
+const MAX_DB_MILLIS: u128 = 1_000_000_000_000;
+
+pub fn check(c: &Config, env: &BTreeMap<String, String>, f: &mut Findings) {
+    check_ranges(c, f);
+    check_server(c, f);
+    check_ui(c, f);
+    check_database(c, f);
+    check_auth(c, f);
+    check_email(c, f);
+    check_telemetry(c, f);
+    check_backends(c, f);
+    check_models(c, env, f);
+}
+
+fn check_ranges(c: &Config, f: &mut Findings) {
+    let llama = &c.backends.llama_server;
+    for (key, value) in [
+        ("server.header_read_timeout", c.server.header_read_timeout),
+        ("server.body_read_timeout", c.server.body_read_timeout),
+        ("database.acquire_timeout", c.database.acquire_timeout),
+        (
+            "auth.password.hash_queue_timeout",
+            c.auth.password.hash_queue_timeout,
+        ),
+        ("email.smtp.timeout", c.email.smtp.timeout),
+        (
+            "backends.llama_server.startup_timeout",
+            llama.startup_timeout,
+        ),
+        (
+            "backends.llama_server.health_interval",
+            llama.health_interval,
+        ),
+        (
+            "backends.llama_server.restart_backoff_max",
+            llama.restart_backoff_max,
+        ),
+    ] {
+        f.require(value > Duration::ZERO, key, "must be longer than 0s");
+    }
+    for (key, value) in [
+        ("server.max_connections", c.server.max_connections),
+        (
+            "server.http2_max_concurrent_streams",
+            c.server.http2_max_concurrent_streams,
+        ),
+        ("database.max_connections", c.database.max_connections),
+        ("auth.password.argon2_t", c.auth.password.argon2_t),
+        ("auth.password.argon2_p", c.auth.password.argon2_p),
+        (
+            "auth.password.max_concurrent_hashes",
+            c.auth.password.max_concurrent_hashes,
+        ),
+    ] {
+        f.require(value >= 1, key, "must be at least 1");
+    }
+}
+
+fn check_server(c: &Config, f: &mut Findings) {
+    let provider = c.exposure.provider;
+    if let BindAddr::Tcp(addr) = &c.server.bind {
+        if provider.is_tunnel() && !addr.ip().is_loopback() {
+            f.error(
+                "server.bind",
+                "must be a loopback address or unix:<path> with a tunnel provider",
+            );
+        }
+        if provider != ExposureProvider::None && c.server.proxy_secret_file.is_none() {
+            f.error(
+                "exposure.provider",
+                "needs server.bind = \"unix:<path>\" or server.proxy_secret_file, \
+                 so that other local processes cannot pose as the proxy",
+            );
+        }
+    }
+    if c.exposure.public_url.is_empty() {
+        f.warn(
+            "exposure.public_url",
+            "is empty; links use http://<server.bind> and work only on this machine",
+        );
+    }
+}
+
+fn check_ui(c: &Config, f: &mut Findings) {
+    let path = c.ui.base_path.as_str();
+    let shape = path.strip_prefix('/').is_some_and(|rest| {
+        rest.split('/').all(|part| {
+            !part.is_empty()
+                && !part.starts_with('.')
+                && part
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+        })
+    });
+    let reserved = RESERVED_PATHS.iter().any(|r| {
+        path.strip_prefix(r)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+    });
+    f.require(
+        shape,
+        "ui.base_path",
+        "must look like `/ui`: start with `/`, no trailing `/`, only letters, digits, `-`, `_`, `.`",
+    );
+    f.require(!reserved, "ui.base_path", "is a path of the API");
+    check_url(&c.ui.dev_proxy, "ui.dev_proxy", f);
+}
+
+fn check_url(text: &str, key: &str, f: &mut Findings) {
+    if !text.is_empty()
+        && let Err(message) = parse_http_url(text)
+    {
+        f.error(key, message);
+    }
+}
+
+/// True if a database URL carries a password, or if that cannot be ruled out.
+pub fn holds_password(url: &str) -> bool {
+    match Url::parse(url) {
+        Ok(u) => u.password().is_some() || u.query_pairs().any(|(k, _)| k == "password"),
+        Err(_) => url.contains('@') || url.contains("password"),
+    }
+}
+
+fn check_database(c: &Config, f: &mut Findings) {
+    let url = c.database.url.expose();
+    let scheme = url.split(':').next().unwrap_or_default();
+    f.require(
+        url.contains(':') && matches!(scheme, "sqlite" | "postgres" | "postgresql"),
+        "database.url",
+        "must start with sqlite:// or postgres://",
+    );
+}
+
+fn check_auth(c: &Config, f: &mut Findings) {
+    let (jwt, password) = (&c.auth.jwt, &c.auth.password);
+    f.require(
+        !jwt.audience.is_empty(),
+        "auth.jwt.audience",
+        "must not be empty",
+    );
+    if let Some(path) = &jwt.key_file {
+        require_file(path, "auth.jwt.key_file", f);
+    }
+    for path in &jwt.previous_key_files {
+        require_file(path, "auth.jwt.previous_key_files", f);
+    }
+    f.require(
+        password.argon2_m_kib >= ARGON2_MIN_KIB,
+        "auth.password.argon2_m_kib",
+        &format!("must be at least {ARGON2_MIN_KIB}"),
+    );
+    f.require(
+        password.argon2_m_kib / 8 >= password.argon2_p,
+        "auth.password.argon2_p",
+        "must be at most argon2_m_kib / 8",
+    );
+    f.require(
+        c.auth
+            .device_flow
+            .client_ids
+            .iter()
+            .all(|id| !id.is_empty()),
+        "auth.device_flow.client_ids",
+        "must not contain an empty id",
+    );
+}
+
+fn require_file(path: &Path, key: &str, f: &mut Findings) {
+    if !path.is_file() {
+        f.error(key, format!("file {} does not exist", path.display()));
+    }
+}
+
+fn check_email(c: &Config, f: &mut Findings) {
+    let (email, smtp) = (&c.email, &c.email.smtp);
+    f.require(
+        !email.from.chars().any(char::is_control),
+        "email.from",
+        "must not contain control characters",
+    );
+    let loopback = is_localhost(&smtp.host)
+        || smtp
+            .host
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback());
+    f.require(
+        smtp.tls != SmtpTls::None || smtp.host.is_empty() || loopback,
+        "email.smtp.tls",
+        "`none` is allowed only for a loopback email.smtp.host",
+    );
+    if email.mailer == MailerKind::Smtp {
+        f.require(
+            email.from.contains('@'),
+            "email.from",
+            "is required for smtp: `Name <addr>`",
+        );
+        f.require(
+            !smtp.host.is_empty(),
+            "email.smtp.host",
+            "is required for smtp",
+        );
+        f.require(smtp.port != 0, "email.smtp.port", "must not be 0");
+        f.require(
+            smtp.username.is_empty() || smtp.password.is_some(),
+            "email.smtp.password",
+            "is required when email.smtp.username is set",
+        );
+    }
+}
+
+fn check_telemetry(c: &Config, f: &mut Findings) {
+    let t = &c.telemetry;
+    check_url(&t.otlp.endpoint, "telemetry.otlp.endpoint", f);
+    f.require(
+        !t.service_name.is_empty(),
+        "telemetry.service_name",
+        "must not be empty",
+    );
+    if t.metrics.bind.is_empty() {
+        return;
+    }
+    let key = "telemetry.metrics.bind";
+    match t.metrics.bind.parse::<SocketAddr>() {
+        Err(e) => f.error(key, format!("`{}`: {e}", t.metrics.bind)),
+        Ok(addr) => {
+            f.require(
+                addr.ip().is_loopback() || t.metrics.token.is_some(),
+                key,
+                "must be a loopback address unless telemetry.metrics.token is set",
+            );
+            f.require(
+                addr.port() == 0 || c.server.bind != BindAddr::Tcp(addr),
+                key,
+                "must differ from server.bind",
+            );
+        }
+    }
+}
+
+fn check_backends(c: &Config, f: &mut Findings) {
+    let llama = &c.backends.llama_server;
+    f.require(
+        llama.host.is_loopback(),
+        "backends.llama_server.host",
+        "must be a loopback address",
+    );
+    f.require(
+        llama.port_range.is_empty() || parse_port_range(&llama.port_range).is_some(),
+        "backends.llama_server.port_range",
+        "must be \"lo-hi\" with 1 <= lo <= hi <= 65535",
+    );
+    for name in &llama.env_passthrough {
+        let upper = name.to_ascii_uppercase();
+        let key = "backends.llama_server.env_passthrough";
+        if !is_env_name(name) {
+            f.error(key, format!("`{name}` is not a variable name"));
+        } else if upper.starts_with("LLAMA_") || upper.starts_with("MANTHAN_") {
+            f.error(
+                key,
+                format!("`{name}`: LLAMA_* and MANTHAN_* cannot be passed on"),
+            );
+        }
+    }
+}
+
+/// Parses `backends.llama_server.port_range` (`"lo-hi"`, inclusive).
+pub fn parse_port_range(text: &str) -> Option<(u16, u16)> {
+    let (lo, hi) = text.split_once('-')?;
+    let (lo, hi) = (lo.trim().parse().ok()?, hi.trim().parse().ok()?);
+    (lo >= 1 && lo <= hi).then_some((lo, hi))
+}
+
+fn is_env_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with(|c: char| c.is_ascii_digit())
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
+/// `^[a-z0-9][a-z0-9._-]{0,63}$`
+fn is_model_name(name: &str) -> bool {
+    name.len() <= 64
+        && name.starts_with(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit())
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b".-_".contains(&b))
+}
+
+fn check_models(c: &Config, env: &BTreeMap<String, String>, f: &mut Findings) {
+    let mut names = BTreeSet::new();
+    for (index, model) in c.models.iter().enumerate() {
+        let key = |field: &str| format!("models[{index}].{field}");
+        check_model(model, env, &key, f);
+        for (field, name) in std::iter::once(("name", &model.name))
+            .chain(model.aliases.iter().map(|a| ("aliases", a)))
+        {
+            if !is_model_name(name) {
+                f.error(
+                    key(field),
+                    format!("`{name}` must match ^[a-z0-9][a-z0-9._-]{{0,63}}$"),
+                );
+            } else if !names.insert(name.as_str()) {
+                f.error(key(field), format!("`{name}` is already a model or alias"));
+            }
+        }
+    }
+}
+
+fn check_model(
+    m: &ModelConfig,
+    env: &BTreeMap<String, String>,
+    key: &impl Fn(&str) -> String,
+    f: &mut Findings,
+) {
+    check_capabilities(m, key, f);
+    check_model_files(m, key, f);
+    check_upstream(m, env, key, f);
+    let mut require = |ok: bool, field: &str, message: &str| f.require(ok, &key(field), message);
+    for (field, value) in [
+        ("ctx_size", m.ctx_size),
+        ("parallel", m.parallel),
+        ("max_output_tokens", m.max_output_tokens),
+        ("max_context", m.max_context.unwrap_or(1)),
+    ] {
+        let ok = (1..=MAX_DB_INT).contains(&value);
+        require(ok, field, "must be between 1 and 2147483647");
+    }
+    require(
+        m.parallel <= m.ctx_size,
+        "parallel",
+        "must be at most ctx_size",
+    );
+    require(
+        m.memory_estimate_mb.is_none_or(|mb| mb <= MAX_DB_INT),
+        "memory_estimate_mb",
+        "is too large",
+    );
+    require(
+        m.idle_unload.as_millis() <= MAX_DB_MILLIS,
+        "idle_unload",
+        "is too long",
+    );
+    for (field, value) in [
+        ("cache_type_k", &m.cache_type_k),
+        ("cache_type_v", &m.cache_type_v),
+    ] {
+        let ok = value.as_ref().is_none_or(|v| {
+            !v.is_empty() && v.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        });
+        require(ok, field, "must be a type name such as q8_0");
+    }
+    let plain = |s: &str| s.chars().count() <= 100 && !s.chars().any(is_unprintable);
+    require(
+        m.display_name.as_deref().is_none_or(plain),
+        "display_name",
+        "must be at most 100 characters without control characters",
+    );
+    require(
+        plain(&m.owned_by),
+        "owned_by",
+        "must be at most 100 characters without control characters",
+    );
+}
+
+fn check_model_files(m: &ModelConfig, key: &impl Fn(&str) -> String, f: &mut Findings) {
+    let mut require = |ok: bool, field: &str, message: &str| f.require(ok, &key(field), message);
+    match m.backend {
+        BackendKind::LlamaServer => {
+            require(
+                m.path.is_some(),
+                "path",
+                "is required for backend llama_server",
+            );
+        }
+        BackendKind::OpenaiCompat => {
+            require(
+                m.url.is_some(),
+                "url",
+                "is required for backend openai_compat",
+            );
+        }
+        BackendKind::Mock => {}
+    }
+    for (field, path) in [("path", &m.path), ("mmproj_path", &m.mmproj_path)] {
+        let inside = path.as_ref().is_none_or(|p| {
+            p.components().all(|c| matches!(c, Component::Normal(_)))
+                && p.components().next().is_some()
+        });
+        require(
+            inside,
+            field,
+            "must be relative to backends.models_dir and stay inside it",
+        );
+    }
+    for (field, sum, file) in [
+        ("sha256", &m.sha256, &m.path),
+        ("mmproj_sha256", &m.mmproj_sha256, &m.mmproj_path),
+    ] {
+        if let Some(sum) = sum {
+            let hex = sum.len() == 64 && sum.bytes().all(|b| b.is_ascii_hexdigit());
+            require(hex, field, "must be 64 hex digits");
+            require(file.is_some(), field, "needs the path of the file");
+        }
+    }
+}
+
+fn check_upstream(
+    m: &ModelConfig,
+    env: &BTreeMap<String, String>,
+    key: &impl Fn(&str) -> String,
+    f: &mut Findings,
+) {
+    if let Some(url) = &m.url
+        && let Err(message) = parse_http_url(url.as_str())
+    {
+        f.error(key("url"), message);
+    }
+    if let Some(name) = &m.api_key_env {
+        if !is_env_name(name) {
+            f.error(
+                key("api_key_env"),
+                "must be the name of an environment variable",
+            );
+        } else if m.backend != BackendKind::OpenaiCompat {
+            f.error(key("api_key_env"), "is only for backend openai_compat");
+        } else if env.get(name).is_none_or(String::is_empty) {
+            f.warn(
+                key("api_key_env"),
+                format!("environment variable {name} is not set"),
+            );
+        }
+    }
+}
+
+fn check_capabilities(m: &ModelConfig, key: &impl Fn(&str) -> String, f: &mut Findings) {
+    let has = |name: &str| m.capabilities.iter().any(|c| c == name);
+    for c in &m.capabilities {
+        if !CAPABILITIES.contains(&c.as_str()) {
+            f.error(key("capabilities"), format!("unknown capability `{c}`"));
+        }
+    }
+    f.require(
+        !m.capabilities.is_empty(),
+        &key("capabilities"),
+        "must not be empty",
+    );
+    let embeds = has("embeddings");
+    f.require(
+        !embeds || !(has("chat") || has("completions")),
+        &key("capabilities"),
+        "`embeddings` cannot be combined with `chat` or `completions`",
+    );
+    if embeds {
+        f.require(
+            m.pooling.is_some() || m.backend != BackendKind::LlamaServer,
+            &key("pooling"),
+            "is required for an embedding model",
+        );
+    } else {
+        f.require(
+            m.pooling.is_none(),
+            &key("pooling"),
+            "is only for embedding models",
+        );
+    }
+}
+
+/// Control characters and bidi controls (GAP-22).
+fn is_unprintable(c: char) -> bool {
+    c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}

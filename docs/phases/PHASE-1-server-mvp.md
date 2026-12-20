@@ -40,14 +40,14 @@ All workstreams after 1.0 start at the same time against the traits from `docs/s
 - [x] Merge to `main`; then start all workstreams.
 
 ### 1.A Config + feature flags — owns `crates/manthan-config`, `crates/manthan-flags`
-- [ ] `manthan.toml` loading via figment: defaults → file → `MANTHAN_*` env → CLI; validation with clear errors naming the key and file; unknown keys rejected.
-- [ ] `public_url` derivations (§12.1): OAuth redirect base, email link base, CORS origins, cookie `Secure` attribute (cookies are host-only: no `Domain` attribute).
-- [ ] Flag registry: typed declarations (bool, enum, int, duration, string, list, json), defaults, scopes, `client_visible`, `restart_required`. Declared with a macro or builder; catalogue matches `docs/specs/flags.md` (test enforces it).
-- [ ] Evaluation layers: default → file `[flags]` → env `MANTHAN_FLAG_*` → DB override → targeting rules (user, role, plan, % rollout with stable hashing).
-- [ ] `explain(key, context)` returns the value **and** which layer/rule decided it.
-- [ ] Hot reload: DB override change → in-process `tokio::sync::watch` broadcast; file change → reload via file watcher. Evaluation is lock-free on the hot path (`arc-swap`).
-- [ ] OpenFeature provider implementation (`open-feature` crate) over the evaluator.
-- [ ] Tests: layer precedence, targeting, % rollout stability, invalid values rejected, hot reload.
+- [x] `manthan.toml` loading via figment: defaults → file → `MANTHAN_*` env → CLI; validation with clear errors naming the key and file; unknown keys rejected. (`aa0459c`)
+- [x] `public_url` derivations (§12.1): OAuth redirect base, email link base, CORS origins, cookie `Secure` attribute (cookies are host-only: no `Domain` attribute). (`aa0459c`)
+- [x] Flag registry: typed declarations (bool, enum, int, duration, string, list, json), defaults, scopes, `client_visible`, `restart_required`. Declared with a macro or builder; catalogue matches `docs/specs/flags.md` (test enforces it). (`b3f66f4`)
+- [x] Evaluation layers: default → file `[flags]` → env `MANTHAN_FLAG_*` → DB override → targeting rules (user, role, plan, % rollout with stable hashing). (`6120076`)
+- [x] `explain(key, context)` returns the value **and** which layer/rule decided it. (`6120076`)
+- [x] Hot reload: DB override change → in-process `tokio::sync::watch` broadcast; file change → reload via file watcher. Evaluation is lock-free on the hot path (`arc-swap`). (`6120076`)
+- [x] OpenFeature provider implementation (`open-feature` crate) over the evaluator. (`6120076`)
+- [x] Tests: layer precedence, targeting, % rollout stability, invalid values rejected, hot reload. (`aa0459c`, `b3f66f4`, `6120076`)
 
 ### 1.B Database layer — owns `crates/manthan-db`
 - [ ] sqlx pool, migrations embedded (`sqlx::migrate!`), `manthan-server migrate` uses them.
