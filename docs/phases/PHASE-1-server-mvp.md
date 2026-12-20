@@ -50,10 +50,10 @@ All workstreams after 1.0 start at the same time against the traits from `docs/s
 - [ ] Tests: layer precedence, targeting, % rollout stability, invalid values rejected, hot reload.
 
 ### 1.B Database layer — owns `crates/manthan-db`
-- [ ] sqlx pool, migrations embedded (`sqlx::migrate!`), `manthan-server migrate` uses them.
-- [ ] Repositories implementing the repository traits: users, credentials, sessions, api_keys, invites, waitlist, plans, models, flag overrides/rules, usage events, audit log, email tokens, device codes.
-- [ ] Usage events written in batches (buffered channel, flush every 1 s or N events) so the request path never waits on the DB.
-- [ ] Tests run against SQLite in-memory; a `postgres` test job (feature `pg-tests`) runs the same tests against Postgres.
+- [x] sqlx pool, migrations embedded (`sqlx::migrate!`), `manthan-server migrate` uses them. (`87d3434`)
+- [x] Repositories implementing the repository traits: users, credentials, sessions, api_keys, invites, waitlist, plans, models, flag overrides/rules, usage events, audit log, email tokens, device codes. (`7ce8227`)
+- [x] Usage events written in batches (buffered channel, flush every 1 s or N events) so the request path never waits on the DB. (`5a545d0`)
+- [x] Tests run against SQLite in-memory; a `postgres` test job (feature `pg-tests`) runs the same tests against Postgres. (`7ce8227`)
 
 ### 1.C Auth + accounts — owns `crates/manthan-auth`
 - [ ] Password sign-up/login (Argon2id), password reset, email verification tokens (hashed, single use, expiring).
