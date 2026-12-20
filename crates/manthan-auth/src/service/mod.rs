@@ -11,6 +11,8 @@ mod login;
 mod password;
 mod sessions;
 mod signup;
+#[cfg(test)]
+mod tests;
 mod traits;
 mod users;
 
