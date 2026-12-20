@@ -72,6 +72,35 @@ jobs:
       - name: build (release)
         run: cargo build --workspace --release --locked
 
+  postgres:
+    name: manthan-db on Postgres
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: manthan_test
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U manthan_test"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      MANTHAN_TEST_POSTGRES_URL: postgres://manthan_test@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+        with:
+          cache: false
+      - name: test
+        run: cargo test -p manthan-db --features pg-tests --locked
+
   deny:
     name: cargo-deny
     runs-on: ubuntu-latest

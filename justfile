@@ -21,6 +21,10 @@ clippy:
 test:
     cargo test --workspace
 
+# manthan-db tests against Postgres. Needs MANTHAN_TEST_POSTGRES_URL: a throwaway server, role with CREATEDB.
+test-pg:
+    cargo test -p manthan-db --features pg-tests
+
 deny:
     cargo deny check
 
