@@ -40,6 +40,9 @@ If `public_url` is empty, `serve` uses `http://<server.bind>` and logs a warning
 **Scheme rules (provisional, confirm in the 0.X review):**
 - `http` is allowed only for a loopback host. `serve` refuses to start, and `doctor` reports an error, for an `http` `public_url` whose host is not loopback.
 - When `exposure.provider` is `tailscale-funnel` or `cloudflare-tunnel`, `public_url` **must** be `https` (both terminate TLS at the edge). `reverse-proxy` may use `http` only with a loopback host, like `none`.
+- An empty `public_url` falls back to `http://<server.bind>` only for a loopback TCP bind. With a Unix socket or a non-loopback bind it is a startup error.
+
+**Loader details (1.A).** An explicitly set `auth.jwt.key_file` and every `previous_key_files` entry must exist. A missing variable named by `api_key_env` and a missing config file are warnings. `max_context` above `ctx_size / parallel` is accepted.
 
 ## Keys
 

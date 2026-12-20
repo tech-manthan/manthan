@@ -56,4 +56,5 @@ All R4 findings, R5-1 to R5-4, R2-4, R2-9, R2-11 and the R1-1 parse semaphore ar
 | 1.F | next, when a slot is free |
 
 ## Coordinator to do
-- Act on request rows 33 to 37 (spec texts, `RuleMatch` `deny_unknown_fields`, `just test-pg` and its CI job); row 35 (a), (b) go to 1.F.
+- Request row 35 (a) and (b) go to 1.F; rows 33 to 37 are otherwise done.
+- Windows CI: `manthan-backends` uses `std::os::unix` without a fallback, so the Windows job will fail when CI first runs. Decide when the deployment laptop's OS is known.

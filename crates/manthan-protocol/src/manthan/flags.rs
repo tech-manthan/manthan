@@ -132,7 +132,10 @@ pub struct SetOverrideRequest {
 }
 
 /// Targeting rule condition (all present fields must match).
+///
+/// Unknown fields are refused: ignoring a mistyped condition would widen the rule.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct RuleMatch {
     /// User ids.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -264,7 +267,14 @@ pub struct LayerValue {
 
 #[cfg(test)]
 mod tests {
-    use super::RuleRef;
+    use super::{RuleMatch, RuleRef};
+
+    #[test]
+    fn a_mistyped_rule_condition_is_refused_not_ignored() {
+        assert!(serde_json::from_str::<RuleMatch>(r#"{"percent":2500}"#).is_ok());
+        let typo = r#"{"percent":2500,"role":["admin"]}"#;
+        assert!(serde_json::from_str::<RuleMatch>(typo).is_err());
+    }
 
     #[test]
     fn rule_ref_parses_file_and_db_ids() {
