@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use async_trait::async_trait;
-use manthan_db::RepoError;
+use manthan_db::{RepoError, SkippedRow};
 use manthan_protocol::manthan::flags::{
     FlagExplanation, FlagLayer, FlagRule, LayerValue, RuleMatch,
 };
@@ -154,6 +154,10 @@ impl FlagAdmin for StaticFlags {
 
     fn pending_restart(&self, _key: &str) -> bool {
         false
+    }
+
+    fn skipped_rows(&self) -> Vec<SkippedRow> {
+        Vec::new()
     }
 
     async fn refresh(&self) -> Result<(), RepoError> {

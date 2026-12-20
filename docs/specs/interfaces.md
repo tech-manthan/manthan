@@ -683,9 +683,11 @@ pub struct ApiKeyGuard { pub session_family: Option<Uuid>, pub max_active: Optio
 }
 
 #[async_trait] pub trait FlagRepo: Send + Sync + 'static {
-    async fn overrides(&self) -> Result<Vec<FlagOverrideRow>, RepoError>;
-    async fn rules(&self) -> Result<Vec<FlagRuleRow>, RepoError>;
-    /// Returns the previous value (for the audit old → new).
+    /// FlagRows { rows, skipped: Vec<SkippedRow { table, id, flag_key, reason }> }: a row that does not
+    /// decode is reported in `skipped`, without its value, and never hides the others.
+    async fn overrides(&self) -> Result<FlagRows<FlagOverrideRow>, RepoError>;
+    async fn rules(&self) -> Result<FlagRows<FlagRuleRow>, RepoError>;
+    /// Returns the previous value (for the audit old → new); `null` if it does not decode.
     async fn set_override(&self, key: &str, value_json: &str, note: &str, by: Option<Uuid>, now: UnixMillis) -> Result<Option<String>, RepoError>;
     async fn clear_override(&self, key: &str) -> Result<Option<String>, RepoError>;
     async fn create_rule(&self, new: NewFlagRule) -> Result<FlagRuleRow, RepoError>;
@@ -745,7 +747,7 @@ The code in the crates is the reference for these signatures.
 
 | Crate | Addition | Why |
 |---|---|---|
-| `manthan-flags` | `FlagAdmin: Flags` (definitions, validation, file rules, `pending_restart`, `refresh`, `set_models`), `FlagDef`, `catalogue`, `FlagsExt` typed accessors, `ModelFlagDefaults` | The admin API and CLI write through `FlagRepo`, then call `refresh` so the change is live on return |
+| `manthan-flags` | `FlagAdmin: Flags` (definitions, validation, file rules, `pending_restart`, `skipped_rows`, `refresh`, `set_models`), `FlagDef`, `catalogue`, `FlagsExt` typed accessors, `ModelFlagDefaults` | The admin API and CLI write through `FlagRepo`, then call `refresh` so the change is live on return |
 | `manthan-db` | `HealthRepo::ping`, `DeviceCodeRepo::count_pending_for_ip`, `PlanRepo::count_users`, `UserRepo::counts`, `UsageRepo::totals_since`. `FlagRepo` takes and returns parsed JSON. `InviteRepo::revoke(by: Some(u))` = `u` must be the creator, else `NotFound` | `/readyz`, GAP-21, plan and dashboard numbers |
 | `manthan-auth` | `Accounts` (waitlist, API keys, invites, admin user actions, user views) and `Caller { User, Cli, System }` | These flows create secrets, audit and send mail; gateway and CLI share one implementation |
 | `manthan-backends` | `ModelManager::reload`, `ModelManager::shutdown` | Admin model changes; graceful shutdown |

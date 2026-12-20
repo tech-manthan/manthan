@@ -157,23 +157,33 @@ impl Row {
     /// An enum column.
     fn parse<T: DeserializeOwned>(&self, name: &str) -> Result<T> {
         let text: String = self.get(name)?;
-        serde_json::from_value(text.into()).map_err(|e| bad_column(name, &e))
+        serde_json::from_value(text.into()).map_err(|_| bad_column(name, &"unknown value"))
     }
 
     /// An enum column that may be NULL.
     fn parse_opt<T: DeserializeOwned>(&self, name: &str) -> Result<Option<T>> {
         let text: Option<String> = self.get(name)?;
-        text.map(|t| serde_json::from_value(t.into()).map_err(|e| bad_column(name, &e)))
-            .transpose()
+        text.map(|t| {
+            serde_json::from_value(t.into()).map_err(|_| bad_column(name, &"unknown value"))
+        })
+        .transpose()
     }
 
     /// A JSON column.
     fn json<T: DeserializeOwned>(&self, name: &str) -> Result<T> {
         let text: String = self.get(name)?;
-        serde_json::from_str(&text).map_err(|e| bad_column(name, &e))
+        serde_json::from_str(&text).map_err(|e| {
+            let reason = if e.is_data() {
+                "JSON of another shape"
+            } else {
+                "not valid JSON"
+            };
+            bad_column(name, &reason)
+        })
     }
 }
 
+/// The reason must not repeat the stored value: the text ends up in logs.
 fn bad_column(name: &str, error: &dyn std::fmt::Display) -> RepoError {
     RepoError::Database(format!("column {name}: {error}"))
 }

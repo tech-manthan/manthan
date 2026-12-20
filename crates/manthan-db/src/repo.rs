@@ -261,9 +261,13 @@ pub trait ModelRepo: Send + Sync + 'static {
 
 #[async_trait]
 pub trait FlagRepo: Send + Sync + 'static {
-    async fn overrides(&self) -> Result<Vec<FlagOverrideRow>, RepoError>;
-    async fn rules(&self) -> Result<Vec<FlagRuleRow>, RepoError>;
-    /// Returns the previous value (for the audit old → new).
+    /// One row that does not decode never hides the others; it is reported in `skipped`.
+    async fn overrides(&self) -> Result<FlagRows<FlagOverrideRow>, RepoError>;
+    /// As [`Self::overrides`].
+    async fn rules(&self) -> Result<FlagRows<FlagRuleRow>, RepoError>;
+    /// Returns the previous value (for the audit old → new). A stored value or condition that does
+    /// not decode can still be replaced and deleted here and below: the old one is then `null`, or
+    /// an empty condition.
     async fn set_override(
         &self,
         key: &str,

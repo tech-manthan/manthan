@@ -571,6 +571,26 @@ pub struct FlagOverrideRow {
     pub updated_at: UnixMillis,
 }
 
+/// What a flag table holds, read row by row.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FlagRows<T> {
+    pub rows: Vec<T>,
+    pub skipped: Vec<SkippedRow>,
+}
+
+/// A stored row that does not decode, e.g. edited by hand or written by a newer version. For the log
+/// and for `doctor`; never holds the stored value.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SkippedRow {
+    /// `flag_overrides` or `flag_rules`.
+    pub table: &'static str,
+    /// As stored, because the id itself may be what is wrong.
+    pub id: String,
+    pub flag_key: String,
+    /// Names the column.
+    pub reason: String,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct FlagRuleRow {
     pub id: Uuid,

@@ -146,6 +146,8 @@ The columns `enabled`, `allowed_plans`, `load_mode`, `idle_unload_ms` and `max_c
 ### `flag_overrides` and `flag_rules`
 Layers 4 and 5 of flag evaluation (ADR-0010). `value_json` must validate against the flag's declared type, and an unknown `flag_key` is rejected. The `match_json` schema is in [flags.md § Targeting rules](flags.md#targeting-rules). Every change is audited (`flag.override.set`, `flag.override.clear`, `flag.rule.create`, `flag.rule.update`, `flag.rule.delete`) with the old and new value.
 
+A row whose JSON does not decode (edited by hand, or written by a newer version) is skipped on its own: it never stops the server from starting or other flags from refreshing. A running server keeps what the row said before it broke; after a restart the flag behaves as if the row did not exist. The server logs an error with the row id, key and column, never the value, and `FlagAdmin::skipped_rows` lists the rows for `doctor`. They can be repaired through the API: setting, clearing, updating and deleting work on them, and report the old value as `null`.
+
 ### `usage_events`
 One row per model request that passed authentication, including requests rejected by limits (`status = 'rejected'`, which feeds the 429 accounting). Written in batches by 1.B. `model_name` is the resolved model; `requested_model` is what the client sent. Daily token totals for quota checks are kept in memory and re-seeded at startup with `SUM(prompt_tokens + completion_tokens) WHERE user_id = ? AND created_at >= <start of UTC day>`. A daily job deletes rows older than `privacy.usage_retention_days`.
 

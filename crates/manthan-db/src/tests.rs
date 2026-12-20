@@ -187,5 +187,6 @@ mod tables {
         schema_rejects_out_of_range_values,
         user_with_usage_cannot_be_hard_deleted,
         totals_survive_a_restart,
+        unreadable_flag_rows_are_reported_and_can_be_repaired,
     );
 }

@@ -8,7 +8,7 @@ use std::time::{Duration, SystemTime};
 
 use arc_swap::ArcSwap;
 use manthan_config::{Source, parse_flag_table, parse_toml_value};
-use manthan_db::{FlagOverrideRow, FlagRuleRow};
+use manthan_db::{FlagOverrideRow, FlagRows, FlagRuleRow, SkippedRow};
 use manthan_protocol::ids::{RuleId, UserId};
 use manthan_protocol::manthan::Role;
 use manthan_protocol::manthan::flags::{FlagLayer, FlagRule, RuleMatch, RuleRef};
@@ -16,6 +16,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use tokio::sync::watch;
+use uuid::Uuid;
 
 use crate::value::Checker;
 use crate::{FlagSource, LayerSnapshot, catalogue};
@@ -237,16 +238,33 @@ fn env_value(key: &str, text: &str, checker: &Checker) -> Result<Value, String> 
     }
 }
 
-/// The database rows as a layer. They were validated when written; what no longer fits (say, a
-/// deleted model) is skipped later, flag by flag.
-pub fn db_layer(overrides: Vec<FlagOverrideRow>, mut rules: Vec<FlagRuleRow>) -> LayerSnapshot {
-    rules.sort_by_key(|r| (r.priority, r.created_at.0, r.id));
-    LayerSnapshot {
+/// The database rows as a layer, and the rows that could not be read. They were validated when
+/// written; what no longer fits (say, a deleted model) is skipped later, flag by flag.
+///
+/// A row that has become unreadable keeps what it said in `previous`: whether a limit gets tighter
+/// or looser without it cannot be known.
+pub fn db_layer(
+    overrides: FlagRows<FlagOverrideRow>,
+    rules: FlagRows<FlagRuleRow>,
+    previous: &LayerSnapshot,
+) -> (LayerSnapshot, Vec<SkippedRow>) {
+    let kept_values = overrides.skipped.iter().filter_map(|s| {
+        let value = previous.values.get(&s.flag_key)?;
+        Some((s.flag_key.clone(), value.clone()))
+    });
+    let kept_rules = rules.skipped.iter().filter_map(|s| {
+        let id = RuleId::from_uuid(Uuid::parse_str(&s.id).ok()?).to_string();
+        previous.rules.iter().find(|r| r.id == id).cloned()
+    });
+    let mut out = LayerSnapshot {
         values: overrides
+            .rows
             .into_iter()
             .map(|o| (o.flag_key, o.value))
+            .chain(kept_values)
             .collect(),
         rules: rules
+            .rows
             .into_iter()
             .map(|r| FlagRule {
                 id: RuleId::from_uuid(r.id).to_string(),
@@ -261,8 +279,15 @@ pub fn db_layer(overrides: Vec<FlagOverrideRow>, mut rules: Vec<FlagRuleRow>) ->
                 created_at: r.created_at.as_secs(),
                 updated_at: r.updated_at.as_secs(),
             })
+            .chain(kept_rules)
             .collect(),
-    }
+    };
+    // Ids are UUIDv7, so they order rules of the same second.
+    out.rules
+        .sort_by(|a, b| (a.priority, a.created_at, &a.id).cmp(&(b.priority, b.created_at, &b.id)));
+    let mut skipped = overrides.skipped;
+    skipped.extend(rules.skipped);
+    (out, skipped)
 }
 
 /// Notices edits of one file by polling its metadata and content hash. (`notify` has a licence

@@ -17,6 +17,8 @@ use manthan_protocol::time::UnixMillis;
 use serde_json::Value;
 use uuid::Uuid;
 
+use crate::pool::Pool;
+use crate::{Database, DbError};
 #[allow(clippy::wildcard_imports)]
 use crate::{repo::*, rows::*};
 
@@ -1247,17 +1249,24 @@ impl ModelRepo for MemoryDb {
     }
 }
 
+const fn all_readable<T>(rows: Vec<T>) -> FlagRows<T> {
+    FlagRows {
+        rows,
+        skipped: Vec::new(),
+    }
+}
+
 #[async_trait]
 impl FlagRepo for MemoryDb {
-    async fn overrides(&self) -> Result<Vec<FlagOverrideRow>> {
-        self.read(|s| Ok(s.overrides.clone()))
+    async fn overrides(&self) -> Result<FlagRows<FlagOverrideRow>> {
+        self.read(|s| Ok(all_readable(s.overrides.clone())))
     }
 
-    async fn rules(&self) -> Result<Vec<FlagRuleRow>> {
+    async fn rules(&self) -> Result<FlagRows<FlagRuleRow>> {
         self.read(|s| {
             let mut rows = s.rules.clone();
             rows.sort_by_key(|r| (r.priority, r.id));
-            Ok(rows)
+            Ok(all_readable(rows))
         })
     }
 
@@ -1651,4 +1660,16 @@ impl DeviceCodeRepo for MemoryDb {
 
 fn is_pending(d: &DeviceCodeRow, now: UnixMillis) -> bool {
     d.status == DeviceStatus::Pending && d.expires_at > now
+}
+
+/// Runs a statement on the real tables and returns how many rows it changed, for states that no
+/// repository call can produce.
+///
+/// # Errors
+/// As the database reports them.
+pub async fn execute_sql(db: &Database, sql: &'static str) -> std::result::Result<u64, DbError> {
+    Ok(match &db.pool {
+        Pool::Sqlite(p) => sqlx::query(sql).execute(p).await?.rows_affected(),
+        Pool::Postgres(p) => sqlx::query(sql).execute(p).await?.rows_affected(),
+    })
 }

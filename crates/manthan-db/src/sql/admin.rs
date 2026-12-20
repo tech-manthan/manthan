@@ -2,6 +2,7 @@
 
 use async_trait::async_trait;
 use manthan_protocol::manthan::admin::WaitlistStatus;
+use manthan_protocol::manthan::flags::RuleMatch;
 use manthan_protocol::time::UnixMillis;
 use serde_json::Value;
 use uuid::Uuid;
@@ -9,9 +10,9 @@ use uuid::Uuid;
 use super::{FromRow, Result, Row, SqlRepos, Tx, args, json, limit, page, text};
 use crate::repo::{AuditRepo, FlagRepo, InviteRepo, PlanRepo, RepoError, WaitlistRepo};
 use crate::rows::{
-    Actor, AuditQuery, AuditRow, FlagOverrideRow, FlagRulePatch, FlagRuleRow, InviteFilter,
-    InviteRow, NewAuditRow, NewFlagRule, NewInvite, NewPlan, NewWaitlistEntry, Page, PageReq,
-    PlanPatch, PlanRow, RedemptionRow, WaitlistDecision, WaitlistRow,
+    Actor, AuditQuery, AuditRow, FlagOverrideRow, FlagRows, FlagRulePatch, FlagRuleRow,
+    InviteFilter, InviteRow, NewAuditRow, NewFlagRule, NewInvite, NewPlan, NewWaitlistEntry, Page,
+    PageReq, PlanPatch, PlanRow, RedemptionRow, SkippedRow, WaitlistDecision, WaitlistRow,
 };
 
 // --- invites and waitlist ------------------------------------------------------------------------
@@ -376,31 +377,67 @@ impl FromRow for FlagOverrideRow {
 
 impl FromRow for FlagRuleRow {
     fn from_row(r: &Row) -> Result<Self> {
-        Ok(Self {
-            id: r.get("id")?,
-            flag_key: r.get("flag_key")?,
-            priority: r.get("priority")?,
-            condition: r.json("match_json")?,
-            value: r.json("value_json")?,
-            enabled: r.get("enabled")?,
-            description: r.get("description")?,
-            created_by: r.get("created_by")?,
-            created_at: r.get("created_at")?,
-            updated_at: r.get("updated_at")?,
-        })
+        rule_with(r, r.json("match_json")?, r.json("value_json")?)
     }
+}
+
+fn rule_with(r: &Row, condition: RuleMatch, value: Value) -> Result<FlagRuleRow> {
+    Ok(FlagRuleRow {
+        id: r.get("id")?,
+        flag_key: r.get("flag_key")?,
+        priority: r.get("priority")?,
+        condition,
+        value,
+        enabled: r.get("enabled")?,
+        description: r.get("description")?,
+        created_by: r.get("created_by")?,
+        created_at: r.get("created_at")?,
+        updated_at: r.get("updated_at")?,
+    })
+}
+
+/// The value of an override that is being replaced or deleted. An unreadable one must not prevent
+/// that, or the row could never be repaired.
+fn replaced_value(old: &Row) -> Value {
+    old.json("value_json").unwrap_or_default()
+}
+
+/// Like [`replaced_value`], for a rule.
+fn replaced_rule(old: Option<&Row>) -> Result<FlagRuleRow> {
+    let old = old.ok_or(RepoError::NotFound)?;
+    let condition = old.json("match_json").unwrap_or_default();
+    rule_with(old, condition, replaced_value(old))
+}
+
+fn decodable<T: FromRow>(table: &'static str, rows: &[Row]) -> FlagRows<T> {
+    let mut out = FlagRows {
+        rows: Vec::new(),
+        skipped: Vec::new(),
+    };
+    for row in rows {
+        match T::from_row(row) {
+            Ok(decoded) => out.rows.push(decoded),
+            Err(error) => out.skipped.push(SkippedRow {
+                table,
+                id: row.get("id").unwrap_or_default(),
+                flag_key: row.get("flag_key").unwrap_or_default(),
+                reason: error.to_string(),
+            }),
+        }
+    }
+    out
 }
 
 #[async_trait]
 impl FlagRepo for SqlRepos {
-    async fn overrides(&self) -> Result<Vec<FlagOverrideRow>> {
-        self.all("SELECT * FROM flag_overrides ORDER BY id", args![])
-            .await
+    async fn overrides(&self) -> Result<FlagRows<FlagOverrideRow>> {
+        let sql = "SELECT * FROM flag_overrides ORDER BY id";
+        Ok(decodable("flag_overrides", &self.rows(sql, args![]).await?))
     }
 
-    async fn rules(&self) -> Result<Vec<FlagRuleRow>> {
-        self.all("SELECT * FROM flag_rules ORDER BY priority, id", args![])
-            .await
+    async fn rules(&self) -> Result<FlagRows<FlagRuleRow>> {
+        let sql = "SELECT * FROM flag_rules ORDER BY priority, id";
+        Ok(decodable("flag_rules", &self.rows(sql, args![]).await?))
     }
 
     async fn set_override(
@@ -413,12 +450,9 @@ impl FlagRepo for SqlRepos {
     ) -> Result<Option<Value>> {
         let mut tx = self.begin().await?;
         // The no-op update locks the row, so the old value is the one really replaced.
-        let old: Option<FlagOverrideRow> = tx
-            .opt(
-                "UPDATE flag_overrides SET updated_at = updated_at WHERE flag_key = $1 RETURNING *",
-                args![key],
-            )
-            .await?;
+        let lock =
+            "UPDATE flag_overrides SET updated_at = updated_at WHERE flag_key = $1 RETURNING *";
+        let old = tx.rows(lock, args![key]).await?;
         tx.execute(
             "INSERT INTO flag_overrides (id, flag_key, value_json, note, updated_by, created_at,
                 updated_at)
@@ -430,13 +464,13 @@ impl FlagRepo for SqlRepos {
         )
         .await?;
         tx.commit().await?;
-        Ok(old.map(|o| o.value))
+        Ok(old.first().map(replaced_value))
     }
 
     async fn clear_override(&self, key: &str) -> Result<Option<Value>> {
         let sql = "DELETE FROM flag_overrides WHERE flag_key = $1 RETURNING *";
-        let old: Option<FlagOverrideRow> = self.opt(sql, args![key]).await?;
-        Ok(old.map(|o| o.value))
+        let old = self.rows(sql, args![key]).await?;
+        Ok(old.first().map(replaced_value))
     }
 
     async fn create_rule(&self, new: NewFlagRule) -> Result<FlagRuleRow> {
@@ -467,7 +501,7 @@ impl FlagRepo for SqlRepos {
     ) -> Result<(FlagRuleRow, FlagRuleRow)> {
         let mut tx = self.begin().await?;
         let lock = "UPDATE flag_rules SET updated_at = updated_at WHERE id = $1 RETURNING *";
-        let old: FlagRuleRow = tx.one(lock, args![id]).await?;
+        let old = replaced_rule(tx.rows(lock, args![id]).await?.first())?;
         let new: FlagRuleRow = tx
             .one(
                 "UPDATE flag_rules SET priority = COALESCE($2, priority),
@@ -491,11 +525,8 @@ impl FlagRepo for SqlRepos {
     }
 
     async fn delete_rule(&self, id: Uuid) -> Result<FlagRuleRow> {
-        self.one(
-            "DELETE FROM flag_rules WHERE id = $1 RETURNING *",
-            args![id],
-        )
-        .await
+        let sql = "DELETE FROM flag_rules WHERE id = $1 RETURNING *";
+        replaced_rule(self.rows(sql, args![id]).await?.first())
     }
 }
 

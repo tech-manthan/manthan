@@ -1193,7 +1193,7 @@ pub async fn flag_rules_round_trip(r: Repos) {
     let last = r.flags.create_rule(rule(5)).await.unwrap();
     let first = r.flags.create_rule(rule(-5)).await.unwrap();
     assert_eq!(
-        r.flags.rules().await.unwrap(),
+        r.flags.rules().await.unwrap().rows,
         [first.clone(), last.clone()]
     );
     let patch = FlagRulePatch {
@@ -1220,7 +1220,7 @@ pub async fn flag_rules_round_trip(r: Repos) {
         .set_override("k", &Value::Null, "why", Some(by), at(2))
         .await
         .unwrap();
-    let row = r.flags.overrides().await.unwrap().remove(0);
+    let row = r.flags.overrides().await.unwrap().rows.remove(0);
     assert_eq!(
         (row.value, row.note.as_str(), row.updated_by),
         (Value::Null, "why", Some(by))
