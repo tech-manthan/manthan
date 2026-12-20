@@ -95,10 +95,10 @@ All workstreams after 1.0 start at the same time against the traits from `docs/s
 - [ ] Graceful shutdown: stop accepting, drain streams (bounded), stop sidecars.
 
 ### 1.G Telemetry + audit — owns `crates/manthan-telemetry`
-- [ ] tracing setup (JSON logs in prod, pretty in dev), OTLP exporter optional by config.
-- [ ] Prometheus metrics: requests, TTFT, inter-token latency, tokens in/out, queue depth and wait, active streams, sidecar state, 429 counts, by model.
-- [ ] Audit log writer: admin actions, flag changes (old → new), invites, key creation/revocation, logins (success/fail).
-- [ ] Redaction layer: never log passwords, tokens, API keys, prompt bodies (unless `privacy.log_prompts` flag is on).
+- [x] tracing setup (JSON logs in prod, pretty in dev), OTLP exporter optional by config. (`413eb6d`, `d8f30c1`)
+- [x] Prometheus metrics: requests, TTFT, inter-token latency, tokens in/out, queue depth and wait, active streams, sidecar state, 429 counts, by model. (`40a0fd3`)
+- [x] Audit log writer: admin actions, flag changes (old → new), invites, key creation/revocation, logins (success/fail). (`40a0fd3`)
+- [x] Redaction layer: never log passwords, tokens, API keys, prompt bodies (unless `privacy.log_prompts` flag is on). (`413eb6d`)
 
 ### 1.H Admin web UI — owns `web/admin`
 - [ ] Svelte 5 + Vite + TypeScript; API client generated from `/openapi.json`.
