@@ -6,12 +6,17 @@
 
 mod accounts;
 mod auth;
+mod bounded;
 mod cache;
 mod captcha;
 mod credentials;
+mod jwt;
 mod limiter;
 mod mail;
-#[cfg(feature = "test-util")]
+mod password;
+mod secrets;
+mod sessions;
+#[cfg(any(test, feature = "test-util"))]
 pub mod testing;
 
 pub use accounts::{Accounts, Caller};
@@ -19,8 +24,14 @@ pub use auth::{
     ApiKeyAuth, Auth, AuthError, AuthMethod, IssuedTokens, Principal, RequestMeta, SignupOutcome,
     UserAuth,
 };
-pub use cache::CredentialCache;
-pub use captcha::{CaptchaError, CaptchaVerifier};
+pub use cache::{CredentialCache, TtlCredentialCache};
+pub use captcha::{CaptchaError, CaptchaVerifier, TurnstileVerifier};
 pub use credentials::{AccessClaims, PasswordCheck, PasswordHasher, TokenService};
-pub use limiter::{AttemptDecision, AttemptKey, AttemptLimiter, AttemptPolicy, ip_key};
+pub use jwt::{JwtService, SetupError};
+pub use limiter::{
+    AttemptDecision, AttemptKey, AttemptLimiter, AttemptPolicy, MemoryAttemptLimiter, ip_key,
+};
 pub use mail::{EmailKind, EmailMessage, MailError, Mailer};
+pub use password::Argon2Hasher;
+pub use secrets::ct_eq;
+pub use sessions::{FamilyState, SessionRegistry};
