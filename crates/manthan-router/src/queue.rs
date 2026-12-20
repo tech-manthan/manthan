@@ -76,6 +76,9 @@ struct Inner {
 #[derive(Default)]
 struct State {
     last_id: u64,
+    /// Grows whenever a reservation may have become actual usage. Never reset: a count per user
+    /// would start over when the user is idle, and an old value could match again.
+    settled: u64,
     users: HashMap<UserId, UserLoad>,
     /// Requests in flight per API key.
     keys: HashMap<ApiKeyId, u32>,
@@ -88,8 +91,6 @@ struct UserLoad {
     requests: u32,
     /// Estimated tokens of those requests, not yet in the daily counter.
     reserved: u64,
-    /// Changes whenever a reservation becomes actual usage.
-    settled: u64,
 }
 
 /// What one request holds of its user's limits.
@@ -231,10 +232,10 @@ impl Router for QueueRouter {
             return Err(AdmissionError::RateLimited { retry_after });
         }
         loop {
-            let settled = self.inner.settled(a.user_id);
+            let settled = self.inner.lock().settled;
             let key = daily_key(a.user_id, deps.clock.now());
             let spent = deps.store.get_daily(&key).await;
-            // `None`: one of the user's requests ended meanwhile, so `spent` may be old.
+            // `None`: a request ended meanwhile, so `spent` may be old.
             if let Some(result) = self.inner.try_enqueue(&a, spent, settled) {
                 return result;
             }
@@ -337,10 +338,10 @@ impl Router for QueueRouter {
 
 impl State {
     fn release(&mut self, claim: Claim) {
+        self.settled += 1;
         if let Some(user) = self.users.get_mut(&claim.user) {
             user.requests -= 1;
             user.reserved -= claim.tokens;
-            user.settled += 1;
             if user.requests == 0 {
                 self.users.remove(&claim.user);
             }
@@ -394,10 +395,6 @@ impl Inner {
             .ops_queue_fair_share(&EvalContext::default())
     }
 
-    fn settled(&self, user: UserId) -> Option<u64> {
-        self.lock().users.get(&user).map(|u| u.settled)
-    }
-
     /// `state` of `GET /v1/models`.
     fn public_state(&self, model: &str) -> Option<String> {
         let state = match self.deps.manager.state(model)?.state {
@@ -414,7 +411,7 @@ impl Inner {
         self: &Arc<Self>,
         a: &Admission,
         spent: u64,
-        settled: Option<u64>,
+        settled: u64,
     ) -> Option<Result<QueueTicket, AdmissionError>> {
         let (flags, global) = (&self.deps.flags, EvalContext::default());
         let per_key = flags.limits_max_concurrent_per_key(&context(a));
@@ -425,10 +422,10 @@ impl Inner {
         let fair = self.fair();
 
         let mut state = self.lock();
-        let user = state.users.get(&a.user_id);
-        if user.map(|u| u.settled) != settled {
+        if state.settled != settled {
             return None;
         }
+        let user = state.users.get(&a.user_id);
         let (requests, reserved) = user.map_or((0, 0), |u| (u.requests, u.reserved));
         // Even an empty request needs a token to be left.
         let wanted = u64::from(a.estimated_tokens).max(1);

@@ -366,3 +366,67 @@ async fn usage_is_exact_with_a_slow_store() {
     assert_eq!(router.queue_stats("a").active, 0);
     assert_eq!(bench.clock.now(), start);
 }
+
+/// Holds back the answers of `get_daily` that were read while the gate is closed.
+struct GatedStore {
+    inner: Arc<dyn RateLimitStore>,
+    open: tokio::sync::watch::Sender<bool>,
+}
+
+#[async_trait]
+impl RateLimitStore for GatedStore {
+    async fn take(&self, key: &str, cost: u32, cap: u32, refill: f64) -> Result<u32, Duration> {
+        self.inner.take(key, cost, cap, refill).await
+    }
+
+    async fn add_daily(&self, key: &str, amount: u64) -> u64 {
+        self.inner.add_daily(key, amount).await
+    }
+
+    async fn get_daily(&self, key: &str) -> u64 {
+        let total = self.inner.get_daily(key).await;
+        let mut open = self.open.subscribe();
+        if !*open.borrow() {
+            open.changed().await.unwrap();
+        }
+        total
+    }
+}
+
+/// The user's last request ends and another begins while a third holds an old counter value.
+#[tokio::test(start_paused = true)]
+async fn an_old_counter_value_is_noticed_when_the_user_was_idle_in_between() {
+    let bench = Bench::new(4).await;
+    let deps = bench.deps();
+    let store = Arc::new(GatedStore {
+        inner: deps.store.clone(),
+        open: tokio::sync::watch::Sender::new(true),
+    });
+    let gate = store.clone();
+    let router = QueueRouter::start(RouterDeps { store, ..deps }).await;
+    let router = Arc::new(router.unwrap());
+    let plan = PlanLimits {
+        tokens_per_day: 20,
+        ..plan()
+    };
+    let request = request(UserId::new_v7(), &plan);
+    let admit = || {
+        let (router, request) = (router.clone(), request.clone());
+        tokio::spawn(async move { router.admit(request).await })
+    };
+
+    let first = admit().await.unwrap().unwrap().ready().await.unwrap();
+    gate.open.send_replace(false);
+    let late = admit();
+    settle().await;
+    gate.open.send_if_modified(|open| {
+        *open = true;
+        false // `late` goes on waiting
+    });
+    first.finish(4, 6);
+    let second = admit().await.unwrap().unwrap();
+    gate.open.send_replace(true);
+    let error = late.await.unwrap().unwrap_err();
+    assert_eq!(error.code().as_str(), "tokens_per_day_exceeded");
+    drop(second);
+}
