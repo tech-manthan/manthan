@@ -52,26 +52,26 @@ async fn check(state: &AppState) -> Result<(), &'static str> {
         }
         return Err("database");
     }
-    let Ok(models) = state.repos.models.list(false).await else {
-        return Err("database");
-    };
-    let enabled: Vec<_> = models.into_iter().filter(|m| m.enabled).collect();
-    if enabled.is_empty() {
+    if !models_ready(state).await {
         return Err("models");
     }
-    for model in &enabled {
-        let ok = match model.load_mode {
+    Ok(())
+}
+
+/// Every enabled model is ready (`always`) or loadable (`on_demand`), and there is at least one.
+pub async fn models_ready(state: &AppState) -> bool {
+    let Ok(models) = state.repos.models.list(false).await else {
+        return false;
+    };
+    let enabled: Vec<_> = models.into_iter().filter(|m| m.enabled).collect();
+    !enabled.is_empty()
+        && enabled.iter().all(|model| match model.load_mode {
             LoadMode::Always => state
                 .models
                 .state(&model.name)
                 .is_some_and(|r| r.state == ModelState::Ready),
             LoadMode::OnDemand => loadable(state, model),
-        };
-        if !ok {
-            return Err("models");
-        }
-    }
-    Ok(())
+        })
 }
 
 fn loadable(state: &AppState, model: &manthan_db::ModelRow) -> bool {

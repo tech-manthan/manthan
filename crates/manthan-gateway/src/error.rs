@@ -240,3 +240,16 @@ pub fn default_message(code: ErrorCode) -> &'static str {
         _ => "The request failed.",
     }
 }
+
+impl From<manthan_flags::FlagError> for ApiError {
+    fn from(error: manthan_flags::FlagError) -> Self {
+        match error {
+            manthan_flags::FlagError::Unknown(_) => Self::new(ErrorCode::FlagNotFound),
+            manthan_flags::FlagError::InvalidValue { key, reason } => {
+                Self::new(ErrorCode::InvalidFlagValue)
+                    .param("value")
+                    .message(format!("Invalid value for {key}: {reason}"))
+            }
+        }
+    }
+}

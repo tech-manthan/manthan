@@ -157,7 +157,7 @@ async fn csrf_logout_rejected_cross_site() {
 #[tokio::test]
 async fn v1_and_admin_routes_ignore_cookies() {
     let app = app();
-    for uri in ["/v1/me"] {
+    for uri in ["/v1/me", "/admin/users"] {
         let request = req("GET", uri)
             .header("cookie", COOKIES)
             .body(Body::empty())

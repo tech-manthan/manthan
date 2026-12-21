@@ -132,7 +132,7 @@ fn csrf_ok(state: &AppState, headers: &HeaderMap) -> bool {
 }
 
 /// A JSON body that may be empty (`{}` assumed).
-async fn optional_json<T: DeserializeOwned + Default>(
+pub(crate) async fn optional_json<T: DeserializeOwned + Default>(
     state: &AppState,
     req: Request,
 ) -> Result<T, ApiError> {
