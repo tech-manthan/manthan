@@ -34,10 +34,6 @@ impl<K: Eq + Hash, V> BoundedMap<K, V> {
         self.map.remove(key);
     }
 
-    pub fn take(&mut self, key: &K) -> Option<V> {
-        self.map.remove(key).map(|(v, _)| v)
-    }
-
     pub fn clear(&mut self) {
         self.map.clear();
     }

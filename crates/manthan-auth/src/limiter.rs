@@ -1,11 +1,11 @@
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::net::{IpAddr, Ipv6Addr};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use manthan_protocol::time::{Clock, UnixMillis};
 
-use crate::bounded::{BoundedMap, lock};
+use crate::bounded::lock;
 
 /// What is being limited, e.g. `("login_ip", "198.51.100.7")`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -50,7 +50,7 @@ pub enum AttemptPolicy {
 }
 
 /// The one implementation behind every auth throttle. Memory is bounded: entries expire after
-/// their window or backoff, and the oldest are evicted first.
+/// their window or backoff, and a scope that is full refuses new subjects (fails closed).
 pub trait AttemptLimiter: Send + Sync + 'static {
     /// Checks before doing the work. Does not count.
     fn check(&self, key: &AttemptKey, policy: &AttemptPolicy) -> AttemptDecision;
@@ -72,13 +72,35 @@ pub fn ip_key(ip: IpAddr) -> String {
     }
 }
 
-/// Subjects remembered at most. An entry is small, so this is a few tens of megabytes at worst.
+/// Subjects remembered at most per scope. An entry is small, so this is a few megabytes each.
 const MAX_SUBJECTS: usize = 50_000;
+/// How often a full scope looks for expired entries.
+const PRUNE_EVERY: Duration = Duration::from_secs(1);
 
 /// [`AttemptLimiter`] in memory. Counters are lost on restart (flags.md § Login throttling).
 pub struct MemoryAttemptLimiter {
     clock: Arc<dyn Clock>,
-    entries: Mutex<BoundedMap<AttemptKey, Entry>>,
+    cap: usize,
+    scopes: Mutex<HashMap<&'static str, Scope>>,
+}
+
+/// The subjects of one throttle. An entry that still matters is never evicted, or a flood of new
+/// subjects would wipe a victim's counter: a full scope refuses new subjects instead (fail closed).
+#[derive(Debug, Default)]
+struct Scope {
+    entries: HashMap<String, Entry>,
+    next_prune: i64,
+}
+
+impl Scope {
+    /// Drops expired entries, at most once per [`PRUNE_EVERY`]. Whether there is room afterwards.
+    fn has_room(&mut self, cap: usize, now: UnixMillis) -> bool {
+        if self.entries.len() >= cap && now.0 >= self.next_prune {
+            self.entries.retain(|_, e| e.until > now);
+            self.next_prune = now.saturating_add(PRUNE_EVERY).0;
+        }
+        self.entries.len() < cap
+    }
 }
 
 impl std::fmt::Debug for MemoryAttemptLimiter {
@@ -102,9 +124,15 @@ struct Entry {
 impl MemoryAttemptLimiter {
     /// No attempts yet.
     pub fn new(clock: Arc<dyn Clock>) -> Self {
+        Self::with_capacity(clock, MAX_SUBJECTS)
+    }
+
+    /// `cap` subjects per scope.
+    pub fn with_capacity(clock: Arc<dyn Clock>, cap: usize) -> Self {
         Self {
             clock,
-            entries: Mutex::new(BoundedMap::new(MAX_SUBJECTS)),
+            cap,
+            scopes: Mutex::new(HashMap::new()),
         }
     }
 }
@@ -137,8 +165,15 @@ fn until(end: i64, now: UnixMillis) -> AttemptDecision {
 impl AttemptLimiter for MemoryAttemptLimiter {
     fn check(&self, key: &AttemptKey, policy: &AttemptPolicy) -> AttemptDecision {
         let now = self.clock.now();
-        let entries = lock(&self.entries);
-        let entry = entries.get(key);
+        let mut scopes = lock(&self.scopes);
+        let scope = scopes.entry(key.scope).or_default();
+        let entry = scope.entries.get(&key.subject);
+        if entry.is_none() && !scope.has_room(self.cap, now) {
+            return AttemptDecision::Blocked {
+                retry_after: PRUNE_EVERY,
+            };
+        }
+        let entry = scope.entries.get(&key.subject);
         match *policy {
             AttemptPolicy::Window { max: 0, window } => AttemptDecision::Blocked {
                 retry_after: window,
@@ -167,8 +202,12 @@ impl AttemptLimiter for MemoryAttemptLimiter {
 
     fn record_failure(&self, key: &AttemptKey, policy: &AttemptPolicy) {
         let now = self.clock.now();
-        let mut entries = lock(&self.entries);
-        let mut entry = match entries.take(key) {
+        let mut scopes = lock(&self.scopes);
+        let scope = scopes.entry(key.scope).or_default();
+        if !scope.entries.contains_key(&key.subject) && !scope.has_room(self.cap, now) {
+            return; // `check` refuses this subject until there is room.
+        }
+        let mut entry = match scope.entries.remove(&key.subject) {
             Some(e) if e.until > now => e,
             _ => Entry {
                 times: VecDeque::new(),
@@ -200,14 +239,13 @@ impl AttemptLimiter for MemoryAttemptLimiter {
                 now.saturating_add(delay).saturating_add(max_backoff)
             }
         };
-        if entries.is_full_for(key) {
-            entries.retain(|e| e.until > now);
-        }
-        entries.insert(key.clone(), entry, now.0);
+        scope.entries.insert(key.subject.clone(), entry);
     }
 
     fn reset(&self, key: &AttemptKey) {
-        lock(&self.entries).remove(key);
+        if let Some(scope) = lock(&self.scopes).get_mut(key.scope) {
+            scope.entries.remove(&key.subject);
+        }
     }
 }
 
@@ -293,7 +331,58 @@ mod tests {
         for i in 0..MAX_SUBJECTS + 10 {
             limiter.record_failure(&subject(&i.to_string()), &policy);
         }
-        assert!(lock(&limiter.entries).len() <= MAX_SUBJECTS);
+        assert!(
+            lock(&limiter.scopes)
+                .values()
+                .all(|s| s.entries.len() <= MAX_SUBJECTS)
+        );
+    }
+
+    fn scoped(scope: &'static str, name: &str) -> AttemptKey {
+        AttemptKey {
+            scope,
+            subject: name.to_owned(),
+        }
+    }
+
+    /// T-AUTH-01, T-AUTH-08: junk subjects cannot push a victim's counter out of memory.
+    #[test]
+    fn a_flood_neither_evicts_live_counters_nor_opens_a_full_scope() {
+        let clock = Arc::new(FakeClock::new(UnixMillis(1_797_638_400_000)));
+        let limiter = MemoryAttemptLimiter::with_capacity(Arc::clone(&clock) as _, 8);
+        let backoff = AttemptPolicy::Backoff {
+            free: 1,
+            base: 30 * SEC,
+            max_backoff: 900 * SEC,
+        };
+        let window = AttemptPolicy::Window {
+            max: 1,
+            window: 60 * SEC,
+        };
+        let victim = scoped("login_account", "victim");
+        limiter.record_failure(&victim, &backoff);
+        limiter.record_failure(&victim, &backoff);
+        // Other scopes have their own room.
+        for i in 0..100 {
+            limiter.record_failure(&scoped("login_ip", &i.to_string()), &window);
+        }
+        // The same scope fills up, and then refuses newcomers instead of forgetting.
+        for i in 0..100 {
+            limiter.record_failure(&scoped("login_account", &i.to_string()), &backoff);
+        }
+        assert_ne!(limiter.check(&victim, &backoff), AttemptDecision::Allowed);
+        let newcomer = scoped("login_account", "new");
+        assert_ne!(limiter.check(&newcomer, &backoff), AttemptDecision::Allowed);
+        let newcomer_ip = scoped("login_ip", "new");
+        assert_ne!(
+            limiter.check(&newcomer_ip, &window),
+            AttemptDecision::Allowed
+        );
+        // Once the entries have expired there is room again.
+        clock.advance(2000 * SEC);
+        assert_eq!(limiter.check(&newcomer, &backoff), AttemptDecision::Allowed);
+        limiter.record_failure(&newcomer, &backoff);
+        assert_eq!(limiter.check(&victim, &backoff), AttemptDecision::Allowed);
     }
 
     fn key(ip: &str) -> String {
