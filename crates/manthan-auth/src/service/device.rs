@@ -259,7 +259,7 @@ impl Inner {
                 Err(refuse(E::ExpiredToken, "The device_code has expired."))
             }
             DeviceStatus::Pending => Err(self.still_pending(&row, now).await),
-            DeviceStatus::Approved => self.device_session(&row, meta, now).await,
+            DeviceStatus::Approved => self.device_session(&row, meta).await,
         }
     }
 
@@ -286,7 +286,6 @@ impl Inner {
         &self,
         row: &DeviceCodeRow,
         meta: &RequestMeta,
-        now: UnixMillis,
     ) -> Result<IssuedTokens, DeviceTokenError> {
         let denied = || {
             let text = "The approval is no longer valid.";
@@ -296,6 +295,8 @@ impl Inner {
             return Err(denied());
         };
         let _user = self.user_locks.lock(user).await;
+        // After the wait: the code may have expired meanwhile.
+        let now = self.now();
         // Approved with a session that has been revoked since, e.g. by a password reset. The
         // database checks again, for revocations by another process or before a restart.
         if self.sessions.revoked_since(user, decided_at) {

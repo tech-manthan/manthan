@@ -4,6 +4,7 @@
 mod device;
 mod keys;
 mod login;
+mod mappings;
 mod passwords;
 mod sessions;
 mod signup;
