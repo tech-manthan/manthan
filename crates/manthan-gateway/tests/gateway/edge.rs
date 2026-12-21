@@ -1,0 +1,224 @@
+//! The edge layer: hosts, headers, request ids, content types, CORS, health.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use async_trait::async_trait;
+use axum::body::Body;
+use http::StatusCode;
+use manthan_db::{HealthRepo, RepoError};
+use manthan_gateway::edge::JSON_CSP;
+use serde_json::json;
+
+use crate::common::*;
+
+/// T-NET-04 (GAP-05).
+#[tokio::test]
+async fn gateway_rejects_unknown_host_header() {
+    let app = app();
+    let evil = req("GET", "/v1/models")
+        .header("host", "evil.example")
+        .body(Body::empty());
+    let mut evil = evil.unwrap();
+    evil.headers_mut()
+        .insert("host", "evil.example".parse().unwrap());
+    let response = send(&app.state, evil).await;
+    assert_eq!(
+        error(response).await,
+        (
+            StatusCode::MISDIRECTED_REQUEST,
+            "misdirected_request".to_owned()
+        )
+    );
+    for host in ["manthan.test", "127.0.0.1:45678"] {
+        let mut ok = get("/healthz", None);
+        ok.headers_mut().insert("host", host.parse().unwrap());
+        assert_eq!(
+            send(&app.state, ok).await.status(),
+            StatusCode::OK,
+            "{host}"
+        );
+    }
+}
+
+/// T-UI-02, T-EXPO-04: framing forbidden on JSON (and SPA, see ui tests); no server header.
+#[tokio::test]
+async fn responses_have_no_server_version_header() {
+    let app = app();
+    let response = send(&app.state, get("/healthz", None)).await;
+    let h = response.headers();
+    assert!(h.get("server").is_none() && h.get("x-powered-by").is_none());
+    assert_eq!(h["x-content-type-options"], "nosniff");
+    assert_eq!(h["referrer-policy"], "no-referrer");
+    assert_eq!(h["x-frame-options"], "DENY");
+    assert_eq!(h["content-security-policy"], JSON_CSP);
+    let id = h["x-request-id"].to_str().unwrap();
+    assert!(id.starts_with("req_"), "{id}");
+}
+
+/// T-EXPO-02.
+#[tokio::test]
+async fn security_headers_hsts_when_public_url_https() {
+    let mut app = app();
+    let response = send(&app.state, get("/healthz", None)).await;
+    let hsts = response.headers()["strict-transport-security"]
+        .to_str()
+        .unwrap();
+    assert_eq!(hsts, "max-age=31536000");
+    with_public_url(&mut app.state, "http://127.0.0.1:8080");
+    let response = send(&app.state, get("/healthz", None)).await;
+    assert!(
+        response
+            .headers()
+            .get("strict-transport-security")
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn a_client_request_id_is_not_trusted() {
+    let app = app();
+    let mut request = get("/healthz", None);
+    request
+        .headers_mut()
+        .insert("x-request-id", "req_mine".parse().unwrap());
+    let response = send(&app.state, request).await;
+    assert_ne!(response.headers()["x-request-id"], "req_mine");
+}
+
+#[tokio::test]
+async fn unknown_routes_and_methods_use_the_error_format() {
+    let app = app();
+    let response = send(&app.state, get("/nope", None)).await;
+    assert_eq!(
+        error(response).await,
+        (StatusCode::NOT_FOUND, "not_found".to_owned())
+    );
+    let response = send(&app.state, json_req("POST", "/healthz", None, &json!({}))).await;
+    assert_eq!(
+        error(response).await,
+        (
+            StatusCode::METHOD_NOT_ALLOWED,
+            "method_not_allowed".to_owned()
+        )
+    );
+}
+
+/// T-CSRF-02.
+#[tokio::test]
+async fn login_rejects_form_content_type() {
+    let app = app();
+    for uri in ["/auth/login", "/auth/signup"] {
+        let request = req("POST", uri)
+            .header("content-type", "application/x-www-form-urlencoded")
+            .body(Body::from("email=a&password=b"))
+            .unwrap();
+        let response = send(&app.state, request).await;
+        assert!(response.headers().get("set-cookie").is_none());
+        assert_eq!(
+            error(response).await,
+            (
+                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                "unsupported_media_type".to_owned()
+            )
+        );
+    }
+}
+
+/// T-CSRF-02.
+#[tokio::test]
+async fn cors_rejects_foreign_origin_with_credentials() {
+    let app = app();
+    let preflight = |origin: &str| {
+        req("OPTIONS", "/v1/models")
+            .header("origin", origin)
+            .header("access-control-request-method", "GET")
+            .header("access-control-request-headers", "authorization")
+            .body(Body::empty())
+            .unwrap()
+    };
+    let response = send(&app.state, preflight("https://evil.example")).await;
+    assert!(
+        response
+            .headers()
+            .get("access-control-allow-origin")
+            .is_none()
+    );
+    let response = send(&app.state, preflight("https://manthan.test")).await;
+    let h = response.headers();
+    assert_eq!(h["access-control-allow-origin"], "https://manthan.test");
+    assert_eq!(h["access-control-allow-credentials"], "true");
+    assert_eq!(h["access-control-max-age"], "600");
+}
+
+struct CountingHealth(Arc<AtomicUsize>, bool);
+
+#[async_trait]
+impl HealthRepo for CountingHealth {
+    async fn ping(&self) -> Result<(), RepoError> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        if self.1 {
+            Ok(())
+        } else {
+            Err(RepoError::Database(
+                "unable to open /var/secret/manthan.db: sqlite error".to_owned(),
+            ))
+        }
+    }
+}
+
+/// T-DOS-08 (GAP-21).
+#[tokio::test]
+async fn readyz_result_cached() {
+    let mut app = app();
+    let pings = Arc::new(AtomicUsize::new(0));
+    app.state.repos.health = Arc::new(CountingHealth(pings.clone(), true));
+    let calls = (0..100).map(|_| send(&app.state, get("/readyz", None)));
+    for response in futures::future::join_all(calls).await {
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    }
+    assert_eq!(pings.load(Ordering::SeqCst), 1);
+}
+
+/// T-INFO-02.
+#[tokio::test]
+async fn readyz_unauthenticated_body_has_no_detail() {
+    let mut app = app();
+    app.state.repos.health = Arc::new(CountingHealth(Arc::default(), false));
+    let response = send(&app.state, get("/readyz", None)).await;
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    let body = text(response).await;
+    assert!(
+        body.contains("not_ready") && body.contains("database"),
+        "{body}"
+    );
+    assert!(!body.contains("/var") && !body.contains("sqlite"), "{body}");
+}
+
+/// T-EXPO-01.
+#[tokio::test]
+async fn metrics_on_main_listener_requires_admin() {
+    let app = app();
+    let response = send(&app.state, get("/metrics", None)).await;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    let response = send(&app.state, get("/metrics", Some(MEMBER))).await;
+    assert_eq!(
+        error(response).await,
+        (StatusCode::FORBIDDEN, "admin_required".to_owned())
+    );
+    let response = send(&app.state, get("/metrics", Some(KEY))).await;
+    assert_eq!(
+        error(response).await,
+        (StatusCode::FORBIDDEN, "api_key_not_allowed".to_owned())
+    );
+    let response = send(&app.state, get("/metrics", Some(ADMIN))).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(text(response).await.contains("manthan_http_requests_total"));
+}
+
+#[tokio::test]
+async fn healthz_is_ok() {
+    let app = app();
+    let response = send(&app.state, get("/healthz", None)).await;
+    assert_eq!(json(response).await, json!({"status": "ok"}));
+}

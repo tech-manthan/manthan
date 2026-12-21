@@ -50,6 +50,7 @@ base64 = { workspace = true }
 metrics = { workspace = true }
 
 [dev-dependencies]
+manthan-gateway = { path = ".", features = ["test-util"] }
 manthan-db = { workspace = true, features = ["test-util"] }
 manthan-telemetry = { workspace = true, features = ["test-util"] }
 manthan-flags = { workspace = true, features = ["test-util"] }

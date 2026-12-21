@@ -7,9 +7,14 @@ use manthan_db::Repos;
 use manthan_flags::FlagAdmin;
 use manthan_protocol::time::{Clock, UnixMillis};
 use manthan_router::Router;
-use manthan_telemetry::{AuditSink, UsageSink};
+use manthan_telemetry::{AuditSink, Metrics, UsageSink};
+use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 use url::Url;
+
+use crate::client_ip::ClientIpRule;
+use crate::health::ReadyCache;
+use crate::site::Site;
 
 /// Everything a handler can reach. Cheap to clone; built once by `serve`, or from fakes in tests.
 #[derive(Clone)]
@@ -43,4 +48,14 @@ pub struct AppState {
     pub shutdown: CancellationToken,
     /// When the server started.
     pub started_at: UnixMillis,
+    /// Hosts, origins and cookie rules derived from `public_url`.
+    pub site: Arc<Site>,
+    /// Where the client IP comes from.
+    pub client_ip: Arc<ClientIpRule>,
+    /// Prometheus metrics (installed as the global recorder by `serve`, not by tests).
+    pub metrics: Arc<Metrics>,
+    /// `limits.max_concurrent_parses` permits: bodies are parsed only while holding one (R1-1).
+    pub parses: Arc<Semaphore>,
+    /// The `/readyz` result, cached for 2 s (GAP-21).
+    pub ready: Arc<ReadyCache>,
 }
