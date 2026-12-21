@@ -56,7 +56,14 @@ All R4 findings, R5-1 to R5-4, R2-4, R2-9, R2-11 and the R1-1 parse semaphore ar
 | Review of 1.A, 1.B | done: fixes merged (2026-12-21); contracts changed, see interfaces.md |
 | 1.G | done: merged as `1b0dd35` |
 | 1.C | done: merged 2026-12-21 after review (all 6 points fixed; 134 auth tests; db pg-tests 212 passed) |
-| 1.F | in progress on `ws/p1-f-gateway`; rows 50, 51, 63 done there |
+| 1.F | half done on `ws/p1-f-gateway` (clean at `6d610c2`, rebased on `03be74f`, 596 workspace tests pass; not reviewed, not merged). Done: edge layer, errors, bodies, health, all /v1 routes with SSE, /auth/*, /v1/me*, /v1/flags, the whole admin API; rows 50, 51, 63. Left: the `manthan-server` binary (`serve` wiring real AuthService per row 40, Telemetry/Metrics per row 61, router start per row 53, listener limits, Unix socket, metrics listener, graceful shutdown; subcommands migrate, admin, flags, doctor, version); utoipa `/openapi.json` + diff test; admin UI route (rust-embed, placeholder, SPA CSP); threat tests `spa_csp_header_exact`, `spa_and_api_forbid_framing`, `cannot_demote_or_delete_last_admin`, `openapi_requires_jwt_unless_flag_on`, `internal_error_message_is_generic_with_request_id`, `slow_header_client_closed_after_header_timeout`, `stalled_sse_reader_aborted_after_write_stall_timeout`, `connections_over_max_are_refused`, `jwt_key_file_generated_with_mode_0600`, `unix_socket_created_owner_only`, `proxy_secret_header_never_logged`, `data_dir_and_db_files_are_owner_only`, `logs_redact_query_tokens_on_ui_routes`, `api_key_revoke_takes_effect_on_next_request`, queued-disconnect-frees-ticket; then rows 35, 40, 53, 61 to Done. Then a review before merge |
+| 1.H, 1.I, 1.J | not started; can start against the 1.F branch's routes |
+
+## Notes for the next coordinator session
+- Agents' "CONTEXT WARNING" hook measures the parent session, not the agent; tell each agent to ignore it.
+- The user's open decisions: a larger breached-password list (request 46), and the deployment laptop's OS (Windows needs work in manthan-backends).
+- A PostgreSQL 18 system service runs on port 5432 (/Library/PostgreSQL/18). Not ours; use throwaway Homebrew Postgres 16 clusters on other ports.
+- Merge scripts must stop on conflict; `requests.md` rows conflict at every merge (keep both sides, drop duplicate rows).
 
 ## Coordinator to do
 - After `fix/p1-ab-review` is merged: rows 50 (`role` in `Admission`), 51 (`retry_after` in `BackendError::Unavailable`) 52 and 62 (spec texts) and 63 (restart and load-time metrics), before 1.F starts. Rows 53 and 61 go to 1.F. Row 60 (TLS for OTLP over gRPC) stays open; not needed while OTLP is off.
