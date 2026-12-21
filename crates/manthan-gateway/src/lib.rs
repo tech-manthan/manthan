@@ -3,6 +3,7 @@
 //! [`AppState`] is everything a handler can reach; [`router`] is the whole API on it.
 
 mod app;
+pub mod auth_routes;
 pub mod authz;
 pub mod body;
 pub mod checks;
@@ -10,6 +11,7 @@ pub mod client_ip;
 pub mod edge;
 pub mod error;
 pub mod health;
+pub mod me;
 pub mod site;
 pub mod sse;
 mod state;

@@ -10,10 +10,10 @@ use http::request::Parts;
 use http::{HeaderMap, header};
 use manthan_auth::{AuthMethod, Principal, RequestMeta};
 use manthan_db::ClientKind;
-use manthan_flags::{EvalContext, FlagsExt as _};
+use manthan_flags::EvalContext;
 use manthan_protocol::error::ErrorCode;
 use manthan_protocol::ids::{RequestId, UserId};
-use manthan_protocol::manthan::{ApiKeyScope, Role};
+use manthan_protocol::manthan::ApiKeyScope;
 
 use crate::AppState;
 use crate::error::ApiError;
@@ -173,16 +173,6 @@ impl Caller {
     /// # Errors
     /// `api_key_not_allowed`, `admin_required`, `email_not_verified`, `device_session_not_allowed`.
     pub fn admin(&self, state: &AppState) -> Result<(), ApiError> {
-        self.jwt()?;
-        if self.principal.user.role != Role::Admin {
-            return Err(ApiError::new(ErrorCode::AdminRequired));
-        }
-        if !self.principal.user.email_verified {
-            return Err(ApiError::new(ErrorCode::EmailNotVerified));
-        }
-        if self.is_device() && !state.flags.auth_device_flow_allow_admin(&self.who()) {
-            return Err(ApiError::new(ErrorCode::DeviceSessionNotAllowed));
-        }
-        Ok(())
+        manthan_auth::require_admin(&self.principal, state.flags.as_ref()).map_err(ApiError::from)
     }
 }

@@ -4,11 +4,11 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::middleware::{from_fn, from_fn_with_state};
-use axum::routing::{get, post};
+use axum::routing::{delete, get, post};
 use http::{HeaderName, HeaderValue, Method, header};
 use tower_http::cors::{AllowOrigin, CorsLayer};
 
-use crate::{AppState, edge, health, v1};
+use crate::{AppState, auth_routes as auth, edge, health, me, v1};
 
 /// Headers a browser may send cross-origin.
 const ALLOWED_HEADERS: [HeaderName; 6] = [
@@ -62,6 +62,27 @@ pub const ROUTES: &[&str] = &[
     "/v1/embeddings",
     "/v1/models",
     "/v1/models/{model}",
+    "/v1/flags",
+    "/v1/me",
+    "/v1/me/api-keys",
+    "/v1/me/api-keys/{key_id}",
+    "/v1/me/invites",
+    "/v1/me/invites/{invite_id}",
+    "/auth/config",
+    "/auth/signup",
+    "/auth/login",
+    "/auth/logout",
+    "/auth/refresh",
+    "/auth/verify-email",
+    "/auth/verify-email/resend",
+    "/auth/password/forgot",
+    "/auth/password/reset",
+    "/auth/password/change",
+    "/auth/waitlist",
+    "/auth/device/code",
+    "/auth/device/token",
+    "/auth/device/approve",
+    "/auth/device/lookup",
 ];
 
 /// The whole HTTP API on one router.
@@ -74,7 +95,31 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/completions", post(v1::completions))
         .route("/v1/embeddings", post(v1::embeddings))
         .route("/v1/models", get(v1::models))
-        .route("/v1/models/{model}", get(v1::model));
+        .route("/v1/models/{model}", get(v1::model))
+        .route("/v1/flags", get(me::flags))
+        .route("/v1/me", get(me::me))
+        .route("/v1/me/api-keys", get(me::list_keys).post(me::create_key))
+        .route("/v1/me/api-keys/{key_id}", delete(me::revoke_key))
+        .route(
+            "/v1/me/invites",
+            get(me::list_invites).post(me::create_invite),
+        )
+        .route("/v1/me/invites/{invite_id}", delete(me::revoke_invite))
+        .route("/auth/config", get(auth::config))
+        .route("/auth/signup", post(auth::signup))
+        .route("/auth/login", post(auth::login))
+        .route("/auth/logout", post(auth::logout))
+        .route("/auth/refresh", post(auth::refresh))
+        .route("/auth/verify-email", post(auth::verify_email))
+        .route("/auth/verify-email/resend", post(auth::resend))
+        .route("/auth/password/forgot", post(auth::forgot))
+        .route("/auth/password/reset", post(auth::reset))
+        .route("/auth/password/change", post(auth::change))
+        .route("/auth/waitlist", post(auth::waitlist))
+        .route("/auth/device/code", post(auth::device_code))
+        .route("/auth/device/token", post(auth::device_token))
+        .route("/auth/device/approve", post(auth::device_approve))
+        .route("/auth/device/lookup", get(auth::device_lookup));
     routes
         .fallback(edge::not_found)
         .layer(from_fn(edge::method_not_allowed))

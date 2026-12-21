@@ -132,6 +132,9 @@ impl From<AuthError> for ApiError {
     fn from(error: AuthError) -> Self {
         let mut api = Self::new(error.code).retry_after(error.retry_after);
         api.param = error.param.map(str::to_owned);
+        if let Some(message) = error.message {
+            message.clone_into(&mut api.message);
+        }
         api
     }
 }
