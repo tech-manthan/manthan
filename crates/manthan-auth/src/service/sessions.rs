@@ -283,13 +283,27 @@ impl Inner {
         now: UnixMillis,
     ) -> Result<IssuedTokens, AuthError> {
         let (family, kind) = (session.family_id, session.client_kind);
+        let tokens = self
+            .prepare(account, family, kind, session.auth_time, refresh_token, now)
+            .await?;
+        self.sessions.issued(family, kind, now);
+        Ok(tokens)
+    }
+
+    /// Everything fallible about an answer, so a refresh can do it before it rotates.
+    async fn prepare(
+        &self,
+        account: &Account,
+        family: Uuid,
+        kind: ClientKind,
+        auth_time: UnixMillis,
+        refresh_token: Secret<String>,
+        now: UnixMillis,
+    ) -> Result<IssuedTokens, AuthError> {
         let user = self.user_view_of(account).await?;
         let claims = account.user_auth(&*self.flags);
-        let issued = self
-            .tokens
-            .issue_access(&claims, family, session.auth_time, now);
+        let issued = self.tokens.issue_access(&claims, family, auth_time, now);
         let (access_token, expires) = issued?;
-        self.sessions.issued(family, kind, now);
         let left = u64::try_from(expires.0.saturating_sub(now.0)).unwrap_or(0);
         Ok(IssuedTokens {
             access_token,
@@ -348,14 +362,20 @@ impl Inner {
             expires_at: self.idle_end(now).min(old.family_expires_at),
             family_expires_at: old.family_expires_at,
         };
-        let session = match self.repos.sessions.rotate(old.id, new, now).await {
+        // Built before the rotation commits: a failure after it would answer 5xx without a
+        // replay, and the client's retry would then look like reuse.
+        let (family, kind) = (old.family_id, old.client_kind);
+        let tokens = self
+            .prepare(&account, family, kind, old.auth_time, refresh, now)
+            .await?;
+        match self.repos.sessions.rotate(old.id, new, now).await {
             Err(RepoError::Conflict("reused")) => {
                 self.refuse_reuse(&old, meta, now).await?;
                 return Err(invalid());
             }
             other => other?,
         };
-        let tokens = self.issue(&account, &session, refresh, now).await?;
+        self.sessions.issued(family, kind, now);
         self.remember(old.id, client, successor, &tokens, now);
         Ok(tokens)
     }

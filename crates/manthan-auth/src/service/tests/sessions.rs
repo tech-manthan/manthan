@@ -3,6 +3,8 @@ use pretty_assertions::assert_eq;
 
 use super::*;
 use crate::service::DAY;
+use manthan_db::RepoError;
+use uuid::Uuid;
 
 impl World {
     async fn refresh_from(
@@ -231,5 +233,69 @@ async fn csrf_token_only_for_cookies() {
         for secret in [&browser.access_token, &browser.refresh_token] {
             assert!(!debug.contains(secret.expose()), "{debug}");
         }
+    }
+}
+
+/// Fails `tokens_since` once, after it is armed.
+struct FlakyUsage {
+    inner: Arc<dyn manthan_db::UsageRepo>,
+    armed: AtomicBool,
+}
+
+#[async_trait]
+impl manthan_db::UsageRepo for FlakyUsage {
+    async fn insert_batch(&self, e: Vec<manthan_db::NewUsageEvent>) -> Result<(), RepoError> {
+        self.inner.insert_batch(e).await
+    }
+    async fn tokens_since(
+        &self,
+        user_id: Uuid,
+        since: UnixMillis,
+    ) -> Result<manthan_protocol::manthan::common::TokenTotals, RepoError> {
+        if self.armed.swap(false, Ordering::SeqCst) {
+            return Err(RepoError::Conflict("injected"));
+        }
+        self.inner.tokens_since(user_id, since).await
+    }
+    async fn aggregate(
+        &self,
+        q: manthan_db::UsageQuery,
+    ) -> Result<Vec<manthan_protocol::manthan::admin::UsageBucket>, RepoError> {
+        self.inner.aggregate(q).await
+    }
+    async fn events(
+        &self,
+        q: manthan_db::UsageQuery,
+        page: manthan_db::PageReq,
+    ) -> Result<manthan_db::Page<manthan_db::UsageEventRow>, RepoError> {
+        self.inner.events(q, page).await
+    }
+    async fn totals_since(&self, since: UnixMillis) -> Result<(u64, u64), RepoError> {
+        self.inner.totals_since(since).await
+    }
+    async fn delete_before(&self, before: UnixMillis) -> Result<u64, RepoError> {
+        self.inner.delete_before(before).await
+    }
+}
+
+/// A refresh that fails after its checks must not turn the client's retry into reuse.
+#[tokio::test]
+async fn refresh_failure_after_checks_lets_the_retry_succeed() {
+    for mut w in worlds().await {
+        let flaky = Arc::new(FlakyUsage {
+            inner: w.repos.usage.clone(),
+            armed: AtomicBool::new(false),
+        });
+        w.repos.usage = flaky.clone();
+        w.restart();
+        w.user("a@x.test", Role::Member).await;
+        let first = w.login("a@x.test").await;
+        flaky.armed.store(true, Ordering::SeqCst);
+        let failed = w.refresh(&first).await;
+        assert_eq!(code(failed), ErrorCode::InternalError);
+        let retry = w.refresh(&first).await.unwrap();
+        w.who(&retry).await;
+        w.refresh(&retry).await.unwrap();
+        assert_eq!(w.audited("auth.refresh.reuse_detected").len(), 0);
     }
 }
