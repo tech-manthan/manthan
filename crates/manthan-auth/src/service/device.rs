@@ -301,6 +301,10 @@ impl Inner {
         match self.repos.device_codes.consume(row.id, now).await {
             Ok(_) => {}
             Err(RepoError::NotFound) => return Err(denied()), // The user is not active.
+            Err(RepoError::Conflict(_)) if row.expires_at <= now => {
+                let text = "The device_code has expired.";
+                return Err(refuse(DeviceTokenErrorCode::ExpiredToken, text));
+            }
             Err(RepoError::Conflict(_)) => {
                 let text = "Unknown or already used device_code.";
                 return Err(refuse(DeviceTokenErrorCode::InvalidGrant, text));
@@ -313,7 +317,9 @@ impl Inner {
             // login.
             let never = UnixMillis(0);
             let kind = ClientKind::Device;
-            let tokens = self.open_session(&account, kind, never, meta, now).await?;
+            let tokens = self
+                .open_session(&account, kind, never, meta, now, None)
+                .await?;
             self.record(
                 meta,
                 Actor::User(user),
@@ -325,6 +331,10 @@ impl Inner {
             .await?;
             Ok(tokens)
         };
-        issued.await.map_err(|e: AuthError| poll_again(&e))
+        issued.await.map_err(|e: AuthError| match e.code {
+            // The user went inactive between consume and the new session.
+            ErrorCode::InvalidCredentials => denied(),
+            _ => poll_again(&e),
+        })
     }
 }

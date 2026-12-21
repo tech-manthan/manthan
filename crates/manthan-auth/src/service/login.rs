@@ -292,28 +292,38 @@ impl Inner {
 
         let _user = self.user_locks.lock(id).await;
         let mut account = self.account(id).await?;
-        let refused = if !account.is_active() {
-            Some("disabled")
-        } else if self.repos.credentials.get_password_hash(id).await? != phc {
-            Some("password_changed_meanwhile")
-        } else {
-            None
-        };
-        if let Some(reason) = refused {
-            return Err(self.login_failed(&guess, known, reason, meta).await);
+        if !account.is_active() {
+            return Err(self.login_failed(&guess, known, "disabled", meta).await);
         }
 
         let now = self.now();
+        // The hash the session is bound to: the one verified, or its stronger replacement.
+        let mut verified = phc.clone().unwrap_or_default();
         if let Some(stronger) = stronger {
             let credentials = &self.repos.credentials;
-            credentials.set_password_hash(id, &stronger, now).await?;
+            // False: the password changed meanwhile; the session below is refused.
+            if credentials
+                .replace_password_hash(id, &verified, &stronger, now)
+                .await?
+            {
+                verified = stronger;
+            }
         }
         self.attempts.reset(&self.per_account(&guess).0);
-        lock(&self.known_ips).insert((guess.account, guess.ip), now, now.0);
+        lock(&self.known_ips).insert((guess.account.clone(), guess.ip.clone()), now, now.0);
         self.repos.users.touch_login(id, now).await?;
         account.row.last_login_at = Some(now);
         let kind = client_kind(req.token_delivery);
-        let issued = self.open_session(&account, kind, now, meta, now).await?;
+        let issued = self
+            .open_session(&account, kind, now, meta, now, Some(&verified))
+            .await;
+        let issued = match issued {
+            Err(e) if e.code == ErrorCode::InvalidCredentials => {
+                let reason = "password_changed_meanwhile";
+                return Err(self.login_failed(&guess, known, reason, meta).await);
+            }
+            other => other?,
+        };
         self.record(
             meta,
             Actor::User(id),

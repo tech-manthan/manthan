@@ -206,7 +206,12 @@ impl Inner {
         });
 
         let _user = self.user_locks.lock(id).await;
-        let row = match self.repos.users.create(new, Some(phc), redeem).await {
+        let row = match self
+            .repos
+            .users
+            .create(new, Some(phc.clone()), redeem)
+            .await
+        {
             Err(RepoError::Conflict("email")) => return Err(taken()),
             // Used up, revoked or expired since we looked.
             Err(RepoError::Conflict("invite")) => {
@@ -235,7 +240,9 @@ impl Inner {
         };
         account.row.last_login_at = Some(now);
         let kind = client_kind(req.token_delivery);
-        let tokens = self.open_session(&account, kind, now, meta, now).await?;
+        let tokens = self
+            .open_session(&account, kind, now, meta, now, Some(&phc))
+            .await?;
         Ok(SignupOutcome::Created(tokens))
     }
 

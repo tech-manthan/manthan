@@ -240,6 +240,7 @@ impl Inner {
         auth_time: UnixMillis,
         meta: &RequestMeta,
         now: UnixMillis,
+        verified_phc: Option<&str>,
     ) -> Result<IssuedTokens, AuthError> {
         let cx = EvalContext::default();
         let end = now.saturating_add(self.flags.auth_session_refresh_max_lifetime(&cx));
@@ -259,7 +260,13 @@ impl Inner {
             expires_at: self.idle_end(now).min(end),
             family_expires_at: end,
         };
-        let session = self.repos.sessions.create(session).await?;
+        // The repo refuses if the user went inactive or the password changed since it was checked.
+        let session = match self.repos.sessions.create(session, verified_phc).await {
+            Err(RepoError::NotFound | RepoError::Conflict("credentials_changed")) => {
+                return Err(ErrorCode::InvalidCredentials.into());
+            }
+            other => other?,
+        };
         self.issue(account, &session, refresh, now).await
     }
 

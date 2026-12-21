@@ -25,6 +25,15 @@ fn invalid_change(param: &'static str) -> AuthError {
     AuthError::new(ErrorCode::InvalidStateChange).param(param)
 }
 
+/// The repo's last-admin guard runs inside the write, so it also catches a race the pre-check
+/// misses.
+fn last_admin(error: RepoError) -> AuthError {
+    match error {
+        RepoError::Conflict("last_admin") => invalid_change("role"),
+        other => other.into(),
+    }
+}
+
 impl Inner {
     /// Admins over HTTP (the rule of `/admin/*`), or the operator on the command line.
     pub(super) fn require_operator(&self, caller: &Caller) -> Result<(), AuthError> {
@@ -266,7 +275,12 @@ impl Inner {
             status,
             email_verified_at: verified.map(|v| v.then_some(now)),
         };
-        let row = self.repos.users.update(id.uuid(), patch, now).await?;
+        let row = self
+            .repos
+            .users
+            .update(id.uuid(), patch, now)
+            .await
+            .map_err(last_admin)?;
         if role.is_some() || status.is_some() {
             let reason = match status {
                 Some(UserStatus::Disabled) => RevokeReason::UserDisabled,
@@ -309,7 +323,11 @@ impl Inner {
         let row = self.live_account(id.uuid()).await?.row;
         self.may_lose_admin(caller, &row, "user_id").await?;
         let now = self.now();
-        self.repos.users.soft_delete(id.uuid(), now).await?;
+        self.repos
+            .users
+            .soft_delete(id.uuid(), now)
+            .await
+            .map_err(last_admin)?;
         self.credentials_revoked(id.uuid(), now).await?;
         self.record(
             meta,

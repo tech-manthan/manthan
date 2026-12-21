@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use manthan_config::Secret;
-use manthan_db::{ApiKeyRow, NewApiKey, Outcome, RepoError};
+use manthan_db::{ApiKeyGuard, ApiKeyRow, NewApiKey, Outcome, RepoError};
 use manthan_flags::{EvalContext, FlagsExt as _};
 use manthan_protocol::error::ErrorCode;
 use manthan_protocol::ids::{ApiKeyId, UserId};
@@ -164,9 +164,11 @@ impl Inner {
         };
         let now = self.now();
         let limit = self.flags.auth_api_keys_max_per_user(&account.context());
-        if self.repos.api_keys.count_active(id, now).await? >= u64::from(limit) {
-            return Err(ErrorCode::ApiKeyLimitReached.into());
-        }
+        // Cli and System callers have no session to check.
+        let guard = ApiKeyGuard {
+            session_family: who.map(|(_, session)| session.family),
+            max_active: Some(u64::from(limit)),
+        };
         let template = NewApiKey {
             id: Uuid::now_v7(),
             user_id: id,
@@ -178,7 +180,7 @@ impl Inner {
             created_at: now,
             expires_at: lifetime.map(|l| now.saturating_add(l)),
         };
-        let (row, key) = self.store_new_key(template).await?;
+        let (row, key) = self.store_new_key(template, guard).await?;
         self.key_created(caller, &account, &row, meta).await?;
         Ok(CreatedApiKey {
             api_key: api_key_view(&row),
@@ -189,6 +191,7 @@ impl Inner {
     async fn store_new_key(
         &self,
         template: NewApiKey,
+        guard: ApiKeyGuard,
     ) -> Result<(ApiKeyRow, Secret<String>), AuthError> {
         let mut tries = 0;
         loop {
@@ -199,8 +202,14 @@ impl Inner {
                 ..template.clone()
             };
             tries += 1;
-            match self.repos.api_keys.create(new).await {
+            match self.repos.api_keys.create(new, guard).await {
                 Err(RepoError::Conflict("prefix")) if tries < PREFIX_TRIES => {}
+                Err(RepoError::Conflict("key_limit")) => {
+                    return Err(ErrorCode::ApiKeyLimitReached.into());
+                }
+                Err(RepoError::Conflict("session_revoked") | RepoError::NotFound) => {
+                    return Err(ErrorCode::InvalidAccessToken.into());
+                }
                 other => return Ok((other?, key)),
             }
         }
