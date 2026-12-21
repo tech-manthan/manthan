@@ -187,7 +187,7 @@ impl Inner {
         req: &DeviceApproveRequest,
         meta: &RequestMeta,
     ) -> Result<DeviceApproveResponse, AuthError> {
-        require_own_session(who)?;
+        let session = require_own_session(who)?;
         self.device_flow_enabled()?;
         let row = self.pending_device(who, &req.user_code, meta).await?;
         let (approve, action) = match req.decision {
@@ -197,7 +197,9 @@ impl Inner {
         let _user = self.user_locks.lock(who.user.id).await;
         self.still_valid(who).await?;
         let codes = &self.repos.device_codes;
-        let decided = codes.decide(row.id, who.user.id, approve, self.now()).await;
+        let family = Some(session.family);
+        let decided = codes.decide(row.id, who.user.id, approve, family, self.now());
+        let decided = decided.await;
         let row = match decided {
             Err(RepoError::Conflict("decided")) => return Err(ErrorCode::AlreadyDecided.into()),
             other => other?,
@@ -294,13 +296,18 @@ impl Inner {
             return Err(denied());
         };
         let _user = self.user_locks.lock(user).await;
-        // Approved with a session that has been revoked since, e.g. by a password reset.
+        // Approved with a session that has been revoked since, e.g. by a password reset. The
+        // database checks again, for revocations by another process or before a restart.
         if self.sessions.revoked_since(user, decided_at) {
             return Err(denied());
         }
         match self.repos.device_codes.consume(row.id, now).await {
             Ok(_) => {}
-            Err(RepoError::NotFound) => return Err(denied()), // The user is not active.
+            // The approving family, or a session of the user, was revoked since; or the user is
+            // not active.
+            Err(RepoError::Conflict("approval_revoked") | RepoError::NotFound) => {
+                return Err(denied());
+            }
             Err(RepoError::Conflict(_)) if row.expires_at <= now => {
                 let text = "The device_code has expired.";
                 return Err(refuse(DeviceTokenErrorCode::ExpiredToken, text));

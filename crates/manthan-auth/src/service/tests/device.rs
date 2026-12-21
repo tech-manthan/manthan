@@ -237,6 +237,100 @@ async fn device_approval_is_void_after_a_revocation() {
     }
 }
 
+impl World {
+    /// A pending code approved by a fresh login, and the login's tokens.
+    async fn approved(&self, email: &str) -> (DeviceCodeResponse, IssuedTokens) {
+        let tokens = self.login(email).await;
+        let who = self.who(&tokens).await;
+        let device = self.device().await;
+        self.decide(&who, &device.user_code, "approve")
+            .await
+            .unwrap();
+        (device, tokens)
+    }
+
+    /// A second service on the same database: another process, or this one after a restart.
+    fn other_process(&self) -> AuthService {
+        let (flags, audit, clock) = (&self.flags, &self.audit, &self.clock);
+        let (hasher, mailer, dir) = (&self.hasher, &self.mailer, &self.dir);
+        build(&self.repos, flags, audit, clock, hasher, mailer, dir)
+    }
+}
+
+/// The database decides, so a revocation in another process voids the approval too.
+#[tokio::test]
+async fn device_approval_is_void_after_a_revocation_elsewhere() {
+    for w in worlds().await {
+        let id = w.user("a@x.test", Role::Member).await;
+        let (device, _) = w.approved("a@x.test").await;
+        let other = w.other_process();
+        other
+            .revoke_sessions(&Caller::Cli, id, meta())
+            .await
+            .unwrap();
+        let refused = w.poll(&device.device_code).await;
+        assert_eq!(refusal(refused), E::AccessDenied);
+    }
+}
+
+#[tokio::test]
+async fn device_approval_is_void_after_a_revocation_and_a_restart() {
+    for mut w in worlds().await {
+        let id = w.user("a@x.test", Role::Member).await;
+        let (device, _) = w.approved("a@x.test").await;
+        let revoked = w.svc.revoke_sessions(&Caller::Cli, id, meta());
+        revoked.await.unwrap();
+        w.restart();
+        let refused = w.poll(&device.device_code).await;
+        assert_eq!(refusal(refused), E::AccessDenied);
+    }
+}
+
+#[tokio::test]
+async fn device_approval_is_void_after_the_approving_session_logs_out() {
+    for w in worlds().await {
+        w.user("a@x.test", Role::Member).await;
+        let (device, tokens) = w.approved("a@x.test").await;
+        let token = tokens.refresh_token.clone();
+        w.svc.logout(token, meta()).await.unwrap();
+        let refused = w.poll(&device.device_code).await;
+        assert_eq!(refusal(refused), E::AccessDenied);
+    }
+}
+
+#[tokio::test]
+async fn device_approval_is_void_after_reuse_of_the_approving_family() {
+    for w in worlds().await {
+        w.user("a@x.test", Role::Member).await;
+        let (device, tokens) = w.approved("a@x.test").await;
+        w.refresh(&tokens).await.unwrap();
+        // The old token again, from elsewhere: not a retry, so the family is revoked.
+        let stolen = w
+            .svc
+            .refresh(tokens.refresh_token.clone(), from_ip("198.51.100.7"));
+        assert_eq!(code(stolen.await), ErrorCode::InvalidRefreshToken);
+        let refused = w.poll(&device.device_code).await;
+        assert_eq!(refusal(refused), E::AccessDenied);
+    }
+}
+
+/// Refreshing the approving session, or revoking an older one, leaves the approval alone.
+#[tokio::test]
+async fn device_approval_survives_a_refresh_and_older_revocations() {
+    for w in worlds().await {
+        w.user("a@x.test", Role::Member).await;
+        let old = w.login("a@x.test").await;
+        w.svc
+            .logout(old.refresh_token.clone(), meta())
+            .await
+            .unwrap();
+        w.secs(1);
+        let (device, tokens) = w.approved("a@x.test").await;
+        w.refresh(&tokens).await.unwrap();
+        w.poll(&device.device_code).await.unwrap();
+    }
+}
+
 #[tokio::test]
 async fn device_flow_can_be_turned_off() {
     for w in worlds().await {
