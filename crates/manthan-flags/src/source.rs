@@ -8,7 +8,7 @@ use std::time::{Duration, SystemTime};
 
 use arc_swap::ArcSwap;
 use manthan_config::{Source, parse_flag_table, parse_toml_value};
-use manthan_db::{FlagOverrideRow, FlagRuleRow};
+use manthan_db::{FlagOverrideRow, FlagRows, FlagRuleRow, SkippedRow};
 use manthan_protocol::ids::{RuleId, UserId};
 use manthan_protocol::manthan::Role;
 use manthan_protocol::manthan::flags::{FlagLayer, FlagRule, RuleMatch, RuleRef};
@@ -16,6 +16,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use tokio::sync::watch;
+use uuid::Uuid;
 
 use crate::value::Checker;
 use crate::{FlagSource, LayerSnapshot, catalogue};
@@ -144,6 +145,14 @@ pub fn parse_file(
                     Ok(value) => {
                         out.values.insert(key, value);
                     }
+                    // The model may be added later; `set_models` reads the file again then.
+                    Err(_) if is_unknown_model(&key, checker) => {
+                        tracing::warn!(
+                            flag = key,
+                            line,
+                            "flag of a model that is not registered; ignored for now"
+                        );
+                    }
                     Err(e) => problem(&key, line, e.to_string()),
                 }
             }
@@ -161,6 +170,14 @@ pub fn parse_file(
     } else {
         Err(problems)
     }
+}
+
+/// `models.<name>.<leaf>` with a real leaf, for a model that is not registered.
+fn is_unknown_model(key: &str, checker: &Checker) -> bool {
+    let fixed = catalogue::FIXED.iter().any(|d| d.key == key);
+    let known =
+        crate::split_model_key(key).is_some_and(|(name, _)| checker.models.contains_key(name));
+    !fixed && crate::definition(key).is_some() && !known
 }
 
 fn file_rule(id: &str, raw: Value, checker: &Checker) -> Result<FlagRule, String> {
@@ -237,16 +254,33 @@ fn env_value(key: &str, text: &str, checker: &Checker) -> Result<Value, String> 
     }
 }
 
-/// The database rows as a layer. They were validated when written; what no longer fits (say, a
-/// deleted model) is skipped later, flag by flag.
-pub fn db_layer(overrides: Vec<FlagOverrideRow>, mut rules: Vec<FlagRuleRow>) -> LayerSnapshot {
-    rules.sort_by_key(|r| (r.priority, r.created_at.0, r.id));
-    LayerSnapshot {
+/// The database rows as a layer, and the rows that could not be read. They were validated when
+/// written; what no longer fits (say, a deleted model) is skipped later, flag by flag.
+///
+/// A row that has become unreadable keeps what it said in `previous`: whether a limit gets tighter
+/// or looser without it cannot be known.
+pub fn db_layer(
+    overrides: FlagRows<FlagOverrideRow>,
+    rules: FlagRows<FlagRuleRow>,
+    previous: &LayerSnapshot,
+) -> (LayerSnapshot, Vec<SkippedRow>) {
+    let kept_values = overrides.skipped.iter().filter_map(|s| {
+        let value = previous.values.get(&s.flag_key)?;
+        Some((s.flag_key.clone(), value.clone()))
+    });
+    let kept_rules = rules.skipped.iter().filter_map(|s| {
+        let id = RuleId::from_uuid(Uuid::parse_str(&s.id).ok()?).to_string();
+        previous.rules.iter().find(|r| r.id == id).cloned()
+    });
+    let mut out = LayerSnapshot {
         values: overrides
+            .rows
             .into_iter()
             .map(|o| (o.flag_key, o.value))
+            .chain(kept_values)
             .collect(),
         rules: rules
+            .rows
             .into_iter()
             .map(|r| FlagRule {
                 id: RuleId::from_uuid(r.id).to_string(),
@@ -261,8 +295,15 @@ pub fn db_layer(overrides: Vec<FlagOverrideRow>, mut rules: Vec<FlagRuleRow>) ->
                 created_at: r.created_at.as_secs(),
                 updated_at: r.updated_at.as_secs(),
             })
+            .chain(kept_rules)
             .collect(),
-    }
+    };
+    // Ids are UUIDv7, so they order rules of the same second.
+    out.rules
+        .sort_by(|a, b| (a.priority, a.created_at, &a.id).cmp(&(b.priority, b.created_at, &b.id)));
+    let mut skipped = overrides.skipped;
+    skipped.extend(rules.skipped);
+    (out, skipped)
 }
 
 /// Notices edits of one file by polling its metadata and content hash. (`notify` has a licence
@@ -271,7 +312,10 @@ pub fn db_layer(overrides: Vec<FlagOverrideRow>, mut rules: Vec<FlagRuleRow>) ->
 pub struct FilePoller {
     path: PathBuf,
     seen: Option<(SystemTime, u64)>,
+    /// Of the content last handed out.
     hash: Option<[u8; 32]>,
+    /// Of new content seen once: it is handed out when the next poll sees it again.
+    pending: Option<[u8; 32]>,
     missing: bool,
 }
 
@@ -281,6 +325,7 @@ impl FilePoller {
             path,
             seen: None,
             hash: None,
+            pending: None,
             missing: false,
         }
     }
@@ -295,8 +340,10 @@ impl FilePoller {
         self.hash = None;
     }
 
-    /// The text, if it differs from what the last call saw. A missing file is no change: editors
-    /// delete and recreate files while saving.
+    /// The text, if it differs from what was last handed out and two polls in a row read it, so a
+    /// file caught half-written is never applied. The first read, and the one after
+    /// [`Self::forget`], hands it out at once. A missing file is no change: editors delete and
+    /// recreate files while saving.
     pub async fn poll(&mut self) -> std::io::Result<Option<String>> {
         let meta = match tokio::fs::metadata(&self.path).await {
             Ok(meta) => meta,
@@ -314,15 +361,21 @@ impl FilePoller {
         let modified = meta.modified()?;
         let stamp = (modified, meta.len());
         let settled = modified.elapsed().is_ok_and(|age| age > MTIME_DOUBT);
-        if settled && self.seen == Some(stamp) {
+        if settled && self.seen == Some(stamp) && self.pending.is_none() {
             return Ok(None);
         }
         let bytes = tokio::fs::read(&self.path).await?;
         self.seen = Some(stamp);
         let hash: [u8; 32] = Sha256::digest(&bytes).into();
         if self.hash == Some(hash) {
+            self.pending = None;
             return Ok(None);
         }
+        if self.hash.is_some() && self.pending != Some(hash) {
+            self.pending = Some(hash);
+            return Ok(None);
+        }
+        self.pending = None;
         self.hash = Some(hash);
         String::from_utf8(bytes)
             .map(Some)

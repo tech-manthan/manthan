@@ -175,7 +175,91 @@ fn config_rejects_secret_in_toml() {
             format!("secret `{key}` must come from env or a file")
         );
         assert!(!format!("{e} {e:?}").contains("hunter2"));
+
+        // The same secret given to the section instead of the key.
+        let (parent, section) = table.split_once('.').unwrap();
+        let e = Setup::new(&format!("[{parent}]\n{section} = \"hunter2\"\n"))
+            .load()
+            .unwrap_err();
+        assert_eq!(e.0[0].key, table);
+        assert!(!format!("{e} {e:?}").contains("hunter2"));
     }
+}
+
+/// Threat: T-DATA-03. A section that is given a text value, and other values of the wrong type.
+#[test]
+fn no_error_repeats_a_value() {
+    let url = "postgres://u:hunter2@db.example/m";
+    let mut cases = Vec::new();
+    for (name, value) in [
+        ("DATABASE", url),
+        ("DATABASE__URL", "hunter2"),
+        ("DATABASE__MAX_CONNECTIONS", url),
+        ("AUTH", "hunter2"),
+        ("AUTH__TURNSTILE", "hunter2"),
+        ("EMAIL", "[\"hunter2\"]"),
+        ("EMAIL__SMTP", "smtp://u:hunter2@mail.example"),
+        ("EMAIL__SMTP__TIMEOUT", "hunter2"),
+        ("EMAIL__SMTP__TLS", "hunter2, expected `hunter2`"),
+        ("TELEMETRY__METRICS", "hunter2"),
+        ("TELEMETRY__METRICS__BIND", "hunter2"),
+        ("SERVER__BIND", "hunter2"),
+        ("SERVER__TRUSTED_PROXIES", "[\"hunter2\"]"),
+        ("EXPOSURE__PUBLIC_URL", "https://u:hunter2@a.example"),
+    ] {
+        let key = name.to_lowercase().replace("__", ".");
+        let setup = Setup::new("").env(&format!("MANTHAN_{name}"), value);
+        cases.push((key, setup));
+    }
+    for (key, toml) in [
+        ("database", format!("database = \"{url}\"")),
+        ("database.url", format!("[database]\nurl = [\"{url}\"]")),
+        ("email.smtp", "[email]\nsmtp = \"hunter2\"".to_owned()),
+        (
+            "auth.turnstile",
+            "[auth]\nturnstile = [\"hunter2\"]".to_owned(),
+        ),
+        (
+            "backends.llama_server.env_passthrough",
+            "[backends.llama_server]\nenv_passthrough = [\"A=hunter2\"]".to_owned(),
+        ),
+    ] {
+        cases.push((key.to_owned(), Setup::new(&toml)));
+    }
+    for field in [
+        "url = \"//u:hunter2@llm.example\"",
+        "url = \"http://u:hunter2@[bad\"",
+        "url = \"http://u:hunter2@llm.example/v1\"",
+        "url = [\"http://u:hunter2@llm.example\"]",
+        "extra_args = \"--api-key hunter2\"",
+        "api_key_env = \"sk-hunter2\"",
+        "idle_unload = \"hunter2\"",
+        "load_mode = \"hunter2\"",
+    ] {
+        let name = field.split(' ').next().unwrap();
+        let toml = format!("[[models]]\nname = \"m\"\nbackend = \"openai_compat\"\n{field}");
+        cases.push((format!("models[0].{name}"), Setup::new(&toml)));
+    }
+    for (key, setup) in cases {
+        let e = setup.load().expect_err(&key);
+        assert!(e.0.iter().any(|p| p.key == key), "{key}: {e}");
+        assert!(!format!("{e} {e:?}").contains("hunter2"), "{key}: {e}");
+    }
+}
+
+#[test]
+fn errors_say_what_is_expected() {
+    let s = Setup::new(
+        "database = \"x\"\n[server]\nshutdown_grace = \"5\"\nmax_connections = \"many\"\n\
+         bind = \"here\"\n[email.smtp]\ntls = \"yes\"\n",
+    );
+    let errors = s.errors();
+    let of = |key: &str| &errors.iter().find(|(k, _)| k == key).unwrap().1;
+    assert_eq!(of("database"), "is a section, not a value");
+    assert_eq!(of("server.max_connections"), "expected u32");
+    assert!(of("server.shutdown_grace").contains("1h30m"));
+    assert!(of("server.bind").contains("unix:<path>"));
+    assert!(of("email.smtp.tls").starts_with("expected one of `"));
 }
 
 /// Threat: T-DATA-03
@@ -532,4 +616,34 @@ fn the_spec_tables_match_the_schema() {
         }
     }
     assert!(seen >= 45, "only {seen} rows were read");
+}
+
+/// Threat: T-LOCAL-03
+#[test]
+fn a_client_ip_header_needs_a_proven_proxy() {
+    for header in ["x-forwarded-for", "cf-connecting-ip"] {
+        let toml = format!("[server]\nclient_ip_header = \"{header}\"\n");
+        Setup::new(&toml).rejects("server.client_ip_header");
+        let s = Setup::new(&toml);
+        let secret = s.file("proxy", "s3cret\n");
+        assert!(
+            s.env("MANTHAN_SERVER__PROXY_SECRET_FILE", &secret)
+                .load()
+                .is_ok()
+        );
+        let socket = Setup::new(&toml)
+            .env("MANTHAN_SERVER__BIND", "unix:m.sock")
+            .env("MANTHAN_EXPOSURE__PUBLIC_URL", "http://localhost:8080");
+        assert!(socket.load().is_ok());
+    }
+    let none = Setup::new("[server]\nclient_ip_header = \"none\"\n");
+    assert!(none.load().is_ok());
+}
+
+#[test]
+fn jwt_leeway_is_at_most_five_minutes() {
+    let leeway = |text: &str| Setup::new(&format!("[auth.jwt]\nleeway = \"{text}\"\n"));
+    assert!(leeway("0s").load().is_ok());
+    assert!(leeway("5m").load().is_ok());
+    leeway("5m1ms").rejects("auth.jwt.leeway");
 }

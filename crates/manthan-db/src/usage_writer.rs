@@ -6,9 +6,9 @@ use std::time::Duration;
 
 use tokio::sync::{Mutex, Notify, mpsc};
 use tokio::task::JoinHandle;
-use tokio::time::{MissedTickBehavior, interval};
+use tokio::time::{MissedTickBehavior, interval, sleep, timeout};
 
-use crate::repo::{HealthRepo, RepoError, Repos, UsageRepo};
+use crate::repo::{RepoError, Repos, UsageRepo};
 use crate::rows::NewUsageEvent;
 
 /// Sizes and timing of a [`UsageWriter`].
@@ -20,7 +20,13 @@ pub struct UsageWriterOptions {
     pub max_batch: usize,
     /// Write whatever is waiting this often.
     pub flush_interval: Duration,
+    /// How long [`UsageWriter::shutdown`] goes on trying. What is not written by then is lost. Longer
+    /// than `database.sqlite_busy_timeout`, or one held lock uses it up.
+    pub shutdown_timeout: Duration,
 }
+
+/// Between two tries during a shutdown.
+const SHUTDOWN_RETRY: Duration = Duration::from_millis(100);
 
 impl Default for UsageWriterOptions {
     fn default() -> Self {
@@ -28,6 +34,7 @@ impl Default for UsageWriterOptions {
             capacity: 10_000,
             max_batch: 200,
             flush_interval: Duration::from_secs(1),
+            shutdown_timeout: Duration::from_secs(10),
         }
     }
 }
@@ -41,6 +48,7 @@ pub struct UsageWriter {
     queue: mpsc::Sender<NewUsageEvent>,
     shared: Arc<Shared>,
     task: Mutex<Option<JoinHandle<()>>>,
+    shutdown_timeout: Duration,
 }
 
 #[derive(Debug, Default)]
@@ -57,11 +65,11 @@ impl UsageWriter {
         let shared = Arc::new(Shared::default());
         let worker = Worker {
             usage: repos.usage.clone(),
-            health: repos.health.clone(),
             shared: shared.clone(),
             events,
             batch: Vec::new(),
             max_batch: options.max_batch.max(1),
+            shutdown_timeout: options.shutdown_timeout,
         };
         // A zero interval panics in tokio.
         let every = options.flush_interval.max(Duration::from_millis(1));
@@ -69,6 +77,7 @@ impl UsageWriter {
             queue,
             shared,
             task: Mutex::new(Some(tokio::spawn(worker.run(every)))),
+            shutdown_timeout: options.shutdown_timeout,
         }
     }
 
@@ -90,14 +99,20 @@ impl UsageWriter {
         self.shared.written.load(Ordering::Relaxed)
     }
 
-    /// Stops accepting events, writes the queued ones and returns when that is done. Takes as long
-    /// as the database does, so callers with a shutdown deadline wrap it in a timeout.
+    /// Stops accepting events, writes the queued ones and returns when that is done, or after
+    /// [`UsageWriterOptions::shutdown_timeout`]: events not written by then count as dropped.
     pub async fn shutdown(&self) {
         self.shared.stop.notify_one();
         let mut task = self.task.lock().await;
         if let Some(handle) = task.as_mut() {
             // Awaited in place, so a cancelled shutdown can be called again.
-            if let Err(error) = handle.await {
+            let result = if let Ok(result) = timeout(self.shutdown_timeout, &mut *handle).await {
+                result
+            } else {
+                handle.abort();
+                handle.await
+            };
+            if let Err(error) = result.or_else(|e| if e.is_cancelled() { Ok(()) } else { Err(e) }) {
                 tracing::error!(%error, "usage writer task failed");
             }
             *task = None;
@@ -106,6 +121,10 @@ impl UsageWriter {
 }
 
 impl Shared {
+    fn wrote(&self, n: usize) {
+        self.written.fetch_add(n as u64, Ordering::Relaxed);
+    }
+
     fn drop_events(&self, n: usize) {
         self.dropped.fetch_add(n as u64, Ordering::Relaxed);
     }
@@ -113,12 +132,27 @@ impl Shared {
 
 struct Worker {
     usage: Arc<dyn UsageRepo>,
-    health: Arc<dyn HealthRepo>,
     shared: Arc<Shared>,
     events: mpsc::Receiver<NewUsageEvent>,
     /// Received, not yet written. Never longer than `max_batch`.
     batch: Vec<NewUsageEvent>,
     max_batch: usize,
+    shutdown_timeout: Duration,
+}
+
+/// However the task ends, also aborted in the middle of a write, what it still holds is counted.
+impl Drop for Worker {
+    fn drop(&mut self) {
+        self.events.close();
+        let mut lost = self.batch.len();
+        while self.events.try_recv().is_ok() {
+            lost += 1;
+        }
+        if lost > 0 {
+            self.shared.drop_events(lost);
+            tracing::error!(lost, "usage events lost at shutdown");
+        }
+    }
 }
 
 impl Worker {
@@ -144,6 +178,12 @@ impl Worker {
             }
         }
         self.events.close();
+        // Bounded here too: a writer dropped without a shutdown has nobody waiting for it.
+        let _ = timeout(self.shutdown_timeout, self.drain()).await;
+    }
+
+    /// Writes the batch and the rest of the closed queue, however many tries it takes.
+    async fn drain(&mut self) {
         loop {
             while self.batch.len() < self.max_batch {
                 let Some(event) = self.events.recv().await else {
@@ -156,59 +196,68 @@ impl Worker {
             }
             self.flush().await;
             if !self.batch.is_empty() {
-                // The database is down and there is no later.
-                let lost = self.batch.len() + self.events.len();
-                self.shared.drop_events(lost);
-                tracing::error!(lost, "usage events lost at shutdown");
-                return;
+                sleep(SHUTDOWN_RETRY).await;
             }
         }
     }
 
-    /// Writes the batch. Keeps it for the next try if the database is unreachable.
+    /// Writes the batch. Events the database could not take now stay in it for the next try; only
+    /// an event that can never be stored is dropped.
     async fn flush(&mut self) {
         if self.batch.is_empty() {
             return;
         }
-        let Err(error) = self.usage.insert_batch(self.batch.clone()).await else {
-            self.shared
-                .written
-                .fetch_add(self.batch.len() as u64, Ordering::Relaxed);
-            self.batch.clear();
-            return;
-        };
-        if self.health.ping().await.is_err() {
-            tracing::warn!(%error, waiting = self.batch.len(), "usage events not written, will retry");
-            return;
+        match self.usage.insert_batch(self.batch.clone()).await {
+            Ok(()) => {
+                self.shared.wrote(self.batch.len());
+                self.batch.clear();
+                return;
+            }
+            Err(error) if !is_refusal(&error) => return self.will_retry(&error),
+            Err(_) => {}
         }
-        // The database works, so one event is bad, and a batch is all or nothing: write them one
-        // by one so that the others are still counted against their quotas.
-        for event in std::mem::take(&mut self.batch) {
+        // One event is bad, and a batch is all or nothing: write them one by one so that the others
+        // are still counted against their quotas.
+        while let Some(event) = self.batch.first() {
             match self.insert_one(event).await {
-                Ok(()) => {
-                    self.shared.written.fetch_add(1, Ordering::Relaxed);
-                }
-                Err(error) => {
+                Ok(()) => self.shared.wrote(1),
+                Err(error) if is_refusal(&error) => {
                     self.shared.drop_events(1);
                     tracing::error!(%error, "usage event refused");
                 }
+                Err(error) => return self.will_retry(&error),
             }
+            self.batch.remove(0);
         }
+    }
+
+    fn will_retry(&self, error: &RepoError) {
+        tracing::warn!(%error, waiting = self.batch.len(), "usage events not written, will retry");
     }
 
     /// A key or model can be deleted between the request and the write. The schema would have set
     /// those references to NULL, so do the same and keep the tokens.
-    async fn insert_one(&self, event: NewUsageEvent) -> Result<(), RepoError> {
+    async fn insert_one(&self, event: &NewUsageEvent) -> Result<(), RepoError> {
         let bare = NewUsageEvent {
             api_key_id: None,
             model_id: None,
             ..event.clone()
         };
         match self.usage.insert_batch(vec![event.clone()]).await {
-            Err(_) if bare != event => self.usage.insert_batch(vec![bare]).await,
+            Err(RepoError::ForeignKey(_)) if bare != *event => {
+                self.usage.insert_batch(vec![bare]).await
+            }
             result => result,
         }
     }
+}
+
+/// The database works and refuses an event, as opposed to being unreachable, locked or read-only.
+fn is_refusal(error: &RepoError) -> bool {
+    matches!(
+        error,
+        RepoError::ForeignKey(_) | RepoError::Constraint(_) | RepoError::Conflict(_)
+    )
 }
 
 #[cfg(test)]

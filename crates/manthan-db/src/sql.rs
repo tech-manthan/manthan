@@ -21,7 +21,7 @@ use manthan_protocol::time::UnixMillis;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use sqlx::postgres::PgRow;
-use sqlx::sqlite::SqliteRow;
+use sqlx::sqlite::{SqliteError, SqliteRow};
 use sqlx::{Postgres, Row as _, Sqlite, Transaction};
 use uuid::Uuid;
 
@@ -157,23 +157,33 @@ impl Row {
     /// An enum column.
     fn parse<T: DeserializeOwned>(&self, name: &str) -> Result<T> {
         let text: String = self.get(name)?;
-        serde_json::from_value(text.into()).map_err(|e| bad_column(name, &e))
+        serde_json::from_value(text.into()).map_err(|_| bad_column(name, &"unknown value"))
     }
 
     /// An enum column that may be NULL.
     fn parse_opt<T: DeserializeOwned>(&self, name: &str) -> Result<Option<T>> {
         let text: Option<String> = self.get(name)?;
-        text.map(|t| serde_json::from_value(t.into()).map_err(|e| bad_column(name, &e)))
-            .transpose()
+        text.map(|t| {
+            serde_json::from_value(t.into()).map_err(|_| bad_column(name, &"unknown value"))
+        })
+        .transpose()
     }
 
     /// A JSON column.
     fn json<T: DeserializeOwned>(&self, name: &str) -> Result<T> {
         let text: String = self.get(name)?;
-        serde_json::from_str(&text).map_err(|e| bad_column(name, &e))
+        serde_json::from_str(&text).map_err(|e| {
+            let reason = if e.is_data() {
+                "JSON of another shape"
+            } else {
+                "not valid JSON"
+            };
+            bad_column(name, &reason)
+        })
     }
 }
 
+/// The reason must not repeat the stored value: the text ends up in logs.
 fn bad_column(name: &str, error: &dyn std::fmt::Display) -> RepoError {
     RepoError::Database(format!("column {name}: {error}"))
 }
@@ -392,6 +402,44 @@ impl Tx {
         Ok(())
     }
 
+    /// [`Self::lock_user`] for a user who exists and is not deleted, else `NotFound`.
+    async fn lock_live_user(&mut self, id: Uuid) -> Result<()> {
+        let sql = "UPDATE users SET updated_at = updated_at WHERE id = $1 AND deleted_at IS NULL";
+        match self.execute(sql, args![id]).await? {
+            0 => Err(RepoError::NotFound),
+            _ => Ok(()),
+        }
+    }
+
+    /// [`Self::lock_user`] for a user who may use credentials (R2-9), else `NotFound`.
+    async fn lock_active_user(&mut self, id: Uuid) -> Result<()> {
+        let sql = "UPDATE users SET updated_at = updated_at
+            WHERE id = $1 AND deleted_at IS NULL AND status = 'active'";
+        match self.execute(sql, args![id]).await? {
+            0 => Err(RepoError::NotFound),
+            _ => Ok(()),
+        }
+    }
+
+    /// Call it before any write that takes the active admin role away from `id`: refuses if nobody
+    /// else has it. The removals must see each other, so they queue on one row (the built-in
+    /// `admin` plan, as in [`Self::lock_model_names`]) until commit, and then lock the user.
+    async fn keep_an_admin_without(&mut self, id: Uuid) -> Result<()> {
+        const LOCK: &str = "UPDATE plans SET updated_at = updated_at WHERE id = '01a28b99-2800-7000-8000-000000000003'";
+        if matches!(self, Self::Postgres(_)) {
+            self.execute(LOCK, args![]).await?;
+        }
+        self.lock_user(id).await?;
+        let sql = "SELECT COUNT(*) AS n FROM users WHERE id = $1 AND role = 'admin'
+            AND status = 'active' AND deleted_at IS NULL
+            AND NOT EXISTS (SELECT 1 FROM users o WHERE o.id <> $1 AND o.role = 'admin'
+                            AND o.status = 'active' AND o.deleted_at IS NULL)";
+        match self.number(sql, args![id]).await? {
+            0 => Ok(()),
+            _ => Err(RepoError::Conflict("last_admin")),
+        }
+    }
+
     /// Serialises changes to the namespace shared by model names and aliases, which no index can
     /// cover (R2-8). Locks the built-in `free` plan's row as a mutex, because it always exists and
     /// foreign-key checks do not wait for it.
@@ -444,10 +492,14 @@ const CONFLICTS: &[(&str, &str, &str)] = &[
 
 #[allow(clippy::needless_pass_by_value)] // for `map_err`
 fn db_error(error: sqlx::Error) -> RepoError {
-    if let Some(e) = error
-        .as_database_error()
-        .filter(|e| e.is_unique_violation())
-    {
+    let text = error.to_string();
+    let Some(e) = error.as_database_error() else {
+        return RepoError::Database(text);
+    };
+    if e.is_foreign_key_violation() {
+        return RepoError::ForeignKey(text);
+    }
+    if e.is_unique_violation() {
         let columns = e.message().strip_prefix("UNIQUE constraint failed: ");
         let hit = CONFLICTS
             .iter()
@@ -456,5 +508,18 @@ fn db_error(error: sqlx::Error) -> RepoError {
             return RepoError::Conflict(what);
         }
     }
-    RepoError::Database(error.to_string())
+    let code = e.code().unwrap_or_default();
+    let refused = if e.try_downcast_ref::<SqliteError>().is_some() {
+        // The low byte of an extended code is its class: TOOBIG, CONSTRAINT, MISMATCH.
+        code.parse::<u32>()
+            .is_ok_and(|c| matches!(c & 0xff, 18..=20))
+    } else {
+        // Data exception, integrity constraint violation.
+        code.starts_with("22") || code.starts_with("23")
+    };
+    if refused {
+        RepoError::Constraint(text)
+    } else {
+        RepoError::Database(text)
+    }
 }

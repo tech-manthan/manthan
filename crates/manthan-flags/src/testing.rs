@@ -4,12 +4,14 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use async_trait::async_trait;
-use manthan_db::RepoError;
+use manthan_db::{RepoError, SkippedRow};
 use manthan_protocol::manthan::flags::{
     FlagExplanation, FlagLayer, FlagRule, LayerValue, RuleMatch,
 };
 use serde_json::Value;
 use tokio::sync::watch;
+
+use crate::value::Checker;
 
 use crate::{
     EvalContext, Evaluation, FlagAdmin, FlagDef, FlagError, Flags, ModelFlagDefaults, catalogue,
@@ -62,6 +64,18 @@ impl StaticFlags {
         self.version.send_modify(|v| *v += 1);
     }
 
+    /// What `FlagService` validates with. No CAPTCHA keys, as in the default config.
+    fn checker(&self) -> Checker {
+        let models = lock(&self.models)
+            .iter()
+            .map(|m| (m.name.clone(), m.clone()))
+            .collect();
+        Checker {
+            models,
+            turnstile_configured: false,
+        }
+    }
+
     fn model_default(&self, key: &str) -> Option<Value> {
         let (name, leaf) = crate::split_model_key(key)?;
         let models = lock(&self.models);
@@ -77,6 +91,7 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 impl Flags for StaticFlags {
     fn evaluate(&self, key: &str, _ctx: &EvalContext) -> Result<Evaluation, FlagError> {
         let def = definition(key).ok_or_else(|| FlagError::Unknown(key.to_owned()))?;
+        let fixed = catalogue::FIXED.iter().any(|d| d.key == key);
         if let Some(value) = lock(&self.values).get(key) {
             return Ok(Evaluation {
                 value: value.clone(),
@@ -84,10 +99,13 @@ impl Flags for StaticFlags {
                 rule_id: None,
             });
         }
-        let value = self
-            .model_default(key)
-            .or_else(|| serde_json::from_str(def.default_json).ok())
-            .unwrap_or_default();
+        let value = if fixed {
+            serde_json::from_str(def.default_json).unwrap_or_default()
+        } else {
+            // Like the real service: only registered models have flags.
+            self.model_default(key)
+                .ok_or_else(|| FlagError::Unknown(key.to_owned()))?
+        };
         Ok(Evaluation {
             value,
             source: FlagLayer::Default,
@@ -139,13 +157,11 @@ impl FlagAdmin for StaticFlags {
     }
 
     fn validate_value(&self, key: &str, value: &Value) -> Result<Value, FlagError> {
-        definition(key)
-            .map(|_| value.clone())
-            .ok_or_else(|| FlagError::Unknown(key.to_owned()))
+        self.checker().new_value(key, value)
     }
 
-    fn validate_rule(&self, key: &str, _: &RuleMatch, value: &Value) -> Result<Value, FlagError> {
-        self.validate_value(key, value)
+    fn validate_rule(&self, key: &str, c: &RuleMatch, value: &Value) -> Result<Value, FlagError> {
+        self.checker().rule(key, c, value)
     }
 
     fn file_rules(&self, _key: &str) -> Vec<FlagRule> {
@@ -154,6 +170,10 @@ impl FlagAdmin for StaticFlags {
 
     fn pending_restart(&self, _key: &str) -> bool {
         false
+    }
+
+    fn skipped_rows(&self) -> Vec<SkippedRow> {
+        Vec::new()
     }
 
     async fn refresh(&self) -> Result<(), RepoError> {
@@ -195,7 +215,39 @@ mod tests {
             flags.api_extra_params_allowlist(&ctx),
             ["top_k", "min_p", "repeat_penalty"]
         );
+        assert!(!flags.model_enabled("a.b", &ctx), "unknown model");
+        assert_eq!(flags.model_allowed_plans("a.b", &ctx), [""; 0]);
+        flags.set_models(vec![ModelFlagDefaults {
+            name: "a.b".to_owned(),
+            enabled: true,
+            allowed_plans: vec!["*".to_owned()],
+            load_mode: manthan_protocol::manthan::admin::LoadMode::OnDemand,
+            idle_unload: std::time::Duration::from_secs(1),
+            max_context: 8,
+        }]);
         assert!(flags.model_enabled("a.b", &ctx));
+        assert_eq!(flags.model_max_context("a.b", &ctx), 8);
+        assert!(
+            flags
+                .validate_value("models.a.b.enabled", &json!(false))
+                .is_ok()
+        );
+        assert!(
+            flags
+                .validate_value("models.c.enabled", &json!(false))
+                .is_err()
+        );
+        assert!(
+            flags
+                .validate_value("limits.max_images", &json!("x"))
+                .is_err()
+        );
+        let none = RuleMatch::default();
+        assert!(
+            flags
+                .validate_rule("features.tools", &none, &json!(true))
+                .is_err()
+        );
         let dynamic: &dyn Flags = &*flags;
         assert!(dynamic.features_tools(&ctx));
     }

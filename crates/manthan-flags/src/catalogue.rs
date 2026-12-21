@@ -8,7 +8,7 @@ use manthan_protocol::manthan::SignupMode;
 use manthan_protocol::manthan::admin::LoadMode;
 use manthan_protocol::manthan::flags::{FlagScope, FlagType};
 
-use crate::accessors::{duration, list, number, parsed, text, truth};
+use crate::accessors::{duration, list, model_list, model_truth, number, parsed, text, truth};
 use crate::{BackoffScope, CaptchaProvider, EvalContext, FlagDef, Flags, WhoCanInvite};
 
 /// The 83 fixed flags, in spec order.
@@ -1509,14 +1509,14 @@ pub trait FlagsExt: Flags {
         number(self, "privacy.audit_retention_days", ctx)
     }
 
-    /// `models.<name>.enabled`
+    /// `models.<name>.enabled`; false for a model the flags do not know.
     fn model_enabled(&self, model: &str, ctx: &EvalContext) -> bool {
-        truth(self, &format!("models.{model}.enabled"), ctx)
+        model_truth(self, &format!("models.{model}.enabled"), ctx)
     }
 
-    /// `models.<name>.allowed_plans`
+    /// `models.<name>.allowed_plans`; empty for a model the flags do not know.
     fn model_allowed_plans(&self, model: &str, ctx: &EvalContext) -> Vec<String> {
-        list(self, &format!("models.{model}.allowed_plans"), ctx)
+        model_list(self, &format!("models.{model}.allowed_plans"), ctx)
     }
 
     /// `models.<name>.load_mode`

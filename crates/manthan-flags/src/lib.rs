@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use manthan_db::RepoError;
+use manthan_db::{RepoError, SkippedRow};
 use manthan_protocol::ids::UserId;
 use manthan_protocol::manthan::Role;
 use manthan_protocol::manthan::admin::LoadMode;
@@ -149,6 +149,9 @@ pub trait FlagAdmin: Flags {
     fn file_rules(&self, key: &FlagKey) -> Vec<FlagRule>;
     /// An override is stored but waits for a restart.
     fn pending_restart(&self, key: &FlagKey) -> bool;
+    /// Overrides and rules in the DB that could not be read, for `doctor` and the admin UI. The flag
+    /// behaves as if such a row did not exist, or still follows it if it was readable before.
+    fn skipped_rows(&self) -> Vec<SkippedRow>;
     /// Re-reads overrides and rules from the DB. On return, `evaluate` uses them.
     async fn refresh(&self) -> Result<(), RepoError>;
     /// Replaces the known models (startup, and after admin model changes).

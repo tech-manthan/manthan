@@ -33,7 +33,7 @@ Derived values (computed by `manthan-config`, never configured separately):
 | `reverse-proxy` | `x-forwarded-for` | The proxy must be in `trusted_proxies` |
 
 If a trusted peer sends **no** client-IP header, the peer address is used and a warning is logged once per process. `doctor` checks end to end that a request through `public_url` arrives with a non-loopback client IP (test `doctor_checks_forwarded_client_ip`). 
-**Who may set the client IP (R4-5).** On loopback TCP, any process of any local user looks like the tunnel. So with `exposure.provider` other than `none`, the forwarding header is believed only when the request (a) arrives on the Unix socket (`server.bind = "unix:…"`), or (b) carries the right `x-manthan-proxy-secret`. `serve` refuses to start with a tunnel or proxy provider when neither is configured. With a secret configured, a request without it is handled as a direct local connection: its forwarding headers are ignored and the peer address is used. **1.I must confirm** that the installed `tailscaled` and `cloudflared` can forward to a Unix socket. If one cannot, put a small reverse proxy that adds the secret in front and record it here.
+**Who may set the client IP (R4-5).** On loopback TCP, any process of any local user looks like the tunnel. So with `exposure.provider` other than `none`, or an explicit `server.client_ip_header` other than `none`, the forwarding header is believed only when the request (a) arrives on the Unix socket (`server.bind = "unix:…"`), or (b) carries the right `x-manthan-proxy-secret`. `serve` refuses to start in either case when neither is configured. With a secret configured, a request without it is handled as a direct local connection: its forwarding headers are ignored and the peer address is used. **1.I must confirm** that the installed `tailscaled` and `cloudflared` can forward to a Unix socket. If one cannot, put a small reverse proxy that adds the secret in front and record it here.
 
 If `public_url` is empty, `serve` uses `http://<server.bind>` and logs a warning; `doctor` reports it as an error when `exposure.provider != "none"`.
 
@@ -100,7 +100,7 @@ If `public_url` is empty, `serve` uses `http://<server.bind>` and logs a warning
 | `auth.jwt.key_file` | path (**secret**) | `""` → `{data.dir}/jwt-ed25519.pem` | `MANTHAN_AUTH__JWT__KEY_FILE` | Ed25519 private key (PKCS#8 PEM). If empty and the default file is missing, `serve` generates one (mode 0600) and logs that it did |
 | `auth.jwt.previous_key_files` | list of paths | `[]` | `MANTHAN_AUTH__JWT__PREVIOUS_KEY_FILES` | Old keys still accepted for verification during rotation (ADR-0007, by `kid`) |
 | `auth.jwt.audience` | string | `"manthan"` | `MANTHAN_AUTH__JWT__AUDIENCE` | JWT `aud` |
-| `auth.jwt.leeway` | duration | `"30s"` | `MANTHAN_AUTH__JWT__LEEWAY` | Clock-skew allowance |
+| `auth.jwt.leeway` | duration (0s–5m) | `"30s"` | `MANTHAN_AUTH__JWT__LEEWAY` | Clock-skew allowance |
 | `auth.password.argon2_m_kib` | int ≥ 19456 | `19456` | `MANTHAN_AUTH__PASSWORD__ARGON2_M_KIB` | Argon2id memory (ADR-0008). Values below 19456 KiB are rejected at startup |
 | `auth.password.argon2_t` | int ≥ 1 | `2` | `MANTHAN_AUTH__PASSWORD__ARGON2_T` | Iterations |
 | `auth.password.argon2_p` | int | `1` | `MANTHAN_AUTH__PASSWORD__ARGON2_P` | Parallelism |
@@ -250,7 +250,7 @@ Flag values and rules, hot-reloaded. Syntax in [flags.md](flags.md#example-manth
 
 ## Secrets
 
-Secrets come **only** from env vars or `*_file` paths and are never read from the TOML. If a TOML file contains a secret key, startup fails with "secret `<key>` must come from env or a file". Values are wrapped in a redacting type (`Secret<String>`) that prints as `<redacted>`.
+Secrets come **only** from env vars or `*_file` paths and are never read from the TOML. If a TOML file contains a secret key, startup fails with "secret `<key>` must come from env or a file". Values are wrapped in a redacting type (`Secret<String>`) that prints as `<redacted>`. Error messages never repeat a refused value, whatever its key: they name the key, the source and what is expected. So `MANTHAN_DATABASE=postgres://…`, which gives a section a value, does not print the password.
 
 | Secret | Env | File variant |
 |---|---|---|

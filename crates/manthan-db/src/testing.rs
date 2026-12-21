@@ -3,7 +3,8 @@
 //!
 //! Every write runs on a copy of the state that replaces the original only on success, so a failed
 //! call changes nothing, like a rolled-back transaction. CHECK and foreign-key violations that a
-//! caller could cause are [`RepoError::Database`], as from a real engine.
+//! caller could cause are [`RepoError::Constraint`] and [`RepoError::ForeignKey`], as from a real
+//! engine.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -16,6 +17,8 @@ use manthan_protocol::time::UnixMillis;
 use serde_json::Value;
 use uuid::Uuid;
 
+use crate::pool::Pool;
+use crate::{Database, DbError};
 #[allow(clippy::wildcard_imports)]
 use crate::{repo::*, rows::*};
 
@@ -163,12 +166,21 @@ fn page<'a, T: HasId + 'a>(rows: impl Iterator<Item = &'a T>, req: PageReq) -> P
     Page { items, has_more }
 }
 
-/// A CHECK or foreign-key constraint.
+/// A CHECK constraint.
 fn check(ok: bool, what: &str) -> Result<()> {
     if ok {
         Ok(())
     } else {
-        Err(RepoError::Database(format!("constraint failed: {what}")))
+        Err(RepoError::Constraint(what.to_owned()))
+    }
+}
+
+/// A foreign key: the row it names, if any, must exist.
+fn refers<T: HasId>(rows: &[T], id: impl Into<Option<Uuid>>, what: &str) -> Result<()> {
+    if id.into().is_none_or(|id| get(rows, id).is_ok()) {
+        Ok(())
+    } else {
+        Err(RepoError::ForeignKey(what.to_owned()))
     }
 }
 
@@ -260,6 +272,13 @@ impl State {
         }
     }
 
+    /// Refuses to take the active admin role from `id` if nobody else has it.
+    fn keep_an_admin_without(&self, id: Uuid) -> Result<()> {
+        let mut admins = self.users.iter().filter(|u| is_active_admin(u));
+        let last = admins.next().is_some_and(|u| u.id == id) && admins.next().is_none();
+        unique(!last, "last_admin")
+    }
+
     fn live_plan(&self, id: Uuid) -> Result<&PlanRow> {
         self.plans
             .iter()
@@ -290,6 +309,12 @@ impl State {
         count
     }
 
+    fn count_active_keys(&self, user_id: Uuid, now: UnixMillis) -> u64 {
+        count(&self.api_keys, |k| {
+            k.user_id == user_id && k.revoked_at.is_none() && k.expires_at.is_none_or(|t| t > now)
+        })
+    }
+
     fn revoke_keys(&mut self, user_id: Uuid, now: UnixMillis) {
         for k in self.api_keys.iter_mut().filter(|k| k.user_id == user_id) {
             k.revoked_at.get_or_insert(now);
@@ -298,7 +323,7 @@ impl State {
 
     fn insert_session(&mut self, new: NewSession) -> Result<SessionRow> {
         check_hash(&new.token_hash)?;
-        check(get(&self.users, new.user_id).is_ok(), "sessions.user_id")?;
+        refers(&self.users, new.user_id, "sessions.user_id")?;
         check(
             new.expires_at > new.created_at && new.family_expires_at > new.created_at,
             "session expiry",
@@ -306,13 +331,12 @@ impl State {
         match new.parent_id {
             None => check(new.family_id == new.id, "session family")?,
             Some(parent) => {
-                let same_chain = |p: &SessionRow| {
-                    p.family_id == new.family_id && p.user_id == new.user_id && p.id != new.id
-                };
-                check(
-                    get(&self.sessions, parent).is_ok_and(same_chain),
-                    "session parent",
-                )?;
+                check(parent != new.id, "session parent")?;
+                let same_chain =
+                    |p: &SessionRow| p.family_id == new.family_id && p.user_id == new.user_id;
+                if !get(&self.sessions, parent).is_ok_and(same_chain) {
+                    return Err(RepoError::ForeignKey("sessions.parent_id".to_owned()));
+                }
                 let childless = self.sessions.iter().all(|s| s.parent_id != Some(parent));
                 unique(childless, "reused")?;
             }
@@ -344,7 +368,8 @@ impl State {
 
     fn insert_invite(&mut self, new: NewInvite) -> Result<InviteRow> {
         check_hash(&new.code_hash)?;
-        check(get(&self.plans, new.plan_id).is_ok(), "invites.plan_id")?;
+        refers(&self.plans, new.plan_id, "invites.plan_id")?;
+        refers(&self.users, new.created_by, "invites.created_by")?;
         check(new.max_uses >= 1, "invites.max_uses")?;
         check(new.expires_at > new.created_at, "invite expiry")?;
         if let Some(email) = &new.email_lock {
@@ -501,7 +526,8 @@ impl UserRepo for MemoryDb {
     ) -> Result<UserRow> {
         self.write(|s| {
             check_lower(&new.email_normalized, "users.email_normalized")?;
-            check(get(&s.plans, new.plan_id).is_ok(), "users.plan_id")?;
+            refers(&s.plans, new.plan_id, "users.plan_id")?;
+            refers(&s.users, new.invited_by, "users.invited_by")?;
             let free = s
                 .users
                 .iter()
@@ -555,8 +581,11 @@ impl UserRepo for MemoryDb {
     async fn update(&self, id: Uuid, patch: UserPatch, now: UnixMillis) -> Result<UserRow> {
         self.write(|s| {
             s.live_user(id)?;
+            if patch.removes_admin() {
+                s.keep_an_admin_without(id)?;
+            }
             if let Some(plan) = patch.plan_id {
-                check(get(&s.plans, plan).is_ok(), "users.plan_id")?;
+                refers(&s.plans, plan, "users.plan_id")?;
             }
             let row = get_mut(&mut s.users, id)?;
             apply!(row, patch: display_name, role, plan_id, status, email_verified_at);
@@ -567,6 +596,20 @@ impl UserRepo for MemoryDb {
 
     async fn anonymise(&self, id: Uuid, now: UnixMillis) -> Result<()> {
         self.write(|s| {
+            s.keep_an_admin_without(id)?;
+            let until = get(&s.users, id)?
+                .deleted_at
+                .unwrap_or(UnixMillis(i64::MAX));
+            // Redeemed by an account that took the address over: no longer this person's.
+            let taken_over: Vec<Uuid> = s
+                .redemptions
+                .iter()
+                .filter(|r| r.user_id != id && s.live_user(r.user_id).is_ok())
+                .map(|r| r.invite_id)
+                .collect();
+            let theirs = |created_at: UnixMillis, invite: Option<Uuid>| {
+                created_at <= until && invite.is_none_or(|i| !taken_over.contains(&i))
+            };
             let user = get_mut(&mut s.users, id)?;
             let alias = format!("deleted-{id}");
             user.email.clone_from(&alias);
@@ -591,7 +634,7 @@ impl UserRepo for MemoryDb {
                 a.user_agent.clear();
             }
             for w in &mut s.waitlist {
-                if w.email_normalized != address {
+                if w.email_normalized != address || !theirs(w.created_at, w.invite_id) {
                     continue;
                 }
                 w.email = format!("deleted-{}", w.id);
@@ -606,7 +649,7 @@ impl UserRepo for MemoryDb {
                 w.decided_at.get_or_insert(now);
             }
             for i in &mut s.invites {
-                if i.email_lock.as_ref() == Some(&address) {
+                if i.email_lock.as_ref() == Some(&address) && theirs(i.created_at, Some(i.id)) {
                     i.email_lock = Some(format!("deleted-{}", i.id));
                     i.note.clear();
                     i.revoked_at.get_or_insert(now);
@@ -619,6 +662,7 @@ impl UserRepo for MemoryDb {
     async fn soft_delete(&self, id: Uuid, now: UnixMillis) -> Result<()> {
         self.write(|s| {
             s.live_user(id)?;
+            s.keep_an_admin_without(id)?;
             let user = get_mut(&mut s.users, id)?;
             user.deleted_at = Some(now);
             user.updated_at = now;
@@ -629,11 +673,7 @@ impl UserRepo for MemoryDb {
     }
 
     async fn count_active_admins(&self) -> Result<u64> {
-        self.read(|s| {
-            Ok(count(&s.users, |u| {
-                u.role == Role::Admin && u.status == UserStatus::Active && u.deleted_at.is_none()
-            }))
-        })
+        self.read(|s| Ok(count(&s.users, is_active_admin)))
     }
 
     async fn counts(&self, since: UnixMillis) -> Result<(u64, u64)> {
@@ -655,6 +695,10 @@ impl UserRepo for MemoryDb {
     }
 }
 
+fn is_active_admin(u: &UserRow) -> bool {
+    u.role == Role::Admin && u.status == UserStatus::Active && u.deleted_at.is_none()
+}
+
 fn count<T>(rows: &[T], matches: impl Fn(&T) -> bool) -> u64 {
     rows.iter().filter(|r| matches(r)).count() as u64
 }
@@ -667,12 +711,26 @@ impl CredentialRepo for MemoryDb {
 
     async fn set_password_hash(&self, user_id: Uuid, phc: &str, _now: UnixMillis) -> Result<()> {
         self.write(|s| {
-            check(
-                get(&s.users, user_id).is_ok(),
-                "credentials_password.user_id",
-            )?;
+            s.live_user(user_id)?;
             s.passwords.insert(user_id, phc.to_owned());
             Ok(())
+        })
+    }
+
+    async fn replace_password_hash(
+        &self,
+        user_id: Uuid,
+        old_phc: &str,
+        new_phc: &str,
+        _now: UnixMillis,
+    ) -> Result<bool> {
+        self.write(|s| {
+            let unchanged = s.live_user(user_id).is_ok()
+                && s.passwords.get(&user_id).is_some_and(|phc| phc == old_phc);
+            if unchanged {
+                s.passwords.insert(user_id, new_phc.to_owned());
+            }
+            Ok(unchanged)
         })
     }
 
@@ -702,8 +760,14 @@ impl CredentialRepo for MemoryDb {
 
 #[async_trait]
 impl SessionRepo for MemoryDb {
-    async fn create(&self, new: NewSession) -> Result<SessionRow> {
-        self.write(|s| s.insert_session(new))
+    async fn create(&self, new: NewSession, verified_phc: Option<&str>) -> Result<SessionRow> {
+        self.write(|s| {
+            s.active_user(new.user_id)?;
+            let stored = s.passwords.get(&new.user_id).map(String::as_str);
+            let unchanged = verified_phc.is_none() || verified_phc == stored;
+            unique(unchanged, "credentials_changed")?;
+            s.insert_session(new)
+        })
     }
 
     async fn find_by_hash(&self, token_hash: &str) -> Result<SessionRow> {
@@ -717,6 +781,7 @@ impl SessionRepo for MemoryDb {
 
     async fn rotate(&self, old_id: Uuid, new: NewSession, now: UnixMillis) -> Result<SessionRow> {
         self.write(|s| {
+            s.active_user(get(&s.sessions, old_id)?.user_id)?;
             let old = get_mut(&mut s.sessions, old_id)?;
             unique(
                 old.rotated_at.is_none() && old.revoked_at.is_none(),
@@ -773,11 +838,25 @@ impl SessionRepo for MemoryDb {
 
 #[async_trait]
 impl ApiKeyRepo for MemoryDb {
-    async fn create(&self, new: NewApiKey) -> Result<ApiKeyRow> {
+    async fn create(&self, new: NewApiKey, guard: ApiKeyGuard) -> Result<ApiKeyRow> {
         self.write(|s| {
+            s.active_user(new.user_id)?;
+            let now = new.created_at;
+            if let Some(family) = guard.session_family {
+                let live = |r: &SessionRow| {
+                    (r.family_id, r.user_id) == (family, new.user_id)
+                        && r.revoked_at.is_none()
+                        && r.rotated_at.is_none()
+                        && r.expires_at > now
+                        && r.family_expires_at > now
+                };
+                unique(s.sessions.iter().any(live), "session_revoked")?;
+            }
+            if let Some(max) = guard.max_active {
+                unique(s.count_active_keys(new.user_id, now) < max, "key_limit")?;
+            }
             check_hash(&new.key_hash)?;
             check(new.prefix.len() == 12, "api_keys.prefix")?;
-            check(get(&s.users, new.user_id).is_ok(), "api_keys.user_id")?;
             check(
                 new.expires_at.is_none_or(|t| t > new.created_at),
                 "key expiry",
@@ -826,13 +905,7 @@ impl ApiKeyRepo for MemoryDb {
     }
 
     async fn count_active(&self, user_id: Uuid, now: UnixMillis) -> Result<u64> {
-        self.read(|s| {
-            Ok(count(&s.api_keys, |k| {
-                k.user_id == user_id
-                    && k.revoked_at.is_none()
-                    && k.expires_at.is_none_or(|t| t > now)
-            }))
-        })
+        self.read(|s| Ok(s.count_active_keys(user_id, now)))
     }
 
     async fn revoke(&self, id: Uuid, user_id: Option<Uuid>, now: UnixMillis) -> Result<()> {
@@ -977,6 +1050,7 @@ impl WaitlistRepo for MemoryDb {
                 }
                 WaitlistDecision::Deny { by, note } => (WaitlistStatus::Denied, by, note, None),
             };
+            refers(&s.users, by, "waitlist.decided_by")?;
             let row = get_mut(&mut s.waitlist, id)?;
             row.status = status;
             row.decided_at = Some(now);
@@ -1113,6 +1187,13 @@ impl ModelRepo for MemoryDb {
                 a.source != ModelSource::Config
                     || aliases.iter().any(|(alias, _)| *alias == a.alias)
             });
+            let config_names: Vec<&String> = models
+                .iter()
+                .map(|m| &m.name)
+                .chain(aliases.iter().map(|(alias, _)| alias))
+                .collect();
+            s.aliases
+                .retain(|a| a.source == ModelSource::Config || !config_names.contains(&&a.alias));
             for new in models {
                 let new = NewModel {
                     source: ModelSource::Config,
@@ -1132,6 +1213,9 @@ impl ModelRepo for MemoryDb {
             }
             for (alias, model) in aliases {
                 let id = s.live_model(&model).ok_or(RepoError::NotFound)?.id;
+                if s.live_model(&alias).is_some() {
+                    return Err(RepoError::AliasIsModel(alias));
+                }
                 s.put_alias(&alias, id, ModelSource::Config, now)?;
             }
             Ok(())
@@ -1191,17 +1275,24 @@ impl ModelRepo for MemoryDb {
     }
 }
 
+const fn all_readable<T>(rows: Vec<T>) -> FlagRows<T> {
+    FlagRows {
+        rows,
+        skipped: Vec::new(),
+    }
+}
+
 #[async_trait]
 impl FlagRepo for MemoryDb {
-    async fn overrides(&self) -> Result<Vec<FlagOverrideRow>> {
-        self.read(|s| Ok(s.overrides.clone()))
+    async fn overrides(&self) -> Result<FlagRows<FlagOverrideRow>> {
+        self.read(|s| Ok(all_readable(s.overrides.clone())))
     }
 
-    async fn rules(&self) -> Result<Vec<FlagRuleRow>> {
+    async fn rules(&self) -> Result<FlagRows<FlagRuleRow>> {
         self.read(|s| {
             let mut rows = s.rules.clone();
             rows.sort_by_key(|r| (r.priority, r.id));
-            Ok(rows)
+            Ok(all_readable(rows))
         })
     }
 
@@ -1214,6 +1305,7 @@ impl FlagRepo for MemoryDb {
         now: UnixMillis,
     ) -> Result<Option<Value>> {
         self.write(|s| {
+            refers(&s.users, by, "flag_overrides.updated_by")?;
             if let Some(row) = s.overrides.iter_mut().find(|o| o.flag_key == key) {
                 let old = std::mem::replace(&mut row.value, value.clone());
                 note.clone_into(&mut row.note);
@@ -1243,6 +1335,7 @@ impl FlagRepo for MemoryDb {
 
     async fn create_rule(&self, new: NewFlagRule) -> Result<FlagRuleRow> {
         self.write(|s| {
+            refers(&s.users, new.created_by, "flag_rules.created_by")?;
             insert(
                 &mut s.rules,
                 FlagRuleRow {
@@ -1300,11 +1393,9 @@ impl UsageRepo for MemoryDb {
     async fn insert_batch(&self, events: Vec<NewUsageEvent>) -> Result<()> {
         self.write(|s| {
             for e in events {
-                check(get(&s.users, e.user_id).is_ok(), "usage_events.user_id")?;
-                let key_ok = e.api_key_id.is_none_or(|k| get(&s.api_keys, k).is_ok());
-                check(key_ok, "usage_events.api_key_id")?;
-                let model_ok = e.model_id.is_none_or(|m| get(&s.models, m).is_ok());
-                check(model_ok, "usage_events.model_id")?;
+                refers(&s.users, e.user_id, "usage_events.user_id")?;
+                refers(&s.api_keys, e.api_key_id, "usage_events.api_key_id")?;
+                refers(&s.models, e.model_id, "usage_events.model_id")?;
                 insert(&mut s.usage, e)?;
             }
             Ok(())
@@ -1421,7 +1512,7 @@ impl EmailTokenRepo for MemoryDb {
     async fn issue(&self, new: NewEmailToken) -> Result<()> {
         self.write(|s| {
             check_hash(&new.token_hash)?;
-            check(get(&s.users, new.user_id).is_ok(), "email_tokens.user_id")?;
+            refers(&s.users, new.user_id, "email_tokens.user_id")?;
             check(new.expires_at > new.created_at, "email token expiry")?;
             let fresh = s
                 .email_tokens
@@ -1537,7 +1628,7 @@ impl DeviceCodeRepo for MemoryDb {
         now: UnixMillis,
     ) -> Result<DeviceCodeRow> {
         self.write(|s| {
-            check(get(&s.users, user_id).is_ok(), "device_codes.user_id")?;
+            refers(&s.users, user_id, "device_codes.user_id")?;
             let row = get_mut(&mut s.device_codes, id)?;
             unique(is_pending(row, now), "decided")?;
             row.status = if approve {
@@ -1551,10 +1642,11 @@ impl DeviceCodeRepo for MemoryDb {
         })
     }
 
-    async fn consume(&self, id: Uuid, _now: UnixMillis) -> Result<DeviceCodeRow> {
+    async fn consume(&self, id: Uuid, now: UnixMillis) -> Result<DeviceCodeRow> {
         self.write(|s| {
             let row = get(&s.device_codes, id)?;
-            unique(row.status == DeviceStatus::Approved, "consumed")?;
+            let usable = row.status == DeviceStatus::Approved && row.expires_at > now;
+            unique(usable, "consumed")?;
             s.active_user(row.user_id.ok_or(RepoError::NotFound)?)?;
             let row = get_mut(&mut s.device_codes, id)?;
             row.status = DeviceStatus::Consumed;
@@ -1596,4 +1688,16 @@ impl DeviceCodeRepo for MemoryDb {
 
 fn is_pending(d: &DeviceCodeRow, now: UnixMillis) -> bool {
     d.status == DeviceStatus::Pending && d.expires_at > now
+}
+
+/// Runs a statement on the real tables and returns how many rows it changed, for states that no
+/// repository call can produce.
+///
+/// # Errors
+/// As the database reports them.
+pub async fn execute_sql(db: &Database, sql: &'static str) -> std::result::Result<u64, DbError> {
+    Ok(match &db.pool {
+        Pool::Sqlite(p) => sqlx::query(sql).execute(p).await?.rows_affected(),
+        Pool::Postgres(p) => sqlx::query(sql).execute(p).await?.rows_affected(),
+    })
 }

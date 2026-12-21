@@ -512,8 +512,11 @@ Rows are plain structs mirroring [db-schema.md](db-schema.md), with UUIDs as `uu
 #[derive(thiserror::Error, Debug)]
 pub enum RepoError {
     #[error("not found")] NotFound,
-    #[error("conflict: {0}")] Conflict(&'static str),      // unique violation: "email", "name", "alias", ...
-    #[error("database: {0}")] Database(String),
+    #[error("conflict: {0}")] Conflict(&'static str),      // unique violation or failed precondition: "email", "last_admin", ...
+    #[error("...")] AliasIsModel(String),                  // sync_config: a config alias is the name of an admin-made model
+    #[error("foreign key: {0}")] ForeignKey(String),       // refers to a row that does not exist (any more)
+    #[error("constraint: {0}")] Constraint(String),        // the row itself is refused (CHECK, NOT NULL, ...); a retry cannot help
+    #[error("database: {0}")] Database(String),            // everything else: unreachable, locked, read-only, undecodable
 }
 
 /// The plan as enforced: the `plans` row with the global `limits.*` flag caps applied (min of both).
@@ -574,6 +577,10 @@ pub struct NewUsageEvent {
     pub created_at: UnixMillis,            // request arrival
 }
 
+/// What else must hold when an API key is inserted. Default = no checks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ApiKeyGuard { pub session_family: Option<Uuid>, pub max_active: Option<u64> }
+
 #[async_trait] pub trait UserRepo: Send + Sync + 'static {
     async fn get(&self, id: Uuid) -> Result<UserRow, RepoError>;
     async fn get_by_email(&self, email_normalized: &str) -> Result<UserRow, RepoError>;   // non-deleted only
@@ -581,6 +588,8 @@ pub struct NewUsageEvent {
     /// Atomic: insert user + password + (if Some) redeem the invite and insert the redemption.
     /// Invite no longer valid → Conflict("invite"); email exists → Conflict("email").
     async fn create(&self, new: NewUser, password_hash: Option<String>, invite: Option<RedeemInvite>) -> Result<UserRow, RepoError>;
+    /// `update`, `anonymise` and `soft_delete` refuse with Conflict("last_admin") to leave no active admin. The check
+    /// runs in the write transaction and such changes are serialised, so two admins cannot demote each other.
     async fn update(&self, id: Uuid, patch: UserPatch, now: UnixMillis) -> Result<UserRow, RepoError>;
     /// Erasure (db-schema.md § users): keeps usage and redemptions, removes personal data. One transaction.
     async fn anonymise(&self, id: Uuid, now: UnixMillis) -> Result<(), RepoError>;
@@ -592,17 +601,24 @@ pub struct NewUsageEvent {
 
 #[async_trait] pub trait CredentialRepo: Send + Sync + 'static {
     async fn get_password_hash(&self, user_id: Uuid) -> Result<Option<String>, RepoError>;
+    /// NotFound for a deleted or unknown user.
     async fn set_password_hash(&self, user_id: Uuid, phc: &str, now: UnixMillis) -> Result<(), RepoError>;
+    /// Compare-and-set for a rehash with new parameters: replaces the hash only if it is still `old_phc`.
+    /// false = it changed meanwhile (or the user is deleted); nothing was written.
+    async fn replace_password_hash(&self, user_id: Uuid, old_phc: &str, new_phc: &str, now: UnixMillis) -> Result<bool, RepoError>;
     /// Atomic (R4-1): new hash + revoke sessions (except one family) + revoke API keys if asked.
     async fn change_password(&self, user_id: Uuid, phc: &str, keep_family: Option<Uuid>, revoke_api_keys: bool, now: UnixMillis) -> Result<(), RepoError>;
 }
 
 #[async_trait] pub trait SessionRepo: Send + Sync + 'static {
-    async fn create(&self, new: NewSession) -> Result<SessionRow, RepoError>;
+    /// One transaction that locks the user: NotFound unless the user is active. `verified_phc` = the hash the password
+    /// was checked against; if it is no longer the stored one → Conflict("credentials_changed"). A concurrent rehash
+    /// also changes it, so a login may verify again once. None when no password was checked (device grant).
+    async fn create(&self, new: NewSession, verified_phc: Option<&str>) -> Result<SessionRow, RepoError>;
     async fn find_by_hash(&self, token_hash: &str) -> Result<SessionRow, RepoError>;
     /// `NewSession` and `SessionRow` carry `client_kind: ClientKind` and `auth_time: UnixMillis`; rotate copies both.
     /// Atomic rotate: marks `old` rotated and inserts `new` only if `old` was not yet rotated/revoked.
-    /// Already rotated → Conflict("reused") (caller then revokes the family).
+    /// Already rotated → Conflict("reused") (caller then revokes the family). NotFound unless the user is active.
     async fn rotate(&self, old_id: Uuid, new: NewSession, now: UnixMillis) -> Result<SessionRow, RepoError>;
     async fn revoke_family(&self, family_id: Uuid, reason: RevokeReason, now: UnixMillis) -> Result<u64, RepoError>;
     async fn revoke_all_for_user(&self, user_id: Uuid, except_family: Option<Uuid>, reason: RevokeReason, now: UnixMillis) -> Result<u64, RepoError>;
@@ -611,7 +627,10 @@ pub struct NewUsageEvent {
 }
 
 #[async_trait] pub trait ApiKeyRepo: Send + Sync + 'static {
-    async fn create(&self, new: NewApiKey) -> Result<ApiKeyRow, RepoError>;          // Conflict("prefix") → regenerate
+    /// One transaction that locks the user: NotFound unless the user is active. Conflict("session_revoked") if
+    /// `guard.session_family` has no live token (unrevoked, unexpired, not rotated) of this user; Conflict("key_limit") if
+    /// the user already has `guard.max_active` active keys. "Now" is `new.created_at`. Conflict("prefix") → regenerate.
+    async fn create(&self, new: NewApiKey, guard: ApiKeyGuard) -> Result<ApiKeyRow, RepoError>;
     /// Only for an active, non-deleted user (joins `users`, R2-9); else NotFound. Same for SessionRepo::find_by_hash,
     /// EmailTokenRepo::consume and DeviceCodeRepo::consume.
     async fn find_by_prefix(&self, prefix: &str) -> Result<ApiKeyRow, RepoError>;
@@ -653,6 +672,8 @@ pub struct NewUsageEvent {
     async fn get(&self, id: Uuid) -> Result<ModelRow, RepoError>;
     /// Startup sync of [[models]]: upsert by name (source=config) and soft-delete config rows not in the list.
     /// The upsert targets the partial index: `ON CONFLICT (name) WHERE deleted_at IS NULL` (db-schema.md).
+    /// The config wins over an admin-made alias: one that equals a config model or alias is removed,
+    /// with a warning in the log. A config alias that equals an admin-made model → AliasIsModel(alias).
     async fn sync_config(&self, models: Vec<NewModel>, aliases: Vec<(String, String)>, now: UnixMillis) -> Result<(), RepoError>;
     async fn create(&self, new: NewModel) -> Result<ModelRow, RepoError>;
     async fn update(&self, id: Uuid, patch: ModelPatch, now: UnixMillis) -> Result<ModelRow, RepoError>;
@@ -665,9 +686,11 @@ pub struct NewUsageEvent {
 }
 
 #[async_trait] pub trait FlagRepo: Send + Sync + 'static {
-    async fn overrides(&self) -> Result<Vec<FlagOverrideRow>, RepoError>;
-    async fn rules(&self) -> Result<Vec<FlagRuleRow>, RepoError>;
-    /// Returns the previous value (for the audit old → new).
+    /// FlagRows { rows, skipped: Vec<SkippedRow { table, id, flag_key, reason }> }: a row that does not
+    /// decode is reported in `skipped`, without its value, and never hides the others.
+    async fn overrides(&self) -> Result<FlagRows<FlagOverrideRow>, RepoError>;
+    async fn rules(&self) -> Result<FlagRows<FlagRuleRow>, RepoError>;
+    /// Returns the previous value (for the audit old → new); `null` if it does not decode.
     async fn set_override(&self, key: &str, value_json: &str, note: &str, by: Option<Uuid>, now: UnixMillis) -> Result<Option<String>, RepoError>;
     async fn clear_override(&self, key: &str) -> Result<Option<String>, RepoError>;
     async fn create_rule(&self, new: NewFlagRule) -> Result<FlagRuleRow, RepoError>;
@@ -702,7 +725,7 @@ pub struct NewUsageEvent {
     async fn find_pending_by_user_code(&self, user_code: &str, now: UnixMillis) -> Result<DeviceCodeRow, RepoError>;
     /// pending → approved|denied (else Conflict("decided")).
     async fn decide(&self, id: Uuid, user_id: Uuid, approve: bool, now: UnixMillis) -> Result<DeviceCodeRow, RepoError>;
-    /// approved → consumed exactly once (else Conflict("consumed")).
+    /// approved and unexpired → consumed exactly once (else Conflict("consumed")). Inactive user → NotFound.
     async fn consume(&self, id: Uuid, now: UnixMillis) -> Result<DeviceCodeRow, RepoError>;
     async fn record_poll(&self, id: Uuid, now: UnixMillis, new_interval_secs: Option<u32>) -> Result<(), RepoError>;
     async fn expire_before(&self, now: UnixMillis) -> Result<u64, RepoError>;
@@ -727,7 +750,7 @@ The code in the crates is the reference for these signatures.
 
 | Crate | Addition | Why |
 |---|---|---|
-| `manthan-flags` | `FlagAdmin: Flags` (definitions, validation, file rules, `pending_restart`, `refresh`, `set_models`), `FlagDef`, `catalogue`, `FlagsExt` typed accessors, `ModelFlagDefaults` | The admin API and CLI write through `FlagRepo`, then call `refresh` so the change is live on return |
+| `manthan-flags` | `FlagAdmin: Flags` (definitions, validation, file rules, `pending_restart`, `skipped_rows`, `refresh`, `set_models`), `FlagDef`, `catalogue`, `FlagsExt` typed accessors, `ModelFlagDefaults` | The admin API and CLI write through `FlagRepo`, then call `refresh` so the change is live on return |
 | `manthan-db` | `HealthRepo::ping`, `DeviceCodeRepo::count_pending_for_ip`, `PlanRepo::count_users`, `UserRepo::counts`, `UsageRepo::totals_since`. `FlagRepo` takes and returns parsed JSON. `InviteRepo::revoke(by: Some(u))` = `u` must be the creator, else `NotFound` | `/readyz`, GAP-21, plan and dashboard numbers |
 | `manthan-auth` | `Accounts` (waitlist, API keys, invites, admin user actions, user views) and `Caller { User, Cli, System }` | These flows create secrets, audit and send mail; gateway and CLI share one implementation |
 | `manthan-backends` | `ModelManager::reload`, `ModelManager::shutdown` | Admin model changes; graceful shutdown |

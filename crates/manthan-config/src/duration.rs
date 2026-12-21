@@ -68,10 +68,13 @@ pub fn serialize<S: Serializer>(d: &Duration, serializer: S) -> Result<S::Ok, S:
     serializer.serialize_str(&format_duration(*d))
 }
 
-/// `#[serde(with = "...")]` support: deserialize from flag-syntax text.
+/// `#[serde(with = "...")]` support: deserialize from flag-syntax text. The message does not repeat
+/// the text: in the config it could be a misplaced secret.
 pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Duration, D::Error> {
     let text = String::deserialize(deserializer)?;
-    parse_duration(&text).map_err(serde::de::Error::custom)
+    parse_duration(&text).map_err(|_| {
+        serde::de::Error::custom("must be <n><unit> with units ms, s, m, h, d, e.g. `1h30m`")
+    })
 }
 
 #[cfg(test)]

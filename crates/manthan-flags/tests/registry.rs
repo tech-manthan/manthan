@@ -153,5 +153,37 @@ fn no_flag_holds_an_outbound_url() {
         for word in ["url", "uri", "endpoint", "host", "webhook"] {
             assert!(!leaf.split('_').any(|part| part == word), "{}", def.key);
         }
+        let description = def.description.to_lowercase();
+        // Not `url`: descriptions talk about the `data:` URLs that clients send.
+        for word in ["endpoint", "webhook", "callback", "upstream"] {
+            let says = description
+                .split(|c: char| !c.is_ascii_alphanumeric())
+                .any(|w| w == word);
+            assert!(!says, "{} mentions {word}", def.key);
+        }
+    }
+    // A flag whose name says nothing can still take a URL if it takes free text. Each of these was
+    // checked to hold names, domains or a message, never an address to connect to. A new one fails
+    // here until it is reviewed the same way and added (T-SSRF-04).
+    let reviewed_free_text = [
+        "auth.signup.email_domains_allow",
+        "auth.signup.email_domains_deny",
+        "plans.open_signup",
+        "plans.invited",
+        "api.extra_params_allowlist",
+        "ops.maintenance.message",
+        "ops.log_level",
+        "models.<name>.allowed_plans",
+    ];
+    for def in all() {
+        let free = matches!(
+            def.flag_type,
+            FlagType::String | FlagType::List | FlagType::Json
+        );
+        assert!(
+            !free || reviewed_free_text.contains(&def.key),
+            "{} takes free text: review it for URLs (T-SSRF-04)",
+            def.key
+        );
     }
 }

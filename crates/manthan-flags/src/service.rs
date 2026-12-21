@@ -13,7 +13,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use arc_swap::ArcSwap;
 use async_trait::async_trait;
 use manthan_config::Loaded;
-use manthan_db::{FlagRepo, RepoError};
+use manthan_db::{FlagRepo, RepoError, SkippedRow};
 use manthan_protocol::manthan::flags::{
     FlagExplanation, FlagLayer, FlagRule, LayerValue, RuleMatch,
 };
@@ -132,6 +132,8 @@ pub struct FlagService {
     file: Layer,
     env: Layer,
     db: Layer,
+    /// Database rows that could not be read.
+    skipped: ArcSwap<Vec<SkippedRow>>,
     /// Restart-required flags as they were at start.
     boot: OnceLock<HashMap<String, Entry>>,
     /// Held while a new table is built and swapped in.
@@ -180,7 +182,9 @@ impl FlagService {
         if !problems.is_empty() {
             return Err(FlagStartError::Invalid(problems));
         }
-        let db = db_layer(repo.overrides().await?, repo.rules().await?);
+        let rows = (repo.overrides().await?, repo.rules().await?);
+        let (db, skipped) = db_layer(rows.0, rows.1, &LayerSnapshot::default());
+        report_skipped(&[], &skipped);
         let service = Arc::new(Self {
             table: ArcSwap::default(),
             version: watch::Sender::new(0),
@@ -188,6 +192,7 @@ impl FlagService {
             file: Layer::new(FlagLayer::File, file),
             env: Layer::new(FlagLayer::Env, env),
             db: Layer::new(FlagLayer::Override, db),
+            skipped: ArcSwap::from_pointee(skipped),
             boot: OnceLock::new(),
             writer: Mutex::new(()),
             repo: tokio::sync::Mutex::new(DynRepo(repo)),
@@ -307,6 +312,19 @@ async fn watch_changes(service: Weak<FlagService>, interval: Duration) {
             tracing::warn!(error, "cannot refresh flags from the database");
         }
         last_error = error;
+    }
+}
+
+/// Every refresh finds the same broken rows again; say it once.
+fn report_skipped(known: &[SkippedRow], now: &[SkippedRow]) {
+    for row in now.iter().filter(|row| !known.contains(row)) {
+        tracing::error!(
+            table = row.table,
+            id = row.id,
+            flag = row.flag_key,
+            reason = row.reason,
+            "stored flag row cannot be read; skipped, or kept as it was if it was read before"
+        );
     }
 }
 
@@ -470,9 +488,16 @@ impl FlagAdmin for FlagService {
         table.entries.get(key).is_some_and(|e| e.pending_restart)
     }
 
+    fn skipped_rows(&self) -> Vec<SkippedRow> {
+        self.skipped.load().to_vec()
+    }
+
     async fn refresh(&self) -> Result<(), RepoError> {
         let repo = self.repo.lock().await;
-        let layer = db_layer(repo.0.overrides().await?, repo.0.rules().await?);
+        let rows = (repo.0.overrides().await?, repo.0.rules().await?);
+        let (layer, skipped) = db_layer(rows.0, rows.1, &self.db.snapshot());
+        report_skipped(&self.skipped.load(), &skipped);
+        self.skipped.store(Arc::new(skipped));
         if self.db.replace(layer) {
             self.rebuild();
         }

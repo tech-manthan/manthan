@@ -1,17 +1,17 @@
 //! Races. On SQLite they run on a real file with eight connections, except for `sqlite_memory`.
 
 use futures::future::join_all;
-use manthan_protocol::manthan::SignupSource;
+use manthan_protocol::manthan::{Role, SignupSource, UserStatus};
 use pretty_assertions::assert_eq;
 use uuid::Uuid;
 
 use super::suite::{
-    FIRST, T0, at, hash, new_device, new_invite, new_key, new_model, new_session, new_user, redeem,
-    user,
+    FIRST, NO_GUARD, T0, at, hash, new_device, new_invite, new_key, new_model, new_session,
+    new_user, redeem, set_role, set_status, user,
 };
 use crate::{
-    EmailTokenPurpose, NewEmailToken, NewSession, NewUser, NewWaitlistEntry, RepoError, Repos,
-    RevokeReason, UserFilter, WaitlistDecision,
+    ApiKeyGuard, EmailTokenPurpose, NewEmailToken, NewSession, NewUser, NewWaitlistEntry,
+    RepoError, Repos, RevokeReason, UserFilter, WaitlistDecision,
 };
 
 const RACERS: u32 = 20;
@@ -83,7 +83,11 @@ pub async fn invite_concurrent_redemption_respects_max_uses(r: Repos) {
 /// R2-5, T-DATA-07.
 pub async fn refresh_rotation_creates_at_most_one_child(r: Repos) {
     let id = user(&r, "a@x").await;
-    let root = r.sessions.create(new_session(id, 1000)).await.unwrap();
+    let root = r
+        .sessions
+        .create(new_session(id, 1000), None)
+        .await
+        .unwrap();
     let root_id = root.id;
     let results = race(&r, move |r, n| async move {
         let child = NewSession {
@@ -111,7 +115,7 @@ pub async fn revocation_also_reaches_a_token_being_rotated(r: Repos) {
         let id = user(&r, &format!("r{round}@x")).await;
         let root = r
             .sessions
-            .create(new_session(id, round * 10))
+            .create(new_session(id, round * 10), None)
             .await
             .unwrap();
         let child_hash = hash(round * 10 + 1);
@@ -268,7 +272,113 @@ pub async fn model_names_and_aliases_never_collide(r: Repos) {
     // Keys stay independent of all that.
     let id = user(&r, "k@x").await;
     let keys = race(&r, move |r, n| async move {
-        r.api_keys.create(new_key(id, n)).await
+        r.api_keys.create(new_key(id, n), NO_GUARD).await
     });
     assert_eq!(split(keys.await).0.len(), RACERS as usize);
+}
+
+/// T-ADM-05: admins who remove each other, in every way there is.
+pub async fn admins_removing_each_other_leave_one(r: Repos) {
+    for round in 0..5 {
+        let mut admins = vec![];
+        for n in 0..6 {
+            let id = user(&r, &format!("a{round}-{n}@x")).await;
+            r.users.update(id, set_role(Role::Admin), T0).await.unwrap();
+            admins.push(id);
+        }
+        let all = r.users.count_active_admins().await.unwrap();
+        let results = race(&r, move |r, n| {
+            let id = admins[n as usize % admins.len()];
+            async move {
+                match n % 4 {
+                    0 => r
+                        .users
+                        .update(id, set_role(Role::Member), at(1))
+                        .await
+                        .map(drop),
+                    1 => {
+                        let disabled = set_status(UserStatus::Disabled);
+                        r.users.update(id, disabled, at(1)).await.map(drop)
+                    }
+                    2 => r.users.soft_delete(id, at(1)).await,
+                    _ => r.users.anonymise(id, at(1)).await,
+                }
+            }
+        });
+        let (_, refused) = split(results.await);
+        assert_eq!(r.users.count_active_admins().await, Ok(1), "{all} before");
+        assert!(
+            refused
+                .iter()
+                .all(|e| matches!(e, RepoError::Conflict("last_admin") | RepoError::NotFound)),
+            "{refused:?}"
+        );
+    }
+}
+
+pub async fn the_key_limit_holds_under_a_race(r: Repos) {
+    let id = user(&r, "a@x").await;
+    let guard = ApiKeyGuard {
+        max_active: Some(3),
+        ..NO_GUARD
+    };
+    let results = race(&r, move |r, n| async move {
+        r.api_keys.create(new_key(id, n), guard).await
+    });
+    let (created, refused) = split(results.await);
+    assert_eq!(created.len(), 3);
+    assert_eq!(
+        refused,
+        vec![RepoError::Conflict("key_limit"); RACERS as usize - 3]
+    );
+}
+
+/// A login or a new key that overlaps a password change, a logout or a delete must not outlive it.
+pub async fn credentials_created_during_a_revocation_do_not_survive(r: Repos) {
+    for round in 0..20 {
+        let id = user(&r, &format!("c{round}@x")).await;
+        let n = round * 10;
+        let root = r
+            .sessions
+            .create(new_session(id, n), None)
+            .await
+            .unwrap()
+            .id;
+        let guard = ApiKeyGuard {
+            session_family: Some(root),
+            ..NO_GUARD
+        };
+        let (r1, r2, r3) = (r.clone(), r.clone(), r.clone());
+        let login = tokio::spawn(async move {
+            let new = new_session(id, n + 1);
+            r1.sessions.create(new, Some("phc")).await.map(drop)
+        });
+        let key =
+            tokio::spawn(async move { r2.api_keys.create(new_key(id, n), guard).await.map(drop) });
+        let revoke = tokio::spawn(async move {
+            if round % 2 == 0 {
+                let change = r3.credentials.change_password(id, "new", None, true, at(1));
+                change.await
+            } else {
+                r3.users.soft_delete(id, at(1)).await
+            }
+        });
+        for (made, refusal) in [
+            (login.await.unwrap(), "credentials_changed"),
+            (key.await.unwrap(), "session_revoked"),
+        ] {
+            let expected = match round % 2 {
+                0 => RepoError::Conflict(refusal),
+                _ => RepoError::NotFound,
+            };
+            assert!(made.is_ok() || made == Err(expected), "{made:?}");
+        }
+        revoke.await.unwrap().unwrap();
+        let left = r
+            .sessions
+            .revoke_all_for_user(id, None, RevokeReason::Admin, at(2))
+            .await;
+        assert_eq!(left, Ok(0), "round {round}");
+        assert_eq!(r.api_keys.count_active(id, at(2)).await, Ok(0));
+    }
 }

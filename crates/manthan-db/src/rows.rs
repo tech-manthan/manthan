@@ -225,6 +225,13 @@ pub struct UserPatch {
     pub email_verified_at: Option<Option<UnixMillis>>,
 }
 
+impl UserPatch {
+    /// Whether this would stop an active admin from being one.
+    pub(crate) fn removes_admin(&self) -> bool {
+        self.role == Some(Role::Member) || self.status == Some(UserStatus::Disabled)
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct UserFilter {
     /// Case-insensitive substring of email or display name.
@@ -313,6 +320,16 @@ pub struct NewApiKey {
     pub priority: Priority,
     pub created_at: UnixMillis,
     pub expires_at: Option<UnixMillis>,
+}
+
+/// What else must hold when an API key is inserted. The default checks nothing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ApiKeyGuard {
+    /// The session that asks for the key: the user must still have an unrevoked, unexpired token in
+    /// this family.
+    pub session_family: Option<Uuid>,
+    /// Keys the user may have that are neither revoked nor expired, including the new one.
+    pub max_active: Option<u64>,
 }
 
 // --- invites and waitlist ------------------------------------------------------------------------
@@ -552,6 +569,26 @@ pub struct FlagOverrideRow {
     pub updated_by: Option<Uuid>,
     pub created_at: UnixMillis,
     pub updated_at: UnixMillis,
+}
+
+/// What a flag table holds, read row by row.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FlagRows<T> {
+    pub rows: Vec<T>,
+    pub skipped: Vec<SkippedRow>,
+}
+
+/// A stored row that does not decode, e.g. edited by hand or written by a newer version. For the log
+/// and for `doctor`; never holds the stored value.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SkippedRow {
+    /// `flag_overrides` or `flag_rules`.
+    pub table: &'static str,
+    /// As stored, because the id itself may be what is wrong.
+    pub id: String,
+    pub flag_key: String,
+    /// Names the column.
+    pub reason: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]

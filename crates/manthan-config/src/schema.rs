@@ -84,12 +84,11 @@ impl TryFrom<String> for BindAddr {
 
     fn try_from(text: String) -> Result<Self, String> {
         match text.strip_prefix("unix:") {
-            Some("") => Err("`unix:` needs a path".to_owned()),
-            Some(path) => Ok(Self::Unix(PathBuf::from(path))),
-            None => text
+            Some(path) if !path.is_empty() => Ok(Self::Unix(PathBuf::from(path))),
+            _ => text
                 .parse()
                 .map(Self::Tcp)
-                .map_err(|e| format!("`{text}`: {e}")),
+                .map_err(|_| "must be `<ip>:<port>` or `unix:<path>`".to_owned()),
         }
     }
 }

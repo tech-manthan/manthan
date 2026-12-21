@@ -11,7 +11,7 @@ use uuid::Uuid;
 use super::*;
 use crate::rows::{Page, PageReq, UsageEventRow, UsageQuery};
 use crate::testing::MemoryDb;
-use crate::tests::suite::{T0, new_usage, user};
+use crate::tests::suite::{T0, new_model, new_usage, user};
 
 const SECOND: Duration = Duration::from_secs(1);
 
@@ -35,7 +35,6 @@ impl Flaky {
         });
         let repos = Repos {
             usage: flaky.clone(),
-            health: flaky.clone(),
             ..inner
         };
         (flaky, repos, id)
@@ -55,13 +54,6 @@ impl Flaky {
             .await
             .unwrap()
             .0
-    }
-}
-
-#[async_trait]
-impl HealthRepo for Flaky {
-    async fn ping(&self) -> Result<(), RepoError> {
-        self.check()
     }
 }
 
@@ -95,6 +87,7 @@ fn options(capacity: usize, max_batch: usize) -> UsageWriterOptions {
         capacity,
         max_batch,
         flush_interval: SECOND,
+        shutdown_timeout: 10 * SECOND,
     }
 }
 
@@ -200,4 +193,95 @@ async fn one_bad_event_does_not_lose_the_batch() {
     let late = repos.usage.tokens_since(id, UnixMillis(T0.0 + 1)).await;
     assert_eq!(late.unwrap().total_tokens, 7);
     assert_eq!(db.stored().await, 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_hanging_write_does_not_hang_the_shutdown() {
+    let (db, repos, id) = Flaky::new().await;
+    db.gate.forget_permits(Semaphore::MAX_PERMITS);
+    let writer = UsageWriter::spawn(&repos, options(100, 2));
+    settle().await;
+    for _ in 0..5 {
+        writer.record(new_usage(id, T0));
+    }
+    settle().await; // the task now hangs in the first write
+    let done = tokio::time::timeout(60 * SECOND, writer.shutdown()).await;
+    assert!(done.is_ok());
+    assert_eq!((writer.written(), writer.dropped()), (0, 5));
+    writer.shutdown().await;
+    assert_eq!(writer.dropped(), 5);
+}
+
+async fn until(what: impl Fn() -> bool) {
+    let wait = async {
+        while !what() {
+            sleep(Duration::from_millis(5)).await;
+        }
+    };
+    tokio::time::timeout(10 * SECOND, wait).await.unwrap();
+}
+
+/// Reads work while another process holds the write lock, so a ping says nothing about the batch.
+#[tokio::test]
+async fn a_locked_database_loses_no_event_and_no_reference() {
+    use sqlx::{Connection, Executor};
+
+    let dir = tempfile::tempdir().unwrap();
+    let url = format!("sqlite://{}?mode=rwc", dir.path().join("t.db").display());
+    let config = manthan_config::DatabaseConfig {
+        url: manthan_config::Secret::new(url.clone()),
+        sqlite_busy_timeout: Duration::from_millis(20),
+        ..manthan_config::DatabaseConfig::default()
+    };
+    let db = crate::Database::connect(&config).await.unwrap();
+    db.migrate().await.unwrap();
+    let repos = db.repos();
+    let id = user(&repos, "a@x").await;
+    let model = repos.models.create(new_model("m")).await.unwrap().id;
+    let event = || NewUsageEvent {
+        model_id: Some(model),
+        ..new_usage(id, T0)
+    };
+
+    let mut other = sqlx::SqliteConnection::connect(&url).await.unwrap();
+    other.execute("BEGIN IMMEDIATE").await.unwrap();
+    let options = UsageWriterOptions {
+        flush_interval: Duration::from_millis(10),
+        ..options(100, 3)
+    };
+    let writer = UsageWriter::spawn(&repos, options);
+    for _ in 0..7 {
+        writer.record(event());
+    }
+    sleep(Duration::from_millis(400)).await;
+    assert_eq!((writer.written(), writer.dropped()), (0, 0));
+    other.execute("ROLLBACK").await.unwrap();
+    until(|| writer.written() + writer.dropped() == 7).await;
+    assert_eq!((writer.written(), writer.dropped()), (7, 0));
+
+    // The lock goes away during the shutdown.
+    other.execute("BEGIN IMMEDIATE").await.unwrap();
+    writer.record(event());
+    let unlock = async {
+        sleep(Duration::from_millis(200)).await;
+        other.execute("ROLLBACK").await.unwrap();
+    };
+    tokio::join!(writer.shutdown(), unlock);
+    assert_eq!((writer.written(), writer.dropped()), (8, 0));
+    let query = UsageQuery {
+        from: T0,
+        to: UnixMillis(T0.0 + 1),
+        group_by: crate::rows::UsageGroupBy::Day,
+        user_id: None,
+        model_name: None,
+        status: None,
+    };
+    let page = PageReq {
+        limit: 50,
+        after: None,
+    };
+    let stored = repos.usage.events(query, page).await.unwrap().items;
+    assert_eq!(stored.len(), 8);
+    assert!(stored.iter().all(|e| e.model_id == Some(model)));
+    db.close().await;
 }

@@ -63,13 +63,17 @@ const ANONYMISE_WAITLIST: &str = "UPDATE waitlist SET email = 'deleted-' || id,
         decision_note = '',
         status = CASE WHEN status = 'pending' THEN 'denied' ELSE status END,
         decided_at = COALESCE(decided_at, $2)
-    WHERE email_normalized = $1";
+    WHERE email_normalized = $1 AND created_at <= $3 AND NOT EXISTS (
+        SELECT 1 FROM invite_redemptions r JOIN users u ON u.id = r.user_id
+        WHERE r.invite_id = waitlist.invite_id AND u.id <> $4 AND u.deleted_at IS NULL)";
 
 /// The lock becomes a placeholder, never NULL: an admin invite must have one, and any other invite
 /// would turn into one that everybody can use. Revoked, so it cannot be redeemed at all.
 const ANONYMISE_INVITES: &str = "UPDATE invites SET email_lock = 'deleted-' || id, note = '',
         revoked_at = COALESCE(revoked_at, $2)
-    WHERE email_lock = $1";
+    WHERE email_lock = $1 AND created_at <= $3 AND NOT EXISTS (
+        SELECT 1 FROM invite_redemptions r JOIN users u ON u.id = r.user_id
+        WHERE r.invite_id = invites.id AND u.id <> $4 AND u.deleted_at IS NULL)";
 
 #[async_trait]
 impl HealthRepo for SqlRepos {
@@ -181,7 +185,11 @@ impl UserRepo for SqlRepos {
     }
 
     async fn update(&self, id: Uuid, patch: UserPatch, now: UnixMillis) -> Result<UserRow> {
-        self.one(
+        let mut tx = self.begin().await?;
+        if patch.removes_admin() {
+            tx.keep_an_admin_without(id).await?;
+        }
+        let update = tx.one(
             "UPDATE users SET display_name = COALESCE($2, display_name), role = COALESCE($3, role),
                 plan_id = COALESCE($4, plan_id), status = COALESCE($5, status),
                 email_verified_at = CASE WHEN $6 THEN $7 ELSE email_verified_at END,
@@ -197,13 +205,15 @@ impl UserRepo for SqlRepos {
                 patch.email_verified_at.flatten(),
                 now,
             ],
-        )
-        .await
+        );
+        let user = update.await?;
+        tx.commit().await?;
+        Ok(user)
     }
 
     async fn anonymise(&self, id: Uuid, now: UnixMillis) -> Result<()> {
         let mut tx = self.begin().await?;
-        tx.lock_user(id).await?;
+        tx.keep_an_admin_without(id).await?; // and locks the user
         let user: UserRow = tx
             .one("SELECT * FROM users WHERE id = $1", args![id])
             .await?;
@@ -221,15 +231,19 @@ impl UserRepo for SqlRepos {
         {
             tx.execute(sql, args![id]).await?;
         }
+        // Rows from after the account was deleted, and rows of an account that took the address
+        // over, are somebody else's.
+        let until = user.deleted_at.unwrap_or(UnixMillis(i64::MAX));
         for sql in [ANONYMISE_WAITLIST, ANONYMISE_INVITES] {
-            tx.execute(sql, args![user.email_normalized.as_str(), now])
-                .await?;
+            let address = user.email_normalized.as_str();
+            tx.execute(sql, args![address, now, until, id]).await?;
         }
         tx.commit().await
     }
 
     async fn soft_delete(&self, id: Uuid, now: UnixMillis) -> Result<()> {
         let mut tx = self.begin().await?;
+        tx.keep_an_admin_without(id).await?;
         let deleted = tx
             .execute(
                 "UPDATE users SET deleted_at = $2, updated_at = $2
@@ -283,9 +297,24 @@ impl CredentialRepo for SqlRepos {
     }
 
     async fn set_password_hash(&self, user_id: Uuid, phc: &str, now: UnixMillis) -> Result<()> {
-        self.execute(PUT_PASSWORD, args![user_id, phc, now])
-            .await
-            .map(drop)
+        let mut tx = self.begin().await?;
+        tx.lock_live_user(user_id).await?;
+        tx.execute(PUT_PASSWORD, args![user_id, phc, now]).await?;
+        tx.commit().await
+    }
+
+    async fn replace_password_hash(
+        &self,
+        user_id: Uuid,
+        old_phc: &str,
+        new_phc: &str,
+        now: UnixMillis,
+    ) -> Result<bool> {
+        let sql = "UPDATE credentials_password SET password_hash = $3, updated_at = $4
+            WHERE user_id = $1 AND password_hash = $2
+              AND EXISTS (SELECT 1 FROM users WHERE id = $1 AND deleted_at IS NULL)";
+        let replaced = self.execute(sql, args![user_id, old_phc, new_phc, now]);
+        Ok(replaced.await? > 0)
     }
 
     async fn change_password(
@@ -297,9 +326,7 @@ impl CredentialRepo for SqlRepos {
         now: UnixMillis,
     ) -> Result<()> {
         let mut tx = self.begin().await?;
-        tx.lock_user(user_id).await?;
-        let live = "SELECT * FROM users WHERE id = $1 AND deleted_at IS NULL";
-        tx.one::<UserRow>(live, args![user_id]).await?;
+        tx.lock_live_user(user_id).await?;
         tx.execute(PUT_PASSWORD, args![user_id, phc, now]).await?;
         let reason = text(&RevokeReason::PasswordChanged);
         tx.execute(REVOKE_SESSIONS, args![user_id, now, keep_family, reason])
