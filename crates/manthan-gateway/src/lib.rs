@@ -5,14 +5,18 @@
 mod app;
 pub mod authz;
 pub mod body;
+pub mod checks;
 pub mod client_ip;
 pub mod edge;
 pub mod error;
 pub mod health;
 pub mod site;
+pub mod sse;
 mod state;
 #[cfg(any(test, feature = "test-util"))]
 pub mod testing;
+pub mod usage;
+pub mod v1;
 
 pub use app::{ROUTES, router};
 pub use error::ApiError;

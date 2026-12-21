@@ -99,3 +99,150 @@ pub fn with_public_url(state: &mut AppState, url: &str) {
     state.site = Arc::new(manthan_gateway::site::Site::new(&url, &state.config));
     state.public_url = Arc::new(url);
 }
+
+/// A backend that records what it was asked and can report cached prompt tokens.
+pub struct Spy {
+    pub inner: manthan_backends::testing::MockBackend,
+    pub chats: std::sync::Mutex<Vec<manthan_protocol::openai::ChatCompletionRequest>>,
+    pub cached: u64,
+}
+
+impl Spy {
+    pub fn new(behaviour: manthan_backends::testing::MockBehaviour) -> Arc<Self> {
+        Arc::new(Self {
+            inner: manthan_backends::testing::MockBackend::with(
+                manthan_gateway::testing::MODEL,
+                behaviour,
+            ),
+            chats: std::sync::Mutex::default(),
+            cached: 0,
+        })
+    }
+    pub fn calls(&self) -> usize {
+        self.chats.lock().unwrap().len()
+    }
+    pub fn last(&self) -> manthan_protocol::openai::ChatCompletionRequest {
+        self.chats.lock().unwrap().last().cloned().expect("a call")
+    }
+    fn cache(&self, usage: &mut manthan_protocol::openai::Usage) {
+        if self.cached > 0 {
+            usage.prompt_tokens_details = Some(
+                serde_json::from_value(serde_json::json!({"cached_tokens": self.cached})).unwrap(),
+            );
+        }
+    }
+}
+
+mod spy_impl {
+    use futures::StreamExt as _;
+    use futures::stream::BoxStream;
+    use manthan_backends::{Backend, BackendError, BackendHealth, BackendRequestCtx, Capacity};
+    use manthan_protocol::openai::*;
+
+    use super::Spy;
+
+    #[async_trait::async_trait]
+    impl Backend for Spy {
+        fn model_name(&self) -> &str {
+            self.inner.model_name()
+        }
+        async fn chat(
+            &self,
+            req: ChatCompletionRequest,
+            ctx: BackendRequestCtx,
+        ) -> Result<ChatCompletion, BackendError> {
+            self.chats.lock().unwrap().push(req.clone());
+            let mut answer = self.inner.chat(req, ctx).await?;
+            answer.system_fingerprint = Some("b1234-secret".to_owned());
+            if let Some(usage) = &mut answer.usage {
+                self.cache(usage);
+            }
+            Ok(answer)
+        }
+        async fn chat_stream(
+            &self,
+            req: ChatCompletionRequest,
+            ctx: BackendRequestCtx,
+        ) -> Result<BoxStream<'static, Result<ChatCompletionChunk, BackendError>>, BackendError>
+        {
+            self.chats.lock().unwrap().push(req.clone());
+            let cached = self.cached;
+            let stream = self.inner.chat_stream(req, ctx).await?;
+            Ok(stream
+                .map(move |c| {
+                    c.map(|mut c| {
+                        c.system_fingerprint = Some("b1234-secret".to_owned());
+                        if let Some(Some(u)) = &mut c.usage
+                            && cached > 0
+                        {
+                            u.prompt_tokens_details = Some(
+                                serde_json::from_value(
+                                    serde_json::json!({"cached_tokens": cached}),
+                                )
+                                .unwrap(),
+                            );
+                        }
+                        c
+                    })
+                })
+                .boxed())
+        }
+        async fn completion(
+            &self,
+            req: CompletionRequest,
+            ctx: BackendRequestCtx,
+        ) -> Result<TextCompletion, BackendError> {
+            self.inner.completion(req, ctx).await
+        }
+        async fn completion_stream(
+            &self,
+            req: CompletionRequest,
+            ctx: BackendRequestCtx,
+        ) -> Result<BoxStream<'static, Result<TextCompletion, BackendError>>, BackendError>
+        {
+            self.inner.completion_stream(req, ctx).await
+        }
+        async fn embed(
+            &self,
+            req: EmbeddingRequest,
+            ctx: BackendRequestCtx,
+        ) -> Result<EmbeddingResponse, BackendError> {
+            self.inner.embed(req, ctx).await
+        }
+        async fn count_tokens(&self, text: &str) -> Result<u32, BackendError> {
+            self.inner.count_tokens(text).await
+        }
+        async fn health(&self) -> BackendHealth {
+            self.inner.health().await
+        }
+        fn capacity(&self) -> Capacity {
+            self.inner.capacity()
+        }
+    }
+}
+
+/// Puts `spy` behind the router of `app`.
+pub fn with_spy(app: &mut TestApp, spy: &Arc<Spy>) -> Arc<manthan_router::testing::AdmitAll> {
+    let models = Arc::new(manthan_backends::testing::StaticModelManager::new([
+        spy.clone() as Arc<dyn manthan_backends::Backend>,
+    ]));
+    let router = Arc::new(
+        manthan_router::testing::AdmitAll::new(models.clone())
+            .with_model(manthan_gateway::testing::MODEL),
+    );
+    app.state.models = models;
+    app.state.router = router.clone();
+    router
+}
+
+/// A chat body for the test model.
+pub fn chat_body(extra: Value) -> Value {
+    let mut body = serde_json::json!({
+        "model": manthan_gateway::testing::MODEL,
+        "messages": [{"role": "user", "content": "hello there"}],
+    });
+    if let (Value::Object(b), Value::Object(e)) = (&mut body, extra) {
+        b.extend(e);
+    }
+    body
+}
