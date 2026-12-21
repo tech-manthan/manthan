@@ -145,6 +145,14 @@ pub fn parse_file(
                     Ok(value) => {
                         out.values.insert(key, value);
                     }
+                    // The model may be added later; `set_models` reads the file again then.
+                    Err(_) if is_unknown_model(&key, checker) => {
+                        tracing::warn!(
+                            flag = key,
+                            line,
+                            "flag of a model that is not registered; ignored for now"
+                        );
+                    }
                     Err(e) => problem(&key, line, e.to_string()),
                 }
             }
@@ -162,6 +170,14 @@ pub fn parse_file(
     } else {
         Err(problems)
     }
+}
+
+/// `models.<name>.<leaf>` with a real leaf, for a model that is not registered.
+fn is_unknown_model(key: &str, checker: &Checker) -> bool {
+    let fixed = catalogue::FIXED.iter().any(|d| d.key == key);
+    let known =
+        crate::split_model_key(key).is_some_and(|(name, _)| checker.models.contains_key(name));
+    !fixed && crate::definition(key).is_some() && !known
 }
 
 fn file_rule(id: &str, raw: Value, checker: &Checker) -> Result<FlagRule, String> {
@@ -296,7 +312,10 @@ pub fn db_layer(
 pub struct FilePoller {
     path: PathBuf,
     seen: Option<(SystemTime, u64)>,
+    /// Of the content last handed out.
     hash: Option<[u8; 32]>,
+    /// Of new content seen once: it is handed out when the next poll sees it again.
+    pending: Option<[u8; 32]>,
     missing: bool,
 }
 
@@ -306,6 +325,7 @@ impl FilePoller {
             path,
             seen: None,
             hash: None,
+            pending: None,
             missing: false,
         }
     }
@@ -320,8 +340,10 @@ impl FilePoller {
         self.hash = None;
     }
 
-    /// The text, if it differs from what the last call saw. A missing file is no change: editors
-    /// delete and recreate files while saving.
+    /// The text, if it differs from what was last handed out and two polls in a row read it, so a
+    /// file caught half-written is never applied. The first read, and the one after
+    /// [`Self::forget`], hands it out at once. A missing file is no change: editors delete and
+    /// recreate files while saving.
     pub async fn poll(&mut self) -> std::io::Result<Option<String>> {
         let meta = match tokio::fs::metadata(&self.path).await {
             Ok(meta) => meta,
@@ -339,15 +361,21 @@ impl FilePoller {
         let modified = meta.modified()?;
         let stamp = (modified, meta.len());
         let settled = modified.elapsed().is_ok_and(|age| age > MTIME_DOUBT);
-        if settled && self.seen == Some(stamp) {
+        if settled && self.seen == Some(stamp) && self.pending.is_none() {
             return Ok(None);
         }
         let bytes = tokio::fs::read(&self.path).await?;
         self.seen = Some(stamp);
         let hash: [u8; 32] = Sha256::digest(&bytes).into();
         if self.hash == Some(hash) {
+            self.pending = None;
             return Ok(None);
         }
+        if self.hash.is_some() && self.pending != Some(hash) {
+            self.pending = Some(hash);
+            return Ok(None);
+        }
+        self.pending = None;
         self.hash = Some(hash);
         String::from_utf8(bytes)
             .map(Some)

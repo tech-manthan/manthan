@@ -35,6 +35,8 @@ Later layers win:
 - `role`, `plan`, `user`: a rule can match on these.
 - `percent`: % rollout, using a stable hash of `flag_key + ":" + user_id` (the public `usr_…` id) into 10 000 buckets (ADR-0010).
 - The server polls the database every 2 s as well, so `manthan-server flags set` from another process reaches a running server.
+- A changed `manthan.toml` is applied only once two polls in a row read the same content, so a file caught half-written by an editor never resets flags to their defaults. At start the file is read at once.
+- A `[flags.models."<name>"]` key for a model that is not registered is a warning and is ignored; it applies as soon as that model is registered. A wrong leaf (`models.<name>.nope`) is still an error.
 - `0s` is refused for durations unless the range or description allows it. Email domains are lowercased. Unknown fields in a rule's `match` are refused, in the file and in the API.
 
 An evaluation context is `{ user_id?, role?, plan? }`, built from the authenticated caller. Anonymous requests use an empty context, so only rules without conditions on these fields can match, and such rules are rejected (see below).

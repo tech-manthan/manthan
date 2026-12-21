@@ -185,6 +185,7 @@ async fn rules_run_by_priority_and_db_before_file() {
 
     s.write(&file_rule(100, 1));
     flags.reload_file().await.unwrap();
+    flags.reload_file().await.unwrap();
     assert_eq!(flags.limits_max_images(&admin()), 3, "DB first on a tie");
     let off = FlagRulePatch {
         enabled: Some(false),
@@ -304,7 +305,6 @@ async fn start_reports_every_wrong_flag() {
             "auth.signup.mod",
             "auth.signup.mode",
             "limits.max_images",
-            "models.ghost.enabled",
             "models.m.enabled",
             "nope",
             "rul_file_0",
@@ -384,19 +384,23 @@ async fn a_bad_file_edit_keeps_the_last_good_values() {
     let s = Setup::new("[flags.limits]\nmax_images = 7\n");
     let flags = s.start().await;
     s.write("[flags.limits]\nmax_images = 8\nmax_tools = \"x\"\n");
+    flags.reload_file().await.unwrap();
     let problems = flags.reload_file().await.unwrap_err();
     assert_eq!(problems[0].key, "limits.max_tools");
     assert_eq!(flags.limits_max_images(&ANYONE), 7);
     flags.reload_file().await.expect("reported only once");
     s.write("[flags\n");
+    flags.reload_file().await.unwrap();
     assert!(flags.reload_file().await.is_err());
     std::fs::remove_file(s.dir.path().join("manthan.toml")).unwrap();
     flags.reload_file().await.unwrap();
     assert_eq!(flags.limits_max_images(&ANYONE), 7);
     s.write("[flags.limits]\nmax_images = 9\n");
     flags.reload_file().await.unwrap();
+    flags.reload_file().await.unwrap();
     assert_eq!(flags.limits_max_images(&ANYONE), 9);
     s.write("");
+    flags.reload_file().await.unwrap();
     flags.reload_file().await.unwrap();
     assert_eq!(flags.limits_max_images(&ANYONE), 4);
 }
@@ -460,7 +464,12 @@ async fn model_flags_follow_the_known_models() {
     assert_eq!(flags.definitions().len(), 88);
 
     s.write(&format!("{toml}[flags.models.new]\nenabled = false\n"));
-    assert!(flags.reload_file().await.is_err(), "unknown model");
+    flags.reload_file().await.unwrap();
+    flags.reload_file().await.unwrap();
+    assert!(
+        flags.evaluate("models.new.enabled", &ANYONE).is_err(),
+        "unknown model"
+    );
     flags.set_models(vec![model("qwen3.5-4b"), model("new")]);
     assert!(flags.model_enabled("new", &ANYONE));
     flags.reload_file().await.unwrap();
@@ -546,4 +555,30 @@ async fn the_spec_example_is_accepted() {
     s.options.models = vec![model("qwen3-8b")];
     let flags = s.start().await;
     assert_eq!(flags.limits_max_output_tokens(&admin()), 32_768);
+}
+
+/// An editor that writes in two steps must not reset flags to their defaults in between.
+#[tokio::test]
+async fn a_file_edit_applies_once_two_polls_agree() {
+    let s = Setup::new("[flags.limits]\nmax_images = 7\n");
+    let flags = s.start().await;
+    assert_eq!(flags.limits_max_images(&ANYONE), 7, "start reads at once");
+    s.write("");
+    flags.reload_file().await.unwrap();
+    assert_eq!(flags.limits_max_images(&ANYONE), 7);
+    s.write("[flags.limits]\nmax_images = 8\n");
+    flags.reload_file().await.unwrap();
+    assert_eq!(flags.limits_max_images(&ANYONE), 7);
+    flags.reload_file().await.unwrap();
+    assert_eq!(flags.limits_max_images(&ANYONE), 8);
+}
+
+#[tokio::test]
+async fn an_unknown_model_in_the_file_is_only_a_warning() {
+    let s = Setup::new("[flags.models.ghost]\nenabled = false\n[flags.limits]\nmax_images = 7\n");
+    let flags = s.start().await;
+    assert_eq!(flags.limits_max_images(&ANYONE), 7);
+    flags.set_models(vec![model("qwen3.5-4b"), model("ghost")]);
+    flags.reload_file().await.unwrap();
+    assert!(!flags.model_enabled("ghost", &ANYONE));
 }
