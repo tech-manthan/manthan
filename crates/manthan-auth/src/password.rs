@@ -13,6 +13,17 @@ use crate::{AuthError, PasswordCheck, PasswordHasher, SetupError, secrets};
 
 /// OWASP minimum (ADR-0008).
 const MIN_M_KIB: u32 = 19_456;
+
+/// ADR-0008 (OWASP): the least memory in KiB for a number of passes.
+fn min_m_kib(t: u32) -> u32 {
+    match t {
+        0 | 1 => 47_104,
+        2 => MIN_M_KIB,
+        3 => 12_288,
+        4 => 9_216,
+        _ => 7_168,
+    }
+}
 /// Told to clients that found the hash queue full.
 const QUEUE_RETRY_AFTER: Duration = Duration::from_secs(5);
 
@@ -108,11 +119,19 @@ impl std::fmt::Debug for Argon2Hasher {
 }
 
 impl Argon2Hasher {
-    /// Refuses parameters below the OWASP minimum.
+    /// Refuses parameters below the OWASP minimum (ADR-0008): one of its equivalent (m, t) pairs
+    /// or stronger, and p >= 1.
     pub fn new(cfg: &PasswordConfig) -> Result<Self, SetupError> {
-        if cfg.argon2_m_kib < MIN_M_KIB {
-            let reason = format!("argon2_m_kib must be at least {MIN_M_KIB}");
-            return Err(SetupError::BadPasswordConfig(reason));
+        let (m, t, p) = (cfg.argon2_m_kib, cfg.argon2_t, cfg.argon2_p);
+        let refuse = |reason: String| Err(SetupError::BadPasswordConfig(reason));
+        if t == 0 || p == 0 {
+            return refuse("argon2_t and argon2_p must be at least 1".to_owned());
+        }
+        if m < min_m_kib(t) {
+            let min = min_m_kib(t);
+            return refuse(format!(
+                "argon2_m_kib must be at least {min} when argon2_t = {t}"
+            ));
         }
         let params = Params::new(cfg.argon2_m_kib, cfg.argon2_t, cfg.argon2_p, Some(32))
             .map_err(|e| SetupError::BadPasswordConfig(e.to_string()))?;
@@ -197,6 +216,40 @@ mod tests {
         };
         let error = Argon2Hasher::new(&weak).unwrap_err();
         assert!(matches!(error, SetupError::BadPasswordConfig(_)));
+    }
+
+    /// ADR-0008: the OWASP table of equivalent (m, t) pairs, and p >= 1.
+    #[test]
+    fn argon2_parameters_follow_the_owasp_table() {
+        let cfg = |m, t, p| PasswordConfig {
+            argon2_m_kib: m,
+            argon2_t: t,
+            argon2_p: p,
+            ..PasswordConfig::default()
+        };
+        let table = [
+            (47_104, 1),
+            (19_456, 2),
+            (12_288, 3),
+            (9_216, 4),
+            (7_168, 5),
+            (7_168, 9),
+        ];
+        for (m, t) in table {
+            assert!(Argon2Hasher::new(&cfg(m, t, 1)).is_ok(), "m={m} t={t}");
+            let error = Argon2Hasher::new(&cfg(m - 1, t, 1)).err();
+            assert!(
+                matches!(error, Some(SetupError::BadPasswordConfig(_))),
+                "m={} t={t}",
+                m - 1
+            );
+        }
+        assert!(
+            Argon2Hasher::new(&cfg(19_456, 1, 1)).is_err(),
+            "t=1 needs 46 MiB"
+        );
+        assert!(Argon2Hasher::new(&cfg(47_104, 0, 1)).is_err());
+        assert!(Argon2Hasher::new(&cfg(19_456, 2, 0)).is_err());
     }
 
     #[derive(Default)]
