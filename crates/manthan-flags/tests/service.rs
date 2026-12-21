@@ -582,3 +582,11 @@ async fn an_unknown_model_in_the_file_is_only_a_warning() {
     flags.reload_file().await.unwrap();
     assert!(!flags.model_enabled("ghost", &ANYONE));
 }
+
+#[tokio::test]
+async fn an_unknown_model_is_off_for_everyone() {
+    let flags = Setup::new("").start().await;
+    assert!(!flags.model_enabled("nope", &admin()));
+    assert_eq!(flags.model_allowed_plans("nope", &admin()), [""; 0]);
+    assert!(flags.model_enabled("qwen3.5-4b", &admin()));
+}

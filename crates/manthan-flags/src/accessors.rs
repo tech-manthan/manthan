@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use manthan_config::duration::parse_duration;
+use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
@@ -27,6 +28,21 @@ fn read<F: Flags + ?Sized, T>(
             let default = serde_json::from_str(definition(key)?.default_json).ok()?;
             convert(&default)
         })
+}
+
+/// `models.<name>.enabled` and `allowed_plans`: a model the flags do not know (or a value that does
+/// not convert) is off for everyone, rather than on with the template default.
+pub fn model_truth<F: Flags + ?Sized>(flags: &F, key: &str, ctx: &EvalContext) -> bool {
+    let value = flags.evaluate(key, ctx).ok().map(|e| e.value);
+    value.and_then(|v| v.as_bool()).unwrap_or(false)
+}
+
+/// As [`model_truth`]: no plans.
+pub fn model_list<F: Flags + ?Sized>(flags: &F, key: &str, ctx: &EvalContext) -> Vec<String> {
+    let value = flags.evaluate(key, ctx).ok().map(|e| e.value);
+    value
+        .and_then(|v| Vec::<String>::deserialize(v).ok())
+        .unwrap_or_default()
 }
 
 pub fn truth<F: Flags + ?Sized>(flags: &F, key: &str, ctx: &EvalContext) -> bool {

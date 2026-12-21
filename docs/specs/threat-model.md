@@ -588,7 +588,7 @@ Format: **STRIDE** letters · **Attacker** · **Severity**, then the threat, the
 #### T-SSRF-04 Outbound endpoints changed at runtime
 - **STRIDE** E, I · **Attacker** A4 · **Sev** Low
 - **Mitigation:** SMTP host, OTLP endpoint, Turnstile, `ui.dev_proxy` and `openai_compat` URLs are config (restart, operator only), never flags (flags.md has no URL-typed flag).
-- **Test:** `no_flag_holds_an_outbound_url` (unit, 1.A). Action: iterate the flag registry. Expect: no key whose type or default looks like a URL; the catalogue test fails if one is added without updating this threat.
+- **Test:** `no_flag_holds_an_outbound_url` (unit, 1.A). Action: iterate the flag registry. Expect: no key whose name, default or description looks like a URL, and every flag that takes free text (string, list, json) is on a reviewed list in the test, so a neutrally named new one fails until it is reviewed; the catalogue test fails if one is added without updating this threat.
 
 ### TB2 / privacy of prompts and logs
 
