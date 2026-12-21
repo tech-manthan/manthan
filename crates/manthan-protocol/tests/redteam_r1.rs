@@ -334,3 +334,20 @@ fn public_ids_must_be_uuid_v7() {
     let id = UserId::new_v7();
     assert_eq!(id.to_string().parse::<UserId>(), Ok(id));
 }
+
+// --- Secrets in request and response types never appear in `Debug` ---------------------------
+
+#[test]
+fn request_types_redact_secrets_in_debug() {
+    use manthan_protocol::manthan::auth::{LoginRequest, RefreshRequest};
+    let login = json!({"email": "a@b.c", "password": "hunter2-secret"});
+    let login: LoginRequest = serde_json::from_value(login).unwrap();
+    let text = format!("{login:?}");
+    assert!(text.contains("a@b.c"), "{text}");
+    assert!(text.contains("password: <redacted>"), "{text}");
+    assert!(!text.contains("hunter2"), "{text}");
+    let refresh = json!({"refresh_token": "refresh-secret"});
+    let refresh: RefreshRequest = serde_json::from_value(refresh).unwrap();
+    let text = format!("{refresh:#?}");
+    assert!(!text.contains("refresh-secret"), "{text}");
+}

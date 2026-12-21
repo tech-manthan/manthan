@@ -28,7 +28,7 @@ pub struct AdminUser {
 }
 
 /// `POST /admin/users`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CreateUserRequest {
     /// Email.
     pub email: String,
@@ -49,6 +49,20 @@ pub struct CreateUserRequest {
     /// Mark the email verified.
     #[serde(default)]
     pub email_verified: Option<bool>,
+}
+
+impl std::fmt::Debug for CreateUserRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CreateUserRequest")
+            .field("email", &self.email)
+            .field("display_name", &self.display_name)
+            .field("role", &self.role)
+            .field("plan", &self.plan)
+            .field("password", &format_args!("<redacted>"))
+            .field("send_reset_link", &self.send_reset_link)
+            .field("email_verified", &self.email_verified)
+            .finish()
+    }
 }
 
 /// `PATCH /admin/users/{id}`.

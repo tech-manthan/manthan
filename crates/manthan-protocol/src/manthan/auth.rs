@@ -17,7 +17,7 @@ pub enum TokenDelivery {
 }
 
 /// `POST /auth/signup`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SignupRequest {
     /// Email address.
     pub email: String,
@@ -37,6 +37,19 @@ pub struct SignupRequest {
     pub token_delivery: TokenDelivery,
 }
 
+impl std::fmt::Debug for SignupRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SignupRequest")
+            .field("email", &self.email)
+            .field("password", &format_args!("<redacted>"))
+            .field("display_name", &self.display_name)
+            .field("invite_code", &format_args!("<redacted>"))
+            .field("captcha_token", &format_args!("<redacted>"))
+            .field("token_delivery", &self.token_delivery)
+            .finish()
+    }
+}
+
 /// `202` body of sign-up in approval mode and of `POST /auth/waitlist`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WaitlistedResponse {
@@ -45,7 +58,7 @@ pub struct WaitlistedResponse {
 }
 
 /// `POST /auth/login`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LoginRequest {
     /// Email address.
     pub email: String,
@@ -59,8 +72,19 @@ pub struct LoginRequest {
     pub token_delivery: TokenDelivery,
 }
 
+impl std::fmt::Debug for LoginRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LoginRequest")
+            .field("email", &self.email)
+            .field("password", &format_args!("<redacted>"))
+            .field("captcha_token", &format_args!("<redacted>"))
+            .field("token_delivery", &self.token_delivery)
+            .finish()
+    }
+}
+
 /// `POST /auth/refresh` and `POST /auth/logout` (body mode; cookie mode sends `{}`).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RefreshRequest {
     /// Refresh token (body mode only).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -70,8 +94,17 @@ pub struct RefreshRequest {
     pub token_delivery: TokenDelivery,
 }
 
+impl std::fmt::Debug for RefreshRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RefreshRequest")
+            .field("refresh_token", &format_args!("<redacted>"))
+            .field("token_delivery", &self.token_delivery)
+            .finish()
+    }
+}
+
 /// Token response (login, signup, refresh, device token).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct TokenResponse {
     /// `Bearer`.
     pub token_type: String,
@@ -87,6 +120,19 @@ pub struct TokenResponse {
     pub csrf_token: Option<String>,
     /// The logged-in user.
     pub user: User,
+}
+
+impl std::fmt::Debug for TokenResponse {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TokenResponse")
+            .field("token_type", &self.token_type)
+            .field("access_token", &format_args!("<redacted>"))
+            .field("expires_in", &self.expires_in)
+            .field("refresh_token", &format_args!("<redacted>"))
+            .field("csrf_token", &self.csrf_token)
+            .field("user", &self.user)
+            .finish()
+    }
 }
 
 /// `GET /auth/config`.
@@ -124,10 +170,18 @@ pub struct CaptchaConfig {
 }
 
 /// `POST /auth/verify-email`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VerifyEmailRequest {
     /// Token from the email link.
     pub token: String,
+}
+
+impl std::fmt::Debug for VerifyEmailRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("VerifyEmailRequest")
+            .field("token", &format_args!("<redacted>"))
+            .finish()
+    }
 }
 
 /// `POST /auth/password/forgot`.
@@ -138,7 +192,7 @@ pub struct ForgotPasswordRequest {
 }
 
 /// `POST /auth/password/reset`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ResetPasswordRequest {
     /// Token from the email link.
     pub token: String,
@@ -146,8 +200,17 @@ pub struct ResetPasswordRequest {
     pub new_password: String,
 }
 
+impl std::fmt::Debug for ResetPasswordRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ResetPasswordRequest")
+            .field("token", &format_args!("<redacted>"))
+            .field("new_password", &format_args!("<redacted>"))
+            .finish()
+    }
+}
+
 /// `POST /auth/password/change`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChangePasswordRequest {
     /// Current password.
     pub current_password: String,
@@ -158,12 +221,22 @@ pub struct ChangePasswordRequest {
     pub revoke_api_keys: bool,
 }
 
+impl std::fmt::Debug for ChangePasswordRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ChangePasswordRequest")
+            .field("current_password", &format_args!("<redacted>"))
+            .field("new_password", &format_args!("<redacted>"))
+            .field("revoke_api_keys", &self.revoke_api_keys)
+            .finish()
+    }
+}
+
 const fn default_true() -> bool {
     true
 }
 
 /// `POST /auth/waitlist`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WaitlistRequest {
     /// Email address.
     pub email: String,
@@ -178,6 +251,17 @@ pub struct WaitlistRequest {
     pub captcha_token: Option<String>,
 }
 
+impl std::fmt::Debug for WaitlistRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WaitlistRequest")
+            .field("email", &self.email)
+            .field("display_name", &self.display_name)
+            .field("message", &self.message)
+            .field("captcha_token", &format_args!("<redacted>"))
+            .finish()
+    }
+}
+
 /// `POST /auth/device/code` (JSON or form).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeviceCodeRequest {
@@ -189,7 +273,7 @@ pub struct DeviceCodeRequest {
 }
 
 /// RFC 8628 §3.2 device authorization response.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeviceCodeResponse {
     /// Secret polled by the device.
     pub device_code: String,
@@ -205,8 +289,21 @@ pub struct DeviceCodeResponse {
     pub interval: u64,
 }
 
+impl std::fmt::Debug for DeviceCodeResponse {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DeviceCodeResponse")
+            .field("device_code", &format_args!("<redacted>"))
+            .field("user_code", &format_args!("<redacted>"))
+            .field("verification_uri", &self.verification_uri)
+            .field("verification_uri_complete", &self.verification_uri_complete)
+            .field("expires_in", &self.expires_in)
+            .field("interval", &self.interval)
+            .finish()
+    }
+}
+
 /// RFC 8628 §3.4 token request (JSON or form).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeviceTokenRequest {
     /// `urn:ietf:params:oauth:grant-type:device_code`.
     pub grant_type: String,
@@ -214,6 +311,16 @@ pub struct DeviceTokenRequest {
     pub device_code: String,
     /// Public client id.
     pub client_id: String,
+}
+
+impl std::fmt::Debug for DeviceTokenRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DeviceTokenRequest")
+            .field("grant_type", &self.grant_type)
+            .field("device_code", &format_args!("<redacted>"))
+            .field("client_id", &self.client_id)
+            .finish()
+    }
 }
 
 /// The RFC 8628 grant type string.
@@ -230,7 +337,7 @@ pub enum DeviceDecision {
 }
 
 /// `POST /auth/device/approve`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeviceApproveRequest {
     /// The user code (case-insensitive, dash optional).
     pub user_code: String,
@@ -238,8 +345,17 @@ pub struct DeviceApproveRequest {
     pub decision: DeviceDecision,
 }
 
+impl std::fmt::Debug for DeviceApproveRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DeviceApproveRequest")
+            .field("user_code", &format_args!("<redacted>"))
+            .field("decision", &self.decision)
+            .finish()
+    }
+}
+
 /// `GET /auth/device/lookup` response.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeviceLookupResponse {
     /// Normalized user code, `WDJB-MJHT`.
     pub user_code: String,
@@ -253,6 +369,19 @@ pub struct DeviceLookupResponse {
     pub created_at: i64,
     /// Unix seconds.
     pub expires_at: i64,
+}
+
+impl std::fmt::Debug for DeviceLookupResponse {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DeviceLookupResponse")
+            .field("user_code", &format_args!("<redacted>"))
+            .field("client_id", &self.client_id)
+            .field("status", &self.status)
+            .field("ip", &self.ip)
+            .field("created_at", &self.created_at)
+            .field("expires_at", &self.expires_at)
+            .finish()
+    }
 }
 
 /// `POST /auth/device/approve` response.

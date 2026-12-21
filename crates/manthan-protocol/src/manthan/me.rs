@@ -105,7 +105,7 @@ pub struct ApiKey {
 }
 
 /// `POST /v1/me/api-keys`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CreateApiKeyRequest {
     /// Name.
     pub name: String,
@@ -123,14 +123,35 @@ pub struct CreateApiKeyRequest {
     pub current_password: Option<String>,
 }
 
+impl std::fmt::Debug for CreateApiKeyRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CreateApiKeyRequest")
+            .field("name", &self.name)
+            .field("scopes", &self.scopes)
+            .field("expires_in_days", &self.expires_in_days)
+            .field("priority", &self.priority)
+            .field("current_password", &format_args!("<redacted>"))
+            .finish()
+    }
+}
+
 /// `201` response: the record plus the secret, shown once.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CreatedApiKey {
     /// The record.
     #[serde(flatten)]
     pub api_key: ApiKey,
     /// `mk_live_…`, shown only here.
     pub key: String,
+}
+
+impl std::fmt::Debug for CreatedApiKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CreatedApiKey")
+            .field("api_key", &self.api_key)
+            .field("key", &format_args!("<redacted>"))
+            .finish()
+    }
 }
 
 /// Invite as listed (`/v1/me/invites`, `/admin/invites`).
@@ -209,7 +230,7 @@ pub struct CreateInviteRequest {
 }
 
 /// `201` response: the invite plus its code and link, shown once.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CreatedInvite {
     /// The invite.
     #[serde(flatten)]
@@ -218,4 +239,14 @@ pub struct CreatedInvite {
     pub code: String,
     /// `{public_url}{ui.base_path}/signup#invite=…`.
     pub url: String,
+}
+
+impl std::fmt::Debug for CreatedInvite {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CreatedInvite")
+            .field("invite", &self.invite)
+            .field("code", &format_args!("<redacted>"))
+            .field("url", &format_args!("<redacted>"))
+            .finish()
+    }
 }
