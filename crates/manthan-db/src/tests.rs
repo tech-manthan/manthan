@@ -146,6 +146,7 @@ suite!(
     suite::api_key_guard_is_checked_with_the_insert,
     suite::the_last_active_admin_stays,
     suite::an_expired_device_code_is_not_consumed,
+    suite::device_consume_refuses_a_revoked_approval,
 );
 
 mod concurrent {

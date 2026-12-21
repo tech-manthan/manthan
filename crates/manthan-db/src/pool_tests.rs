@@ -22,9 +22,10 @@ async fn migrations_are_pending_once_and_the_check_writes_nothing() {
     let db = Database::connect(&file_config(&dir.path().join("m.db")))
         .await
         .unwrap();
-    assert_eq!(db.pending_migrations().await.unwrap(), ["0001_init"]);
-    assert_eq!(db.pending_migrations().await.unwrap(), ["0001_init"]);
-    assert_eq!(db.migrate().await.unwrap(), ["0001_init"]);
+    let all = ["0001_init", "0002_device_approving_family"];
+    assert_eq!(db.pending_migrations().await.unwrap(), all);
+    assert_eq!(db.pending_migrations().await.unwrap(), all);
+    assert_eq!(db.migrate().await.unwrap(), all);
     assert_eq!(db.pending_migrations().await.unwrap(), [""; 0]);
     assert_eq!(db.migrate().await.unwrap(), [""; 0]);
 
@@ -40,6 +41,9 @@ async fn migrations_are_pending_once_and_the_check_writes_nothing() {
         changed,
         DbError::Migrate(MigrateError::VersionMismatch(1))
     ));
+    change("DELETE FROM _sqlx_migrations WHERE version > 1")
+        .await
+        .unwrap();
     change("UPDATE _sqlx_migrations SET version = 9999")
         .await
         .unwrap();

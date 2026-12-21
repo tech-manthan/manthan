@@ -86,6 +86,7 @@ impl FromRow for DeviceCodeRow {
             expires_at: r.get("expires_at")?,
             decided_at: r.get("decided_at")?,
             last_polled_at: r.get("last_polled_at")?,
+            approved_family_id: r.get("approved_family_id")?,
         })
     }
 }
@@ -348,6 +349,17 @@ impl EmailTokenRepo for SqlRepos {
 
 const GET_DEVICE_CODE: &str = "SELECT * FROM device_codes WHERE id = $1";
 
+/// True for a code whose approval is void: the approving family was revoked, or a session of the
+/// user was revoked at or after the approval (a password reset, "sign out everywhere").
+macro_rules! approval_revoked {
+    () => {
+        "SELECT 1 FROM sessions s
+        WHERE s.user_id = device_codes.user_id AND s.revoked_at IS NOT NULL
+          AND (s.revoked_at >= device_codes.decided_at
+               OR s.family_id = device_codes.approved_family_id)"
+    };
+}
+
 #[async_trait]
 impl DeviceCodeRepo for SqlRepos {
     async fn create(&self, new: NewDeviceCode) -> Result<DeviceCodeRow> {
@@ -393,6 +405,7 @@ impl DeviceCodeRepo for SqlRepos {
         id: Uuid,
         user_id: Uuid,
         approve: bool,
+        family_id: Option<Uuid>,
         now: UnixMillis,
     ) -> Result<DeviceCodeRow> {
         let status = if approve {
@@ -401,9 +414,16 @@ impl DeviceCodeRepo for SqlRepos {
             DeviceStatus::Denied
         };
         let decided = self.opt(
-            "UPDATE device_codes SET status = $2, user_id = $3, decided_at = $4
+            "UPDATE device_codes
+            SET status = $2, user_id = $3, decided_at = $4, approved_family_id = $5
             WHERE id = $1 AND status = 'pending' AND expires_at > $4 RETURNING *",
-            args![id, text(&status), user_id, now],
+            args![
+                id,
+                text(&status),
+                user_id,
+                now,
+                family_id.filter(|_| approve)
+            ],
         );
         if let Some(row) = decided.await? {
             return Ok(row);
@@ -415,11 +435,15 @@ impl DeviceCodeRepo for SqlRepos {
 
     async fn consume(&self, id: Uuid, now: UnixMillis) -> Result<DeviceCodeRow> {
         let consumed = self.opt(
-            "UPDATE device_codes SET status = 'consumed'
-            WHERE id = $1 AND status = 'approved' AND expires_at > $2
-              AND EXISTS (SELECT 1 FROM users u WHERE u.id = device_codes.user_id
-                          AND u.deleted_at IS NULL AND u.status = 'active')
-            RETURNING *",
+            concat!(
+                "UPDATE device_codes SET status = 'consumed'
+                WHERE id = $1 AND status = 'approved' AND expires_at > $2
+                  AND EXISTS (SELECT 1 FROM users u WHERE u.id = device_codes.user_id
+                              AND u.deleted_at IS NULL AND u.status = 'active')
+                  AND NOT EXISTS (",
+                approval_revoked!(),
+                ") RETURNING *"
+            ),
             args![id, now],
         );
         if let Some(row) = consumed.await? {
@@ -427,6 +451,14 @@ impl DeviceCodeRepo for SqlRepos {
         }
         let row: DeviceCodeRow = self.one(GET_DEVICE_CODE, args![id]).await?;
         if row.status == DeviceStatus::Approved && row.expires_at > now {
+            let sql = concat!(
+                "SELECT COUNT(*) AS n FROM device_codes WHERE id = $1 AND EXISTS (",
+                approval_revoked!(),
+                ")"
+            );
+            if self.number(sql, args![id]).await? > 0 {
+                return Err(RepoError::Conflict("approval_revoked"));
+            }
             return Err(RepoError::NotFound); // the user is not active
         }
         Err(RepoError::Conflict("consumed"))

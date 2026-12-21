@@ -188,7 +188,7 @@ pub async fn single_use_tokens_are_consumed_once(r: Repos) {
     let code = r.device_codes.create(new_device(1)).await.unwrap().id;
     let decide = move |r: Repos, n: u32| async move {
         r.device_codes
-            .decide(code, id, n.is_multiple_of(2), at(1))
+            .decide(code, id, n.is_multiple_of(2), None, at(1))
             .await
     };
     let (decided, refused) = split(race(&r, decide).await);
@@ -199,7 +199,10 @@ pub async fn single_use_tokens_are_consumed_once(r: Repos) {
     );
 
     let code = r.device_codes.create(new_device(2)).await.unwrap().id;
-    r.device_codes.decide(code, id, true, at(1)).await.unwrap();
+    r.device_codes
+        .decide(code, id, true, None, at(1))
+        .await
+        .unwrap();
     let consume = move |r: Repos, _| async move { r.device_codes.consume(code, at(2)).await };
     let (consumed, refused) = split(race(&r, consume).await);
     assert_eq!(consumed.len(), 1);

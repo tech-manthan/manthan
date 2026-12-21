@@ -338,16 +338,19 @@ pub trait DeviceCodeRepo: Send + Sync + 'static {
         user_code: &str,
         now: UnixMillis,
     ) -> Result<DeviceCodeRow, RepoError>;
-    /// pending → approved|denied (else Conflict("decided")).
+    /// pending → approved|denied (else Conflict("decided")). `family_id` is the approving session
+    /// family; it is stored only when `approve`.
     async fn decide(
         &self,
         id: Uuid,
         user_id: Uuid,
         approve: bool,
+        family_id: Option<Uuid>,
         now: UnixMillis,
     ) -> Result<DeviceCodeRow, RepoError>;
     /// approved and unexpired → consumed exactly once (else Conflict("consumed")). Inactive user →
-    /// NotFound.
+    /// NotFound. Approving family revoked, or a session of the user revoked at or after
+    /// `decided_at` → Conflict("approval_revoked"), and the code stays approved.
     async fn consume(&self, id: Uuid, now: UnixMillis) -> Result<DeviceCodeRow, RepoError>;
     async fn record_poll(
         &self,
