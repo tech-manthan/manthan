@@ -61,11 +61,11 @@ All workstreams after 1.0 start at the same time against the traits from `docs/s
 - [x] Invites: create (role, plan, uses, expiry, optional email lock), list, revoke, redeem; who-can-invite and per-user caps from flags. Constant-time token comparison; invite codes ≥128 bits of randomness. (`c84d7c9`)
 - [ ] Tokens: EdDSA JWT access tokens (15 min), opaque rotating refresh tokens with reuse detection (reuse revokes the whole family). Browser: refresh token in an HttpOnly, Secure, SameSite=Strict cookie scoped to `Path=/auth` (ADR-0007), access token held in memory, plus a CSRF token for state-changing cookie routes. API clients: `Authorization: Bearer`. Issuing, rotation, reuse detection and the CSRF value are done in `e558ad3`, `c84d7c9`; the cookie and the CSRF check are set by 1.F.
 - [x] API keys: `mk_live_…` shown once, stored hashed, scopes, expiry, last-used timestamp, revoke. (`c84d7c9`)
-- [x] Device authorization flow (RFC 8628) for the CLI: `device/code` → user approves in browser → `device/token`. (`c84d7c9`)
+- [x] Device authorization flow (RFC 8628) for the CLI: `device/code` → user approves in browser → `device/token`. (`c84d7c9`, `45ceb17`, `1c8832c`)
 - [ ] Roles: `admin`, `member`; first user created via `manthan-server admin create-user --admin` (no web bootstrap). Roles and `Accounts::create_user` are done in `c84d7c9`; the subcommand is 1.F.
 - [x] `Mailer` implementations: `log` (dev: prints the link), `smtp` (lettre). Choice in config. **Ask the user before sending to real addresses.** (`7b76938`)
 - [x] Brute-force protection: per-account and per-IP login throttling with backoff. (`e558ad3`, `c84d7c9`)
-- [x] Tests for every threat-model item that belongs to auth. (`e558ad3`, `7b76938`, `844c775`, `e4f9ee3`, `0a9aa2c`, `375855e`)
+- [x] Tests for every threat-model item that belongs to auth. (`e558ad3`, `7b76938`, `844c775`, `e4f9ee3`, `0a9aa2c`, `375855e`, `d9a6dc6`, `4dd04b4`, `45ceb17`, `1c8832c`, `d1fd7f5`, `d16cb47`)
 
 ### 1.D Backends + llama-server sidecar — owns `crates/manthan-backends`
 - [x] `Backend` trait impls: `LlamaServerBackend` (HTTP to a sidecar), `OpenAiCompatBackend` (any remote OpenAI-format URL, e.g. later vLLM), `MockBackend` (deterministic tokens, configurable latency/errors). (`bae716b`)
