@@ -120,6 +120,8 @@ suite!(
     suite::models_and_aliases_share_one_namespace,
     suite::sync_config_upserts_by_name_and_drops_missing_models,
     suite::config_names_win_over_admin_aliases,
+    suite::anonymise_leaves_rows_of_a_later_owner_alone,
+    suite::actor_references_must_exist,
     suite::plans_are_seeded_and_protected,
     suite::pages_are_newest_first_and_prefixes_unique,
     suite::usage_aggregates_by_utc_day,

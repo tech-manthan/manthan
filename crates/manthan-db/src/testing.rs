@@ -369,6 +369,7 @@ impl State {
     fn insert_invite(&mut self, new: NewInvite) -> Result<InviteRow> {
         check_hash(&new.code_hash)?;
         refers(&self.plans, new.plan_id, "invites.plan_id")?;
+        refers(&self.users, new.created_by, "invites.created_by")?;
         check(new.max_uses >= 1, "invites.max_uses")?;
         check(new.expires_at > new.created_at, "invite expiry")?;
         if let Some(email) = &new.email_lock {
@@ -526,6 +527,7 @@ impl UserRepo for MemoryDb {
         self.write(|s| {
             check_lower(&new.email_normalized, "users.email_normalized")?;
             refers(&s.plans, new.plan_id, "users.plan_id")?;
+            refers(&s.users, new.invited_by, "users.invited_by")?;
             let free = s
                 .users
                 .iter()
@@ -595,6 +597,19 @@ impl UserRepo for MemoryDb {
     async fn anonymise(&self, id: Uuid, now: UnixMillis) -> Result<()> {
         self.write(|s| {
             s.keep_an_admin_without(id)?;
+            let until = get(&s.users, id)?
+                .deleted_at
+                .unwrap_or(UnixMillis(i64::MAX));
+            // Redeemed by an account that took the address over: no longer this person's.
+            let taken_over: Vec<Uuid> = s
+                .redemptions
+                .iter()
+                .filter(|r| r.user_id != id && s.live_user(r.user_id).is_ok())
+                .map(|r| r.invite_id)
+                .collect();
+            let theirs = |created_at: UnixMillis, invite: Option<Uuid>| {
+                created_at <= until && invite.is_none_or(|i| !taken_over.contains(&i))
+            };
             let user = get_mut(&mut s.users, id)?;
             let alias = format!("deleted-{id}");
             user.email.clone_from(&alias);
@@ -619,7 +634,7 @@ impl UserRepo for MemoryDb {
                 a.user_agent.clear();
             }
             for w in &mut s.waitlist {
-                if w.email_normalized != address {
+                if w.email_normalized != address || !theirs(w.created_at, w.invite_id) {
                     continue;
                 }
                 w.email = format!("deleted-{}", w.id);
@@ -634,7 +649,7 @@ impl UserRepo for MemoryDb {
                 w.decided_at.get_or_insert(now);
             }
             for i in &mut s.invites {
-                if i.email_lock.as_ref() == Some(&address) {
+                if i.email_lock.as_ref() == Some(&address) && theirs(i.created_at, Some(i.id)) {
                     i.email_lock = Some(format!("deleted-{}", i.id));
                     i.note.clear();
                     i.revoked_at.get_or_insert(now);
@@ -1035,6 +1050,7 @@ impl WaitlistRepo for MemoryDb {
                 }
                 WaitlistDecision::Deny { by, note } => (WaitlistStatus::Denied, by, note, None),
             };
+            refers(&s.users, by, "waitlist.decided_by")?;
             let row = get_mut(&mut s.waitlist, id)?;
             row.status = status;
             row.decided_at = Some(now);
@@ -1289,6 +1305,7 @@ impl FlagRepo for MemoryDb {
         now: UnixMillis,
     ) -> Result<Option<Value>> {
         self.write(|s| {
+            refers(&s.users, by, "flag_overrides.updated_by")?;
             if let Some(row) = s.overrides.iter_mut().find(|o| o.flag_key == key) {
                 let old = std::mem::replace(&mut row.value, value.clone());
                 note.clone_into(&mut row.note);
@@ -1318,6 +1335,7 @@ impl FlagRepo for MemoryDb {
 
     async fn create_rule(&self, new: NewFlagRule) -> Result<FlagRuleRow> {
         self.write(|s| {
+            refers(&s.users, new.created_by, "flag_rules.created_by")?;
             insert(
                 &mut s.rules,
                 FlagRuleRow {

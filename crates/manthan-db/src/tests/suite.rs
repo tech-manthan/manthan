@@ -3,6 +3,7 @@
 #![allow(clippy::wildcard_imports)]
 
 use manthan_protocol::manthan::admin::{BackendKind, LoadMode, WaitlistStatus};
+use manthan_protocol::manthan::flags::RuleMatch;
 use manthan_protocol::manthan::me::InviteStatus;
 use manthan_protocol::manthan::{ApiKeyScope, Priority, Role, SignupSource, UserStatus};
 use manthan_protocol::time::UnixMillis;
@@ -1511,4 +1512,107 @@ pub async fn refused_rows_are_told_apart(r: Repos) {
     insert(event.clone()).await.unwrap();
     let twice = insert(event).await;
     assert!(matches!(twice, Err(RepoError::Constraint(_))), "{twice:?}");
+}
+
+/// L4: the address may belong to somebody else by now.
+pub async fn anonymise_leaves_rows_of_a_later_owner_alone(r: Repos) {
+    let locked = |n, created_at| NewInvite {
+        email_lock: Some("a@x".to_owned()),
+        created_at,
+        ..new_invite(n, 1)
+    };
+    let a = user(&r, "a@x").await;
+    let old = r.invites.create(locked(1, T0)).await.unwrap().id;
+    let used_later = r.invites.create(locked(2, T0)).await.unwrap().id;
+    let w_old = r.waitlist.join(join("a@x")).await.unwrap().id;
+    let deny = WaitlistDecision::Deny {
+        by: None,
+        note: "no".to_owned(),
+    };
+    r.waitlist.decide(w_old, deny, at(1)).await.unwrap();
+    r.users.soft_delete(a, at(10)).await.unwrap();
+
+    let new = r.invites.create(locked(3, at(20))).await.unwrap();
+    let b = NewUser {
+        created_at: at(21),
+        ..new_user("a@x")
+    };
+    r.users
+        .create(b, None, Some(redeem(used_later)))
+        .await
+        .unwrap();
+    let used_later = r.invites.get(used_later).await.unwrap();
+    let w_new = NewWaitlistEntry {
+        created_at: at(30),
+        ..join("a@x")
+    };
+    let w_new = r.waitlist.join(w_new).await.unwrap();
+
+    r.users.anonymise(a, at(40)).await.unwrap();
+    let row = r.invites.get(old).await.unwrap();
+    assert_eq!(row.email_lock, Some(format!("deleted-{old}")));
+    assert_eq!(r.invites.get(new.id).await, Ok(new));
+    assert_eq!(r.invites.get(used_later.id).await, Ok(used_later));
+    let entries = r.waitlist.list(None, FIRST).await.unwrap().items;
+    for entry in entries {
+        if entry.id == w_new.id {
+            assert_eq!(entry, w_new);
+        } else {
+            assert_eq!(entry.email, format!("deleted-{w_old}"));
+        }
+    }
+}
+
+/// The fakes check these like the foreign keys of the schema.
+pub async fn actor_references_must_exist(r: Repos) {
+    let nobody = Some(Uuid::now_v7());
+    let fk = |what: &str, result: std::result::Result<(), RepoError>| {
+        assert!(
+            matches!(result, Err(RepoError::ForeignKey(_))),
+            "{what}: {result:?}"
+        );
+    };
+    let invited = NewUser {
+        invited_by: nobody,
+        ..new_user("a@x")
+    };
+    fk(
+        "users.invited_by",
+        r.users.create(invited, None, None).await.map(drop),
+    );
+    let invite = NewInvite {
+        created_by: nobody,
+        ..new_invite(1, 1)
+    };
+    fk(
+        "invites.created_by",
+        r.invites.create(invite).await.map(drop),
+    );
+    let entry = r.waitlist.join(join("a@x")).await.unwrap().id;
+    let deny = WaitlistDecision::Deny {
+        by: nobody,
+        note: String::new(),
+    };
+    fk(
+        "waitlist.decided_by",
+        r.waitlist.decide(entry, deny, at(1)).await.map(drop),
+    );
+    let value = Value::from(1);
+    let set = r.flags.set_override("k", &value, "", nobody, T0).await;
+    fk("flag_overrides.updated_by", set.map(drop));
+    let rule = NewFlagRule {
+        id: Uuid::now_v7(),
+        flag_key: "k".to_owned(),
+        priority: 1,
+        condition: RuleMatch::default(),
+        value,
+        enabled: true,
+        description: String::new(),
+        created_by: nobody,
+        created_at: T0,
+    };
+    fk(
+        "flag_rules.created_by",
+        r.flags.create_rule(rule).await.map(drop),
+    );
 }

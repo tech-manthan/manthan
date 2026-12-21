@@ -63,13 +63,17 @@ const ANONYMISE_WAITLIST: &str = "UPDATE waitlist SET email = 'deleted-' || id,
         decision_note = '',
         status = CASE WHEN status = 'pending' THEN 'denied' ELSE status END,
         decided_at = COALESCE(decided_at, $2)
-    WHERE email_normalized = $1";
+    WHERE email_normalized = $1 AND created_at <= $3 AND NOT EXISTS (
+        SELECT 1 FROM invite_redemptions r JOIN users u ON u.id = r.user_id
+        WHERE r.invite_id = waitlist.invite_id AND u.id <> $4 AND u.deleted_at IS NULL)";
 
 /// The lock becomes a placeholder, never NULL: an admin invite must have one, and any other invite
 /// would turn into one that everybody can use. Revoked, so it cannot be redeemed at all.
 const ANONYMISE_INVITES: &str = "UPDATE invites SET email_lock = 'deleted-' || id, note = '',
         revoked_at = COALESCE(revoked_at, $2)
-    WHERE email_lock = $1";
+    WHERE email_lock = $1 AND created_at <= $3 AND NOT EXISTS (
+        SELECT 1 FROM invite_redemptions r JOIN users u ON u.id = r.user_id
+        WHERE r.invite_id = invites.id AND u.id <> $4 AND u.deleted_at IS NULL)";
 
 #[async_trait]
 impl HealthRepo for SqlRepos {
@@ -227,9 +231,12 @@ impl UserRepo for SqlRepos {
         {
             tx.execute(sql, args![id]).await?;
         }
+        // Rows from after the account was deleted, and rows of an account that took the address
+        // over, are somebody else's.
+        let until = user.deleted_at.unwrap_or(UnixMillis(i64::MAX));
         for sql in [ANONYMISE_WAITLIST, ANONYMISE_INVITES] {
-            tx.execute(sql, args![user.email_normalized.as_str(), now])
-                .await?;
+            let address = user.email_normalized.as_str();
+            tx.execute(sql, args![address, now, until, id]).await?;
         }
         tx.commit().await
     }
