@@ -55,8 +55,8 @@ All R4 findings, R5-1 to R5-4, R2-4, R2-9, R2-11 and the R1-1 parse semaphore ar
 | 1.E | done: merged as `5882d74`; the review fixed a stale quota read (test `an_old_counter_value_is_noticed_...`) |
 | Review of 1.A, 1.B | done: fixes merged (2026-12-21); contracts changed, see interfaces.md |
 | 1.G | done: merged as `1b0dd35` |
-| 1.C | built on `ws/p1-c-auth` (120+ tests); review point 1 (limiter flush) fixed in `d4b1704`. Left before merge: rebase on main and switch to the new repository calls (rehash compare-and-set, `sessions.create(.., verified_phc)`, `ApiKeyGuard`, `last_admin`, device consume); review points 2 (device approval checked in the DB at consume, new migration), 3 (remember the replay before fallible steps after `rotate`), 4 (ADR-0008 m/t table), 5 (separate outbox budgets), 6 (api.md: disabled user's refresh is 401 `invalid_refresh_token`); replay tests after 10 s and same /64 |
-| 1.F | next, when a slot is free |
+| 1.C | done: merged 2026-12-21 after review (all 6 points fixed; 134 auth tests; db pg-tests 212 passed) |
+| 1.F | in progress on `ws/p1-f-gateway`; rows 50, 51, 63 done there |
 
 ## Coordinator to do
 - After `fix/p1-ab-review` is merged: rows 50 (`role` in `Admission`), 51 (`retry_after` in `BackendError::Unavailable`) 52 and 62 (spec texts) and 63 (restart and load-time metrics), before 1.F starts. Rows 53 and 61 go to 1.F. Row 60 (TLS for OTLP over gRPC) stays open; not needed while OTLP is off.
