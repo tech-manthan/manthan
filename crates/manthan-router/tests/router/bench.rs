@@ -11,7 +11,7 @@ use manthan_db::testing::{MemoryDb, PLAN_MEMBER};
 use manthan_db::{ModelSettings, ModelSource, NewModel, PlanLimits, RepoError, Repos};
 use manthan_flags::testing::StaticFlags;
 use manthan_protocol::ids::{RequestId, UserId};
-use manthan_protocol::manthan::Priority;
+use manthan_protocol::manthan::{Priority, Role};
 use manthan_protocol::manthan::admin::{BackendKind, LoadMode, ModelRuntime, ModelState};
 use manthan_protocol::time::{FakeClock, UnixMillis};
 use manthan_router::{
@@ -193,6 +193,7 @@ pub fn request(user: UserId, plan: &PlanLimits) -> Admission {
         request_id: RequestId::new_v7(),
         user_id: user,
         api_key_id: None,
+        role: Role::Member,
         plan: Arc::new(plan.clone()),
         model: "a".to_owned(),
         priority: Priority::Interactive,

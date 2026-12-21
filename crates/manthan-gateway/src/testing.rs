@@ -130,6 +130,7 @@ async fn the_fakes_fit_together() {
         request_id,
         user_id: UserId::from_uuid(user.id),
         api_key_id: None,
+        role: Role::Member,
         plan: user.plan.clone(),
         model: model.name,
         priority: Priority::Interactive,

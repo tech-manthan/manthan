@@ -7,7 +7,7 @@ use manthan_backends::{Backend, BackendError};
 use manthan_db::PlanLimits;
 use manthan_protocol::error::ErrorCode;
 use manthan_protocol::ids::{ApiKeyId, RequestId, UserId};
-use manthan_protocol::manthan::Priority;
+use manthan_protocol::manthan::{Priority, Role};
 use tokio::sync::watch;
 
 /// A request asking for a slot.
@@ -19,6 +19,8 @@ pub struct Admission {
     pub user_id: UserId,
     /// The key used, if any.
     pub api_key_id: Option<ApiKeyId>,
+    /// The caller's current role (from the database, not a token), for flag rules with `roles`.
+    pub role: Role,
     /// Plan row with the flag caps applied.
     pub plan: Arc<PlanLimits>,
     /// Resolved model name, not an alias.

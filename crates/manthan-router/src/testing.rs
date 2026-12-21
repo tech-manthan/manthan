@@ -232,7 +232,7 @@ mod tests {
     use manthan_backends::testing::StaticModelManager;
     use manthan_db::testing::PLAN_MEMBER;
     use manthan_protocol::ids::RequestId;
-    use manthan_protocol::manthan::Priority;
+    use manthan_protocol::manthan::{Priority, Role};
     use manthan_protocol::time::FakeClock;
 
     use super::*;
@@ -242,6 +242,7 @@ mod tests {
             request_id: RequestId::new_v7(),
             user_id: UserId::new_v7(),
             api_key_id: None,
+            role: Role::Member,
             plan: Arc::new(PlanLimits {
                 plan_id: PLAN_MEMBER,
                 name: "member".to_owned(),

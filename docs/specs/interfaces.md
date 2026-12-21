@@ -409,6 +409,7 @@ pub struct Admission {
     pub request_id: RequestId,
     pub user_id: UserId,
     pub api_key_id: Option<ApiKeyId>,
+    pub role: Role,                        // current role from the DB; flag rules with `roles` see it (row 50)
     pub plan: Arc<PlanLimits>,             // plan row + flag caps already applied (defined under Repositories)
     pub model: String,                     // resolved model name (aliases already resolved)
     pub priority: Priority,
