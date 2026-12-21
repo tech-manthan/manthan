@@ -117,6 +117,21 @@ async fn refresh_replay_refused_for_other_client_or_used_successor() {
         assert_eq!(code(late), ErrorCode::InvalidRefreshToken);
         let ended = w.bearer(third.access_token.expose()).await;
         assert_eq!(code(ended), ErrorCode::InvalidAccessToken);
+
+        // The same /64 is the same client: a phone may change its address within the prefix.
+        let first = w.login("a@x.test").await;
+        let second = w.refresh_from(&first, from_ip("2001:db8:1:2::1")).await;
+        let retry = w.refresh_from(&first, from_ip("2001:db8:1:2::ffff")).await;
+        assert!(same_tokens(&second.unwrap(), &retry.unwrap()));
+
+        // After the 10 s window a retry is reuse.
+        let first = w.login("a@x.test").await;
+        let second = w.refresh(&first).await.unwrap();
+        w.after(Duration::from_secs(11));
+        let late = w.refresh(&first).await;
+        assert_eq!(code(late), ErrorCode::InvalidRefreshToken);
+        let ended = w.refresh(&second).await;
+        assert_eq!(code(ended), ErrorCode::InvalidRefreshToken);
     }
 }
 
