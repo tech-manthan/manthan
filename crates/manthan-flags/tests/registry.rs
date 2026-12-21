@@ -165,7 +165,7 @@ fn no_flag_holds_an_outbound_url() {
     // A flag whose name says nothing can still take a URL if it takes free text. Each of these was
     // checked to hold names, domains or a message, never an address to connect to. A new one fails
     // here until it is reviewed the same way and added (T-SSRF-04).
-    const REVIEWED_FREE_TEXT: [&str; 8] = [
+    let reviewed_free_text = [
         "auth.signup.email_domains_allow",
         "auth.signup.email_domains_deny",
         "plans.open_signup",
@@ -181,7 +181,7 @@ fn no_flag_holds_an_outbound_url() {
             FlagType::String | FlagType::List | FlagType::Json
         );
         assert!(
-            !free || REVIEWED_FREE_TEXT.contains(&def.key),
+            !free || reviewed_free_text.contains(&def.key),
             "{} takes free text: review it for URLs (T-SSRF-04)",
             def.key
         );

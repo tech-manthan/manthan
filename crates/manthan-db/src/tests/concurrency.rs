@@ -348,19 +348,19 @@ pub async fn credentials_created_during_a_revocation_do_not_survive(r: Repos) {
             session_family: Some(root),
             ..NO_GUARD
         };
-        let (a, b, c) = (r.clone(), r.clone(), r.clone());
+        let (r1, r2, r3) = (r.clone(), r.clone(), r.clone());
         let login = tokio::spawn(async move {
             let new = new_session(id, n + 1);
-            a.sessions.create(new, Some("phc")).await.map(drop)
+            r1.sessions.create(new, Some("phc")).await.map(drop)
         });
         let key =
-            tokio::spawn(async move { b.api_keys.create(new_key(id, n), guard).await.map(drop) });
+            tokio::spawn(async move { r2.api_keys.create(new_key(id, n), guard).await.map(drop) });
         let revoke = tokio::spawn(async move {
             if round % 2 == 0 {
-                let change = c.credentials.change_password(id, "new", None, true, at(1));
+                let change = r3.credentials.change_password(id, "new", None, true, at(1));
                 change.await
             } else {
-                c.users.soft_delete(id, at(1)).await
+                r3.users.soft_delete(id, at(1)).await
             }
         });
         for (made, refusal) in [
