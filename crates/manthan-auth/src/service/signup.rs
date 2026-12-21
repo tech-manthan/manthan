@@ -19,6 +19,7 @@ use uuid::Uuid;
 use super::login::client_kind;
 use super::{Account, Inner, MAX_DISPLAY_NAME, ip_subject, ip_text, optional};
 use crate::bounded::lock;
+use crate::outbox::Producer;
 use crate::secrets::sha256_hex;
 use crate::text::{Email, free_text};
 use crate::{AuthError, RequestMeta, SignupOutcome};
@@ -322,7 +323,7 @@ impl Inner {
             created_at: self.now(),
         };
         let (inner, meta) = (Arc::clone(self), meta.clone());
-        self.outbox.spawn(async move {
+        self.outbox.spawn_for(Producer::Anonymous, async move {
             if let Err(error) = inner.add_waitlist_entry(new, &meta).await {
                 tracing::warn!(%error, "could not store a waitlist entry");
             }

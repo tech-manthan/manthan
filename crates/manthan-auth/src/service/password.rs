@@ -14,6 +14,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use super::{DAY, Inner, ip_subject, optional, require_own_session, require_session};
+use crate::outbox::Producer;
 use crate::secrets::{new_token, sha256_hex};
 use crate::text::Email;
 use crate::{AuthError, Principal, RequestMeta, breached, emails};
@@ -158,7 +159,7 @@ impl Inner {
         let subject = sha256_hex(&email.normalized);
         self.attempt("forgot_email", subject, FORGOT_PER_EMAIL, HOUR)?;
         let inner = Arc::clone(self);
-        self.outbox.spawn(async move {
+        self.outbox.spawn_for(Producer::Anonymous, async move {
             match inner.mail_reset_link(&email.normalized).await {
                 Err(e) if e.code != ErrorCode::NotFound => {
                     tracing::warn!(error = %e, "could not create a password reset link");
