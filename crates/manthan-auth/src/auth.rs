@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use manthan_config::Secret;
-use manthan_db::{Actor, ClientKind, PlanLimits};
+use manthan_db::{Actor, ClientKind, PlanLimits, RepoError};
 use manthan_protocol::error::{DeviceTokenError, ErrorCode};
 use manthan_protocol::ids::RequestId;
 use manthan_protocol::manthan::auth::{
@@ -135,6 +135,49 @@ pub struct AuthError {
     pub retry_after: Option<Duration>,
     /// The offending field.
     pub param: Option<&'static str>,
+    /// Replaces the generic text of `code`, where `docs/specs/errors.md` asks for a reason.
+    pub message: Option<&'static str>,
+}
+
+impl AuthError {
+    pub(crate) fn new(code: ErrorCode) -> Self {
+        code.into()
+    }
+
+    pub(crate) fn param(mut self, param: &'static str) -> Self {
+        self.param = Some(param);
+        self
+    }
+
+    pub(crate) fn message(mut self, message: &'static str) -> Self {
+        self.message = Some(message);
+        self
+    }
+
+    pub(crate) fn too_many(retry_after: Duration) -> Self {
+        Self {
+            retry_after: Some(retry_after),
+            ..Self::new(ErrorCode::TooManyAttempts)
+        }
+    }
+
+    /// `feature_disabled`, naming the flag.
+    pub(crate) fn disabled(flag: &'static str) -> Self {
+        Self::new(ErrorCode::FeatureDisabled).param(flag)
+    }
+}
+
+/// Callers handle the conflicts they expect first; what is left is a bug or a broken database.
+impl From<RepoError> for AuthError {
+    fn from(error: RepoError) -> Self {
+        match error {
+            RepoError::NotFound => ErrorCode::NotFound.into(),
+            other => {
+                tracing::error!(error = %other, "repository call failed");
+                ErrorCode::InternalError.into()
+            }
+        }
+    }
 }
 
 impl From<ErrorCode> for AuthError {
@@ -143,6 +186,7 @@ impl From<ErrorCode> for AuthError {
             code,
             retry_after: None,
             param: None,
+            message: None,
         }
     }
 }

@@ -78,7 +78,7 @@ Every error response on `/v1/*`, `/auth/*`, `/admin/*` and the health routes use
 | 401 | authentication_error | `invalid_access_token` | JWT malformed, bad signature, wrong `iss`/`aud`, or session revoked |
 | 401 | authentication_error | `access_token_expired` | JWT `exp` passed: the client should call `/auth/refresh` |
 | 401 | authentication_error | `invalid_credentials` | Login failed, including a correct password for a disabled or deleted account. Also a wrong `current_password`. Message is always "Invalid email or password." whatever the cause (ADR-0012) |
-| 401 | authentication_error | `invalid_refresh_token` | Refresh token unknown, expired, revoked, or reused (reuse also revokes the family) |
+| 401 | authentication_error | `invalid_refresh_token` | Refresh token unknown, expired, revoked, or reused (reuse also revokes the family), or its user is disabled or deleted (R4-7) |
 
 ### Permission (403)
 
@@ -89,7 +89,7 @@ Every error response on `/v1/*`, `/auth/*`, `/admin/*` and the health routes use
 | 403 | permission_error | `admin_required` | Caller is not an admin |
 | 403 | permission_error | `device_session_not_allowed` | The session came from the device flow (`client_kind = device`) and the route refuses those: `/admin/*` (unless flag `auth.device_flow.allow_admin`), creating API keys or invites, password change, device approve |
 | 403 | permission_error | `reauthentication_required` | `POST /v1/me/api-keys` without `current_password` while the session's `auth_time` is more than 5 minutes ago |
-| 403 | permission_error | `account_disabled` | A still-valid bearer credential of a user with `status = disabled`. **Never returned by `/auth/login`**, which answers `invalid_credentials`, so it does not confirm a guessed password (R4-7) |
+| 403 | permission_error | `account_disabled` | A still-valid bearer credential of a user with `status = disabled`. **Never returned by `/auth/login` or `/auth/refresh`**: login answers `invalid_credentials`, so it does not confirm a guessed password, and refresh answers 401 `invalid_refresh_token` (R4-7) |
 | 403 | permission_error | `email_not_verified` | `auth.email_verification.required` and the user's email is not verified; blocks model calls and key creation. On `/admin/*` and `/v1/me/invites` it is returned for every unverified user, whatever the flag says (R4-3) |
 | 403 | permission_error | `model_not_allowed` | The model exists but the caller's plan may not use it |
 | 403 | permission_error | `signup_closed` | `auth.signup.mode` is `closed` or `invite_only` and no valid invite was given |

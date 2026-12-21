@@ -1,5 +1,5 @@
-//! In-memory repositories with the semantics of `migrations/0001_init.sql`: conflicts, partial
-//! uniqueness, soft delete, active-user joins, keyset paging and the atomic methods.
+//! In-memory repositories with the semantics of `migrations/` (0001 and later): conflicts,
+//! partial uniqueness, soft delete, active-user joins, keyset paging and the atomic methods.
 //!
 //! Every write runs on a copy of the state that replaces the original only on success, so a failed
 //! call changes nothing, like a rolled-back transaction. CHECK and foreign-key violations that a
@@ -1594,6 +1594,7 @@ impl DeviceCodeRepo for MemoryDb {
                     expires_at: new.expires_at,
                     decided_at: None,
                     last_polled_at: None,
+                    approved_family_id: None,
                 },
             )
         })
@@ -1625,6 +1626,7 @@ impl DeviceCodeRepo for MemoryDb {
         id: Uuid,
         user_id: Uuid,
         approve: bool,
+        family_id: Option<Uuid>,
         now: UnixMillis,
     ) -> Result<DeviceCodeRow> {
         self.write(|s| {
@@ -1638,6 +1640,7 @@ impl DeviceCodeRepo for MemoryDb {
             };
             row.user_id = Some(user_id);
             row.decided_at = Some(now);
+            row.approved_family_id = family_id.filter(|_| approve);
             Ok(row.clone())
         })
     }
@@ -1647,7 +1650,17 @@ impl DeviceCodeRepo for MemoryDb {
             let row = get(&s.device_codes, id)?;
             let usable = row.status == DeviceStatus::Approved && row.expires_at > now;
             unique(usable, "consumed")?;
-            s.active_user(row.user_id.ok_or(RepoError::NotFound)?)?;
+            let user = row.user_id.ok_or(RepoError::NotFound)?;
+            // Same order as the SQL: a void approval is told apart before an inactive user.
+            let (decided, family) = (row.decided_at, row.approved_family_id);
+            let void = s.sessions.iter().any(|x| {
+                x.user_id == user
+                    && x.revoked_at.is_some_and(|t| {
+                        decided.is_some_and(|d| t >= d) || Some(x.family_id) == family
+                    })
+            });
+            unique(!void, "approval_revoked")?;
+            s.active_user(user)?;
             let row = get_mut(&mut s.device_codes, id)?;
             row.status = DeviceStatus::Consumed;
             Ok(row.clone())

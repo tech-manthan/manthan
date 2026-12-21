@@ -783,4 +783,6 @@ pub struct DeviceCodeRow {
     pub expires_at: UnixMillis,
     pub decided_at: Option<UnixMillis>,
     pub last_polled_at: Option<UnixMillis>,
+    /// The session family that approved the code; `None` unless approved (migration 0002).
+    pub approved_family_id: Option<Uuid>,
 }

@@ -723,9 +723,10 @@ pub struct ApiKeyGuard { pub session_family: Option<Uuid>, pub max_active: Optio
     async fn create(&self, new: NewDeviceCode) -> Result<DeviceCodeRow, RepoError>;   // Conflict("user_code") → regenerate
     async fn find_by_device_hash(&self, hash: &str) -> Result<DeviceCodeRow, RepoError>;
     async fn find_pending_by_user_code(&self, user_code: &str, now: UnixMillis) -> Result<DeviceCodeRow, RepoError>;
-    /// pending → approved|denied (else Conflict("decided")).
-    async fn decide(&self, id: Uuid, user_id: Uuid, approve: bool, now: UnixMillis) -> Result<DeviceCodeRow, RepoError>;
+    /// pending → approved|denied (else Conflict("decided")). `family_id` = the approving session family, stored only on approve.
+    async fn decide(&self, id: Uuid, user_id: Uuid, approve: bool, family_id: Option<Uuid>, now: UnixMillis) -> Result<DeviceCodeRow, RepoError>;
     /// approved and unexpired → consumed exactly once (else Conflict("consumed")). Inactive user → NotFound.
+    /// Approving family revoked, or a session of the user revoked at or after decided_at → Conflict("approval_revoked").
     async fn consume(&self, id: Uuid, now: UnixMillis) -> Result<DeviceCodeRow, RepoError>;
     async fn record_poll(&self, id: Uuid, now: UnixMillis, new_interval_secs: Option<u32>) -> Result<(), RepoError>;
     async fn expire_before(&self, now: UnixMillis) -> Result<u64, RepoError>;

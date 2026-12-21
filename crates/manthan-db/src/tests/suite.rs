@@ -238,7 +238,10 @@ pub async fn credentials_of_deleted_or_disabled_user_do_not_resolve(r: Repos) {
     };
     r.email_tokens.issue(token).await.unwrap();
     let device = r.device_codes.create(new_device(1)).await.unwrap();
-    let decided = r.device_codes.decide(device.id, id, true, at(1)).await;
+    let decided = r
+        .device_codes
+        .decide(device.id, id, true, None, at(1))
+        .await;
     assert_eq!(decided.unwrap().status, DeviceStatus::Approved);
 
     let set = |status| {
@@ -415,13 +418,13 @@ pub async fn device_codes_move_through_their_states(r: Repos) {
     assert_eq!(codes.create(new_device(2)).await, conflict("user_code"));
     assert_eq!(codes.count_pending_for_ip("192.0.2.1", T0).await, Ok(1));
     assert_eq!(codes.consume(code.id, at(1)).await, conflict("consumed"));
-    codes.decide(code.id, id, false, at(1)).await.unwrap();
-    let again = codes.decide(code.id, id, true, at(2)).await;
+    codes.decide(code.id, id, false, None, at(1)).await.unwrap();
+    let again = codes.decide(code.id, id, true, None, at(2)).await;
     assert_eq!(again, conflict("decided"));
     // The user code is free again once the first is decided.
     let second = codes.create(new_device(2)).await.unwrap();
     assert_eq!(codes.expire_before(at(1000)).await, Ok(1));
-    let late = codes.decide(second.id, id, true, at(1000)).await;
+    let late = codes.decide(second.id, id, true, None, at(1000)).await;
     assert_eq!(late, conflict("decided"));
 }
 
@@ -1490,7 +1493,10 @@ pub async fn the_last_active_admin_stays(r: Repos) {
 pub async fn an_expired_device_code_is_not_consumed(r: Repos) {
     let id = user(&r, "a@x").await;
     let code = r.device_codes.create(new_device(1)).await.unwrap().id;
-    r.device_codes.decide(code, id, true, at(1)).await.unwrap();
+    r.device_codes
+        .decide(code, id, true, None, at(1))
+        .await
+        .unwrap();
     let late = r.device_codes.consume(code, at(1000)).await;
     assert_eq!(late, conflict("consumed"));
     assert!(r.device_codes.consume(code, at(999)).await.is_ok());
@@ -1615,4 +1621,60 @@ pub async fn actor_references_must_exist(r: Repos) {
         "flag_rules.created_by",
         r.flags.create_rule(rule).await.map(drop),
     );
+}
+
+/// An approval is void once the approving family is revoked, or any session of the user is
+/// revoked at or after the approval.
+pub async fn device_consume_refuses_a_revoked_approval(r: Repos) {
+    let id = user(&r, "a@x").await;
+    let (codes, sessions) = (&r.device_codes, &r.sessions);
+    let reason = RevokeReason::Logout;
+    let approve = |n, family| async move {
+        let code = codes.create(new_device(n)).await.unwrap().id;
+        let decided = codes.decide(code, id, true, family, at(5)).await.unwrap();
+        assert_eq!(decided.approved_family_id, family);
+        code
+    };
+    // Revoked before the approval, and not the approving family: no effect.
+    let older = sessions.create(new_session(id, 1), None).await.unwrap();
+    sessions
+        .revoke_family(older.family_id, reason, at(4))
+        .await
+        .unwrap();
+    let approver = sessions.create(new_session(id, 2), None).await.unwrap();
+    let family = Some(approver.family_id);
+    let fine = approve(1, family).await;
+    assert!(codes.consume(fine, at(6)).await.is_ok());
+
+    // Another session of the user, revoked at the approval time.
+    let code = approve(2, family).await;
+    let other = sessions.create(new_session(id, 3), None).await.unwrap();
+    sessions
+        .revoke_family(other.family_id, reason, at(5))
+        .await
+        .unwrap();
+    assert_eq!(
+        codes.consume(code, at(6)).await,
+        conflict("approval_revoked")
+    );
+
+    // The approving family, even when revoked before the approval was written.
+    let user2 = user(&r, "b@x").await;
+    let approver = sessions.create(new_session(user2, 4), None).await.unwrap();
+    sessions
+        .revoke_family(approver.family_id, reason, at(1))
+        .await
+        .unwrap();
+    let code = codes.create(new_device(3)).await.unwrap().id;
+    let family = Some(approver.family_id);
+    codes
+        .decide(code, user2, true, family, at(5))
+        .await
+        .unwrap();
+    assert_eq!(
+        codes.consume(code, at(6)).await,
+        conflict("approval_revoked")
+    );
+    let row = codes.find_by_device_hash(&hash(3)).await.unwrap();
+    assert_eq!(row.status, DeviceStatus::Approved);
 }

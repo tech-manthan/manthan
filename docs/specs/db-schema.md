@@ -1,6 +1,6 @@
 # Database schema (Phase 1 contract)
 
-Source of truth: [`crates/manthan-db/migrations/0001_init.sql`](../../crates/manthan-db/migrations/0001_init.sql).
+Source of truth: the migrations in [`crates/manthan-db/migrations/`](../../crates/manthan-db/migrations/), [`0001_init.sql`](../../crates/manthan-db/migrations/0001_init.sql) and the files after it (`0002_device_approving_family.sql` adds `device_codes.approved_family_id`).
 This document explains it. If the two disagree, the SQL wins and this file gets fixed.
 
 ## Conventions (portable SQL, ADR-0005)
@@ -158,7 +158,7 @@ Append-only. `action` is a dotted verb from the catalogue in [api.md § Audit ac
 `purpose` ∈ `verify_email|password_reset`. Single use (`used_at`) and expiring. Issuing a new token for a user and purpose marks that user's older unused tokens of the same purpose as used.
 
 ### `device_codes`
-RFC 8628 state. `status` moves `pending` → `approved` or `denied` (by the user on the device page) → `consumed` (tokens issued), or → `expired`. `interval_secs` grows by 5 on each `slow_down`. `user_code` is unique among `pending` rows. `(ip, status)` is indexed for the `auth.device_flow.max_pending_per_ip` check.
+RFC 8628 state. `status` moves `pending` → `approved` or `denied` (by the user on the device page) → `consumed` (tokens issued), or → `expired`. `interval_secs` grows by 5 on each `slow_down`. `user_code` is unique among `pending` rows. `(ip, status)` is indexed for the `auth.device_flow.max_pending_per_ip` check. `approved_family_id` (migration 0002, nullable TEXT, no foreign key) is the session family that approved the code; it is NULL for pending and denied codes. `consume` refuses an approved code (`Conflict("approval_revoked")`, the code stays `approved`) when that family is revoked, or when any session of the user has `revoked_at >= decided_at` (logout of the approving family, reuse detection, password reset, "sign out everywhere"). The check is in the database, so it holds for revocations by another process and across restarts.
 
 ## Migration policy
 - Files are named `NNNN_name.sql`, are forward-only, and are applied by `sqlx migrate run` or `manthan-server migrate` (embedded with `sqlx::migrate!`).
