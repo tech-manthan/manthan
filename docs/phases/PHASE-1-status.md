@@ -53,9 +53,9 @@ All R4 findings, R5-1 to R5-4, R2-4, R2-9, R2-11 and the R1-1 parse semaphore ar
 | 1.B | done: merged as `6a36959`; also run against Postgres 16 (152 passed) |
 | 1.D | done: merged as `8092072`; also run against a real llama-server with the tiny model (6 passed) |
 | 1.E | done: merged as `5882d74`; the review fixed a stale quota read (test `an_old_counter_value_is_noticed_...`) |
-| Review of 1.A, 1.B | fixes in progress on `fix/p1-ab-review`; they change repository contracts, so merge them before 1.C |
+| Review of 1.A, 1.B | done: fixes merged (2026-12-21); contracts changed, see interfaces.md |
 | 1.G | done: merged as `1b0dd35` |
-| 1.C | in progress (2026-12-20) |
+| 1.C | built on `ws/p1-c-auth` (120+ tests); review point 1 (limiter flush) fixed in `d4b1704`. Left before merge: rebase on main and switch to the new repository calls (rehash compare-and-set, `sessions.create(.., verified_phc)`, `ApiKeyGuard`, `last_admin`, device consume); review points 2 (device approval checked in the DB at consume, new migration), 3 (remember the replay before fallible steps after `rotate`), 4 (ADR-0008 m/t table), 5 (separate outbox budgets), 6 (api.md: disabled user's refresh is 401 `invalid_refresh_token`); replay tests after 10 s and same /64 |
 | 1.F | next, when a slot is free |
 
 ## Coordinator to do
