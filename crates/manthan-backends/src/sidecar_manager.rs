@@ -389,13 +389,23 @@ impl Inner {
             port: None,
         };
         entry.held = false;
+        if entry.restart {
+            // Row 63: a start after a crash.
+            metrics::counter!("manthan_backend_restarts_total", "model" => name.to_owned())
+                .increment(1);
+        }
         let (inner, row) = (self.clone(), entry.row.clone());
         self.tasks.spawn(async move {
             for mut gone in waits {
                 let _ = cancel.run_until_cancelled(gone.wait_for(|g| *g)).await;
             }
+            let started = Instant::now();
             let result = inner.load(&row, &cancel).await;
             let result = inner.finish_load(&row.name, result, &cancel).await;
+            if result.is_ok() {
+                metrics::histogram!("manthan_model_load_seconds", "model" => row.name.clone())
+                    .record(started.elapsed());
+            }
             done_tx.send_replace(Some(result));
         });
         self.changed();

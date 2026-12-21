@@ -400,6 +400,8 @@ pub fn validate_extra_args(args: &[String]) -> Result<(), Vec<String>>;
 /// Rejects LLAMA_* / MANTHAN_* names.
 pub fn validate_env_passthrough(names: &[String]) -> Result<(), Vec<String>>;
 ```
+Metrics (row 63): the sidecar manager emits `manthan_backend_restarts_total{model}` when it starts a model again after a crash, and `manthan_model_load_seconds{model}` for every successful load, through the global `metrics` recorder.
+
 Health while starting: `GET /health` connection refused or `503` → `BackendHealth::Loading` until `startup_timeout`; `200` → `Ready`. The API-key check probes `GET /props` (or `/v1/models`) without the key and expects `401` (`/health` is unauthenticated).
 
 ## Router and admission (crate `manthan-router`)

@@ -291,6 +291,79 @@ fn error(result: Result<Arc<dyn Backend>, BackendError>) -> String {
     }
 }
 
+/// Counts counter increments and histogram samples by `name{label=value,...}`.
+#[derive(Default)]
+struct Recorded(Arc<std::sync::Mutex<std::collections::HashMap<String, u64>>>);
+
+struct Count(
+    Arc<std::sync::Mutex<std::collections::HashMap<String, u64>>>,
+    String,
+);
+
+impl metrics::CounterFn for Count {
+    fn increment(&self, value: u64) {
+        *self.0.lock().unwrap().entry(self.1.clone()).or_default() += value;
+    }
+    fn absolute(&self, _value: u64) {}
+}
+
+impl metrics::HistogramFn for Count {
+    fn record(&self, _value: f64) {
+        *self.0.lock().unwrap().entry(self.1.clone()).or_default() += 1;
+    }
+}
+
+impl Recorded {
+    fn count(&self, series: &str) -> u64 {
+        self.0.lock().unwrap().get(series).copied().unwrap_or(0)
+    }
+    fn series(&self, key: &metrics::Key) -> Arc<Count> {
+        let labels: Vec<String> = key
+            .labels()
+            .map(|l| format!("{}={}", l.key(), l.value()))
+            .collect();
+        let name = format!("{}{{{}}}", key.name(), labels.join(","));
+        Arc::new(Count(self.0.clone(), name))
+    }
+}
+
+impl metrics::Recorder for Recorded {
+    fn describe_counter(
+        &self,
+        _: metrics::KeyName,
+        _: Option<metrics::Unit>,
+        _: metrics::SharedString,
+    ) {
+    }
+    fn describe_gauge(
+        &self,
+        _: metrics::KeyName,
+        _: Option<metrics::Unit>,
+        _: metrics::SharedString,
+    ) {
+    }
+    fn describe_histogram(
+        &self,
+        _: metrics::KeyName,
+        _: Option<metrics::Unit>,
+        _: metrics::SharedString,
+    ) {
+    }
+    fn register_counter(&self, key: &metrics::Key, _: &metrics::Metadata<'_>) -> metrics::Counter {
+        metrics::Counter::from_arc(self.series(key))
+    }
+    fn register_gauge(&self, _: &metrics::Key, _: &metrics::Metadata<'_>) -> metrics::Gauge {
+        metrics::Gauge::noop()
+    }
+    fn register_histogram(
+        &self,
+        key: &metrics::Key,
+        _: &metrics::Metadata<'_>,
+    ) -> metrics::Histogram {
+        metrics::Histogram::from_arc(self.series(key))
+    }
+}
+
 // ---- Tests ----
 
 #[tokio::test]
@@ -408,6 +481,8 @@ async fn failed_starts_leave_no_process() {
 
 #[tokio::test]
 async fn a_crashed_sidecar_is_restarted() {
+    let recorder = Recorded::default();
+    let _local = metrics::set_default_local_recorder(&recorder);
     let bench = Bench::new();
     let manager = bench.start(vec![model("m")]).await;
     let backend = manager.ensure_loaded("m").await.unwrap();
@@ -429,6 +504,9 @@ async fn a_crashed_sidecar_is_restarted() {
     until("restart", || bench.spawns("m").len() == 2).await;
     let backend = manager.ensure_loaded("m").await.unwrap();
     drop(open_stream(&backend).await);
+    // Row 63: the restart and both loads are measured.
+    assert_eq!(recorder.count("manthan_backend_restarts_total{model=m}"), 1);
+    assert_eq!(recorder.count("manthan_model_load_seconds{model=m}"), 2);
 
     // A sidecar that runs but does not answer is replaced too.
     let hang = bench.tmp.path().join("hang");
@@ -561,7 +639,10 @@ async fn on_demand_model_not_evicted_before_min_residency() {
     let manager = bench.start(vec![big("a"), big("b")]).await;
     drop(manager.ensure_loaded("a").await.unwrap());
     let refusal = manager.ensure_loaded("b").await.err().expect("no room yet");
-    assert!(refusal.to_string().contains("not enough memory"), "{refusal}");
+    assert!(
+        refusal.to_string().contains("not enough memory"),
+        "{refusal}"
+    );
     // Row 51: the client is told when `a` may make room.
     let BackendError::Unavailable { retry_after, .. } = refusal else {
         panic!("{refusal}")
