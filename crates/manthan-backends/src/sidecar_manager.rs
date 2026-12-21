@@ -183,7 +183,15 @@ fn backoff(failures: u32, max: Duration) -> Duration {
 }
 
 fn unavailable(message: impl Into<String>) -> BackendError {
-    BackendError::Unavailable(message.into())
+    BackendError::unavailable(message)
+}
+
+/// `model_unavailable` that may succeed after `retry_after` (row 51).
+fn unavailable_for(message: impl Into<String>, retry_after: Option<Duration>) -> BackendError {
+    BackendError::Unavailable {
+        message: message.into(),
+        retry_after,
+    }
 }
 
 impl SidecarManager {
@@ -415,6 +423,8 @@ impl Inner {
         }
         let (mut used, mut stopping) = (need, 0);
         let mut candidates = Vec::new();
+        // The soonest moment a model that is only protected by `models.min_resident` may go.
+        let mut settles_in: Option<Duration> = None;
         for (other, entry) in &mut state.entries {
             let in_use = entry.in_use();
             match &entry.phase {
@@ -423,9 +433,14 @@ impl Inner {
                 Phase::Loading { .. } => used += entry.memory_mb(),
                 Phase::Ready(run) => {
                     used += entry.memory_mb();
-                    let settled = run.since.elapsed() >= min_resident;
-                    if entry.memory_mb() > 0 && !in_use && settled && !self.always(&entry.row) {
+                    let age = run.since.elapsed();
+                    let settled = age >= min_resident;
+                    let evictable = entry.memory_mb() > 0 && !in_use && !self.always(&entry.row);
+                    if evictable && settled {
                         candidates.push((entry.last_used, other.clone(), entry.memory_mb()));
+                    } else if evictable {
+                        let left = min_resident.saturating_sub(age);
+                        settles_in = Some(settles_in.map_or(left, |s| s.min(left)));
                     }
                 }
             }
@@ -443,8 +458,9 @@ impl Inner {
             victims.push(other);
         }
         if used > budget {
-            return Err(unavailable(
+            return Err(unavailable_for(
                 "not enough memory while other models are in use",
+                settles_in,
             ));
         }
         Ok((victims, true))
@@ -789,8 +805,12 @@ impl Inner {
             Phase::Unloading(run) => Step::Gone(run.gone.clone()),
             Phase::Idle => match entry.retry_at {
                 Some(at) if at > Instant::now() => {
-                    if at - Instant::now() > SHORT_WAIT {
-                        return Err(unavailable("the model failed and will be retried later"));
+                    let left = at - Instant::now();
+                    if left > SHORT_WAIT {
+                        return Err(unavailable_for(
+                            "the model failed and will be retried later",
+                            Some(left),
+                        ));
                     }
                     Step::Retry(at)
                 }

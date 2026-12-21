@@ -75,7 +75,7 @@ impl AdmissionError {
             Self::Backend(error) => match error {
                 BackendError::Upstream { .. } | BackendError::Cancelled => ErrorCode::BackendError,
                 BackendError::Timeout => ErrorCode::BackendTimeout,
-                BackendError::Unavailable(_) => ErrorCode::ModelUnavailable,
+                BackendError::Unavailable { .. } => ErrorCode::ModelUnavailable,
                 BackendError::BadRequest { code, .. } => *code,
             },
         }
@@ -89,6 +89,7 @@ impl AdmissionError {
             | Self::QueueFull { retry_after } => Some(*retry_after),
             // When one of the user's own requests ends is unknown.
             Self::Concurrency => Some(Duration::from_secs(1)),
+            Self::Backend(BackendError::Unavailable { retry_after, .. }) => *retry_after,
             Self::QueueTimeout | Self::Backend(_) => None,
         }
     }
@@ -171,5 +172,27 @@ impl fmt::Debug for Lease {
         f.debug_struct("Lease")
             .field("model", &self.backend.model_name())
             .finish_non_exhaustive()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use manthan_backends::BackendError;
+
+    use super::AdmissionError;
+
+    /// Row 51: a 503 `model_unavailable` carries the delay the model manager knows.
+    #[test]
+    fn model_unavailable_keeps_the_backend_delay() {
+        let later = BackendError::Unavailable {
+            message: "busy".to_owned(),
+            retry_after: Some(Duration::from_secs(7)),
+        };
+        let error = AdmissionError::Backend(later);
+        assert_eq!(error.retry_after(), Some(Duration::from_secs(7)));
+        let unknown = AdmissionError::Backend(BackendError::unavailable("gone"));
+        assert_eq!(unknown.retry_after(), None);
     }
 }

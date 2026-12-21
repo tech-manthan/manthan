@@ -285,7 +285,7 @@ fn error(result: Result<Arc<dyn Backend>, BackendError>) -> String {
     match result {
         Ok(_) => panic!("the load must fail"),
         Err(error) => {
-            assert!(matches!(error, BackendError::Unavailable(_)), "{error}");
+            assert!(matches!(error, BackendError::Unavailable { .. }), "{error}");
             error.to_string()
         }
     }
@@ -560,7 +560,14 @@ async fn on_demand_model_not_evicted_before_min_residency() {
     let big = |name| with(name, |m| m.memory_estimate_mb = 200);
     let manager = bench.start(vec![big("a"), big("b")]).await;
     drop(manager.ensure_loaded("a").await.unwrap());
-    assert!(error(manager.ensure_loaded("b").await).contains("not enough memory"));
+    let refusal = manager.ensure_loaded("b").await.err().expect("no room yet");
+    assert!(refusal.to_string().contains("not enough memory"), "{refusal}");
+    // Row 51: the client is told when `a` may make room.
+    let BackendError::Unavailable { retry_after, .. } = refusal else {
+        panic!("{refusal}")
+    };
+    let retry_after = retry_after.expect("the rest of models.min_resident");
+    assert!(retry_after > Duration::from_secs(50) && retry_after <= Duration::from_secs(60));
     assert_eq!(state(&manager, "a"), ModelState::Ready);
     assert_eq!(bench.spawns("b"), [0; 0]);
     bench.flags.set("models.min_resident", json!("0s"));

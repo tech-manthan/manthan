@@ -355,7 +355,7 @@ pub enum BackendError {
     #[error("upstream error {status}: {message}")] Upstream { status: u16, message: String }, // → backend_error
     #[error("timeout")] Timeout,                                                           // → backend_timeout
     #[error("cancelled")] Cancelled,                                                       // client gone
-    #[error("unavailable: {0}")] Unavailable(String),                                      // → model_unavailable
+    #[error("unavailable: {message}")] Unavailable { message: String, retry_after: Option<std::time::Duration> }, // → model_unavailable; retry_after = rest of the restart backoff or of models.min_resident (row 51), → Retry-After
     #[error("bad request: {0}")] BadRequest { code: ErrorCode, message: String, param: Option<String> }, // e.g. context_length_exceeded from upstream
 }
 

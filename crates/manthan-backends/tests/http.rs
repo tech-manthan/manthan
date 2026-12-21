@@ -283,7 +283,7 @@ async fn an_unreachable_sidecar_is_unavailable_and_its_address_stays_private() {
     let key = Secret::new("k".to_owned());
     let backend = LlamaServerBackend::new(url, key, backend_http_client().unwrap());
     let error = backend.chat(chat(), ctx()).await.unwrap_err();
-    assert!(matches!(error, BackendError::Unavailable(_)), "{error}");
+    assert!(matches!(error, BackendError::Unavailable { .. }), "{error}");
     let BackendHealth::Unhealthy(why) = backend.health().await else {
         panic!("must be unhealthy");
     };

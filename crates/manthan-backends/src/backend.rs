@@ -113,9 +113,15 @@ pub enum BackendError {
     /// The client is gone; nobody reads the answer.
     #[error("cancelled")]
     Cancelled,
-    /// → `model_unavailable`.
-    #[error("unavailable: {0}")]
-    Unavailable(String),
+    /// → `model_unavailable`, with `Retry-After` when the delay is known.
+    #[error("unavailable: {message}")]
+    Unavailable {
+        /// For logs only.
+        message: String,
+        /// When trying again may succeed: the rest of a restart backoff or of
+        /// `models.min_resident`. `None` when unknown.
+        retry_after: Option<std::time::Duration>,
+    },
     /// The request itself is at fault, e.g. `context_length_exceeded` from upstream.
     #[error("bad request: {message}")]
     BadRequest {
@@ -126,4 +132,14 @@ pub enum BackendError {
         /// The offending field.
         param: Option<String>,
     },
+}
+
+impl BackendError {
+    /// [`BackendError::Unavailable`] with no known delay.
+    pub fn unavailable(message: impl Into<String>) -> Self {
+        Self::Unavailable {
+            message: message.into(),
+            retry_after: None,
+        }
+    }
 }

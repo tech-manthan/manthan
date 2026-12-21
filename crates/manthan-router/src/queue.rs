@@ -492,7 +492,7 @@ impl Inner {
             match tokio::time::timeout_at(since + max_wait, granted).await {
                 Ok(Ok(result)) => result,
                 // The dispatcher died.
-                Ok(Err(_)) => Err(AdmissionError::Backend(BackendError::Unavailable(
+                Ok(Err(_)) => Err(AdmissionError::Backend(BackendError::unavailable(
                     "the queue was closed".to_owned(),
                 ))),
                 Err(_) => Err(AdmissionError::QueueTimeout),
@@ -620,7 +620,7 @@ impl Drop for Service {
         if self.done {
             return;
         }
-        let error = BackendError::Unavailable("the dispatcher stopped".to_owned());
+        let error = BackendError::unavailable("the dispatcher stopped".to_owned());
         self.inner.refuse_all(&self.model, &error, true);
     }
 }
