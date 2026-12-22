@@ -4,7 +4,6 @@ mod admin;
 mod auth;
 mod common;
 mod edge;
-mod logs;
 mod server;
 mod ui;
 mod v1;

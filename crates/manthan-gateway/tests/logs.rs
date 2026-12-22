@@ -1,4 +1,5 @@
-//! What reaches the log: generic 500s with the cause under the request id, no proxy secret, no
+//! What reaches the log (its own test binary: the thread-local log capture must not share a
+//! process with tests that log without it, as tracing caches callsite interest per process): generic 500s with the cause under the request id, no proxy secret, no
 //! query tokens (T-EXPO-04, T-LOCAL-03, GAP-08).
 
 use std::io;
@@ -13,7 +14,10 @@ use manthan_protocol::time::UnixMillis;
 use manthan_telemetry::Telemetry;
 use uuid::Uuid;
 
-use crate::common::*;
+#[path = "gateway/common.rs"]
+mod common;
+
+use common::*;
 
 /// Captured log output.
 #[derive(Clone, Default)]
