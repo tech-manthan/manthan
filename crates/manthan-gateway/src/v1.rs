@@ -68,7 +68,9 @@ const fn rank(p: Priority) -> u8 {
     }
 }
 
-/// `x-manthan-priority`, defaulting to the key's priority, clamped to the plan's maximum.
+/// `x-manthan-priority`, defaulting to the key's priority (JWT: interactive). A header above the
+/// plan's maximum is refused while `ops.queue.reject_priority_overreach` is on, else clamped; a
+/// default is always clamped, so a caller who asked for nothing is never refused.
 fn priority(
     state: &AppState,
     caller: &Caller,
@@ -80,10 +82,10 @@ fn priority(
         AuthMethod::AccessToken { .. } => Priority::Interactive,
     };
     let asked = match headers.get("x-manthan-priority").map(HeaderValue::to_str) {
-        None => default,
-        Some(Ok("interactive")) => Priority::Interactive,
-        Some(Ok("agent")) => Priority::Agent,
-        Some(Ok("batch")) => Priority::Batch,
+        None => None,
+        Some(Ok("interactive")) => Some(Priority::Interactive),
+        Some(Ok("agent")) => Some(Priority::Agent),
+        Some(Ok("batch")) => Some(Priority::Batch),
         Some(_) => {
             return Err(ApiError::new(ErrorCode::InvalidBody)
                 .param("x-manthan-priority")
@@ -91,13 +93,14 @@ fn priority(
         }
     };
     let max = caller.principal.user.plan.priority_max;
-    if rank(asked) < rank(max) {
-        if state.flags.ops_queue_reject_priority_overreach(who) {
-            return Err(ApiError::new(ErrorCode::PriorityNotAllowed));
+    let wanted = asked.unwrap_or(default);
+    if rank(wanted) < rank(max) {
+        if asked.is_some() && state.flags.ops_queue_reject_priority_overreach(who) {
+            return Err(ApiError::new(ErrorCode::PriorityNotAllowed).param("x-manthan-priority"));
         }
         return Ok(max);
     }
-    Ok(asked)
+    Ok(wanted)
 }
 
 /// What the request asks for, before model-dependent checks.
@@ -109,13 +112,14 @@ struct Ask<'a> {
     prompt: &'a str,
 }
 
-/// Model resolution, capability, `max_tokens` cap and context checks.
-async fn prepare(
+/// Model resolution, capability, `max_tokens` cap and priority: no backend call, so nothing
+/// here costs more than parsing. The prompt is estimated at 4 bytes a token until [`measure`].
+fn prepare(
     state: &AppState,
     caller: &Caller,
     headers: &HeaderMap,
     who: &EvalContext,
-    ask: Ask<'_>,
+    ask: &Ask<'_>,
 ) -> Result<Prepared, ApiError> {
     let plan = &caller.principal.user.plan;
     let resolved = state
@@ -135,23 +139,9 @@ async fn prepare(
             .param("max_tokens")
             .message(format!("`max_tokens` may be at most {cap}.")));
     }
-    let prompt_tokens = count_tokens(state, &resolved.name, ask.prompt).await;
-    let room = resolved.max_context.saturating_sub(prompt_tokens);
-    let max_tokens = match ask.max_tokens {
-        Some(asked) => asked,
-        // The default never makes a request too long: it shrinks to the room that is left.
-        None => ask.default_tokens.unwrap_or(cap).min(cap).min(room),
-    };
-    let empty = max_tokens == 0 && ask.max_tokens.is_none();
-    if empty || u64::from(prompt_tokens) + u64::from(max_tokens) > u64::from(resolved.max_context) {
-        return Err(ApiError::new(ErrorCode::ContextLengthExceeded)
-            .param("messages")
-            .message(format!(
-                "The prompt plus `max_tokens` exceeds the context of {} tokens.",
-                resolved.max_context
-            )));
-    }
     let priority = priority(state, caller, headers, who)?;
+    let prompt_tokens = estimate(ask.prompt);
+    let max_tokens = output_tokens(&resolved, ask, prompt_tokens);
     let mut headers = HeaderMap::new();
     if let Ok(name) = HeaderValue::from_str(&resolved.name) {
         headers.insert("x-manthan-model", name);
@@ -165,9 +155,47 @@ async fn prepare(
     })
 }
 
-/// The exact count when the model is loaded; otherwise an estimate of 4 bytes a token.
+fn estimate(text: &str) -> u32 {
+    u32::try_from(text.len().div_ceil(4)).unwrap_or(u32::MAX)
+}
+
+/// `max_tokens`, or the default shrunk to the room the prompt leaves.
+fn output_tokens(resolved: &ResolvedModel, ask: &Ask<'_>, prompt_tokens: u32) -> u32 {
+    let cap = resolved.max_output_tokens;
+    let room = resolved.max_context.saturating_sub(prompt_tokens);
+    ask.max_tokens
+        .unwrap_or_else(|| ask.default_tokens.unwrap_or(cap).min(cap).min(room))
+}
+
+/// After admission (M3: a refused caller never reaches the tokenizer): the exact prompt count,
+/// the final `max_tokens` and the context check.
+async fn measure(
+    state: &AppState,
+    prep: &mut Prepared,
+    ask: &Ask<'_>,
+    recorder: &mut Recorder,
+) -> Result<(), Response> {
+    let prompt_tokens = count_tokens(state, &prep.resolved.name, ask.prompt).await;
+    let max_tokens = output_tokens(&prep.resolved, ask, prompt_tokens);
+    let empty = max_tokens == 0 && ask.max_tokens.is_none();
+    let context = prep.resolved.max_context;
+    if empty || u64::from(prompt_tokens) + u64::from(max_tokens) > u64::from(context) {
+        let error = ApiError::new(ErrorCode::ContextLengthExceeded)
+            .param("messages")
+            .message(format!(
+                "The prompt plus `max_tokens` exceeds the context of {context} tokens."
+            ));
+        recorder.rejected(error.code);
+        return Err(with_headers(error.into_response(), prep.headers.clone()));
+    }
+    prep.prompt_tokens = prompt_tokens;
+    prep.max_tokens = max_tokens;
+    recorder.prompt_estimate(prompt_tokens);
+    Ok(())
+}
+
+/// The exact count when the model is loaded; otherwise the estimate.
 async fn count_tokens(state: &AppState, model: &str, text: &str) -> u32 {
-    let estimate = u32::try_from(text.len().div_ceil(4)).unwrap_or(u32::MAX);
     if state
         .models
         .state(model)
@@ -177,7 +205,7 @@ async fn count_tokens(state: &AppState, model: &str, text: &str) -> u32 {
     {
         return count;
     }
-    estimate
+    estimate(text)
 }
 
 fn duration_text(d: Duration) -> String {
@@ -415,6 +443,25 @@ where
     }
 }
 
+/// Records the output, drops reasoning unless enabled, and gives every tool call an id.
+fn tidy_choices(
+    choices: &mut [manthan_protocol::openai::ChatChoice],
+    reasoning: bool,
+    recorder: &mut Recorder,
+) {
+    for choice in choices {
+        recorder.produced(choice.message.content.as_deref().unwrap_or_default());
+        if !reasoning {
+            choice.message.reasoning_content = None;
+        }
+        for call in choice.message.tool_calls.iter_mut().flatten() {
+            if call.id.is_empty() {
+                call.id = call_id();
+            }
+        }
+    }
+}
+
 /// `POST /v1/chat/completions`.
 ///
 /// # Errors
@@ -429,14 +476,15 @@ pub async fn chat(
     req.validate()?;
     let extra = req.backend_params(&state.flags.api_extra_params_allowlist(&who))?;
     let text = chat_text(&req);
+    let model = req.model.clone();
     let ask = Ask {
-        model: &req.model,
+        model: &model,
         capability: "chat",
         max_tokens: req.effective_max_tokens(),
         default_tokens: None,
         prompt: &text,
     };
-    let mut prep = prepare(&state, &caller, &headers, &who, ask).await?;
+    let mut prep = prepare(&state, &caller, &headers, &who, &ask)?;
     crate::checks::chat(
         &req,
         state.flags.as_ref(),
@@ -448,6 +496,15 @@ pub async fn chat(
     manthan_telemetry::log_prompt(log, &caller.meta.request_id, &text);
     let stream = req.is_stream();
     let include_usage = req.stream_options.as_ref().and_then(|o| o.include_usage) == Some(true);
+    let event = event(&caller, &prep, UsageEndpoint::Chat, stream);
+    let mut recorder = Recorder::new(&state, event, prep.prompt_tokens, log);
+    let ticket = match admit(&state, &caller, &mut prep, &mut recorder).await {
+        Ok(ticket) => ticket,
+        Err(response) => return Ok(response),
+    };
+    if let Err(response) = measure(&state, &mut prep, &ask, &mut recorder).await {
+        return Ok(response);
+    }
     // The backend body comes from typed fields and `backend_params()` (config.md).
     req.extra = extra;
     req.model.clone_from(&prep.resolved.name);
@@ -458,12 +515,6 @@ pub async fn chat(
             include_usage: Some(true),
         });
     }
-    let event = event(&caller, &prep, UsageEndpoint::Chat, stream);
-    let mut recorder = Recorder::new(&state, event, prep.prompt_tokens, log);
-    let ticket = match admit(&state, &caller, &mut prep, &mut recorder).await {
-        Ok(ticket) => ticket,
-        Err(response) => return Ok(response),
-    };
     let reasoning = state.flags.features_reasoning_content(&who);
     if stream {
         let (request_id, who2, st) = (caller.meta.request_id, who.clone(), state.clone());
@@ -503,17 +554,7 @@ pub async fn chat(
     if let Some(usage) = &answer.usage {
         recorder.usage(usage);
     }
-    for choice in &mut answer.choices {
-        recorder.produced(choice.message.content.as_deref().unwrap_or_default());
-        if !reasoning {
-            choice.message.reasoning_content = None;
-        }
-        for call in choice.message.tool_calls.iter_mut().flatten() {
-            if call.id.is_empty() {
-                call.id = call_id();
-            }
-        }
-    }
+    tidy_choices(&mut answer.choices, reasoning, &mut recorder);
     answer.model.clone_from(&prep.resolved.name);
     answer.system_fingerprint = None;
     if !state.flags.privacy_expose_cached_tokens(&who)
@@ -553,19 +594,29 @@ pub async fn completions(
     req.validate()?;
     let extra = req.backend_params(&state.flags.api_extra_params_allowlist(&who))?;
     let text = prompt_of(&req.prompt);
+    let model = req.model.clone();
     let ask = Ask {
-        model: &req.model,
+        model: &model,
         capability: "completions",
         max_tokens: req.max_tokens,
         default_tokens: Some(16),
         prompt: &text,
     };
-    let mut prep = prepare(&state, &caller, &headers, &who, ask).await?;
+    let mut prep = prepare(&state, &caller, &headers, &who, &ask)?;
     log_user(req.user.as_ref());
     let log = caller.principal.user.prompt_logging;
     manthan_telemetry::log_prompt(log, &caller.meta.request_id, &text);
     let stream = req.stream.unwrap_or(false);
     let include_usage = req.stream_options.as_ref().and_then(|o| o.include_usage) == Some(true);
+    let event = event(&caller, &prep, UsageEndpoint::Completions, stream);
+    let mut recorder = Recorder::new(&state, event, prep.prompt_tokens, log);
+    let ticket = match admit(&state, &caller, &mut prep, &mut recorder).await {
+        Ok(ticket) => ticket,
+        Err(response) => return Ok(response),
+    };
+    if let Err(response) = measure(&state, &mut prep, &ask, &mut recorder).await {
+        return Ok(response);
+    }
     req.extra = extra;
     req.model.clone_from(&prep.resolved.name);
     req.max_tokens = Some(prep.max_tokens);
@@ -574,12 +625,6 @@ pub async fn completions(
             include_usage: Some(true),
         });
     }
-    let event = event(&caller, &prep, UsageEndpoint::Completions, stream);
-    let mut recorder = Recorder::new(&state, event, prep.prompt_tokens, log);
-    let ticket = match admit(&state, &caller, &mut prep, &mut recorder).await {
-        Ok(ticket) => ticket,
-        Err(response) => return Ok(response),
-    };
     if stream {
         let (request_id, who2, st) = (caller.meta.request_id, who.clone(), state.clone());
         let open: sse::Open<_> = Box::new(move |lease, cancel| {
@@ -645,23 +690,27 @@ pub async fn embeddings(
     }
     req.validate()?;
     let text = prompt_of(&req.input);
+    let model = req.model.clone();
     let ask = Ask {
-        model: &req.model,
+        model: &model,
         capability: "embeddings",
         max_tokens: Some(0),
         default_tokens: Some(0),
         prompt: &text,
     };
-    let mut prep = prepare(&state, &caller, &headers, &who, ask).await?;
+    let mut prep = prepare(&state, &caller, &headers, &who, &ask)?;
     log_user(req.user.as_ref());
-    req.model.clone_from(&prep.resolved.name);
-    req.extra = manthan_protocol::ExtraFields::new();
     let event = event(&caller, &prep, UsageEndpoint::Embeddings, false);
     let mut recorder = Recorder::new(&state, event, prep.prompt_tokens, false);
     let ticket = match admit(&state, &caller, &mut prep, &mut recorder).await {
         Ok(ticket) => ticket,
         Err(response) => return Ok(response),
     };
+    if let Err(response) = measure(&state, &mut prep, &ask, &mut recorder).await {
+        return Ok(response);
+    }
+    req.model.clone_from(&prep.resolved.name);
+    req.extra = manthan_protocol::ExtraFields::new();
     let call = move |backend: Arc<dyn Backend>, context| {
         async move { backend.embed(req, context).await }.boxed()
     };

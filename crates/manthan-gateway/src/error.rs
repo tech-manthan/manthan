@@ -228,6 +228,7 @@ pub fn default_message(code: ErrorCode) -> &'static str {
         C::TokensPerDayExceeded => "The daily token budget is used up.",
         C::ConcurrencyLimitExceeded => "Too many requests at the same time.",
         C::QueueFull => "The model is busy. Try again shortly.",
+        C::PriorityNotAllowed => "Your plan does not allow this priority.",
         C::TooManyAttempts => "Too many attempts. Try again later.",
         C::Maintenance => "The server is under maintenance.",
         C::ModelUnavailable => "The model is not available right now.",

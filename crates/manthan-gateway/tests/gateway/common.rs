@@ -105,6 +105,7 @@ pub struct Spy {
     pub inner: manthan_backends::testing::MockBackend,
     pub chats: std::sync::Mutex<Vec<manthan_protocol::openai::ChatCompletionRequest>>,
     pub cached: u64,
+    pub tokenized: std::sync::atomic::AtomicUsize,
 }
 
 impl Spy {
@@ -116,6 +117,7 @@ impl Spy {
             ),
             chats: std::sync::Mutex::default(),
             cached: 0,
+            tokenized: std::sync::atomic::AtomicUsize::new(0),
         })
     }
     pub fn calls(&self) -> usize {
@@ -210,6 +212,8 @@ mod spy_impl {
             self.inner.embed(req, ctx).await
         }
         async fn count_tokens(&self, text: &str) -> Result<u32, BackendError> {
+            self.tokenized
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             self.inner.count_tokens(text).await
         }
         async fn health(&self) -> BackendHealth {

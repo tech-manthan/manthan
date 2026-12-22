@@ -72,6 +72,11 @@ impl Recorder {
         self.event.as_ref().map(|e| e.request_id)
     }
 
+    /// The exact prompt count, once known.
+    pub fn prompt_estimate(&mut self, tokens: u32) {
+        self.prompt_estimate = tokens;
+    }
+
     /// A slot was granted.
     pub fn dequeued(&mut self) {
         self.dequeued = Some(Instant::now());

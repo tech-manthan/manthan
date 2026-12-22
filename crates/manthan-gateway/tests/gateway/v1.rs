@@ -8,6 +8,7 @@ use manthan_backends::BackendError;
 use manthan_backends::testing::{MockBehaviour, MockFailure, MockToolCall};
 use manthan_db::UsageStatus;
 use manthan_gateway::testing::MODEL;
+use manthan_protocol::manthan::Priority;
 use manthan_protocol::sse::{SseFrame, parse_sse};
 use serde_json::{Value, json};
 
@@ -96,6 +97,85 @@ async fn context_over_plan_max_returns_context_length_exceeded() {
             "context_length_exceeded".to_owned()
         )
     );
+}
+
+/// A JWT member whose plan allows at most `max`.
+fn capped_member(app: &manthan_gateway::testing::TestApp, max: Priority) -> &'static str {
+    use manthan_protocol::time::Clock as _;
+    let mut member = manthan_auth::testing::user(manthan_protocol::manthan::Role::Member);
+    let mut plan = (*member.plan).clone();
+    plan.priority_max = max;
+    member.plan = std::sync::Arc::new(plan);
+    app.auth.insert(
+        "jwt-capped",
+        manthan_auth::testing::session(member, app.clock.now()),
+    );
+    "jwt-capped"
+}
+
+/// M1: a caller who sent no priority header is clamped to the plan's maximum, never refused,
+/// also while `ops.queue.reject_priority_overreach` is on; a header above it is refused.
+#[tokio::test]
+async fn defaulted_priority_is_clamped_and_only_a_sent_header_is_refused() {
+    let mut app = app();
+    let spy = Spy::new(MockBehaviour::default());
+    with_spy(&mut app, &spy);
+    app.flags
+        .set("ops.queue.reject_priority_overreach", json!(true));
+    let bearer = capped_member(&app, Priority::Batch);
+    let plain = json_req(
+        "POST",
+        "/v1/chat/completions",
+        Some(bearer),
+        &chat_body(json!({})),
+    );
+    assert_eq!(send(&app.state, plain).await.status(), StatusCode::OK);
+    assert_eq!(app.usage.events().last().unwrap().priority, Priority::Batch);
+
+    let mut asked = json_req(
+        "POST",
+        "/v1/chat/completions",
+        Some(bearer),
+        &chat_body(json!({})),
+    );
+    asked
+        .headers_mut()
+        .insert("x-manthan-priority", "interactive".parse().unwrap());
+    let response = send(&app.state, asked).await;
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    let body = json(response).await;
+    assert_eq!(body["error"]["code"], "priority_not_allowed");
+    assert_eq!(
+        body["error"]["message"],
+        "Your plan does not allow this priority."
+    );
+}
+
+/// M3: a caller refused at admission (here: over the rate limit) never reaches the tokenizer.
+#[tokio::test]
+async fn refused_admission_makes_no_tokenize_call() {
+    let mut app = app();
+    let spy = Spy::new(MockBehaviour::default());
+    let router = with_spy(&mut app, &spy);
+    let tokenized = || spy.tokenized.load(std::sync::atomic::Ordering::SeqCst);
+    // The first request loads the model; from then on prompts are counted exactly.
+    assert_eq!(
+        chat(&app.state, chat_body(json!({}))).await.status(),
+        StatusCode::OK
+    );
+    let before = tokenized();
+    router.refuse_with(Some(manthan_router::AdmissionError::RateLimited {
+        retry_after: Duration::from_secs(10),
+    }));
+    let response = chat(&app.state, chat_body(json!({}))).await;
+    assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(tokenized(), before);
+    router.refuse_with(None);
+    assert_eq!(
+        chat(&app.state, chat_body(json!({}))).await.status(),
+        StatusCode::OK
+    );
+    assert_eq!(tokenized(), before + 1);
 }
 
 fn frames(text: &str) -> Vec<SseFrame> {
