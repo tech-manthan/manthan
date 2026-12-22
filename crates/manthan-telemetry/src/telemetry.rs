@@ -7,6 +7,7 @@ use manthan_config::{LogFormat, TelemetryConfig};
 use opentelemetry::trace::TracerProvider;
 use opentelemetry_sdk::trace::SdkTracerProvider;
 use tracing::Dispatch;
+use tracing::dispatcher::{self, WeakDispatch};
 use tracing_subscriber::fmt::MakeWriter;
 use tracing_subscriber::layer::{Layered, SubscriberExt};
 use tracing_subscriber::util::SubscriberInitExt;
@@ -35,6 +36,8 @@ pub enum TelemetryError {
 /// The running telemetry. Keep it until the process ends, then call [`Self::shutdown`].
 pub struct Telemetry {
     filter: reload::Handle<EnvFilter, Layered<ClampDependencies, Registry>>,
+    /// The subscriber the filter belongs to; weak, so this does not keep a test's subscriber alive.
+    dispatch: WeakDispatch,
     traces: Option<SdkTracerProvider>,
 }
 
@@ -84,11 +87,13 @@ impl Telemetry {
                 writer,
             })
             .with(spans);
+        let dispatch = Dispatch::new(subscriber);
         let telemetry = Self {
             filter: handle,
+            dispatch: dispatch.downgrade(),
             traces,
         };
-        Ok((Dispatch::new(subscriber), telemetry))
+        Ok((dispatch, telemetry))
     }
 
     /// Applies a new `ops.log_level` at once. An invalid filter changes nothing.
@@ -96,9 +101,20 @@ impl Telemetry {
     /// The targets `hyper`, `h2`, `reqwest`, `rustls`, `sqlx` and `tower_http` stay at `info`
     /// whatever it says.
     pub fn set_log_level(&self, log_level: &str) -> Result<(), TelemetryError> {
-        self.filter
-            .reload(parse_filter(log_level)?)
-            .map_err(|error| TelemetryError::Filter(error.to_string()))
+        let filter = parse_filter(log_level)?;
+        let reload = || {
+            self.filter
+                .reload(filter)
+                .map_err(|error| TelemetryError::Filter(error.to_string()))
+        };
+        // `reload` rebuilds the callsite interest cache. While this is the only `Dispatch` in the
+        // process, `tracing-core` asks just the calling thread's default subscriber, which may be
+        // another one (or none): every callsite the old filter turned off would stay off. So
+        // rebuild with this subscriber as the default.
+        match self.dispatch.upgrade() {
+            Some(dispatch) => dispatcher::with_default(&dispatch, reload),
+            None => reload(),
+        }
     }
 
     /// Exports the spans that are waiting, for at most `within`. Logging goes on.
