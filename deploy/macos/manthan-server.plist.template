@@ -25,9 +25,9 @@
     <string>-m</string>
     <string>-s</string>
     <string>@@MANTHAN_BIN@@</string>
-    <string>serve</string>
     <string>--config</string>
     <string>@@CONFIG_FILE@@</string>
+    <string>serve</string>
   </array>
 
   <key>WorkingDirectory</key>

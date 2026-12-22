@@ -41,7 +41,7 @@ while [[ $# -gt 0 ]]; do
     --no-caffeinate) caffeinate=0; shift ;;
     --no-load) load=0; shift ;;
     --agents-dir) need_value "$@"; agents_dir="$2"; shift 2 ;;
-    -h | --help) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) ops_help "$0"; exit 0 ;;
     *) ops_die "unknown argument: $1 (try --help)" ;;
   esac
 done
@@ -83,7 +83,7 @@ cp "$here/manthan-server.plist.template" "$plist"
 set_value() { plutil -remove "$1" "$plist" && plutil -insert "$1" -string "$2" "$plist"; }
 set_value Label "$label"
 set_value ProgramArguments.4 "$bin"
-set_value ProgramArguments.7 "$config"
+set_value ProgramArguments.6 "$config"
 set_value WorkingDirectory "$workdir"
 set_value EnvironmentVariables.PATH "$path"
 set_value EnvironmentVariables.RUST_LOG "$rust_log"
@@ -110,7 +110,8 @@ if ((dry == 1)); then
   sed 's/^/    /' "$plist"
   echo
   ops_log "DRY RUN: nothing was changed. Without --dry-run it would:"
-  echo "    create $log_dir (mode 0700); write $target"
+  if [[ -d "$log_dir" ]]; then echo "    use the existing $log_dir as it is"; else echo "    create $log_dir (mode 0700)"; fi
+  echo "    write $target"
   if ((load == 1)); then
     ops_show_cmd launchctl bootout "$domain/$label"
     echo "    (only if it is already loaded)"
@@ -122,8 +123,11 @@ fi
 
 ((problems == 0)) || ops_die "$problems check(s) failed; nothing was changed"
 mkdir -p "$agents_dir"
-mkdir -p "$log_dir"
-chmod 700 "$log_dir"
+# Only a log directory created here gets its mode set.
+if [[ ! -d "$log_dir" ]]; then
+  mkdir -p "$log_dir"
+  chmod 700 "$log_dir"
+fi
 loaded=0
 "$launchctl" print "$domain/$label" >/dev/null 2>&1 && loaded=1
 if [[ -f "$target" ]] && cmp -s "$plist" "$target"; then
@@ -138,7 +142,19 @@ else
   ops_log "wrote $target"
 fi
 if ((load == 1)); then
-  ((loaded == 0)) || "$launchctl" bootout "$domain/$label" || true
-  "$launchctl" bootstrap "$domain" "$target"
+  if ((loaded == 1)); then
+    "$launchctl" bootout "$domain/$label" || true
+    # bootout returns before launchd has removed the job; bootstrap fails until it has.
+    for _ in $(seq 1 20); do
+      "$launchctl" print "$domain/$label" >/dev/null 2>&1 || break
+      sleep 0.5
+    done
+  fi
+  tries=0
+  until "$launchctl" bootstrap "$domain" "$target"; do
+    tries=$((tries + 1))
+    ((tries < 5)) || ops_die "launchctl bootstrap failed $tries times; see 'launchctl print $domain/$label'"
+    sleep 1
+  done
   ops_log "loaded $label; status: launchctl print $domain/$label"
 fi

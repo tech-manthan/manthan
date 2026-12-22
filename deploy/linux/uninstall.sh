@@ -18,7 +18,7 @@ while [[ $# -gt 0 ]]; do
     --dry-run) dry=1; shift ;;
     --unit) need_value "$@"; unit="$2"; shift 2 ;;
     --unit-dir) need_value "$@"; unit_dir="$2"; shift 2 ;;
-    -h | --help) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) ops_help "$0"; exit 0 ;;
     *) ops_die "unknown argument: $1 (try --help)" ;;
   esac
 done

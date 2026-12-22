@@ -9,7 +9,9 @@
 #   --dry-run              print the unit and the commands; change nothing
 #   --bin PATH             manthan-server binary (default: --bin, MANTHAN_BIN, PATH, else /usr/local/bin/manthan-server)
 #   --config PATH          server config (default: /etc/manthan/manthan.toml)
-#   --workdir DIR          working + state directory, the only writable path (default: /var/lib/manthan)
+#   --workdir DIR          working + state directory, the only writable path (default: /var/lib/manthan).
+#                          Must be under /var/lib/ or /srv/; must not exist, or be empty, or be owned by --user
+#   --allow-any-workdir    accept a --workdir outside /var/lib/ and /srv/ (still not / or a top-level dir)
 #   --user NAME            system user to run as, created if missing (default: manthan)
 #   --group NAME           its group (default: same as --user)
 #   --gpu-groups "G ..."   supplementary groups for GPU access, e.g. "video render" (default: none)
@@ -25,7 +27,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib/ops.sh
 . "$here/../../scripts/lib/ops.sh"
 
-dry=0 start=1
+dry=0 start=1 any_workdir=0
 bin="" config=/etc/manthan/manthan.toml workdir=/var/lib/manthan user=manthan group="" gpu_groups=""
 rust_log=info path="" stop_timeout=45 unit=manthan-server unit_dir=/etc/systemd/system
 need_value() { [[ $# -ge 2 && -n "$2" ]] || ops_die "$1 needs a value"; }
@@ -35,6 +37,7 @@ while [[ $# -gt 0 ]]; do
     --bin) need_value "$@"; bin="$2"; shift 2 ;;
     --config) need_value "$@"; config="$2"; shift 2 ;;
     --workdir) need_value "$@"; workdir="$2"; shift 2 ;;
+    --allow-any-workdir) any_workdir=1; shift ;;
     --user) need_value "$@"; user="$2"; shift 2 ;;
     --group) need_value "$@"; group="$2"; shift 2 ;;
     --gpu-groups) need_value "$@"; gpu_groups="$2"; shift 2 ;;
@@ -44,7 +47,7 @@ while [[ $# -gt 0 ]]; do
     --unit) need_value "$@"; unit="$2"; shift 2 ;;
     --unit-dir) need_value "$@"; unit_dir="$2"; shift 2 ;;
     --no-start) start=0; shift ;;
-    -h | --help) sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) ops_help "$0"; exit 0 ;;
     *) ops_die "unknown argument: $1 (try --help)" ;;
   esac
 done
@@ -75,7 +78,45 @@ safe --rust-log "$rust_log"
 for g in $gpu_groups; do [[ "$g" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || ops_die "--gpu-groups: '$g' is not a group name"; done
 [[ "$stop_timeout" =~ ^[0-9]+$ ]] || ops_die "--stop-timeout must be whole seconds"
 [[ "$unit" =~ ^[A-Za-z0-9][A-Za-z0-9_.@-]*$ ]] || ops_die "--unit '$unit' is not a unit name"
-[[ "$workdir" != / && "$workdir" != /home && "$workdir" != /etc ]] || ops_die "--workdir $workdir is too broad to make writable"
+
+# The working directory becomes writable by the service and, if created here, owned by it. Pin
+# it down: no . or .. components, symlinks resolved where GNU realpath can, and only under
+# /var/lib/ or /srv/ unless --allow-any-workdir.
+normalise() {
+  local out="" part parts
+  IFS=/ read -r -a parts <<<"$1"
+  for part in "${parts[@]}"; do
+    case "$part" in
+      "") ;;
+      . | ..) ops_die "--workdir '$1' must not contain . or .. components" ;;
+      *) out+="/$part" ;;
+    esac
+  done
+  printf '%s\n' "${out:-/}"
+}
+workdir="$(normalise "$workdir")"
+if real="$(realpath -m -- "$workdir" 2>/dev/null)" && [[ "$real" != "$workdir" ]]; then
+  ops_log "--workdir $workdir resolves to $real"
+  workdir="$real"
+fi
+safe --workdir "$workdir"
+if ((any_workdir == 0)); then
+  [[ "$workdir" =~ ^/(var/lib|srv)/[^/]+ ]] ||
+    ops_die "--workdir $workdir is not under /var/lib/ or /srv/ (pass --allow-any-workdir to insist)"
+else
+  [[ "$workdir" =~ ^/[^/]+/[^/]+ ]] || ops_die "--workdir $workdir is too broad to make writable"
+fi
+workdir_exists=0
+if [[ -e "$workdir" || -L "$workdir" ]]; then
+  [[ -d "$workdir" && ! -L "$workdir" ]] || ops_die "--workdir $workdir exists and is not a plain directory"
+  workdir_exists=1
+  owner="$(stat -c %U -- "$workdir" 2>/dev/null || stat -f %Su -- "$workdir")"
+  if [[ "$owner" != "$user" ]]; then
+    [[ -z "$(ls -A -- "$workdir")" ]] ||
+      ops_die "--workdir $workdir already exists, is not empty and is owned by $owner, not $user; pick another directory"
+    ops_warn "--workdir $workdir exists (empty, owned by $owner); it is left as it is, so give it to $user yourself: chown $user:${group:-$user} $workdir && chmod 700 $workdir"
+  fi
+fi
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
@@ -122,7 +163,8 @@ if ((dry == 1)); then
   sed 's/^/    /' "$rendered"
   echo
   ops_log "DRY RUN: nothing was changed. Without --dry-run it would:"
-  echo "    create system user $user (if missing), $workdir (mode 0700, owned by $user)"
+  echo "    create system user $user (if missing)"
+  if ((workdir_exists == 0)); then echo "    create $workdir (mode 0700, owned by $user)"; else echo "    leave the existing $workdir as it is"; fi
   echo "    write $target"
   ops_show_cmd systemctl daemon-reload
   ops_show_cmd systemctl enable "$unit.service"
@@ -141,7 +183,11 @@ if ! id -u "$user" >/dev/null 2>&1; then
   useradd --system --gid "$group" --home-dir "$workdir" --no-create-home --shell /usr/sbin/nologin "$user"
   ops_log "created system user $user"
 fi
-install -d -m 0700 -o "$user" -g "$group" "$workdir"
+# Only a directory created here gets its owner and mode set.
+if ((workdir_exists == 0)); then
+  install -d -m 0700 -o "$user" -g "$group" "$workdir"
+  ops_log "created $workdir"
+fi
 changed=1
 if [[ -f "$target" ]] && cmp -s "$rendered" "$target"; then
   changed=0
