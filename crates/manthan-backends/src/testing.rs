@@ -64,7 +64,7 @@ impl StaticModelManager {
     fn backend(&self, model: &str) -> Result<&Arc<dyn Backend>, BackendError> {
         self.backends
             .get(model)
-            .ok_or_else(|| BackendError::Unavailable(format!("unknown model {model}")))
+            .ok_or_else(|| BackendError::unavailable(format!("unknown model {model}")))
     }
 }
 

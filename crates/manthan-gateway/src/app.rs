@@ -1,0 +1,250 @@
+//! The axum router: every route of `docs/specs/api.md` and the layers around them.
+
+use std::time::Duration;
+
+use axum::Router;
+use axum::middleware::{from_fn, from_fn_with_state};
+use axum::routing::{delete, get, patch, post, put};
+use http::{HeaderName, HeaderValue, Method, header};
+use tower_http::cors::{AllowOrigin, CorsLayer};
+
+use crate::{
+    AppState, admin, admin_flags as flags, admin_models as models, auth_routes as auth, edge,
+    health, me, openapi, ui, v1,
+};
+
+/// Headers a browser may send cross-origin.
+const ALLOWED_HEADERS: [HeaderName; 7] = [
+    header::AUTHORIZATION,
+    // `GET /v1/flags` answers 304 to a matching `If-None-Match`.
+    header::IF_NONE_MATCH,
+    header::CONTENT_TYPE,
+    HeaderName::from_static("x-csrf-token"),
+    HeaderName::from_static("x-request-id"),
+    HeaderName::from_static("x-manthan-priority"),
+    header::ACCEPT,
+];
+
+/// Headers a browser script may read.
+const EXPOSED_HEADERS: [HeaderName; 4] = [
+    HeaderName::from_static("x-request-id"),
+    HeaderName::from_static("x-manthan-model"),
+    header::RETRY_AFTER,
+    header::ETAG,
+];
+
+/// CORS from config: the origin of `public_url` plus `exposure.extra_origins`, with
+/// credentials, preflight cached 10 min (api.md § General rules).
+fn cors(state: &AppState) -> CorsLayer {
+    let origins: Vec<HeaderValue> = state
+        .site
+        .cors_origins
+        .iter()
+        .filter_map(|o| HeaderValue::from_str(o).ok())
+        .collect();
+    CorsLayer::new()
+        .allow_origin(AllowOrigin::list(origins))
+        .allow_credentials(true)
+        .allow_methods([
+            Method::GET,
+            Method::POST,
+            Method::PUT,
+            Method::PATCH,
+            Method::DELETE,
+        ])
+        .allow_headers(ALLOWED_HEADERS)
+        .expose_headers(EXPOSED_HEADERS)
+        .max_age(Duration::from_secs(600))
+}
+
+/// The route templates, for the metrics `route` label.
+pub const ROUTES: &[&str] = &[
+    "/healthz",
+    "/readyz",
+    "/metrics",
+    "/openapi.json",
+    "/",
+    "/v1/chat/completions",
+    "/v1/completions",
+    "/v1/embeddings",
+    "/v1/models",
+    "/v1/models/{model}",
+    "/v1/flags",
+    "/v1/me",
+    "/v1/me/api-keys",
+    "/v1/me/api-keys/{key_id}",
+    "/v1/me/invites",
+    "/v1/me/invites/{invite_id}",
+    "/auth/config",
+    "/auth/signup",
+    "/auth/login",
+    "/auth/logout",
+    "/auth/refresh",
+    "/auth/verify-email",
+    "/auth/verify-email/resend",
+    "/auth/password/forgot",
+    "/auth/password/reset",
+    "/auth/password/change",
+    "/auth/waitlist",
+    "/auth/device/code",
+    "/auth/device/token",
+    "/auth/device/approve",
+    "/auth/device/lookup",
+    "/admin/users",
+    "/admin/users/{user_id}",
+    "/admin/users/{user_id}/revoke-sessions",
+    "/admin/users/{user_id}/anonymise",
+    "/admin/users/{user_id}/password-reset",
+    "/admin/users/{user_id}/api-keys",
+    "/admin/api-keys/{key_id}",
+    "/admin/invites",
+    "/admin/invites/{invite_id}",
+    "/admin/waitlist",
+    "/admin/waitlist/{wl_id}/approve",
+    "/admin/waitlist/{wl_id}/deny",
+    "/admin/models",
+    "/admin/models/{model_id}",
+    "/admin/models/{model_id}/load",
+    "/admin/models/{model_id}/unload",
+    "/admin/model-aliases",
+    "/admin/model-aliases/{alias}",
+    "/admin/plans",
+    "/admin/plans/{plan_id}",
+    "/admin/flags",
+    "/admin/flags/{key}",
+    "/admin/flags/{key}/override",
+    "/admin/flags/{key}/explain",
+    "/admin/flags/{key}/rules",
+    "/admin/flags/{key}/rules/{rule_id}",
+    "/admin/flags/{key}/history",
+    "/admin/usage",
+    "/admin/usage/events",
+    "/admin/audit",
+    "/admin/stats",
+];
+
+/// The whole HTTP API on one router.
+pub fn router(state: AppState) -> Router {
+    let base = state.site.ui_base.clone();
+    let routes = Router::new()
+        .route("/healthz", get(health::healthz))
+        .route("/readyz", get(health::readyz))
+        .route("/metrics", get(health::metrics))
+        .route("/openapi.json", get(openapi::openapi))
+        .route("/", get(ui::root))
+        .route(&base, get(ui::bare))
+        .route(&format!("{base}/"), get(ui::index))
+        .route(&format!("{base}/{{*path}}"), get(ui::file))
+        .layer(axum::Extension(ui::Index::new(&base)))
+        .route("/v1/chat/completions", post(v1::chat))
+        .route("/v1/completions", post(v1::completions))
+        .route("/v1/embeddings", post(v1::embeddings))
+        .route("/v1/models", get(v1::models))
+        .route("/v1/models/{model}", get(v1::model))
+        .route("/v1/flags", get(me::flags))
+        .route("/v1/me", get(me::me))
+        .route("/v1/me/api-keys", get(me::list_keys).post(me::create_key))
+        .route("/v1/me/api-keys/{key_id}", delete(me::revoke_key))
+        .route(
+            "/v1/me/invites",
+            get(me::list_invites).post(me::create_invite),
+        )
+        .route("/v1/me/invites/{invite_id}", delete(me::revoke_invite))
+        .route("/auth/config", get(auth::config))
+        .route("/auth/signup", post(auth::signup))
+        .route("/auth/login", post(auth::login))
+        .route("/auth/logout", post(auth::logout))
+        .route("/auth/refresh", post(auth::refresh))
+        .route("/auth/verify-email", post(auth::verify_email))
+        .route("/auth/verify-email/resend", post(auth::resend))
+        .route("/auth/password/forgot", post(auth::forgot))
+        .route("/auth/password/reset", post(auth::reset))
+        .route("/auth/password/change", post(auth::change))
+        .route("/auth/waitlist", post(auth::waitlist))
+        .route("/auth/device/code", post(auth::device_code))
+        .route("/auth/device/token", post(auth::device_token))
+        .route("/auth/device/approve", post(auth::device_approve))
+        .route("/auth/device/lookup", get(auth::device_lookup))
+        .merge(admin_routes());
+    routes
+        .fallback(edge::not_found)
+        .layer(from_fn(edge::method_not_allowed))
+        .layer(cors(&state))
+        .layer(from_fn_with_state(state.clone(), edge::edge))
+        .with_state(state)
+}
+
+/// `/admin/*` (api.md rows 35–79).
+fn admin_routes() -> Router<AppState> {
+    Router::new()
+        .route("/admin/users", get(admin::users).post(admin::create_user))
+        .route(
+            "/admin/users/{user_id}",
+            get(admin::user)
+                .patch(admin::update_user)
+                .delete(admin::delete_user),
+        )
+        .route(
+            "/admin/users/{user_id}/revoke-sessions",
+            post(admin::revoke_sessions),
+        )
+        .route(
+            "/admin/users/{user_id}/anonymise",
+            post(admin::anonymise_user),
+        )
+        .route(
+            "/admin/users/{user_id}/password-reset",
+            post(admin::password_reset),
+        )
+        .route("/admin/users/{user_id}/api-keys", get(admin::user_keys))
+        .route("/admin/api-keys/{key_id}", delete(admin::revoke_key))
+        .route(
+            "/admin/invites",
+            get(admin::invites).post(admin::create_invite),
+        )
+        .route(
+            "/admin/invites/{invite_id}",
+            get(admin::invite).delete(admin::revoke_invite),
+        )
+        .route("/admin/waitlist", get(admin::waitlist))
+        .route("/admin/waitlist/{wl_id}/approve", post(admin::approve))
+        .route("/admin/waitlist/{wl_id}/deny", post(admin::deny))
+        .route("/admin/models", get(models::list).post(models::create))
+        .route(
+            "/admin/models/{model_id}",
+            get(models::get)
+                .patch(models::update)
+                .delete(models::delete),
+        )
+        .route("/admin/models/{model_id}/load", post(models::load))
+        .route("/admin/models/{model_id}/unload", post(models::unload))
+        .route("/admin/model-aliases", get(models::aliases))
+        .route(
+            "/admin/model-aliases/{alias}",
+            put(models::set_alias).delete(models::delete_alias),
+        )
+        .route("/admin/plans", get(admin::plans).post(admin::create_plan))
+        .route(
+            "/admin/plans/{plan_id}",
+            get(admin::plan)
+                .patch(admin::update_plan)
+                .delete(admin::delete_plan),
+        )
+        .route("/admin/flags", get(flags::list))
+        .route("/admin/flags/{key}", get(flags::get))
+        .route(
+            "/admin/flags/{key}/override",
+            put(flags::set_override).delete(flags::clear_override),
+        )
+        .route("/admin/flags/{key}/explain", get(flags::explain))
+        .route("/admin/flags/{key}/rules", post(flags::create_rule))
+        .route(
+            "/admin/flags/{key}/rules/{rule_id}",
+            patch(flags::update_rule).delete(flags::delete_rule),
+        )
+        .route("/admin/flags/{key}/history", get(flags::history))
+        .route("/admin/usage", get(admin::usage))
+        .route("/admin/usage/events", get(admin::usage_events))
+        .route("/admin/audit", get(admin::audit_log))
+        .route("/admin/stats", get(admin::stats))
+}

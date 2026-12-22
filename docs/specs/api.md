@@ -18,7 +18,7 @@ This is the hand-written contract. The OpenAPI document generated with `utoipa` 
 - **Security headers** (GAP-11), exactly:
   - every response: `x-content-type-options: nosniff`, `referrer-policy: no-referrer`, `x-frame-options: DENY`, and `strict-transport-security: max-age=31536000` when `public_url` is https. **No** `server` or `x-powered-by` header.
   - JSON and SSE responses: `content-security-policy: default-src 'none'; frame-ancestors 'none'`.
-  - SPA responses (`{ui.base_path}/*`): `content-security-policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`. No `unsafe-inline`, no `unsafe-eval`.
+  - SPA responses (`{ui.base_path}/*`): `content-security-policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`. No `unsafe-inline`, no `unsafe-eval`. When a captcha is configured (`auth.turnstile.site_key` and the secret are set), and only then, the widget's origin `auth.turnstile.script_origin` (default `https://challenges.cloudflare.com`) is added as `script-src 'self' <origin>` and a `frame-src <origin>` directive is inserted after `font-src`; nothing else changes. Without it, a login that needs a captcha (after `auth.login.max_failures_per_account_global`) could not be completed in the SPA, so failed-login spraying would lock the owner out (1.H review M2).
 - **Host allow-list** (GAP-05): the main listener accepts only a `Host` (or HTTP/2 `:authority`) equal to the host of `public_url`, a loopback name or address (`localhost`, `127.0.0.1`, `[::1]`, any port), or a host of `exposure.extra_origins`. Anything else → 421 `misdirected_request`. Generated links never use the request's `Host`; they come from `public_url`.
 - **Request logging** (GAP-08) records the method, the **path without the query string**, the status, the latency and the request id. Query strings, bodies and auth headers are never logged. Email and invite links carry their secrets in the URL **fragment** (`#token=`, `#invite=`), which never reaches the server; the SPA reads it and POSTs it.
 - **Free-text fields** (GAP-22) are trimmed, may not contain control characters (Unicode category Cc) or bidi controls (U+202A–U+202E, U+2066–U+2069), and are limited to: `display_name` 100 chars, invite `note` 500, waitlist `message` 1000, flag override `note` / rule `description` 500, model `display_name` 100, API key `name` 100. Violations → 400 `invalid_body` with `param`.
@@ -82,7 +82,7 @@ The gateway calls the sidecar's `/health`, `/props`, `/slots`, `/metrics`, `/tok
 
 ## Endpoint index
 
-**78 endpoints** in total (6 health/meta/UI + 5 OpenAI + 1 flags + 7 me + 15 auth + 44 admin).
+**79 endpoints** in total (6 health/meta/UI + 5 OpenAI + 1 flags + 7 me + 15 auth + 45 admin).
 
 | # | Method | Path | Auth | Notes |
 |---|---|---|---|---|
@@ -129,6 +129,7 @@ The gateway calls the sidecar's `/health`, `/props`, `/slots`, `/metrics`, `/tok
 | 75–76 | | `/admin/usage…` | admin | 2 |
 | 77 | GET | `/admin/audit` | admin | |
 | 78 | GET | `/admin/stats` | admin | dashboard numbers |
+| 79 | POST | `/admin/users/{user_id}/anonymise` | admin | erasure |
 
 Not in Phase 1 (deliberately): session listing, organisations, `/v1/messages` (Anthropic), Files/Batch APIs.
 
@@ -365,10 +366,12 @@ Public, so that the sign-up and login pages can render. 200:
   "email_verification_required": true,
   "password_min_length": 8,
   "password_max_length": 128,
-  "captcha": { "provider": "off", "site_key": null },
+  "captcha": { "provider": "off", "site_key": null, "script_url": null },
   "device_flow": true
 }
 ```
+
+`captcha.provider` is what sign-up requires (flag `auth.signup.captcha`). `site_key` and `script_url` (`{auth.turnstile.script_origin}/turnstile/v0/api.js?render=explicit`) are set whenever a captcha is configured, whatever `provider` says, because a login may also ask for one; otherwise both are `null`.
 
 ### `POST /auth/signup`
 Request:
@@ -520,6 +523,7 @@ Shared objects:
 | 76 | GET | `/admin/usage/events` | query `user`, `model`, `status`, `from`, `to`, pagination (`after` = a `use_…` id) | list of `{id ("use_…"), request_id, user_id, api_key_id, model, requested_model, endpoint, stream, priority, status, error_code, prompt_tokens, completion_tokens, cached_tokens, queue_ms, ttft_ms, duration_ms, created_at}` | |
 | 77 | GET | `/admin/audit` | query `actor`, `action` (prefix match), `target_kind`, `target_id`, `from`, `to`, pagination | list of `{id "aud_…", occurred_at, actor_kind, actor_user_id, actor_api_key_id, action, target_kind, target_id, outcome, ip, user_agent, request_id, details}` | |
 | 78 | GET | `/admin/stats` | | `{"models":{"ready":1,"loading":0,"total":2},"active_streams":3,"queued":1,"tokens_today":120345,"requests_today":402,"users":{"total":12,"active_today":4},"checks":{"database":"ok","models":"ok"},"version":"0.1.0","uptime_s":3600}` | dashboard |
+| 79 | POST | `/admin/users/{user_id}/anonymise` | | 204 | erasure (db-schema.md § users): an active user is soft-deleted first (sessions and keys revoked, audited `user.delete`), then email, name, password and other personal data are removed; usage and invite redemptions stay. 404; 422 `invalid_state_change` for yourself or the last active admin. Audited `user.anonymise`. Cannot be undone, so the SPA asks twice and names the address |
 
 ¹ **SSRF:** an `openai_compat` model has an outbound `url`. In Phase 1, such models can only be defined in `manthan.toml` (operator-controlled), never through the API: `POST /admin/models` with `backend = openai_compat` → 400 `invalid_body` (`param: backend`), and PATCH cannot change `url`.
 

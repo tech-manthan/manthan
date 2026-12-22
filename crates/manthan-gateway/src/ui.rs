@@ -1,0 +1,263 @@
+//! The embedded admin SPA at `{ui.base_path}` (ADR-0013) and the `/` redirect.
+//!
+//! The files come from `web/admin/dist`, built by `just web` (1.H). When that folder is missing or
+//! has no `index.html`, a placeholder page is served, so the server builds without Node.
+//! The SPA CSP is set by the edge layer for every path under the base (`edge::SPA_CSP`).
+
+use std::borrow::Cow;
+
+use std::sync::Arc;
+
+use axum::Extension;
+use axum::extract::State;
+use axum::response::{IntoResponse, Response};
+use http::{HeaderValue, StatusCode, header};
+use manthan_flags::{EvalContext, FlagsExt as _};
+use manthan_protocol::error::ErrorCode;
+use rust_embed::RustEmbed;
+
+use crate::AppState;
+use crate::body::ApiPath;
+use crate::error::ApiError;
+
+/// The build output of `web/admin`.
+#[derive(RustEmbed)]
+#[folder = "../../web/admin/dist"] // relative to this crate
+#[allow_missing = true]
+struct Assets;
+
+/// Served when the SPA was not built.
+const PLACEHOLDER: &str = "<!doctype html>
+<html lang=\"en\">
+  <head>
+    <meta charset=\"utf-8\">
+    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">
+    <meta name=\"referrer\" content=\"no-referrer\">
+    <meta name=\"manthan-base\" content=\"\">
+    <title>Manthan</title>
+  </head>
+  <body>
+    <h1>Manthan</h1>
+    <p>The admin UI is not built into this server. Run <code>just web</code> and rebuild.</p>
+    <p>The HTTP API works without it.</p>
+  </body>
+</html>
+";
+
+/// Cache rule of the hashed files under `assets/`.
+const IMMUTABLE: &str = "public, max-age=31536000, immutable";
+
+fn enabled(state: &AppState) -> Result<(), ApiError> {
+    if state.flags.features_admin_ui(&EvalContext::default()) {
+        Ok(())
+    } else {
+        Err(ApiError::new(ErrorCode::NotFound))
+    }
+}
+
+/// The base path without a trailing slash, e.g. `/ui`.
+fn base(state: &AppState) -> &str {
+    state.site.ui_base.as_str()
+}
+
+/// `GET /`: 302 to `{ui.base_path}/` while `features.admin_ui` is on, a fixed target (T-UI-03).
+///
+/// # Errors
+/// 404 while the flag is off.
+pub async fn root(State(state): State<AppState>) -> Result<Response, ApiError> {
+    enabled(&state)?;
+    // 302 as api.md says (request 75); axum's `Redirect::to` would be 303.
+    let target = format!("{}/", base(&state));
+    let location = HeaderValue::from_str(&target).map_err(|_| ApiError::internal("ui base"))?;
+    Ok((StatusCode::FOUND, [(header::LOCATION, location)]).into_response())
+}
+
+/// `GET {ui.base_path}`: 302 to the same path with a slash, so relative URLs resolve.
+///
+/// # Errors
+/// 404 while the flag is off.
+pub async fn bare(State(state): State<AppState>) -> Result<Response, ApiError> {
+    root(State(state)).await
+}
+
+/// `index.html` with the base path filled in, prepared once when the router is built.
+#[derive(Debug, Clone)]
+pub struct Index(Arc<str>);
+
+impl Index {
+    /// The embedded `index.html` (or the placeholder) for the SPA at `base`.
+    #[must_use]
+    pub fn new(base: &str) -> Self {
+        let raw = Assets::get("index.html").map_or_else(
+            || PLACEHOLDER.to_owned(),
+            |f| String::from_utf8_lossy(&f.data).into_owned(),
+        );
+        Self(prepare_index(&raw, base).into())
+    }
+
+    fn response(&self) -> Response {
+        with_headers(
+            Cow::Owned(self.0.as_bytes().to_vec()),
+            "text/html; charset=utf-8",
+            "no-cache",
+        )
+    }
+}
+
+/// `GET {ui.base_path}/`.
+///
+/// # Errors
+/// 404 while the flag is off.
+pub async fn index(
+    State(state): State<AppState>,
+    Extension(index): Extension<Index>,
+) -> Result<Response, ApiError> {
+    enabled(&state)?;
+    Ok(index.response())
+}
+
+/// `GET {ui.base_path}/{*path}`: a file of the build, or `index.html` for the SPA's own routes.
+///
+/// # Errors
+/// 404 while the flag is off, or for a missing file under `assets/`.
+pub async fn file(
+    State(state): State<AppState>,
+    Extension(index): Extension<Index>,
+    ApiPath(path): ApiPath<String>,
+) -> Result<Response, ApiError> {
+    enabled(&state)?;
+    if path == "index.html" {
+        return Ok(index.response());
+    }
+    if let Some(found) = Assets::get(&path) {
+        let mime = mime_guess::from_path(&path).first_or_octet_stream();
+        return Ok(with_headers(
+            found.data,
+            mime.as_ref(),
+            cache_control(&path),
+        ));
+    }
+    // A missing bundle file is an error, not the SPA: HTML would be run as a script otherwise.
+    if path.starts_with("assets/") || path.contains("/assets/") {
+        return Err(ApiError::new(ErrorCode::NotFound));
+    }
+    Ok(index.response())
+}
+
+/// Hashed bundle files under `assets/` never change; anything else is revalidated.
+#[must_use]
+pub fn cache_control(path: &str) -> &'static str {
+    if path.starts_with("assets/") {
+        IMMUTABLE
+    } else {
+        "no-cache"
+    }
+}
+
+fn with_headers(body: Cow<'static, [u8]>, mime: &str, cache: &'static str) -> Response {
+    let mut response = (StatusCode::OK, body.into_owned()).into_response();
+    let headers = response.headers_mut();
+    if let Ok(value) = HeaderValue::from_str(mime) {
+        headers.insert(header::CONTENT_TYPE, value);
+    }
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));
+    response
+}
+
+/// Sets `<meta name="manthan-base">` to the base path and makes the build's relative URLs
+/// (`./assets/…`) absolute, so `index.html` works when served for a deep path such as
+/// `/ui/admin/users`. No inline script is added, so the CSP holds (no `<base>`: `base-uri 'none'`).
+#[must_use]
+pub fn prepare_index(html: &str, base: &str) -> String {
+    let meta = format!("<meta name=\"manthan-base\" content=\"{}\">", attr(base));
+    let mut out = match find_meta(html) {
+        Some((start, end)) => format!("{}{meta}{}", &html[..start], &html[end..]),
+        None => match html.find("<head>") {
+            Some(at) => {
+                let at = at + "<head>".len();
+                format!("{}\n    {meta}{}", &html[..at], &html[at..])
+            }
+            None => format!("{meta}{html}"),
+        },
+    };
+    // Request 70 (b): every `"./assets/`, whatever attribute it is in.
+    for quote in ['"', '\''] {
+        out = out.replace(
+            &format!("{quote}./assets/"),
+            &format!("{quote}{base}/assets/"),
+        );
+        for attr_name in ["src", "href"] {
+            let from = format!("{attr_name}={quote}./");
+            let to = format!("{attr_name}={quote}{base}/");
+            out = out.replace(&from, &to);
+        }
+    }
+    out
+}
+
+/// The byte range of the `<meta …>` tag with `name="manthan-base"`.
+fn find_meta(html: &str) -> Option<(usize, usize)> {
+    let name = html.find("name=\"manthan-base\"")?;
+    let start = html[..name].rfind("<meta")?;
+    let end = name + html[name..].find('>')? + 1;
+    Some((start, end))
+}
+
+/// Escapes a value for a double-quoted HTML attribute.
+fn attr(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('"', "&quot;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::prepare_index;
+
+    #[test]
+    fn index_gets_the_base_and_absolute_asset_urls() {
+        let html = "<html><head>\n<meta name=\"manthan-base\" content=\"\" />\n\
+                    <script type=\"module\" src=\"./assets/a.js\"></script>\
+                    <link rel=\"stylesheet\" href=\"./assets/a.css\"></head></html>";
+        let out = prepare_index(html, "/ui");
+        assert!(out.contains("<meta name=\"manthan-base\" content=\"/ui\">"));
+        assert!(!out.contains("content=\"\""));
+        assert!(out.contains("src=\"/ui/assets/a.js\""));
+        assert!(out.contains("href=\"/ui/assets/a.css\""));
+    }
+
+    /// Request 70 (a, b): the exact tag the 1.H build emits, and preload links.
+    #[test]
+    fn the_built_index_is_rewritten_for_the_base() {
+        let html = "<head>\n    <meta name=\"manthan-base\" content=\"\" />\n    \
+                    <link rel=\"modulepreload\" crossorigin href=\"./assets/vendor-1.js\">\n    \
+                    <script type=\"module\" crossorigin src=\"./assets/index-2.js\"></script>\n</head>";
+        let out = prepare_index(html, "/console");
+        assert!(
+            out.contains("<meta name=\"manthan-base\" content=\"/console\">"),
+            "{out}"
+        );
+        assert!(!out.contains("\"./assets/"), "{out}");
+        assert!(out.contains("href=\"/console/assets/vendor-1.js\""));
+        assert!(out.contains("src=\"/console/assets/index-2.js\""));
+        assert!(!out.contains("<base"));
+    }
+
+    /// Request 70 (c).
+    #[test]
+    fn hashed_assets_are_immutable_and_the_rest_revalidated() {
+        assert_eq!(
+            super::cache_control("assets/index-2.js"),
+            "public, max-age=31536000, immutable"
+        );
+        assert_eq!(super::cache_control("favicon.svg"), "no-cache");
+    }
+
+    #[test]
+    fn meta_is_added_when_missing() {
+        let out = prepare_index("<html><head><title>x</title></head></html>", "/a\"b");
+        assert!(out.contains("<meta name=\"manthan-base\" content=\"/a&quot;b\">"));
+    }
+}

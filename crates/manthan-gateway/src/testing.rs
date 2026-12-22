@@ -64,9 +64,12 @@ impl TestApp {
         let router = Arc::new(AdmitAll::new(models.clone()).with_model(MODEL));
         let audit = Arc::new(RecordingAuditSink::default());
         let usage = Arc::new(RecordingUsageSink::default());
-        let public_url = "https://manthan.test".parse().expect("a valid URL");
+        let public_url: url::Url = "https://manthan.test".parse().expect("a valid URL");
+        let config = Config::default();
+        let site = crate::site::Site::new(&public_url, &config);
+        let client_ip = crate::client_ip::ClientIpRule::new(&config, None);
         let state = AppState {
-            config: Arc::new(Config::default()),
+            config: Arc::new(config),
             public_url: Arc::new(public_url),
             repos: MemoryDb::repos(),
             flags: flags.clone(),
@@ -80,6 +83,13 @@ impl TestApp {
             clock: clock.clone(),
             shutdown: CancellationToken::new(),
             started_at: clock.now(),
+            site: Arc::new(site),
+            client_ip: Arc::new(client_ip),
+            metrics: Arc::new(manthan_telemetry::Metrics::new(
+                crate::ROUTES.iter().copied(),
+            )),
+            parses: Arc::new(tokio::sync::Semaphore::new(4)),
+            ready: Arc::default(),
         };
         Self {
             state,
@@ -130,6 +140,7 @@ async fn the_fakes_fit_together() {
         request_id,
         user_id: UserId::from_uuid(user.id),
         api_key_id: None,
+        role: Role::Member,
         plan: user.plan.clone(),
         model: model.name,
         priority: Priority::Interactive,

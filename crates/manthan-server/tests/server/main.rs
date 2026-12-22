@@ -1,0 +1,6 @@
+//! `manthan-server` against SQLite in a temporary directory, with the real services and a mock
+//! model.
+
+mod cli;
+mod common;
+mod serve;

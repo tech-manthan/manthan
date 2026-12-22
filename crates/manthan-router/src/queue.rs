@@ -128,7 +128,7 @@ struct Waiter {
 fn context(a: &Admission) -> EvalContext {
     EvalContext {
         user_id: Some(a.user_id),
-        role: None,
+        role: Some(a.role),
         plan: Some(a.plan.name.clone()),
     }
 }
@@ -492,7 +492,7 @@ impl Inner {
             match tokio::time::timeout_at(since + max_wait, granted).await {
                 Ok(Ok(result)) => result,
                 // The dispatcher died.
-                Ok(Err(_)) => Err(AdmissionError::Backend(BackendError::Unavailable(
+                Ok(Err(_)) => Err(AdmissionError::Backend(BackendError::unavailable(
                     "the queue was closed".to_owned(),
                 ))),
                 Err(_) => Err(AdmissionError::QueueTimeout),
@@ -620,7 +620,7 @@ impl Drop for Service {
         if self.done {
             return;
         }
-        let error = BackendError::Unavailable("the dispatcher stopped".to_owned());
+        let error = BackendError::unavailable("the dispatcher stopped".to_owned());
         self.inner.refuse_all(&self.model, &error, true);
     }
 }
@@ -691,5 +691,46 @@ impl Drop for Held {
             };
             queue.released.notify_one();
         }
+    }
+}
+
+#[cfg(test)]
+mod context_tests {
+    use std::sync::Arc;
+
+    use manthan_db::PlanLimits;
+    use manthan_protocol::ids::{RequestId, UserId};
+    use manthan_protocol::manthan::{Priority, Role};
+
+    use super::{Admission, context};
+
+    /// Row 50: rules with `roles` (e.g. on `limits.max_concurrent_per_key`) see the caller's role.
+    #[test]
+    fn the_flag_context_carries_the_role() {
+        let user_id = UserId::new_v7();
+        let admission = Admission {
+            request_id: RequestId::new_v7(),
+            user_id,
+            api_key_id: None,
+            role: Role::Admin,
+            plan: Arc::new(PlanLimits {
+                plan_id: uuid::Uuid::nil(),
+                name: "free".to_owned(),
+                rpm: 1,
+                tokens_per_day: 1,
+                concurrent_streams: 1,
+                max_context: 1,
+                max_output_tokens: 1,
+                allowed_models: vec![],
+                priority_max: Priority::Interactive,
+            }),
+            model: "m".to_owned(),
+            priority: Priority::Interactive,
+            estimated_tokens: 1,
+        };
+        let who = context(&admission);
+        assert_eq!(who.role, Some(Role::Admin));
+        assert_eq!(who.user_id, Some(user_id));
+        assert_eq!(who.plan.as_deref(), Some("free"));
     }
 }

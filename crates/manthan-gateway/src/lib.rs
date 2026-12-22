@@ -1,9 +1,31 @@
 //! axum routes, middleware and SSE streaming for the HTTP API.
 //!
-//! [`AppState`] is everything a handler can reach. Workstream 1.F builds the routes on it.
+//! [`AppState`] is everything a handler can reach; [`router`] is the whole API on it.
 
+pub mod admin;
+pub mod admin_flags;
+pub mod admin_models;
+mod app;
+pub mod auth_routes;
+pub mod authz;
+pub mod body;
+pub mod checks;
+pub mod client_ip;
+pub mod edge;
+pub mod error;
+pub mod health;
+pub mod me;
+pub mod openapi;
+pub mod server;
+pub mod site;
+pub mod sse;
 mod state;
 #[cfg(any(test, feature = "test-util"))]
 pub mod testing;
+pub mod ui;
+pub mod usage;
+pub mod v1;
 
+pub use app::{ROUTES, router};
+pub use error::ApiError;
 pub use state::AppState;

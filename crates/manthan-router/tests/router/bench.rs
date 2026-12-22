@@ -11,8 +11,8 @@ use manthan_db::testing::{MemoryDb, PLAN_MEMBER};
 use manthan_db::{ModelSettings, ModelSource, NewModel, PlanLimits, RepoError, Repos};
 use manthan_flags::testing::StaticFlags;
 use manthan_protocol::ids::{RequestId, UserId};
-use manthan_protocol::manthan::Priority;
 use manthan_protocol::manthan::admin::{BackendKind, LoadMode, ModelRuntime, ModelState};
+use manthan_protocol::manthan::{Priority, Role};
 use manthan_protocol::time::{FakeClock, UnixMillis};
 use manthan_router::{
     Admission, AdmissionError, Lease, MemoryRateLimitStore, QueueRouter, QueueStats, QueueTicket,
@@ -45,7 +45,7 @@ pub struct TestManager {
 #[async_trait]
 impl ModelManager for TestManager {
     async fn ensure_loaded(&self, model: &str) -> Result<Arc<dyn Backend>, BackendError> {
-        let unknown = || BackendError::Unavailable("unknown model".to_owned());
+        let unknown = || BackendError::unavailable("unknown model".to_owned());
         let backend = self.backends.get(model).ok_or_else(unknown)?.clone();
         let load = self.loads.lock().unwrap().get(model).copied();
         match load {
@@ -55,7 +55,7 @@ impl ModelManager for TestManager {
                 self.loads.lock().unwrap().remove(model);
                 self.loaded.fetch_add(1, Ordering::SeqCst);
             }
-            Some(Load::Fails) => return Err(BackendError::Unavailable("no memory".to_owned())),
+            Some(Load::Fails) => return Err(BackendError::unavailable("no memory".to_owned())),
             Some(Load::Panics) => panic!("a bug in the manager"),
         }
         Ok(backend)
@@ -193,6 +193,7 @@ pub fn request(user: UserId, plan: &PlanLimits) -> Admission {
         request_id: RequestId::new_v7(),
         user_id: user,
         api_key_id: None,
+        role: Role::Member,
         plan: Arc::new(plan.clone()),
         model: "a".to_owned(),
         priority: Priority::Interactive,

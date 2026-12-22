@@ -54,6 +54,7 @@ If `public_url` is empty, `serve` uses `http://<server.bind>` and logs a warning
 | `server.shutdown_grace` | duration | `"30s"` | `MANTHAN_SERVER__SHUTDOWN_GRACE` | How long to drain in-flight streams on SIGTERM |
 | `server.trusted_proxies` | list of CIDR | `["127.0.0.1/32", "::1/128"]` | `MANTHAN_SERVER__TRUSTED_PROXIES` | Peers whose forwarding header is believed |
 | `server.proxy_secret_file` | path (**secret**) | `""` | `MANTHAN_SERVER__PROXY_SECRET_FILE` | Shared secret the proxy sends as `x-manthan-proxy-secret` (constant-time check). The header is always removed before logging and handling |
+| `server.trust_loopback_proxy` | bool | `false` | `MANTHAN_SERVER__TRUST_LOOPBACK_PROXY` | Believe the forwarding header from a loopback peer in `trusted_proxies` without `x-manthan-proxy-secret`, for tunnel clients that cannot send it (`cloudflared`, `tailscale serve`; request 77). Any local process can then set its client IP (T-NET-03, accepted risk): the server logs a warning at start. Prefer `server.bind = "unix:<path>"`. Satisfies the TCP-bind-with-tunnel rule in place of `proxy_secret_file` |
 | `server.client_ip_header` | enum `auto` \| `none` \| `x-forwarded-for` \| `cf-connecting-ip` | `"auto"` | `MANTHAN_SERVER__CLIENT_IP_HEADER` | Where the client IP comes from when the peer is in `trusted_proxies`. `auto` picks it from `exposure.provider` (table below). For `x-forwarded-for` the **rightmost entry that is not a trusted proxy** is used; other headers are ignored. Used for per-IP limits and audit |
 | `server.header_read_timeout` | duration | `"10s"` | `MANTHAN_SERVER__HEADER_READ_TIMEOUT` | Close connections that have not sent complete request headers in this time (slowloris, GAP-04) |
 | `server.body_read_timeout` | duration | `"60s"` | `MANTHAN_SERVER__BODY_READ_TIMEOUT` | Max time to receive the request body |
@@ -108,6 +109,7 @@ If `public_url` is empty, `serve` uses `http://<server.bind>` and logs a warning
 | `auth.password.hash_queue_timeout` | duration | `"5s"` | `MANTHAN_AUTH__PASSWORD__HASH_QUEUE_TIMEOUT` | Waiting longer than this for the hash semaphore → 429 `too_many_attempts` with `Retry-After` (GAP-27) |
 | `auth.turnstile.site_key` | string | `""` | `MANTHAN_AUTH__TURNSTILE__SITE_KEY` | Public site key, returned by `GET /auth/config` |
 | `auth.turnstile.secret` | string (**secret**) | — | `MANTHAN_AUTH__TURNSTILE__SECRET` / `…__SECRET_FILE` | Required when flag `auth.signup.captcha = turnstile` |
+| `auth.turnstile.script_origin` | https origin | `"https://challenges.cloudflare.com"` | `MANTHAN_AUTH__TURNSTILE__SCRIPT_ORIGIN` | Where the widget script and frame come from. Added to the SPA CSP (`script-src`, `frame-src`) only while a captcha is configured, and used for `script_url` in `GET /auth/config` |
 | `auth.device_flow.client_ids` | list | `["manthan-cli"]` | `MANTHAN_AUTH__DEVICE_FLOW__CLIENT_IDS` | Accepted `client_id` values (public clients, no secret) |
 
 ### `[email]`

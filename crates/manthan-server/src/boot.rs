@@ -1,0 +1,346 @@
+//! Building the real services from a loaded configuration: database, models, flags, telemetry
+//! sinks, auth, sidecars and router, in the order the specs require (requests rows 40, 53, 61).
+
+use std::collections::BTreeMap;
+use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _};
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+use manthan_auth::{
+    Argon2Hasher, AuthDeps, AuthService, AuthSettings, CaptchaVerifier, JwtService, LogMailer,
+    Mailer, MemoryAttemptLimiter, SessionRegistry, SmtpMailer, TtlCredentialCache,
+    TurnstileVerifier,
+};
+use manthan_backends::SidecarManager;
+use manthan_config::{Config, Loaded, MailerKind};
+use manthan_db::{Database, Repos, UsageWriterOptions};
+use manthan_flags::{
+    EvalContext, FlagService, FlagServiceOptions, FlagsExt as _, ModelFlagDefaults,
+    models_from_config,
+};
+use manthan_gateway::AppState;
+use manthan_gateway::client_ip::ClientIpRule;
+use manthan_gateway::site::Site;
+use manthan_protocol::time::{Clock, SystemClock};
+use manthan_router::{MemoryRateLimitStore, QueueRouter, RouterDeps};
+use manthan_telemetry::{DbAuditSink, DbUsageSink, Metrics};
+use tokio_util::sync::CancellationToken;
+use url::Url;
+
+/// Any startup failure, with a message for the operator.
+pub type Error = Box<dyn std::error::Error + Send + Sync>;
+
+/// A message as an [`Error`].
+pub fn fail(message: impl Into<String>) -> Error {
+    message.into().into()
+}
+
+/// Creates `data.dir` with mode 0700 when it is missing (GAP-17). An existing directory is left
+/// as it is; `doctor` reports a wrong mode.
+///
+/// # Errors
+/// The directory cannot be created.
+pub fn ensure_data_dir(dir: &Path) -> Result<(), Error> {
+    if dir.exists() {
+        return Ok(());
+    }
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)
+        .map_err(|e| fail(format!("data.dir {}: {e}", dir.display())))?;
+    // `recursive` applies the mode only to the last component after the umask.
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+    Ok(())
+}
+
+/// Opens the database. Pending migrations are applied when `migrate` or `database.auto_migrate`
+/// is set; otherwise they stop startup.
+///
+/// # Errors
+/// The database cannot be opened, or migrations are pending.
+pub async fn open_database(config: &Config, migrate: bool) -> Result<Database, Error> {
+    ensure_data_dir(&config.data.dir)?;
+    let db = Database::connect(&config.database)
+        .await
+        .map_err(|e| fail(format!("database: {e}")))?;
+    let pending = db.pending_migrations().await?;
+    if !pending.is_empty() {
+        if migrate || config.database.auto_migrate {
+            for name in db.migrate().await? {
+                tracing::info!(migration = %name, "applied a migration");
+            }
+        } else {
+            return Err(fail(format!(
+                "the database needs {} migration(s) ({}); run `manthan-server migrate` or set \
+                 database.auto_migrate = true",
+                pending.len(),
+                pending.join(", ")
+            )));
+        }
+    }
+    Ok(db)
+}
+
+/// The effective public URL: `exposure.public_url`, or the loopback bind address.
+///
+/// # Errors
+/// Never for a configuration that loaded: the loader validated it.
+pub fn public_url(loaded: &Loaded) -> Result<Url, Error> {
+    Ok(Url::parse(loaded.urls.origin())?)
+}
+
+/// What every command needs: database, flags, audit, usage and auth. No sidecars, no router.
+pub struct Core {
+    /// The loaded configuration.
+    pub loaded: Loaded,
+    /// The open database.
+    pub db: Database,
+    /// Its repositories.
+    pub repos: Repos,
+    /// Flags.
+    pub flags: Arc<FlagService>,
+    /// Metrics (installed globally only by `serve`).
+    pub metrics: Arc<Metrics>,
+    /// Audit log.
+    pub audit: Arc<DbAuditSink>,
+    /// Usage events.
+    pub usage: Arc<DbUsageSink>,
+    /// Auth and accounts.
+    pub auth: Arc<AuthService>,
+    /// The attempt limiter shared by auth and the handlers.
+    pub attempts: Arc<MemoryAttemptLimiter>,
+    /// Wall-clock time.
+    pub clock: Arc<dyn Clock>,
+    /// The effective public URL.
+    pub public_url: Url,
+}
+
+/// How [`Core::start`] runs.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct CoreOptions {
+    /// Apply pending migrations (the `migrate` command).
+    pub migrate: bool,
+    /// Watch the flag file and database for changes (`serve`); commands read them once.
+    pub watch_flags: bool,
+}
+
+/// The metrics `route` labels: the API routes plus those of the SPA under `ui.base_path`.
+#[must_use]
+pub fn route_labels(config: &Config) -> Vec<&'static str> {
+    let base = config.ui.base_path.trim_end_matches('/');
+    let mut routes = manthan_gateway::ROUTES.to_vec();
+    for route in [
+        base.to_owned(),
+        format!("{base}/"),
+        format!("{base}/{{*path}}"),
+    ] {
+        // Built once per process, so leaking is bounded.
+        routes.push(Box::leak(route.into_boxed_str()));
+    }
+    routes
+}
+
+impl Core {
+    /// Opens everything a command needs, in order: database (and migrations), the `[[models]]`
+    /// sync, flags, metrics, sinks, auth (one shared `SessionRegistry`, row 40).
+    ///
+    /// # Errors
+    /// Anything that stops startup; the message names the part.
+    pub async fn start(
+        loaded: Loaded,
+        env: BTreeMap<String, String>,
+        options: CoreOptions,
+    ) -> Result<Self, Error> {
+        let config = &loaded.config;
+        let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+        let db = open_database(config, options.migrate).await?;
+        let repos = db.repos();
+
+        let (models, aliases) = models_from_config(config, clock.now());
+        repos
+            .models
+            .sync_config(models, aliases, clock.now())
+            .await
+            .map_err(|e| fail(format!("[[models]] sync: {e}")))?;
+        let rows = repos.models.list(false).await?;
+        let defaults: Vec<ModelFlagDefaults> = rows.iter().map(ModelFlagDefaults::from).collect();
+
+        let mut flag_options = FlagServiceOptions::new(&loaded, env, defaults);
+        if !options.watch_flags {
+            flag_options.poll_interval = Duration::ZERO;
+        }
+        let flags = FlagService::start(repos.flags.clone(), flag_options).await?;
+
+        let metrics = Arc::new(Metrics::new(route_labels(config)));
+        metrics.set_models(rows.iter().map(|r| r.name.clone()));
+        let audit = Arc::new(DbAuditSink::new(
+            repos.audit.clone(),
+            clock.clone(),
+            metrics.clone(),
+        ));
+        let usage = Arc::new(DbUsageSink::spawn(
+            &repos,
+            UsageWriterOptions::default(),
+            metrics.clone(),
+        ));
+
+        let public_url = public_url(&loaded)?;
+        let sessions = Arc::new(SessionRegistry::new());
+        let tokens = JwtService::new(
+            &config.auth.jwt,
+            &config.data.dir,
+            &public_url,
+            flags.clone(),
+            sessions.clone(),
+        )?;
+        let attempts = Arc::new(MemoryAttemptLimiter::new(clock.clone()));
+        let auth = Arc::new(AuthService::new(AuthDeps {
+            repos: repos.clone(),
+            flags: flags.clone(),
+            audit: audit.clone(),
+            clock: clock.clone(),
+            hasher: Arc::new(Argon2Hasher::new(&config.auth.password)?),
+            tokens: Arc::new(tokens),
+            sessions,
+            attempts: attempts.clone(),
+            cache: Arc::new(TtlCredentialCache::new(clock.clone())),
+            captcha: captcha(config)?,
+            mailer: mailer(config)?,
+            settings: AuthSettings::from_config(config, public_url.clone()),
+        }));
+        Ok(Self {
+            loaded,
+            db,
+            repos,
+            flags,
+            metrics,
+            audit,
+            usage,
+            auth,
+            attempts,
+            clock,
+            public_url,
+        })
+    }
+
+    /// Flushes usage rows, then waits for queued mail, each at most `budget`, then closes the
+    /// database (row 40 b). Usage goes first: a hanging mail server must not lose it (M4).
+    pub async fn finish_within(&self, budget: Duration) {
+        self.usage.shutdown(budget).await;
+        if tokio::time::timeout(budget, self.auth.drain())
+            .await
+            .is_err()
+        {
+            tracing::warn!(
+                budget_ms = u64::try_from(budget.as_millis()).unwrap_or(u64::MAX),
+                "mail still queued at shutdown was dropped"
+            );
+        }
+        self.db.close().await;
+    }
+
+    /// [`Core::finish_within`] with [`COMMAND_BUDGET`], for the CLI commands.
+    pub async fn finish(&self) {
+        self.finish_within(COMMAND_BUDGET).await;
+    }
+}
+
+/// How long a CLI command waits for its mail and usage rows before it exits.
+pub const COMMAND_BUDGET: Duration = Duration::from_secs(30);
+
+fn captcha(config: &Config) -> Result<Arc<dyn CaptchaVerifier>, Error> {
+    let endpoint = Url::parse(TurnstileVerifier::SITEVERIFY_URL)?;
+    let secret = config.auth.turnstile.secret.clone();
+    Ok(Arc::new(TurnstileVerifier::new(
+        endpoint,
+        secret,
+        TurnstileVerifier::TIMEOUT,
+    )?))
+}
+
+/// `email.mailer`. `SmtpMailer::new` refuses `tls = "none"` for a non-loopback host, so that is a
+/// startup error (row 40 e).
+fn mailer(config: &Config) -> Result<Arc<dyn Mailer>, Error> {
+    Ok(match config.email.mailer {
+        MailerKind::Log => Arc::new(LogMailer::new(config.data.dir.join("mail.log"))),
+        MailerKind::Smtp => Arc::new(SmtpMailer::new(&config.email)?),
+    })
+}
+
+/// A running server's services: [`Core`] plus sidecars, router and the [`AppState`].
+pub struct Server {
+    /// Database, flags, sinks, auth.
+    pub core: Core,
+    /// The model sidecars.
+    pub sidecars: Arc<SidecarManager>,
+    /// The queue router.
+    pub router: Arc<QueueRouter>,
+    /// What the handlers see.
+    pub state: AppState,
+}
+
+impl Server {
+    /// Starts the sidecar manager, then the router: after the model sync, and after the usage of
+    /// the previous run was flushed at its shutdown (row 53).
+    ///
+    /// # Errors
+    /// Bad `[backends]` config, or the database cannot be read.
+    pub async fn start(core: Core) -> Result<Self, Error> {
+        let config = Arc::new(core.loaded.config.clone());
+        let sidecars = Arc::new(
+            SidecarManager::start(
+                config.backends.clone(),
+                &config.data.dir,
+                core.repos.models.clone(),
+                core.flags.clone(),
+                core.clock.clone(),
+            )
+            .await?,
+        );
+        let router = Arc::new(
+            QueueRouter::start(RouterDeps {
+                models: core.repos.models.clone(),
+                usage: core.repos.usage.clone(),
+                flags: core.flags.clone(),
+                manager: sidecars.clone(),
+                store: Arc::new(MemoryRateLimitStore::new(core.clock.clone())),
+                clock: core.clock.clone(),
+            })
+            .await?,
+        );
+        let global = EvalContext::default();
+        let parses = core.flags.limits_max_concurrent_parses(&global).max(1);
+        let state = AppState {
+            public_url: Arc::new(core.public_url.clone()),
+            repos: core.repos.clone(),
+            flags: core.flags.clone(),
+            auth: core.auth.clone(),
+            accounts: core.auth.clone(),
+            attempts: core.attempts.clone(),
+            router: router.clone(),
+            models: sidecars.clone(),
+            audit: core.audit.clone(),
+            usage: core.usage.clone(),
+            clock: core.clock.clone(),
+            shutdown: CancellationToken::new(),
+            started_at: core.clock.now(),
+            site: Arc::new(Site::new(&core.public_url, &config)),
+            client_ip: Arc::new(ClientIpRule::new(&config, core.loaded.proxy_secret.clone())),
+            metrics: core.metrics.clone(),
+            parses: Arc::new(tokio::sync::Semaphore::new(
+                usize::try_from(parses).unwrap_or(1),
+            )),
+            ready: Arc::default(),
+            config,
+        };
+        manthan_gateway::body::watch_parse_limit(&state);
+        Ok(Self {
+            core,
+            sidecars,
+            router,
+            state,
+        })
+    }
+}

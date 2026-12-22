@@ -128,8 +128,16 @@ fn check_server(c: &Config, f: &mut Findings) {
             );
         }
         let trusts_header = c.client_ip_header() != ClientIpHeader::None;
+        if c.server.trust_loopback_proxy && (provider != ExposureProvider::None || trusts_header) {
+            f.warn(
+                "server.trust_loopback_proxy",
+                "is on: any local process can set its client IP through forwarding headers; \
+                 server.bind = \"unix:<path>\" or server.proxy_secret_file is safer",
+            );
+        }
         if (provider != ExposureProvider::None || trusts_header)
             && c.server.proxy_secret_file.is_none()
+            && !c.server.trust_loopback_proxy
         {
             f.error(
                 if provider == ExposureProvider::None {
@@ -138,7 +146,8 @@ fn check_server(c: &Config, f: &mut Findings) {
                     "exposure.provider"
                 },
                 "needs server.bind = \"unix:<path>\" or server.proxy_secret_file, \
-                 so that other local processes cannot pose as the proxy",
+                 so that other local processes cannot pose as the proxy \
+                 (or, accepting that risk, server.trust_loopback_proxy = true)",
             );
         }
     }
@@ -237,6 +246,12 @@ fn check_auth(c: &Config, f: &mut Findings) {
         "auth.device_flow.client_ids",
         "must not contain an empty id",
     );
+    let origin = &c.auth.turnstile.script_origin;
+    match crate::urls::parse_origin(origin) {
+        Ok(url) if url.scheme() == "https" => {}
+        Ok(_) => f.error("auth.turnstile.script_origin", "must be https"),
+        Err(message) => f.error("auth.turnstile.script_origin", message),
+    }
 }
 
 fn require_file(path: &Path, key: &str, f: &mut Findings) {

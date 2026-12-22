@@ -647,3 +647,36 @@ fn jwt_leeway_is_at_most_five_minutes() {
     assert!(leeway("5m").load().is_ok());
     leeway("5m1ms").rejects("auth.jwt.leeway");
 }
+
+/// Request 77: a tunnel on a TCP bind needs the proxy secret, or the explicit
+/// `server.trust_loopback_proxy`, which loads with a warning.
+#[test]
+fn tunnel_on_tcp_needs_a_proxy_secret_or_trust_loopback_proxy() {
+    let toml = |trust: bool| {
+        format!(
+            "[server]\nbind = \"127.0.0.1:8080\"\ntrust_loopback_proxy = {trust}\n\
+             [exposure]\nprovider = \"cloudflare-tunnel\"\npublic_url = \"https://a.example\"\n"
+        )
+    };
+    Setup::new(&toml(false)).rejects("exposure.provider");
+    let loaded = Setup::new(&toml(true)).load().unwrap();
+    assert!(loaded.config.server.trust_loopback_proxy);
+    assert!(
+        loaded
+            .warnings
+            .iter()
+            .any(|w| w.key == "server.trust_loopback_proxy"
+                && w.message.contains("any local process")),
+        "{:?}",
+        loaded.warnings
+    );
+    let quiet = Setup::new("[server]\nbind = \"127.0.0.1:8080\"\n")
+        .load()
+        .unwrap();
+    assert!(
+        !quiet
+            .warnings
+            .iter()
+            .any(|w| w.key == "server.trust_loopback_proxy")
+    );
+}

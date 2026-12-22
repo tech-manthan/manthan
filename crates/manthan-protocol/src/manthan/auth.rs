@@ -162,11 +162,15 @@ pub struct AuthConfig {
 /// CAPTCHA part of [`AuthConfig`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CaptchaConfig {
-    /// `off` | `turnstile` | `hcaptcha`.
+    /// What sign-up requires (flag `auth.signup.captcha`): `off` | `turnstile` | `hcaptcha`.
     pub provider: String,
-    /// Public site key.
+    /// Public site key; set whenever a captcha is configured, because a login can also ask for
+    /// one (after `auth.login.max_failures_per_account_global`).
     #[serde(default)]
     pub site_key: Option<String>,
+    /// The widget script to load (its origin is allowed by the SPA CSP); set with `site_key`.
+    #[serde(default)]
+    pub script_url: Option<String>,
 }
 
 /// `POST /auth/verify-email`.

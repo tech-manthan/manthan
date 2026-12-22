@@ -358,7 +358,7 @@ fn transport_error(error: &reqwest::Error) -> BackendError {
     if error.is_timeout() {
         BackendError::Timeout
     } else if error.is_connect() {
-        BackendError::Unavailable("the model server is not reachable".to_owned())
+        BackendError::unavailable("the model server is not reachable".to_owned())
     } else {
         upstream(502, "the connection to the model server broke")
     }
@@ -405,7 +405,7 @@ fn status_error(status: StatusCode, body: &[u8]) -> BackendError {
             "the model server rejected the request".to_owned(),
         ),
         408 | 504 => BackendError::Timeout,
-        429 | 503 => BackendError::Unavailable("the model server is busy or loading".to_owned()),
+        429 | 503 => BackendError::unavailable("the model server is busy or loading".to_owned()),
         code => upstream(code, "the model server returned an error"),
     }
 }

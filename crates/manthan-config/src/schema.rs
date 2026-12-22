@@ -38,6 +38,10 @@ pub struct ServerConfig {
     pub bind: BindAddr,
     /// Secret the proxy sends as `x-manthan-proxy-secret`.
     pub proxy_secret_file: Option<PathBuf>,
+    /// Believe forwarding headers from a loopback peer in `trusted_proxies` without the proxy
+    /// secret, for tunnel clients that cannot send it (request 77). Any local process can then
+    /// set its client IP; a Unix-socket bind is the safer choice.
+    pub trust_loopback_proxy: bool,
     #[serde(with = "crate::duration")]
     pub shutdown_grace: Duration,
     pub trusted_proxies: Vec<IpNet>,
@@ -56,6 +60,7 @@ impl Default for ServerConfig {
         Self {
             bind: BindAddr::Tcp(SocketAddr::from((Ipv4Addr::LOCALHOST, 8080))),
             proxy_secret_file: None,
+            trust_loopback_proxy: false,
             shutdown_grace: Duration::from_secs(30),
             trusted_proxies: vec![
                 IpNet::from(IpAddr::from(Ipv4Addr::LOCALHOST)),
@@ -241,12 +246,37 @@ impl Default for PasswordConfig {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct TurnstileConfig {
     pub site_key: String,
     pub secret: Option<Secret<String>>,
     pub secret_file: Option<PathBuf>,
+    /// Origin of the provider's widget script and frame, added to the SPA CSP when a captcha is
+    /// configured.
+    pub script_origin: String,
+}
+
+/// Cloudflare's origin for the Turnstile widget (`api.js` and its iframe).
+pub const TURNSTILE_SCRIPT_ORIGIN: &str = "https://challenges.cloudflare.com";
+
+impl Default for TurnstileConfig {
+    fn default() -> Self {
+        Self {
+            site_key: String::new(),
+            secret: None,
+            secret_file: None,
+            script_origin: TURNSTILE_SCRIPT_ORIGIN.to_owned(),
+        }
+    }
+}
+
+impl TurnstileConfig {
+    /// A site key and a secret are both set, so the widget can be shown and checked.
+    #[must_use]
+    pub fn configured(&self) -> bool {
+        !self.site_key.is_empty() && self.secret.as_ref().is_some_and(|s| !s.expose().is_empty())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
