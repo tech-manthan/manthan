@@ -189,7 +189,7 @@ export interface DeviceLookup {
 }
 
 export type ModelState = 'unloaded' | 'loading' | 'ready' | 'unloading' | 'error' | 'disabled';
-export type LoadMode = 'always' | 'on_demand' | 'manual';
+export type LoadMode = 'always' | 'on_demand';
 
 export interface AdminModel {
   id: string;
@@ -311,4 +311,77 @@ export interface AdminStats {
   checks: Record<string, string>;
   version: string;
   uptime_s: number;
+}
+
+export interface PlanFields {
+  display_name: string;
+  description?: string;
+  rpm: number;
+  tokens_per_day: number;
+  concurrent_streams: number;
+  max_context: number;
+  max_output_tokens: number;
+  allowed_models?: string[];
+  priority_max?: Priority;
+}
+
+export interface CreatePlanRequest extends PlanFields {
+  name: string;
+}
+
+/** `POST /admin/models`. No `url`, no `openai_compat`, no `extra_args` / `api_key_env`. */
+export interface CreateModelRequest {
+  name: string;
+  display_name?: string;
+  backend: 'llama_server' | 'mock';
+  capabilities: string[];
+  path?: string;
+  mmproj_path?: string;
+  sha256?: string;
+  ctx_size: number;
+  parallel?: number;
+  max_output_tokens: number;
+  load_mode?: LoadMode;
+  idle_unload?: string;
+  allowed_plans?: string[];
+}
+
+export interface ModelAlias {
+  alias: string;
+  model: string;
+  source: 'config' | 'admin' | string;
+  created_at: Unix;
+}
+
+export type UsageGroupBy = 'day' | 'user' | 'model' | 'api_key';
+
+export interface UsageBucket {
+  bucket: string;
+  requests: number;
+  prompt_tokens: number;
+  completion_tokens: number;
+  errors: number;
+  cancelled: number;
+  rejected: number;
+}
+
+export interface UsageEvent {
+  id: string;
+  request_id: string;
+  user_id: string | null;
+  api_key_id: string | null;
+  model: string;
+  requested_model: string;
+  endpoint: string;
+  stream: boolean;
+  priority: Priority;
+  status: string;
+  error_code: string | null;
+  prompt_tokens: number;
+  completion_tokens: number;
+  cached_tokens: number;
+  queue_ms: number;
+  ttft_ms: number | null;
+  duration_ms: number;
+  created_at: Unix;
 }

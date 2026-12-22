@@ -3,7 +3,8 @@
 import { api, type ApiClient, type Query } from './client';
 import type {
   AdminModel, AdminStats, AdminUser, ApiKey, AuditEntry, AuthConfig, CreateApiKeyRequest,
-  CreatedApiKey, CreatedInvite, CreateUserRequest, CreateInviteRequest, DeviceLookup, FlagExplanation, FlagRule,
+  CreatedApiKey, CreatedInvite, CreateModelRequest, CreatePlanRequest, CreateUserRequest, ModelAlias, PlanFields,
+  UsageBucket, UsageEvent, UsageGroupBy, CreateInviteRequest, DeviceLookup, FlagExplanation, FlagRule,
   FlagView, Invite, Json, ListPage, Plan, Role, RuleRequest, TokenResponse, User, UserStatus,
   WaitlistEntry,
 } from './types';
@@ -36,6 +37,8 @@ export type Page = {
   limit?: number;
   after?: string | null;
 };
+
+export type UsageQuery = { from?: number; to?: number; group_by?: UsageGroupBy; user?: string; model?: string };
 
 export type UserFilter = { q?: string; role?: string; status?: string; plan?: string; include_deleted?: boolean };
 
@@ -102,8 +105,22 @@ export function endpoints(c: ApiClient = api) {
     loadModel: (id: string) => post<AdminModel>(`/admin/models/${enc(id)}/load`),
     unloadModel: (id: string, force: boolean) => post<AdminModel>(`/admin/models/${enc(id)}/unload`, { force }),
 
-    // Admin: plans (61)
+    createModel: (body: CreateModelRequest) => post<AdminModel>('/admin/models', body),
+    deleteModel: (id: string) => del(`/admin/models/${enc(id)}`),
+    aliases: () => get<ListPage<ModelAlias>>('/admin/model-aliases'),
+    setAlias: (alias: string, model: string) => put<ModelAlias>(`/admin/model-aliases/${enc(alias)}`, { model }),
+    deleteAlias: (alias: string) => del(`/admin/model-aliases/${enc(alias)}`),
+
+    // Admin: plans (61–65)
     plans: () => get<ListPage<Plan>>('/admin/plans'),
+    createPlan: (body: CreatePlanRequest) => post<Plan>('/admin/plans', body),
+    updatePlan: (id: string, body: Partial<PlanFields>) => patch<Plan>(`/admin/plans/${enc(id)}`, body),
+    deletePlan: (id: string) => del(`/admin/plans/${enc(id)}`),
+
+    // Admin: usage (75–76)
+    usage: (q: UsageQuery) => get<ListPage<UsageBucket>>('/admin/usage', q),
+    usageEvents: (q: Omit<UsageQuery, 'group_by'> & { status?: string } & Page) =>
+      get<ListPage<UsageEvent>>('/admin/usage/events', q),
 
     // Admin: flags (66–74)
     flags: (prefix?: string) => get<ListPage<FlagView>>('/admin/flags', { prefix }),

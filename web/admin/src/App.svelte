@@ -19,6 +19,8 @@
   import Flags from './pages/admin/Flags.svelte';
   import FlagDetail from './pages/admin/FlagDetail.svelte';
   import Audit from './pages/admin/Audit.svelte';
+  import Plans from './pages/admin/Plans.svelte';
+  import Usage from './pages/admin/Usage.svelte';
 
   const PUBLIC = new Set(['/login', '/signup', '/verify-email', '/reset-password']);
   const ADMIN_NAV = [
@@ -27,6 +29,8 @@
     ['/admin/invites', 'Invites'],
     ['/admin/waitlist', 'Waitlist'],
     ['/admin/models', 'Models'],
+    ['/admin/plans', 'Plans'],
+    ['/admin/usage', 'Usage'],
     ['/admin/flags', 'Flags'],
     ['/admin/audit', 'Audit log'],
   ] as const;
@@ -148,6 +152,10 @@
       <Waitlist />
     {:else if route === '/admin/models'}
       <Models />
+    {:else if route === '/admin/plans'}
+      <Plans />
+    {:else if route === '/admin/usage'}
+      <Usage />
     {:else if route === '/admin/flags'}
       <Flags />
     {:else if route.startsWith('/admin/flags/')}
