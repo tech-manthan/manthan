@@ -22,10 +22,8 @@ manthan-backends = { workspace = true }
 manthan-router = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-thiserror = { workspace = true }
 uuid = { workspace = true }
 tracing = { workspace = true }
-async-trait = { workspace = true }
 futures = { workspace = true }
 tokio = { workspace = true }
 tokio-util = { workspace = true }
@@ -35,7 +33,6 @@ axum = { workspace = true }
 tower = { workspace = true }
 tower-http = { workspace = true }
 http = { workspace = true }
-http-body = { workspace = true }
 http-body-util = { workspace = true }
 hyper = { workspace = true }
 hyper-util = { workspace = true }
@@ -60,7 +57,7 @@ manthan-router = { workspace = true, features = ["test-util"] }
 pretty_assertions = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
 tempfile = { workspace = true }
-reqwest = { workspace = true }
+async-trait = { workspace = true }
 
 [lints]
 workspace = true
