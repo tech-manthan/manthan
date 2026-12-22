@@ -77,23 +77,33 @@ pub struct Caller {
     pub meta: RequestMeta,
 }
 
+/// The flag context of the authenticated caller, left in the request extensions.
+#[derive(Clone, Debug)]
+pub struct CallerContext(pub EvalContext);
+
 impl FromRequestParts<AppState> for Caller {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
         let Meta(meta) = Meta::from_parts(parts);
         let value = header_text(&parts.headers, header::AUTHORIZATION.as_str());
+        // The scheme is case-insensitive (RFC 9110 § 11.1).
         let bearer = value
-            .strip_prefix("Bearer ")
-            .or_else(|| value.strip_prefix("bearer "))
-            .map(str::trim)
+            .get(..7)
+            .filter(|scheme| scheme.eq_ignore_ascii_case("bearer "))
+            .map(|_| value[7..].trim())
             .filter(|b| !b.is_empty());
         let Some(bearer) = bearer else {
             state.metrics.auth_failure(ErrorCode::MissingCredentials);
             return Err(ApiError::new(ErrorCode::MissingCredentials));
         };
         match state.auth.authenticate_bearer(bearer, &meta).await {
-            Ok(principal) => Ok(Self { principal, meta }),
+            Ok(principal) => {
+                let caller = Self { principal, meta };
+                // The body limit of model routes is evaluated for this caller (L2).
+                parts.extensions.insert(CallerContext(caller.who()));
+                Ok(caller)
+            }
             Err(error) => {
                 state.metrics.auth_failure(error.code);
                 Err(error.into())

@@ -15,12 +15,13 @@ pub const SMALL_BODY: usize = 64 * 1024;
 /// The model routes, whose limit is the flag `limits.max_request_bytes`.
 pub const MODEL_ROUTES: [&str; 3] = ["/v1/chat/completions", "/v1/completions", "/v1/embeddings"];
 
-/// The body limit for a path.
-pub(crate) fn limit_for(state: &AppState, path: &str) -> usize {
+/// The body limit for a path, for the caller when known (`limits.max_request_bytes` can be
+/// targeted by user, role and plan).
+pub(crate) fn limit_for(state: &AppState, path: &str, who: Option<&EvalContext>) -> usize {
     if MODEL_ROUTES.contains(&path) {
         let bytes = state
             .flags
-            .limits_max_request_bytes(&EvalContext::default());
+            .limits_max_request_bytes(who.unwrap_or(&EvalContext::default()));
         usize::try_from(bytes).unwrap_or(usize::MAX)
     } else {
         SMALL_BODY
@@ -99,7 +100,11 @@ impl<T: DeserializeOwned + Send> FromRequest<AppState> for ApiJson<T> {
     type Rejection = ApiError;
 
     async fn from_request(req: Request, state: &AppState) -> Result<Self, ApiError> {
-        let limit = limit_for(state, req.uri().path());
+        let who = req
+            .extensions()
+            .get::<crate::authz::CallerContext>()
+            .map(|c| c.0.clone());
+        let limit = limit_for(state, req.uri().path(), who.as_ref());
         if let Some(length) = req
             .headers()
             .get(http::header::CONTENT_LENGTH)

@@ -239,3 +239,28 @@ async fn query_rejections_use_the_error_format() {
     assert_eq!(body["error"]["code"], "invalid_body", "{body}");
     assert_eq!(body["error"]["param"], "user_code", "{body}");
 }
+
+/// L11: the bearer scheme is case-insensitive.
+#[tokio::test]
+async fn bearer_scheme_is_case_insensitive() {
+    let app = app();
+    for scheme in ["Bearer", "bearer", "BEARER", "bEaReR"] {
+        let request = req("GET", "/v1/models")
+            .header("authorization", format!("{scheme} {KEY}"))
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(
+            send(&app.state, request).await.status(),
+            StatusCode::OK,
+            "{scheme}"
+        );
+    }
+    let request = req("GET", "/v1/models")
+        .header("authorization", format!("Basic {KEY}"))
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(
+        send(&app.state, request).await.status(),
+        StatusCode::UNAUTHORIZED
+    );
+}

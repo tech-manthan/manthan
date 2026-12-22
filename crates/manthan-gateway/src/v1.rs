@@ -110,6 +110,8 @@ struct Ask<'a> {
     max_tokens: Option<u32>,
     default_tokens: Option<u32>,
     prompt: &'a str,
+    /// Tokens added to the count of `prompt` (template, images).
+    overhead: u32,
 }
 
 /// Model resolution, capability, `max_tokens` cap and priority: no backend call, so nothing
@@ -140,7 +142,7 @@ fn prepare(
             .message(format!("`max_tokens` may be at most {cap}.")));
     }
     let priority = priority(state, caller, headers, who)?;
-    let prompt_tokens = estimate(ask.prompt);
+    let prompt_tokens = estimate(ask.prompt).saturating_add(ask.overhead);
     let max_tokens = output_tokens(&resolved, ask, prompt_tokens);
     let mut headers = HeaderMap::new();
     if let Ok(name) = HeaderValue::from_str(&resolved.name) {
@@ -175,7 +177,9 @@ async fn measure(
     ask: &Ask<'_>,
     recorder: &mut Recorder,
 ) -> Result<(), Response> {
-    let prompt_tokens = count_tokens(state, &prep.resolved.name, ask.prompt).await;
+    let prompt_tokens = count_tokens(state, &prep.resolved.name, ask.prompt)
+        .await
+        .saturating_add(ask.overhead);
     let max_tokens = output_tokens(&prep.resolved, ask, prompt_tokens);
     let empty = max_tokens == 0 && ask.max_tokens.is_none();
     let context = prep.resolved.max_context;
@@ -311,32 +315,66 @@ fn settings(state: &AppState, who: &EvalContext) -> StreamSettings {
     }
 }
 
-fn chat_text(req: &ChatCompletionRequest) -> String {
+/// Tokens a chat template adds around each message (role markers), estimated.
+const MESSAGE_OVERHEAD_TOKENS: u32 = 4;
+/// Tokens an image costs in the prompt, estimated (vision encoders use a few hundred).
+const IMAGE_TOKENS: u32 = 576;
+
+/// The text of a chat prompt (messages, tool calls with their arguments, tool definitions) and
+/// the tokens the template and images add on top (L4).
+fn chat_text(req: &ChatCompletionRequest) -> (String, u32) {
     let mut text = String::new();
-    let mut add = |content: Option<&MessageContent>| match content {
+    let mut overhead = 0_u32;
+    let mut add = |content: Option<&MessageContent>, overhead: &mut u32| match content {
         Some(MessageContent::Text(t)) => {
             text.push_str(t);
             text.push('\n');
         }
         Some(MessageContent::Parts(parts)) => {
             for part in parts {
-                if let ContentPart::Known(KnownContentPart::Text { text: t }) = part {
-                    text.push_str(t);
-                    text.push('\n');
+                match part {
+                    ContentPart::Known(KnownContentPart::Text { text: t }) => {
+                        text.push_str(t);
+                        text.push('\n');
+                    }
+                    ContentPart::Known(KnownContentPart::ImageUrl { .. }) => {
+                        *overhead = overhead.saturating_add(IMAGE_TOKENS);
+                    }
+                    _ => {}
                 }
             }
         }
         None => {}
     };
     for message in &req.messages {
+        overhead = overhead.saturating_add(MESSAGE_OVERHEAD_TOKENS);
         match message {
-            ChatMessage::System(m) | ChatMessage::Developer(m) => add(Some(&m.content)),
-            ChatMessage::User(m) => add(Some(&m.content)),
-            ChatMessage::Assistant(m) => add(m.content.as_ref()),
-            ChatMessage::Tool(m) => add(Some(&m.content)),
+            ChatMessage::System(m) | ChatMessage::Developer(m) => {
+                add(Some(&m.content), &mut overhead);
+            }
+            ChatMessage::User(m) => add(Some(&m.content), &mut overhead),
+            ChatMessage::Assistant(m) => {
+                add(m.content.as_ref(), &mut overhead);
+                for call in m.tool_calls.iter().flatten() {
+                    add(
+                        Some(&MessageContent::Text(format!(
+                            "{} {}",
+                            call.function.name, call.function.arguments
+                        ))),
+                        &mut overhead,
+                    );
+                }
+            }
+            ChatMessage::Tool(m) => add(Some(&m.content), &mut overhead),
         }
     }
-    text
+    if let Some(tools) = &req.tools
+        && let Ok(json) = serde_json::to_string(tools)
+    {
+        text.push_str(&json);
+        text.push('\n');
+    }
+    (text, overhead)
 }
 
 fn prompt_of(prompt: &TextOrTokens) -> String {
@@ -475,7 +513,7 @@ pub async fn chat(
     let who = admit_caller(&state, &caller)?;
     req.validate()?;
     let extra = req.backend_params(&state.flags.api_extra_params_allowlist(&who))?;
-    let text = chat_text(&req);
+    let (text, overhead) = chat_text(&req);
     let model = req.model.clone();
     let ask = Ask {
         model: &model,
@@ -483,6 +521,7 @@ pub async fn chat(
         max_tokens: req.effective_max_tokens(),
         default_tokens: None,
         prompt: &text,
+        overhead,
     };
     let mut prep = prepare(&state, &caller, &headers, &who, &ask)?;
     crate::checks::chat(
@@ -601,6 +640,7 @@ pub async fn completions(
         max_tokens: req.max_tokens,
         default_tokens: Some(16),
         prompt: &text,
+        overhead: 0,
     };
     let mut prep = prepare(&state, &caller, &headers, &who, &ask)?;
     log_user(req.user.as_ref());
@@ -697,6 +737,7 @@ pub async fn embeddings(
         max_tokens: Some(0),
         default_tokens: Some(0),
         prompt: &text,
+        overhead: 0,
     };
     let mut prep = prepare(&state, &caller, &headers, &who, &ask)?;
     log_user(req.user.as_ref());
@@ -765,4 +806,37 @@ pub async fn model(
         .find(|m| m.id == name)
         .map(Json)
         .ok_or_else(|| ApiError::new(ErrorCode::ModelNotFound).param("model"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// L4: tool definitions, tool-call arguments, images and per-message overhead are counted.
+    #[test]
+    fn chat_text_counts_tools_calls_images_and_overhead() {
+        let req: ChatCompletionRequest = serde_json::from_value(serde_json::json!({
+            "model": "m",
+            "messages": [
+                {"role": "user", "content": [
+                    {"type": "text", "text": "look"},
+                    {"type": "image_url", "image_url": {"url": "data:image/png;base64,AAAA"}}
+                ]},
+                {"role": "assistant", "content": null, "tool_calls": [{
+                    "id": "call_1", "type": "function",
+                    "function": {"name": "grep", "arguments": "{\"pattern\":\"SENTINEL_ARGS\"}"}
+                }]},
+                {"role": "tool", "tool_call_id": "call_1", "content": "found"}
+            ],
+            "tools": [{"type": "function", "function": {
+                "name": "grep", "description": "SENTINEL_TOOL_DESCRIPTION",
+                "parameters": {"type": "object"}
+            }}]
+        }))
+        .unwrap();
+        let (text, overhead) = chat_text(&req);
+        assert!(text.contains("SENTINEL_ARGS"), "{text}");
+        assert!(text.contains("SENTINEL_TOOL_DESCRIPTION"), "{text}");
+        assert_eq!(overhead, 3 * MESSAGE_OVERHEAD_TOKENS + IMAGE_TOKENS);
+    }
 }

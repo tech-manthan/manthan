@@ -228,7 +228,7 @@ fn image(url: &str, max: usize) -> Result<(), ApiError> {
         return Err(refuse("Images must be PNG, JPEG, WebP or GIF."));
     }
     if data.len() / 4 * 3 > max + 3 {
-        return Err(ApiError::new(ErrorCode::InvalidBody).message("The image is too large."));
+        return Err(refuse("The image is too large."));
     }
     let decoded = base64::engine::general_purpose::STANDARD
         .decode(data)
@@ -236,7 +236,7 @@ fn image(url: &str, max: usize) -> Result<(), ApiError> {
             ApiError::new(ErrorCode::InvalidBody).message("The image is not valid base64.")
         })?;
     if decoded.len() > max {
-        return Err(ApiError::new(ErrorCode::InvalidBody).message("The image is too large."));
+        return Err(refuse("The image is too large."));
     }
     Ok(())
 }
@@ -278,6 +278,8 @@ mod tests {
         ] {
             assert!(image(bad, 100).is_err(), "{bad}");
         }
-        assert!(image("data:image/png;base64,iVBORw0KGgo=", 2).is_err());
+        // L5: too large is `unsupported_content_part`, like every other refused image.
+        let large = image("data:image/png;base64,iVBORw0KGgo=", 2).unwrap_err();
+        assert_eq!(large.code, ErrorCode::UnsupportedContentPart);
     }
 }
