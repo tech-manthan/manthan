@@ -31,6 +31,7 @@ async fn spa_csp_header_exact() {
     let index = send(&app.state, get("/ui/", None)).await;
     assert_eq!(index.status(), StatusCode::OK);
     assert_eq!(index.headers()["content-type"], "text/html; charset=utf-8");
+    assert_eq!(index.headers()["cache-control"], "no-cache");
     let html = text(index).await;
     assert!(
         html.contains("<meta name=\"manthan-base\" content=\"/ui\">"),

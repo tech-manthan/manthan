@@ -132,6 +132,7 @@ pub fn router(state: AppState) -> Router {
         .route(&base, get(ui::bare))
         .route(&format!("{base}/"), get(ui::index))
         .route(&format!("{base}/{{*path}}"), get(ui::file))
+        .layer(axum::Extension(ui::Index::new(&base)))
         .route("/v1/chat/completions", post(v1::chat))
         .route("/v1/completions", post(v1::completions))
         .route("/v1/embeddings", post(v1::embeddings))
