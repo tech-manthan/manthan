@@ -23,8 +23,23 @@ use crate::body::ApiJson;
 use crate::error::ApiError;
 use crate::me::{Paging, list as page_list};
 
-fn definition(state: &AppState, key: &str) -> Result<FlagDef, ApiError> {
-    state
+/// What the flag views and writes need: the HTTP API and the CLI (`manthan-server flags`) share it.
+pub struct FlagStore<'a> {
+    /// Evaluation and validation.
+    pub flags: &'a dyn manthan_flags::FlagAdmin,
+    /// Overrides, rules, plans and users.
+    pub repos: &'a manthan_db::Repos,
+}
+
+fn store(state: &AppState) -> FlagStore<'_> {
+    FlagStore {
+        flags: state.flags.as_ref(),
+        repos: &state.repos,
+    }
+}
+
+fn definition(store: &FlagStore<'_>, key: &str) -> Result<FlagDef, ApiError> {
+    store
         .flags
         .definitions()
         .into_iter()
@@ -34,12 +49,12 @@ fn definition(state: &AppState, key: &str) -> Result<FlagDef, ApiError> {
 }
 
 /// Row 35 (b): plan-valued flags must name an existing plan; `FlagAdmin` cannot see plans.
-async fn check_plan(state: &AppState, key: &str, value: &Value) -> Result<(), ApiError> {
+async fn check_plan(store: &FlagStore<'_>, key: &str, value: &Value) -> Result<(), ApiError> {
     if !matches!(key, "plans.open_signup" | "plans.invited") {
         return Ok(());
     }
     let name = value.as_str().unwrap_or_default();
-    match state.repos.plans.get_by_name(name).await {
+    match store.repos.plans.get_by_name(name).await {
         Ok(plan) if plan.deleted_at.is_none() => Ok(()),
         Ok(_) | Err(RepoError::NotFound) => Err(ApiError::new(ErrorCode::InvalidFlagValue)
             .param("value")
@@ -65,20 +80,20 @@ fn rule_view(row: &FlagRuleRow) -> FlagRule {
 }
 
 async fn views(
-    state: &AppState,
+    store: &FlagStore<'_>,
     keys: &[(String, FlagDef)],
     with_rules: bool,
 ) -> Result<Vec<FlagView>, ApiError> {
-    let overrides = state.repos.flags.overrides().await?.rows;
+    let overrides = store.repos.flags.overrides().await?.rows;
     let rules = if with_rules {
-        state.repos.flags.rules().await?.rows
+        store.repos.flags.rules().await?.rows
     } else {
         Vec::new()
     };
     let global = EvalContext::default();
     let mut out = Vec::with_capacity(keys.len());
     for (key, def) in keys {
-        let eval = state.flags.evaluate(key, &global)?;
+        let eval = store.flags.evaluate(key, &global)?;
         let over = overrides
             .iter()
             .find(|o| &o.flag_key == key)
@@ -89,7 +104,7 @@ async fn views(
                 updated_at: o.updated_at.as_secs(),
             });
         let rules = with_rules.then(|| {
-            let mut all = state.flags.file_rules(key);
+            let mut all = store.flags.file_rules(key);
             all.extend(rules.iter().filter(|r| &r.flag_key == key).map(rule_view));
             all
         });
@@ -105,7 +120,7 @@ async fn views(
             scopes: def.scopes.to_vec(),
             client_visible: def.client_visible,
             restart_required: def.restart_required,
-            pending_restart: state.flags.pending_restart(key),
+            pending_restart: store.flags.pending_restart(key),
             description: def.description.to_owned(),
             rules,
         });
@@ -113,11 +128,104 @@ async fn views(
     Ok(out)
 }
 
-async fn view_of(state: &AppState, key: &str, with_rules: bool) -> Result<FlagView, ApiError> {
-    let def = definition(state, key)?;
-    let mut all = views(state, &[(key.to_owned(), def)], with_rules).await?;
+async fn view_of(store: &FlagStore<'_>, key: &str, with_rules: bool) -> Result<FlagView, ApiError> {
+    let def = definition(store, key)?;
+    let mut all = views(store, &[(key.to_owned(), def)], with_rules).await?;
     all.pop()
         .ok_or_else(|| ApiError::new(ErrorCode::FlagNotFound))
+}
+
+impl FlagStore<'_> {
+    /// Every flag whose key starts with `prefix`, evaluated globally.
+    ///
+    /// # Errors
+    /// Database errors.
+    pub async fn list(&self, prefix: &str) -> Result<Vec<FlagView>, ApiError> {
+        let keys: Vec<_> = self
+            .flags
+            .definitions()
+            .into_iter()
+            .filter(|(k, _)| k.starts_with(prefix))
+            .collect();
+        views(self, &keys, false).await
+    }
+
+    /// One flag with its rules.
+    ///
+    /// # Errors
+    /// `flag_not_found`.
+    pub async fn view(&self, key: &str) -> Result<FlagView, ApiError> {
+        view_of(self, key, true).await
+    }
+
+    /// Validates and writes an override, then refreshes the evaluator so it is live on return.
+    /// Returns the old and the new value, for the audit entry.
+    ///
+    /// # Errors
+    /// `flag_not_found`, `invalid_flag_value`, `invalid_body` (note).
+    pub async fn set_override(
+        &self,
+        key: &str,
+        value: &Value,
+        note: &str,
+        by: Option<uuid::Uuid>,
+        now: manthan_protocol::time::UnixMillis,
+    ) -> Result<(Option<Value>, Value), ApiError> {
+        definition(self, key)?;
+        let value = self.flags.validate_value(key, value)?;
+        check_plan(self, key, &value).await?;
+        let note = free_text(note, 500, "note")?;
+        let old = self
+            .repos
+            .flags
+            .set_override(key, &value, &note, by, now)
+            .await?;
+        self.flags.refresh().await?;
+        Ok((old, value))
+    }
+
+    /// Removes an override and refreshes. Returns the old value.
+    ///
+    /// # Errors
+    /// `flag_not_found`.
+    pub async fn clear_override(&self, key: &str) -> Result<Option<Value>, ApiError> {
+        definition(self, key)?;
+        let old = self.repos.flags.clear_override(key).await?;
+        self.flags.refresh().await?;
+        Ok(old)
+    }
+
+    /// How a flag resolves, globally or for one user (`usr_…` or email).
+    ///
+    /// # Errors
+    /// `flag_not_found`, or `not_found` for an unknown user.
+    pub async fn explain(
+        &self,
+        key: &str,
+        user: Option<&str>,
+    ) -> Result<FlagExplanation, ApiError> {
+        definition(self, key)?;
+        let ctx = match user {
+            None => EvalContext::default(),
+            Some(who) => {
+                let row = if let Ok(id) = who.parse::<UserId>() {
+                    self.repos.users.get(id.uuid()).await?
+                } else {
+                    self.repos
+                        .users
+                        .get_by_email(&who.trim().to_lowercase())
+                        .await?
+                };
+                let plan = self.repos.plans.get(row.plan_id).await?;
+                EvalContext {
+                    user_id: Some(UserId::from_uuid(row.id)),
+                    role: Some(row.role),
+                    plan: Some(plan.name),
+                }
+            }
+        };
+        Ok(self.flags.explain(key, &ctx)?)
+    }
 }
 
 /// `?prefix=`.
@@ -136,17 +244,8 @@ pub async fn list(
     Query(q): Query<FlagsQuery>,
 ) -> Result<Json<ListPage<FlagView>>, ApiError> {
     let prefix = q.prefix.unwrap_or_default();
-    let keys: Vec<_> = state
-        .flags
-        .definitions()
-        .into_iter()
-        .filter(|(k, _)| k.starts_with(&prefix))
-        .collect();
-    Ok(Json(ListPage::new(
-        views(&state, &keys, false).await?,
-        false,
-        None,
-    )))
+    let data = store(&state).list(&prefix).await?;
+    Ok(Json(ListPage::new(data, false, None)))
 }
 
 /// `GET /admin/flags/{key}`: with its rules.
@@ -158,7 +257,7 @@ pub async fn get(
     _: Admin,
     Path(key): Path<String>,
 ) -> Result<Json<FlagView>, ApiError> {
-    Ok(Json(view_of(&state, &key, true).await?))
+    Ok(Json(view_of(&store(&state), &key, true).await?))
 }
 
 /// `PUT /admin/flags/{key}/override`.
@@ -171,17 +270,11 @@ pub async fn set_override(
     Path(key): Path<String>,
     ApiJson(req): ApiJson<SetOverrideRequest>,
 ) -> Result<Json<FlagView>, ApiError> {
-    definition(&state, &key)?;
-    let value = state.flags.validate_value(&key, &req.value)?;
-    check_plan(&state, &key, &value).await?;
-    let note = free_text(req.note.as_deref().unwrap_or(""), 500, "note")?;
+    let note = req.note.as_deref().unwrap_or("");
     let by = Some(caller.principal.user.id);
-    let old = state
-        .repos
-        .flags
-        .set_override(&key, &value, &note, by, state.clock.now())
+    let (old, value) = store(&state)
+        .set_override(&key, &req.value, note, by, state.clock.now())
         .await?;
-    state.flags.refresh().await?;
     let details = json!({"key": key, "old": old, "new": value});
     audit(
         &state,
@@ -192,7 +285,7 @@ pub async fn set_override(
         details,
     )
     .await?;
-    Ok(Json(view_of(&state, &key, false).await?))
+    Ok(Json(view_of(&store(&state), &key, false).await?))
 }
 
 /// `DELETE /admin/flags/{key}/override`.
@@ -204,9 +297,7 @@ pub async fn clear_override(
     Admin(caller): Admin,
     Path(key): Path<String>,
 ) -> Result<Json<FlagView>, ApiError> {
-    definition(&state, &key)?;
-    let old = state.repos.flags.clear_override(&key).await?;
-    state.flags.refresh().await?;
+    let old = store(&state).clear_override(&key).await?;
     audit(
         &state,
         &caller,
@@ -216,7 +307,7 @@ pub async fn clear_override(
         json!({"key": key, "old": old}),
     )
     .await?;
-    Ok(Json(view_of(&state, &key, false).await?))
+    Ok(Json(view_of(&store(&state), &key, false).await?))
 }
 
 /// `?user=` (`usr_…` or email).
@@ -235,28 +326,7 @@ pub async fn explain(
     Path(key): Path<String>,
     Query(q): Query<ExplainQuery>,
 ) -> Result<Json<FlagExplanation>, ApiError> {
-    definition(&state, &key)?;
-    let ctx = match q.user.as_deref() {
-        None => EvalContext::default(),
-        Some(who) => {
-            let row = if let Ok(id) = who.parse::<UserId>() {
-                state.repos.users.get(id.uuid()).await?
-            } else {
-                state
-                    .repos
-                    .users
-                    .get_by_email(&who.trim().to_lowercase())
-                    .await?
-            };
-            let plan = state.repos.plans.get(row.plan_id).await?;
-            EvalContext {
-                user_id: Some(UserId::from_uuid(row.id)),
-                role: Some(row.role),
-                plan: Some(plan.name),
-            }
-        }
-    };
-    Ok(Json(state.flags.explain(&key, &ctx)?))
+    Ok(Json(store(&state).explain(&key, q.user.as_deref()).await?))
 }
 
 /// Body of `POST /admin/flags/{key}/rules`.
@@ -292,11 +362,11 @@ pub async fn create_rule(
     Path(key): Path<String>,
     ApiJson(req): ApiJson<CreateRuleRequest>,
 ) -> Result<(StatusCode, Json<FlagRule>), ApiError> {
-    definition(&state, &key)?;
+    definition(&store(&state), &key)?;
     let value = state
         .flags
         .validate_rule(&key, &req.condition, &req.value)?;
-    check_plan(&state, &key, &value).await?;
+    check_plan(&store(&state), &key, &value).await?;
     let new = NewFlagRule {
         id: uuid::Uuid::now_v7(),
         flag_key: key.clone(),
@@ -325,7 +395,7 @@ pub async fn create_rule(
 
 /// A DB rule of `key`: file rules are read-only, malformed ids are 404.
 async fn db_rule(state: &AppState, key: &str, rule_id: &str) -> Result<FlagRuleRow, ApiError> {
-    definition(state, key)?;
+    definition(&store(state), key)?;
     match rule_id.parse::<RuleRef>() {
         Ok(RuleRef::File(_)) => Err(ApiError::new(ErrorCode::ReadOnlyResource)),
         Err(_) => Err(ApiError::new(ErrorCode::NotFound)),
@@ -358,7 +428,7 @@ pub async fn update_rule(
         .unwrap_or_else(|| old.condition.clone());
     let value = req.value.clone().unwrap_or_else(|| old.value.clone());
     let value = state.flags.validate_rule(&key, &condition, &value)?;
-    check_plan(&state, &key, &value).await?;
+    check_plan(&store(&state), &key, &value).await?;
     let patch = FlagRulePatch {
         priority: req.priority,
         condition: req.condition,
@@ -429,7 +499,7 @@ pub async fn history(
     Path(key): Path<String>,
     Query(paging): Query<Paging>,
 ) -> Result<Json<ListPage<AuditEntry>>, ApiError> {
-    definition(&state, &key)?;
+    definition(&store(&state), &key)?;
     let q = AuditQuery {
         action_prefix: Some("flag.".to_owned()),
         target_kind: Some("flag".to_owned()),

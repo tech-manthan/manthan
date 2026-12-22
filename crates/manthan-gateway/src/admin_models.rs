@@ -106,6 +106,8 @@ async fn changed(state: &AppState) -> Result<(), ApiError> {
     state
         .flags
         .set_models(rows.iter().map(ModelFlagDefaults::from).collect());
+    // Row 61 (b): metrics label the new list by name.
+    state.metrics.set_models(rows.iter().map(|r| r.name.clone()));
     state.router.reload_models().await?;
     state.models.reload().await?;
     Ok(())
