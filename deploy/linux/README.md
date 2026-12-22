@@ -21,7 +21,7 @@ sudo deploy/linux/uninstall.sh
 |---|---|---|
 | `@@USER@@` / `@@GROUP@@` | `--user` / `--group` | `manthan` (created as a system user with no login shell) |
 | `@@SUPPLEMENTARY_GROUPS@@` | `--gpu-groups` | none; CUDA usually needs none, Vulkan/ROCm usually `video render` |
-| `@@WORK_DIR@@` | `--workdir` | `/var/lib/manthan`, the only writable path; relative config paths (`data`, `models`) resolve here |
+| `@@WORK_DIR@@` | `--workdir` | `/var/lib/manthan`, the only writable path; relative config paths (`data`, `models`) resolve here. Must be under `/var/lib/` or `/srv/` (`--allow-any-workdir` to insist otherwise), without `.`/`..`; an existing directory must be empty or owned by `--user`, and only a directory the installer creates gets its owner and mode |
 | `@@MANTHAN_BIN@@` | `--bin` | `MANTHAN_BIN`, `manthan-server` on `PATH`, else `/usr/local/bin/manthan-server` |
 | `@@CONFIG_FILE@@` | `--config` | `/etc/manthan/manthan.toml` |
 | `@@PATH@@` | `--path` | the directory of `llama-server`, then system dirs |
@@ -41,5 +41,5 @@ GPU device nodes and their drivers generate code at run time. Check the result w
 `systemd-analyze security manthan-server`.
 
 A Unix socket bind (`server.bind = "unix:data/run/manthan.sock"`) is created 0600 for the
-`manthan` user: `tailscaled` runs as root and can reach it; run `cloudflared` as root or as the
-`manthan` user.
+`manthan` user: `tailscaled` runs as root and can reach it; run `cloudflared` as the `manthan` user
+(not root, see docs/ops/linux.md).

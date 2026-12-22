@@ -114,15 +114,18 @@ the explicit flag, and they print the checklist below. Do it only when all of it
 `doctor` passes, sign-up is `invite_only`, API keys are required with low per-key limits, and
 `max_tokens` and body size are capped (ARCHITECTURE-PLAN §9.4).
 
-The scripts read where the server listens from `--port`, `--bind` or the config
-(`manthan-server config show` when the binary is found, else `[server] bind`). They never guess a
-port and refuse a non-loopback bind.
+The scripts read `server.bind` from the configuration: `manthan-server --config <config> config
+show` when the binary is found (an error there stops the script), else `MANTHAN_SERVER__BIND`,
+else `[server] bind` in the file. `--bind`/`--port` may name the target, but must match the
+configuration when it is readable. Only `unix:<path>`, `127.x.x.x`, `[::1]` or `localhost` with a
+port are accepted. They never guess a port.
 
 ### Tailscale Funnel (default, no domain needed)
 
 1. Install Tailscale, run `tailscale up`, and in the tailnet admin console enable MagicDNS,
    HTTPS certificates and Funnel for this machine.
-2. Dry run, then enable:
+2. Dry run, then enable. On Windows the phrase `yes-expose-publicly` must be typed out in full
+   (a PowerShell switch would also accept a prefix such as `-Y`):
 
    ```bash
    scripts/expose-tailscale.sh --config <config>                        # macOS / Linux
@@ -131,7 +134,7 @@ port and refuse a non-loopback bind.
 
    ```powershell
    scripts\expose-tailscale.ps1 -Config <config>                        # Windows
-   scripts\expose-tailscale.ps1 -Config <config> -YesExposePublicly
+   scripts\expose-tailscale.ps1 -Config <config> -ExposePublicly yes-expose-publicly
    ```
 
 3. Put the printed `[exposure]` block (`provider = "tailscale-funnel"`, `public_url =
@@ -141,15 +144,20 @@ port and refuse a non-loopback bind.
 
 ### Cloudflare Tunnel (own domain, unused by default)
 
-1. Install `cloudflared` and run `cloudflared tunnel login` (pick the domain).
-2. Dry run, then create, route and run:
+1. Install `cloudflared`. As the user that runs the server (Linux: `sudo -u manthan -H ...`;
+   not root), run `cloudflared tunnel login` (pick the domain). It writes `cert.pem` to
+   `~/.cloudflared`; the script reads it from `--cf-dir` (default `~/.cloudflared`) and passes
+   every path to cloudflared explicitly: `--origincert`, `--credentials-file <cf-dir>/<tunnel>.json`,
+   and `credentials-file:`/`origincert:` in the config it writes (`<cf-dir>/manthan.yml`).
+2. Dry run, then create, route and run (as the same user):
 
    ```bash
    scripts/expose-cloudflare.sh --hostname <llm.your-domain> --config <config>
    scripts/expose-cloudflare.sh --hostname <llm.your-domain> --config <config> --yes-expose-publicly
    ```
 
-   (`scripts\expose-cloudflare.ps1 -Hostname ... -YesExposePublicly` on Windows.) The dry run
+   (`scripts\expose-cloudflare.ps1 -Hostname ... -ExposePublicly yes-expose-publicly` on
+   Windows.) The dry run
    validates the generated ingress config offline with `cloudflared tunnel ingress validate`.
 3. Set `provider = "cloudflare-tunnel"` and `public_url = "https://<llm.your-domain>"`, restart,
    run `doctor`.
@@ -157,8 +165,10 @@ port and refuse a non-loopback bind.
    completions, passwords and API keys pass through Cloudflare unencrypted inside its network.
    This is an accepted property of `cloudflare-tunnel` (ADR-0014, threat model T-NET-01); use
    Tailscale Funnel, where TLS ends on the host, if that is not acceptable.
-5. To keep the tunnel running after logout, run `cloudflared --config <file> tunnel run <name>`
-   under the OS service manager, as the same user as the server so it can open the socket.
+5. To keep the tunnel running after logout, run `cloudflared tunnel --config <cf-dir>/manthan.yml
+   run <name>` under the OS service manager **as the server's user**, so it can open the 0600
+   socket and nothing else runs as root. Avoid `cloudflared service install`: it runs as root and
+   reads a different config path (`/etc/cloudflared/config.yml` on Linux).
 
 ### What was checked about the tunnel clients (config.md asks 1.I to confirm)
 
@@ -197,7 +207,10 @@ options change.
 | Linux | journald: `journalctl -u manthan-server -f` |
 | Windows | `%ProgramData%\Manthan\logs\manthan-server.log` (`-LogDir`) |
 
-Sidecar logs and `mail.log` are in the data directory. Logs never contain prompts or secrets.
+Sidecar logs and `mail.log` are in the data directory. Logs never contain secrets, and contain
+no prompt or completion text while the flag `privacy.log_prompts` is off (the default). Turning it
+on (per user, audited, visible to the user in `GET /v1/me`) logs that text at debug level, so the
+log files then need the same care as the database.
 
 ## 9. Back up the data directory
 
@@ -230,13 +243,13 @@ The key signs access tokens (ADR-0007); its default path is `{data.dir}/jwt-ed25
 ## 11. Which account runs the server
 
 File modes (0700 data dir, 0600 files) keep other users out, not processes of the same user
-(threat model T-LOCAL-01, GAP-28, open decision in `docs/phases/requests.md` row 29).
+(threat model T-LOCAL-01, GAP-28; decided by the user, `docs/phases/requests.md` row 29).
 
 | OS | What the installer does now |
 |---|---|
-| Linux | dedicated `manthan` system user, no login shell, only the working directory writable |
-| Windows | `LOCAL SERVICE`, Modify on the working directory only |
-| macOS | your own user (a launchd *user agent*), so any app you run can read the data directory. A launchd *daemon* under a dedicated hidden user would close that, but needs `sudo`, a user created with `sysadminctl`/`dscl`, and a check that Metal works outside a login session; not built yet |
+| Linux | dedicated `manthan` system user, no login shell; the working directory (under `/var/lib/` or `/srv/`) is the only writable path |
+| Windows | `LOCAL SERVICE`. The working and log directories get an explicit ACL with inheritance removed: SYSTEM and Administrators full control, `LOCAL SERVICE` Modify, nobody else. The server's own 0600/0700 modes do not apply on Windows yet (see windows.md) |
+| macOS | **your own user**, as a launchd *user agent*: the decision for now (GAP-28). Any app you run can read the data directory. A launchd *daemon* under a dedicated hidden user would close that; it needs `sudo`, a user created with `sysadminctl`/`dscl`, and a check that Metal works outside a login session. It is an option to revisit before public exposure, not built and not recommended now |
 
 ## 12. Uninstall
 

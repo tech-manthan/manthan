@@ -5,8 +5,8 @@ Runs `manthan-server serve` in the background on Windows. The step-by-step guide
 
 | File | Purpose |
 |---|---|
-| `install.ps1` | Registers a Task Scheduler task `\Manthan\ManthanServer`: at startup, as `LOCAL SERVICE`, restart after a crash, output appended to a log file. Idempotent; `-WhatIf` / `-DryRun` changes nothing |
-| `uninstall.ps1` | Stops and removes the task. Keeps data, logs and config. Idempotent; `-WhatIf` / `-DryRun` |
+| `install.ps1` | Registers a Task Scheduler task `\Manthan\ManthanServer`: at startup, as `LOCAL SERVICE`, a loop that starts the server again after a non-zero exit, output appended to a log file. Sets an owner-only ACL on the work and log directories. Idempotent; `-WhatIf` / `-DryRun` changes nothing |
+| `uninstall.ps1` | Stops and removes the task and stops the server process it started. Keeps data, logs and config. Idempotent; `-WhatIf` / `-DryRun` |
 
 ```powershell
 deploy\windows\install.ps1 -BinPath C:\Manthan\manthan-server.exe -WhatIf     # look first
@@ -36,6 +36,7 @@ can switch to `New-Service`. A documented stop-gap with a permissive licence is
 [WinSW](https://github.com/winsw/winsw) (MIT), which wraps a console program as a service; it is not
 bundled.
 
-Limits of the task: stopping it terminates the process rather than sending a graceful shutdown,
-so in-flight streams are cut; check that no `llama-server` is left behind
-(`Get-Process llama-server`). No Unix socket binds on Windows: bind to `127.0.0.1:<port>`.
+Limits of the task (exact behaviour in docs/ops/windows.md): stopping it terminates the process
+rather than sending a graceful shutdown, so in-flight streams are cut; check that no
+`llama-server` is left behind (`Get-Process llama-server`). No Unix socket binds on Windows: bind
+to `127.0.0.1:<port>`. `-Account System` is a last resort.

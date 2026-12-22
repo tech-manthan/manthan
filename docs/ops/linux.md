@@ -29,13 +29,21 @@ sudo systemd-analyze security manthan-server                               # exp
 
 `--gpu-groups` adds the groups that own the GPU device nodes (`ls -l /dev/dri /dev/nvidia*`):
 Vulkan/ROCm usually `video render`, CUDA usually none. Other options: `--bin`, `--workdir`,
-`--user`, `--group`, `--rust-log`, `--path`, `--stop-timeout`, `--unit`, `--no-start`.
-Re-running with the same options changes nothing. Values with spaces, `%`, quotes, `$` or `\`
+`--user`, `--group`, `--rust-log`, `--path`, `--stop-timeout`, `--unit`, `--no-start`,
+`--allow-any-workdir`. The working directory must be under `/var/lib/` or `/srv/` (unless
+`--allow-any-workdir`), and an existing one must be empty or already owned by the service user;
+the installer sets owner and mode only on a directory it creates. Re-running with the same options changes nothing. Values with spaces, `%`, quotes, `$` or `\`
 are refused rather than escaped. `systemd-analyze verify` runs when available.
 
-Run `migrate` and `admin create-user` as the service user so files get the right owner:
-`sudo -u manthan manthan-server --config /etc/manthan/manthan.toml migrate` (from
-`/var/lib/manthan`).
+Run `migrate` and `admin create-user` as the service user, in the service's working directory,
+so relative paths resolve as they do for the service and files get the right owner:
+
+```bash
+sudo -u manthan sh -c 'cd /var/lib/manthan && exec manthan-server --config /etc/manthan/manthan.toml migrate'
+# or, with the unit's sandbox and environment:
+sudo systemd-run --pty --wait --collect -p User=manthan -p WorkingDirectory=/var/lib/manthan \
+  manthan-server --config /etc/manthan/manthan.toml migrate
+```
 
 ## Keep awake
 
@@ -55,9 +63,22 @@ The scripts never change these.
 
 `scripts/expose-tailscale.sh` or `scripts/expose-cloudflare.sh`, as in hosting.md § 5, run with
 `--workdir /var/lib/manthan` so a relative socket path resolves like the service's.
-`tailscaled` runs as root and can open the `manthan` user's 0600 socket; run `cloudflared` as root
-or as the `manthan` user (`cloudflared service install` creates a root service with its own config
-in `/etc/cloudflared`).
+`tailscaled` runs as root and can open the `manthan` user's 0600 socket.
+
+Run `cloudflared` as the `manthan` user, not root: it can open the socket and keeps the tunnel
+credentials out of root's home. Use one directory for everything, for example
+`/var/lib/manthan/cloudflared` (mode 0700, owned by `manthan`):
+
+```bash
+sudo -u manthan -H cloudflared tunnel login        # then move ~manthan/.cloudflared/cert.pem there
+sudo -u manthan -H scripts/expose-cloudflare.sh --hostname <llm.your-domain> \
+  --config /etc/manthan/manthan.toml --workdir /var/lib/manthan --cf-dir /var/lib/manthan/cloudflared
+```
+
+To keep it running, give it its own unit with `User=manthan` and
+`ExecStart=/usr/bin/cloudflared tunnel --config /var/lib/manthan/cloudflared/manthan.yml run manthan`
+(adjust the cloudflared path). Do not use `cloudflared service install`: it runs as root and reads
+`/etc/cloudflared/config.yml`, a different file from the one the script writes.
 
 ## Update, logs, backup
 

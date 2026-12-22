@@ -28,7 +28,8 @@ deploy/macos/install.sh --config ~/.config/manthan/manthan.toml
 launchctl print gui/$(id -u)/local.manthan.server | head -20
 ```
 
-Options (`--help` lists them): `--bin`, `--workdir` (where `data` and `models` resolve; default
+The service runs `manthan-server --config <file> serve` (the `--config` flag is global and goes
+before the subcommand). Options (`--help` lists them): `--bin`, `--workdir` (where `data` and `models` resolve; default
 the repo), `--log-dir`, `--label`, `--rust-log`, `--path`, `--no-caffeinate`, `--no-load`.
 Re-running with the same options changes nothing. The plist is validated with `plutil -lint`.
 
@@ -43,6 +44,15 @@ tail -f ~/Library/Logs/manthan/manthan-server.err.log
 The agent starts at **login**, not at boot. If the Mac must come back unattended after a power
 cut, turn on automatic login (System Settings → Users & Groups) and "Start up automatically after
 a power failure" where the Mac offers it.
+
+### Which account runs it
+
+The server runs as **your own user**, as a LaunchAgent. That is the decision for now (GAP-28,
+`docs/phases/requests.md` row 29): it is where Metal and your files are, and needs no `sudo`.
+The cost: any app running as you can read the data directory (database, JWT key). A launchd
+daemon under a dedicated hidden user would close that gap; it needs `sudo`, a user made with
+`sysadminctl`/`dscl`, and a check that Metal works outside a login session. Revisit it before
+exposing the server publicly; it is not built and not recommended now.
 
 ## Keep awake
 
