@@ -25,6 +25,7 @@ pub struct ClientIpRule {
     header: Option<&'static str>,
     trusted: Vec<IpNet>,
     secret: Option<Secret<String>>,
+    trust_loopback: bool,
 }
 
 impl ClientIpRule {
@@ -47,6 +48,7 @@ impl ClientIpRule {
             header,
             trusted: config.server.trusted_proxies.clone(),
             secret,
+            trust_loopback: config.server.trust_loopback_proxy,
         }
     }
 
@@ -63,7 +65,11 @@ impl ClientIpRule {
         };
         let believed = match (peer?, peer_ip) {
             (Peer::Unix, _) => true,
-            (Peer::Tcp(_), Some(ip)) => self.is_trusted(ip) && self.secret_ok(headers),
+            (Peer::Tcp(_), Some(ip)) => {
+                self.is_trusted(ip)
+                    && (self.secret_ok(headers)
+                        || (self.trust_loopback && canonical(ip).is_loopback()))
+            }
             (Peer::Tcp(_), None) => false,
         };
         if !believed {
@@ -180,6 +186,34 @@ mod tests {
         assert_eq!(
             rule.resolve(tcp("127.0.0.1"), &h),
             Some("6.6.6.6".parse().unwrap())
+        );
+    }
+
+    /// Request 77: with `server.trust_loopback_proxy`, a loopback peer's forwarding header counts
+    /// without the secret; other trusted peers still need it.
+    #[test]
+    fn trust_loopback_proxy_believes_loopback_without_the_secret() {
+        let mut config = Config::default();
+        config.server.client_ip_header = ClientIpHeader::XForwardedFor;
+        config.server.trust_loopback_proxy = true;
+        config
+            .server
+            .trusted_proxies
+            .push("10.0.0.0/8".parse().unwrap());
+        let rule = ClientIpRule::new(&config, Some(Secret::new("s3cret".to_owned())));
+        let h = headers(&[("x-forwarded-for", "198.51.100.7")]);
+        let client = Some("198.51.100.7".parse().unwrap());
+        assert_eq!(rule.resolve(tcp("127.0.0.1"), &h), client);
+        assert_eq!(rule.resolve(tcp("::1"), &h), client);
+        assert_eq!(
+            rule.resolve(tcp("10.1.2.3"), &h),
+            Some("10.1.2.3".parse().unwrap())
+        );
+        config.server.trust_loopback_proxy = false;
+        let rule = ClientIpRule::new(&config, Some(Secret::new("s3cret".to_owned())));
+        assert_eq!(
+            rule.resolve(tcp("127.0.0.1"), &h),
+            Some("127.0.0.1".parse().unwrap())
         );
     }
 

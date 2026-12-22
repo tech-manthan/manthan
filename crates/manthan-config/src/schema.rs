@@ -38,6 +38,10 @@ pub struct ServerConfig {
     pub bind: BindAddr,
     /// Secret the proxy sends as `x-manthan-proxy-secret`.
     pub proxy_secret_file: Option<PathBuf>,
+    /// Believe forwarding headers from a loopback peer in `trusted_proxies` without the proxy
+    /// secret, for tunnel clients that cannot send it (request 77). Any local process can then
+    /// set its client IP; a Unix-socket bind is the safer choice.
+    pub trust_loopback_proxy: bool,
     #[serde(with = "crate::duration")]
     pub shutdown_grace: Duration,
     pub trusted_proxies: Vec<IpNet>,
@@ -56,6 +60,7 @@ impl Default for ServerConfig {
         Self {
             bind: BindAddr::Tcp(SocketAddr::from((Ipv4Addr::LOCALHOST, 8080))),
             proxy_secret_file: None,
+            trust_loopback_proxy: false,
             shutdown_grace: Duration::from_secs(30),
             trusted_proxies: vec![
                 IpNet::from(IpAddr::from(Ipv4Addr::LOCALHOST)),
