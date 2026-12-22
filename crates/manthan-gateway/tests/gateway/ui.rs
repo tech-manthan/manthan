@@ -152,7 +152,7 @@ async fn openapi_requires_jwt_unless_flag_on() {
 }
 
 /// The (method, path) pairs of api.md's endpoint tables: the index (rows 1–34) and the admin
-/// table (rows 35–78).
+/// table (rows 35–79).
 fn spec_endpoints() -> BTreeSet<(String, String)> {
     let spec = include_str!("../../../../docs/specs/api.md");
     let mut out = BTreeSet::new();
@@ -178,7 +178,7 @@ fn spec_endpoints() -> BTreeSet<(String, String)> {
 #[tokio::test]
 async fn openapi_routes_equal_the_api_spec() {
     let spec = spec_endpoints();
-    assert_eq!(spec.len(), 78, "api.md lists 78 endpoints");
+    assert_eq!(spec.len(), 79, "api.md lists 79 endpoints");
     let table: BTreeSet<_> = ENDPOINTS
         .iter()
         .map(|(m, p, ..)| ((*m).to_owned(), (*p).to_owned()))

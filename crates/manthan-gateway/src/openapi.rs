@@ -186,6 +186,12 @@ pub const ENDPOINTS: &[(&str, &str, Auth, &str)] = &[
     ),
     (
         "POST",
+        "/admin/users/{user_id}/anonymise",
+        Auth::Admin,
+        "Erase a user's personal data",
+    ),
+    (
+        "POST",
         "/admin/users/{user_id}/password-reset",
         Auth::Admin,
         "Mail a reset link",

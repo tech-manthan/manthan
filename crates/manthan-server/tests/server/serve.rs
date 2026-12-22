@@ -312,3 +312,64 @@ async fn shutdown_is_bounded_with_a_hanging_mail_server() {
     assert_eq!(requests, 1, "the usage row was flushed");
     db.close().await;
 }
+
+/// Request 76: erasure over HTTP with the real accounts service and repositories.
+#[tokio::test]
+async fn admin_can_anonymise_a_user_but_not_themselves() {
+    let (_tmp, loaded) = config("");
+    let running = start(loaded).await;
+    let admin = user(&running, "root@example.test", Role::Admin).await;
+    let member = user(&running, "erase-me@example.test", Role::Member).await;
+    let member_token = login(&running, "erase-me@example.test").await;
+    let token = login(&running, "root@example.test").await;
+
+    let own = format!("/admin/users/{}/anonymise", admin.user.id);
+    let (status, answer) = call(&running, Method::POST, &own, &token, Some(json!({}))).await;
+    assert_eq!(
+        (status, &answer["error"]["code"]),
+        (422, &json!("invalid_state_change"))
+    );
+
+    let path = format!("/admin/users/{}/anonymise", member.user.id);
+    let (status, answer) = call(&running, Method::POST, &path, &token, Some(json!({}))).await;
+    assert_eq!(status, 204, "{answer}");
+    // Sessions are gone, and so is the address.
+    let (status, _) = call(&running, Method::GET, "/v1/me", &member_token, None).await;
+    assert_eq!(status, 401);
+    let (status, view) = call(
+        &running,
+        Method::GET,
+        &format!("/admin/users/{}", member.user.id),
+        &token,
+        None,
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert!(
+        !view.to_string().contains("erase-me@example.test"),
+        "{view}"
+    );
+    // Again on the erased (soft-deleted) user: still fine.
+    let (status, _) = call(&running, Method::POST, &path, &token, Some(json!({}))).await;
+    assert_eq!(status, 204);
+    let (status, audit) = call(
+        &running,
+        Method::GET,
+        "/admin/audit?action=user.",
+        &token,
+        None,
+    )
+    .await;
+    assert_eq!(status, 200);
+    let actions: Vec<_> = audit["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|e| e["action"].as_str())
+        .collect();
+    assert!(
+        actions.contains(&"user.anonymise") && actions.contains(&"user.delete"),
+        "{actions:?}"
+    );
+    running.shutdown().await;
+}

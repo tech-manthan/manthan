@@ -180,6 +180,49 @@ pub async fn delete_user(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// `POST /admin/users/{user_id}/anonymise`: erasure (request 76). An active user is soft-deleted
+/// first (sessions and keys revoked, audited `user.delete`), then personal data is removed;
+/// usage and redemptions stay. Audited `user.anonymise`.
+///
+/// # Errors
+/// 404; 422 `invalid_state_change` for yourself or the last active admin.
+pub async fn anonymise_user(
+    State(state): State<AppState>,
+    Admin(caller): Admin,
+    ApiPath(id): ApiPath<String>,
+) -> Result<StatusCode, ApiError> {
+    let uuid = parse_id::<UserKind>(&id)?;
+    let refused =
+        |message: &str| ApiError::new(ErrorCode::InvalidStateChange).message(message.to_owned());
+    if uuid == caller.principal.user.id {
+        return Err(refused("You cannot erase your own account."));
+    }
+    let row = state.repos.users.get(uuid).await?;
+    let user_id = UserId::from_uuid(uuid);
+    if row.deleted_at.is_none() {
+        state
+            .accounts
+            .delete_user(&acting(&caller), user_id, &caller.meta)
+            .await?;
+    }
+    match state.repos.users.anonymise(uuid, state.clock.now()).await {
+        Err(RepoError::Conflict("last_admin")) => {
+            return Err(refused("The last active admin cannot be erased."));
+        }
+        other => other?,
+    }
+    audit(
+        &state,
+        &caller,
+        "user.anonymise",
+        "user",
+        user_id.to_string(),
+        json!({}),
+    )
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 /// `POST /admin/users/{user_id}/revoke-sessions`.
 ///
 /// # Errors

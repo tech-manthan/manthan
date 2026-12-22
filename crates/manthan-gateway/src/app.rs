@@ -93,6 +93,7 @@ pub const ROUTES: &[&str] = &[
     "/admin/users",
     "/admin/users/{user_id}",
     "/admin/users/{user_id}/revoke-sessions",
+    "/admin/users/{user_id}/anonymise",
     "/admin/users/{user_id}/password-reset",
     "/admin/users/{user_id}/api-keys",
     "/admin/api-keys/{key_id}",
@@ -173,7 +174,7 @@ pub fn router(state: AppState) -> Router {
         .with_state(state)
 }
 
-/// `/admin/*` (api.md rows 35–78).
+/// `/admin/*` (api.md rows 35–79).
 fn admin_routes() -> Router<AppState> {
     Router::new()
         .route("/admin/users", get(admin::users).post(admin::create_user))
@@ -186,6 +187,10 @@ fn admin_routes() -> Router<AppState> {
         .route(
             "/admin/users/{user_id}/revoke-sessions",
             post(admin::revoke_sessions),
+        )
+        .route(
+            "/admin/users/{user_id}/anonymise",
+            post(admin::anonymise_user),
         )
         .route(
             "/admin/users/{user_id}/password-reset",

@@ -82,7 +82,7 @@ The gateway calls the sidecar's `/health`, `/props`, `/slots`, `/metrics`, `/tok
 
 ## Endpoint index
 
-**78 endpoints** in total (6 health/meta/UI + 5 OpenAI + 1 flags + 7 me + 15 auth + 44 admin).
+**79 endpoints** in total (6 health/meta/UI + 5 OpenAI + 1 flags + 7 me + 15 auth + 45 admin).
 
 | # | Method | Path | Auth | Notes |
 |---|---|---|---|---|
@@ -129,6 +129,7 @@ The gateway calls the sidecar's `/health`, `/props`, `/slots`, `/metrics`, `/tok
 | 75–76 | | `/admin/usage…` | admin | 2 |
 | 77 | GET | `/admin/audit` | admin | |
 | 78 | GET | `/admin/stats` | admin | dashboard numbers |
+| 79 | POST | `/admin/users/{user_id}/anonymise` | admin | erasure |
 
 Not in Phase 1 (deliberately): session listing, organisations, `/v1/messages` (Anthropic), Files/Batch APIs.
 
@@ -522,6 +523,7 @@ Shared objects:
 | 76 | GET | `/admin/usage/events` | query `user`, `model`, `status`, `from`, `to`, pagination (`after` = a `use_…` id) | list of `{id ("use_…"), request_id, user_id, api_key_id, model, requested_model, endpoint, stream, priority, status, error_code, prompt_tokens, completion_tokens, cached_tokens, queue_ms, ttft_ms, duration_ms, created_at}` | |
 | 77 | GET | `/admin/audit` | query `actor`, `action` (prefix match), `target_kind`, `target_id`, `from`, `to`, pagination | list of `{id "aud_…", occurred_at, actor_kind, actor_user_id, actor_api_key_id, action, target_kind, target_id, outcome, ip, user_agent, request_id, details}` | |
 | 78 | GET | `/admin/stats` | | `{"models":{"ready":1,"loading":0,"total":2},"active_streams":3,"queued":1,"tokens_today":120345,"requests_today":402,"users":{"total":12,"active_today":4},"checks":{"database":"ok","models":"ok"},"version":"0.1.0","uptime_s":3600}` | dashboard |
+| 79 | POST | `/admin/users/{user_id}/anonymise` | | 204 | erasure (db-schema.md § users): an active user is soft-deleted first (sessions and keys revoked, audited `user.delete`), then email, name, password and other personal data are removed; usage and invite redemptions stay. 404; 422 `invalid_state_change` for yourself or the last active admin. Audited `user.anonymise`. Cannot be undone, so the SPA asks twice and names the address |
 
 ¹ **SSRF:** an `openai_compat` model has an outbound `url`. In Phase 1, such models can only be defined in `manthan.toml` (operator-controlled), never through the API: `POST /admin/models` with `backend = openai_compat` → 400 `invalid_body` (`param: backend`), and PATCH cannot change `url`.
 
@@ -539,7 +541,7 @@ Shared objects:
 
 ## Audit actions
 
-`auth.login.success`, `auth.login.failure`, `auth.logout`, `auth.refresh.reuse_detected`, `user.signup`, `user.create`, `user.admin_created`, `user.update`, `user.delete`, `user.email_verified`, `user.password_reset`, `user.password_changed`, `user.sessions_revoked`, `api_key.create`, `api_key.revoke`, `invite.create`, `invite.revoke`, `invite.redeem`, `waitlist.join`, `waitlist.approve`, `waitlist.deny`, `device.approve`, `device.deny`, `device.token_issued`, `model.create`, `model.update`, `model.delete`, `model.load`, `model.unload`, `model.alias.set`, `model.alias.delete`, `plan.create`, `plan.update`, `plan.delete`, `flag.override.set`, `flag.override.clear`, `flag.rule.create`, `flag.rule.update`, `flag.rule.delete`.
+`auth.login.success`, `auth.login.failure`, `auth.logout`, `auth.refresh.reuse_detected`, `user.signup`, `user.create`, `user.admin_created`, `user.update`, `user.delete`, `user.anonymise`, `user.email_verified`, `user.password_reset`, `user.password_changed`, `user.sessions_revoked`, `api_key.create`, `api_key.revoke`, `invite.create`, `invite.revoke`, `invite.redeem`, `waitlist.join`, `waitlist.approve`, `waitlist.deny`, `device.approve`, `device.deny`, `device.token_issued`, `model.create`, `model.update`, `model.delete`, `model.load`, `model.unload`, `model.alias.set`, `model.alias.delete`, `plan.create`, `plan.update`, `plan.delete`, `flag.override.set`, `flag.override.clear`, `flag.rule.create`, `flag.rule.update`, `flag.rule.delete`.
 `user.admin_created` is an **alert**: it is written whenever a user becomes admin by any route (sign-up with an admin invite, create, update, CLI), logged at `warn`, and mailed to every other active, verified admin (R4-3).
 `details` never contains passwords, tokens, keys, codes or prompt text. Login failures record the normalized email only when an account with that email exists (otherwise `"email": null`), so unknown addresses are not collected.
 
