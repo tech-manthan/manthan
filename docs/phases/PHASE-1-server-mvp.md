@@ -86,13 +86,13 @@ All workstreams after 1.0 start at the same time against the traits from `docs/s
 - [x] Property tests: fairness (one heavy user can't starve others), no lost requests, limits exact. (`9495b73`, `f64317c`)
 
 ### 1.F Gateway — owns `crates/manthan-gateway`, `crates/manthan-server`
-- [x] All routes from `docs/specs/api.md`, request validation, OpenAI-compatible errors, request-ID header, body size limits, timeouts, CORS from config, security headers. (`581a677`, `202eedd`, `74125be`, `6d610c2`, `910e258`, `a221cdc`)
-- [x] SSE: correct headers, no compression on streams, keep-alive comment every 15 s, `[DONE]`, disconnect detection. (`202eedd`, `910e258`)
-- [x] OpenAPI generated with utoipa at `/openapi.json`; CI test diffs it against `docs/specs/api.md` endpoints. (`910e258`; route list only, no schemas: request 72)
-- [x] `/healthz` (process up), `/readyz` (DB ok + at least one model ready or loadable), `/metrics`. (`581a677`, `e07539d`)
-- [x] Serves the embedded admin UI at `{ui.base_path}` (default `/ui`; `/admin/*` is the JSON API — see `docs/specs/api.md`, ADR-0013). (`910e258`, `a9bde78`, `0d046a4`)
-- [x] `manthan-server` binary subcommands: `serve`, `migrate`, `admin create-user|invite|reset-password`, `flags list|get|set|explain`, `doctor`, `version`. (`e07539d`, `8fe197a`; `doctor` covers 1.F's checks, 1.I extends it)
-- [x] Graceful shutdown: stop accepting, drain streams (bounded), stop sidecars. (`910e258`, `e07539d`)
+- [x] All routes from `docs/specs/api.md`, request validation, OpenAI-compatible errors, request-ID header, body size limits, timeouts, CORS from config, security headers. (`dd30443`, `38e34d3`, `e8488d5`, `8a5dba4`, `f6096e7`, `1e3219f`)
+- [x] SSE: correct headers, no compression on streams, keep-alive comment every 15 s, `[DONE]`, disconnect detection. (`38e34d3`, `f6096e7`)
+- [x] OpenAPI generated with utoipa at `/openapi.json`; CI test diffs it against `docs/specs/api.md` endpoints. (`f6096e7`; route list only, no schemas: request 72)
+- [x] `/healthz` (process up), `/readyz` (DB ok + at least one model ready or loadable), `/metrics`. (`dd30443`, `511018b`)
+- [x] Serves the embedded admin UI at `{ui.base_path}` (default `/ui`; `/admin/*` is the JSON API — see `docs/specs/api.md`, ADR-0013). (`f6096e7`, `69eb3f2`, `cdc3634`)
+- [x] `manthan-server` binary subcommands: `serve`, `migrate`, `admin create-user|invite|reset-password`, `flags list|get|set|explain`, `doctor`, `version`. (`511018b`, `e2082e3`; `doctor` covers 1.F's checks, 1.I extends it)
+- [x] Graceful shutdown: stop accepting, drain streams (bounded), stop sidecars. (`f6096e7`, `511018b`)
 
 ### 1.G Telemetry + audit — owns `crates/manthan-telemetry`
 - [x] tracing setup (JSON logs in prod, pretty in dev), OTLP exporter optional by config. (`413eb6d`, `d8f30c1`)
