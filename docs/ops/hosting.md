@@ -153,7 +153,11 @@ port and refuse a non-loopback bind.
    validates the generated ingress config offline with `cloudflared tunnel ingress validate`.
 3. Set `provider = "cloudflare-tunnel"` and `public_url = "https://<llm.your-domain>"`, restart,
    run `doctor`.
-4. To keep the tunnel running after logout, run `cloudflared --config <file> tunnel run <name>`
+4. **Cloudflare sees the traffic in plaintext**: TLS ends at Cloudflare's edge, so prompts,
+   completions, passwords and API keys pass through Cloudflare unencrypted inside its network.
+   This is an accepted property of `cloudflare-tunnel` (ADR-0014, threat model T-NET-01); use
+   Tailscale Funnel, where TLS ends on the host, if that is not acceptable.
+5. To keep the tunnel running after logout, run `cloudflared --config <file> tunnel run <name>`
    under the OS service manager, as the same user as the server so it can open the socket.
 
 ### What was checked about the tunnel clients (config.md asks 1.I to confirm)
@@ -209,7 +213,32 @@ again.
   files back with the same owner and modes (0700 dir, 0600 files), start, run `doctor`.
 - With Postgres (`database.url = postgres://…`) use `pg_dump` instead.
 
-## 10. Uninstall
+## 10. Rotate the JWT signing key
+
+The key signs access tokens (ADR-0007); its default path is `{data.dir}/jwt-ed25519.pem`
+(config.md `auth.jwt.key_file`).
+
+- **Planned rotation:** generate a new key
+  (`openssl genpkey -algorithm ed25519 -out <data dir>/jwt-<date>.pem`, then `chmod 600` it and
+  give it to the service user), set `auth.jwt.key_file` to it and add the old file to
+  `auth.jwt.previous_key_files`, restart. Remove the old file from the list after the access-token
+  lifetime (15 minutes) has passed, and restart again.
+- **Suspected theft:** do the same **without** keeping the old key in `previous_key_files`. Every
+  session has to log in again. Then look at the audit log for what the key could have been used
+  for.
+
+## 11. Which account runs the server
+
+File modes (0700 data dir, 0600 files) keep other users out, not processes of the same user
+(threat model T-LOCAL-01, GAP-28, open decision in `docs/phases/requests.md` row 29).
+
+| OS | What the installer does now |
+|---|---|
+| Linux | dedicated `manthan` system user, no login shell, only the working directory writable |
+| Windows | `LOCAL SERVICE`, Modify on the working directory only |
+| macOS | your own user (a launchd *user agent*), so any app you run can read the data directory. A launchd *daemon* under a dedicated hidden user would close that, but needs `sudo`, a user created with `sysadminctl`/`dscl`, and a check that Metal works outside a login session; not built yet |
+
+## 12. Uninstall
 
 1. Turn exposure off (section 5).
 2. Run the OS uninstaller (`deploy/<os>/uninstall.*`, dry run first). It removes the service only.
