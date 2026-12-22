@@ -3,7 +3,7 @@
   import { tick } from 'svelte';
   import { api } from './lib/api/client';
   import { href, loc, navigate } from './lib/router.svelte';
-  import { session } from './lib/session.svelte';
+  import { session, signOut } from './lib/session.svelte';
   import Login from './pages/Login.svelte';
   import Signup from './pages/Signup.svelte';
   import VerifyEmail from './pages/VerifyEmail.svelte';
@@ -70,12 +70,17 @@
     return route === path ? 'page' : undefined;
   }
 
+  let retrying = $state(false);
+
   async function logout(): Promise<void> {
-    try {
-      await api.logout();
-    } finally {
-      navigate('/login', { replace: true });
-    }
+    await signOut();
+    navigate('/login', { replace: true });
+  }
+
+  async function retrySignOut(): Promise<void> {
+    retrying = true;
+    await signOut();
+    retrying = false;
   }
 </script>
 
@@ -105,6 +110,13 @@
     </nav>
   {/if}
   <main id="main" tabindex="-1" bind:this={main}>
+    {#if session.signOutFailed}
+      <div class="notice error" role="alert" data-testid="signout-failed">
+        <p>Sign-out did not reach the server, so this browser may still be signed in.</p>
+        <button type="button" disabled={retrying} onclick={retrySignOut}>{retrying ? 'Trying…' : 'Try again'}</button>
+        <button type="button" class="secondary" onclick={() => (session.signOutFailed = false)}>Dismiss</button>
+      </div>
+    {/if}
     {#if !session.ready}
       <p class="muted" role="status">Loading…</p>
     {:else if needsAuth && !session.user}

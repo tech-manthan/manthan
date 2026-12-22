@@ -227,7 +227,7 @@ export class ApiClient {
     return res;
   }
 
-  /** `POST /auth/logout` in cookie mode; clears the local session whatever the answer. */
+  /** `POST /auth/logout` in cookie mode. Clears the local session whatever the answer, and throws when the server call failed. */
   async logout(): Promise<void> {
     try {
       await ApiClient.parse<void>(await this.send('POST', '/auth/logout', { auth: false, body: {} }, true));
