@@ -128,17 +128,22 @@ async fn prepare(
             .message(format!("This model does not support `{}`.", ask.capability)));
     }
     let cap = resolved.max_output_tokens;
-    let max_tokens = match ask.max_tokens {
-        Some(asked) if asked > cap => {
-            return Err(ApiError::new(ErrorCode::MaxTokensTooLarge)
-                .param("max_tokens")
-                .message(format!("`max_tokens` may be at most {cap}.")));
-        }
-        Some(asked) => asked,
-        None => ask.default_tokens.unwrap_or(cap).min(cap),
-    };
+    if let Some(asked) = ask.max_tokens
+        && asked > cap
+    {
+        return Err(ApiError::new(ErrorCode::MaxTokensTooLarge)
+            .param("max_tokens")
+            .message(format!("`max_tokens` may be at most {cap}.")));
+    }
     let prompt_tokens = count_tokens(state, &resolved.name, ask.prompt).await;
-    if u64::from(prompt_tokens) + u64::from(max_tokens) > u64::from(resolved.max_context) {
+    let room = resolved.max_context.saturating_sub(prompt_tokens);
+    let max_tokens = match ask.max_tokens {
+        Some(asked) => asked,
+        // The default never makes a request too long: it shrinks to the room that is left.
+        None => ask.default_tokens.unwrap_or(cap).min(cap).min(room),
+    };
+    let empty = max_tokens == 0 && ask.max_tokens.is_none();
+    if empty || u64::from(prompt_tokens) + u64::from(max_tokens) > u64::from(resolved.max_context) {
         return Err(ApiError::new(ErrorCode::ContextLengthExceeded)
             .param("messages")
             .message(format!(

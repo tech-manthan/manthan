@@ -68,6 +68,20 @@ async fn default_max_tokens_is_plan_value() {
     assert_eq!(sent.max_completion_tokens, None);
 }
 
+/// Without `max_tokens`, the default shrinks to the context that is left instead of failing.
+#[tokio::test]
+async fn default_max_tokens_shrinks_to_the_room_left() {
+    let mut app = app();
+    let spy = Spy::new(MockBehaviour::default());
+    with_spy(&mut app, &spy);
+    // The test model has a context of 8192; this prompt leaves room for 100 tokens.
+    let long = "abc ".repeat(8092);
+    let body = chat_body(json!({"messages": [{"role": "user", "content": long}]}));
+    assert_eq!(chat(&app.state, body).await.status(), StatusCode::OK);
+    let sent = spy.last().max_tokens.unwrap();
+    assert!(sent > 0 && sent <= 100, "{sent}");
+}
+
 /// T-DOS-02.
 #[tokio::test]
 async fn context_over_plan_max_returns_context_length_exceeded() {
