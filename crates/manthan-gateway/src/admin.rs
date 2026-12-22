@@ -720,11 +720,20 @@ pub struct UsageParams {
 
 fn usage_query(state: &AppState, p: &UsageParams) -> Result<UsageQuery, ApiError> {
     let now = state.clock.now();
-    let to = p.to.map_or(now, |s| UnixMillis(s.saturating_mul(1000)));
-    let from = p.from.map_or(UnixMillis(to.0 - 7 * DAY_MS), |s| {
-        UnixMillis(s.saturating_mul(1000))
-    });
-    if from.0 > to.0 || to.0 - from.0 > 366 * DAY_MS {
+    // Seconds in, milliseconds out, never overflowing; negative times are not times (L8).
+    let millis = |s: i64, param: &str| {
+        s.checked_mul(1000)
+            .filter(|ms| *ms >= 0)
+            .map(UnixMillis)
+            .ok_or_else(|| ApiError::new(ErrorCode::InvalidBody).param(param))
+    };
+    let to = p.to.map_or(Ok(now), |s| millis(s, "to"))?;
+    let from = match p.from {
+        Some(s) => millis(s, "from")?,
+        None => UnixMillis(to.0.saturating_sub(7 * DAY_MS).max(0)),
+    };
+    let span = to.0.checked_sub(from.0);
+    if span.is_none_or(|span| !(0..=366 * DAY_MS).contains(&span)) {
         return Err(ApiError::new(ErrorCode::InvalidBody).param("from"));
     }
     let group_by = match p.group_by.as_deref().unwrap_or("day") {

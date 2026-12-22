@@ -231,3 +231,25 @@ async fn plan_flags_must_name_an_existing_plan() {
         (StatusCode::BAD_REQUEST, "invalid_flag_value".to_owned())
     );
 }
+
+/// L8: extreme or inverted ranges are a 400, never an overflow.
+#[tokio::test]
+async fn usage_ranges_are_checked() {
+    let app = app();
+    for query in [
+        "from=-9223372036854775808",
+        "to=9223372036854775807",
+        "to=-9223372036854775808",
+        "from=100&to=10",
+        "from=0&to=99999999",
+    ] {
+        let response = send(
+            &app.state,
+            get(&format!("/admin/usage?{query}"), Some(ADMIN)),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{query}");
+    }
+    let ok = send(&app.state, get("/admin/usage?from=0&to=86400", Some(ADMIN))).await;
+    assert_eq!(ok.status(), StatusCode::OK);
+}
