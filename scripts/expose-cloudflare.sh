@@ -5,23 +5,31 @@
 # DRY RUN BY DEFAULT. Without --yes-expose-publicly it only checks, renders the cloudflared
 # config to a temporary file, validates it offline and prints what it would run.
 #
+# Run it, and the tunnel, as the user that runs manthan-server (for example
+# `sudo -u manthan ...` on Linux), not as root: that user can open the server's 0600 socket and
+# owns the tunnel credentials.
+#
 # Usage:
 #   scripts/expose-cloudflare.sh --hostname HOST [target] [options]
 #   scripts/expose-cloudflare.sh --hostname HOST [target] --yes-expose-publicly
-# Target (where the server listens; see scripts/lib/ops.sh for the order):
-#   --port N | --bind ADDR | --config FILE [--bin PATH] [--workdir DIR]
+# Target (where the server listens; see scripts/lib/ops.sh):
+#   --config FILE [--bin PATH] [--workdir DIR]   read server.bind (config show, env, or the file)
+#   --bind ADDR | --port N                       name it; must match the config when that is readable
 # Options:
 #   --hostname HOST    public name on a domain in your Cloudflare account (required, no default)
 #   --tunnel NAME      tunnel name (default: manthan)
-#   --cf-config PATH   cloudflared config to write (default: $CLOUDFLARED_DIR/manthan.yml,
-#                      CLOUDFLARED_DIR defaults to ~/.cloudflared)
+#   --cf-dir DIR       holds cert.pem (from `cloudflared tunnel login`), the tunnel credentials
+#                      <NAME>.json and the config (default: $CLOUDFLARED_DIR, else ~/.cloudflared).
+#                      Every path is passed to cloudflared explicitly.
+#   --cf-config PATH   cloudflared config to write (default: <cf-dir>/manthan.yml)
 #   --no-run           with --yes-expose-publicly: set up the tunnel but do not start it
 #   -h, --help
 # Env: CLOUDFLARED overrides the cloudflared binary.
 #
-# With --yes-expose-publicly it: checks `cloudflared tunnel login` was done (cert.pem), creates
-# the tunnel if missing, routes HOST to it in DNS, writes the config (keeping a .bak of a changed
-# one), validates it, then runs the tunnel in the foreground.
+# With --yes-expose-publicly it: checks cert.pem exists, creates the tunnel if missing (writing
+# its credentials to <cf-dir>/<NAME>.json, or fetching them for an existing tunnel), routes HOST to
+# it in DNS, writes the config (keeping a .bak of a changed one), validates it, then runs the
+# tunnel in the foreground.
 set -euo pipefail
 # shellcheck source=scripts/lib/ops.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/ops.sh"
@@ -38,28 +46,33 @@ while [[ $# -gt 0 ]]; do
     --workdir) need_value "$@"; workdir="$2"; shift 2 ;;
     --hostname) need_value "$@"; hostname="$2"; shift 2 ;;
     --tunnel) need_value "$@"; tunnel="$2"; shift 2 ;;
+    --cf-dir) need_value "$@"; cf_dir="$2"; shift 2 ;;
     --cf-config) need_value "$@"; cf_config="$2"; shift 2 ;;
     --no-run) run=0; shift ;;
     --yes-expose-publicly) yes=1; shift ;;
-    -h | --help) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) ops_help "$0"; exit 0 ;;
     *) ops_die "unknown argument: $1 (try --help)" ;;
   esac
 done
-if [[ -n "$port" && ! "$port" =~ ^[0-9]+$ ]]; then ops_die "--port must be a number"; fi
 [[ -n "$hostname" ]] || ops_die "--hostname is required (the public name, e.g. llm.<your-domain>)"
 [[ "$hostname" =~ ^([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$ ]] ||
   ops_die "--hostname '$hostname' is not a DNS name"
 [[ "$tunnel" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$ ]] || ops_die "--tunnel '$tunnel' is not a valid name"
 cf_config="${cf_config:-$cf_dir/manthan.yml}"
+cert="$cf_dir/cert.pem"
+creds="$cf_dir/$tunnel.json"
+for p in "$cf_dir" "$cf_config"; do
+  [[ "$p" == /* ]] || ops_die "path must be absolute: $p"
+  # These go into YAML; keep them to characters that need no quoting rules.
+  [[ "$p" =~ ^[A-Za-z0-9._/+@-]+$ ]] || ops_die "path '$p' may only use letters, digits and . _ / + @ -"
+done
 
 cf="${CLOUDFLARED:-$(command -v cloudflared 2>/dev/null || true)}"
 config="$(ops_config_path "$config")"
 bin="$(ops_find_bin "$bin")"
 ops_resolve_bind "$port" "$bind" "$config" "$bin"
 ops_parse_bind "$workdir"
-
 if [[ $OPS_KIND == unix ]]; then
-  [[ "$OPS_SOCKET" != *[\"\\$'\n']* ]] || ops_die "socket path has a quote, backslash or newline"
   service="unix:$OPS_SOCKET"
 else
   service="$(ops_tcp_origin)"
@@ -70,6 +83,8 @@ render_config() {
 # cloudflared config for Manthan, written by scripts/expose-cloudflare.sh.
 # Only $hostname reaches the server; every other hostname gets 404.
 tunnel: $tunnel
+credentials-file: "$creds"
+origincert: "$cert"
 ingress:
   - hostname: $hostname
     service: "$service"
@@ -87,7 +102,8 @@ if [[ -z "$cf" ]]; then
 else
   ops_log "cloudflared: $cf ($("$cf" --version 2>/dev/null | head -n 1 || echo 'version unknown'))"
 fi
-[[ -f "$cf_dir/cert.pem" ]] || problem "no $cf_dir/cert.pem: run 'cloudflared tunnel login' first (interactive, picks the domain)"
+[[ -f "$cert" ]] || problem "no $cert: run 'cloudflared tunnel login' first (interactive, picks the domain) and move cert.pem there"
+[[ "$(id -u)" != 0 ]] || ops_warn "running as root; run this and the tunnel as the user that runs manthan-server instead"
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
@@ -128,22 +144,28 @@ echo
 cfx="${cf:-cloudflared}"
 if [[ $yes -eq 0 ]]; then
   ops_log "DRY RUN: nothing was changed. To create and start the tunnel (public internet), re-run with --yes-expose-publicly. It would run:"
-  ops_show_cmd "$cfx" tunnel info "$tunnel"
-  echo "    (if that fails:)"
-  ops_show_cmd "$cfx" tunnel create "$tunnel"
-  ops_show_cmd "$cfx" tunnel route dns "$tunnel" "$hostname"
+  ops_show_cmd "$cfx" tunnel --origincert "$cert" info "$tunnel"
+  echo "    (if the tunnel does not exist:)"
+  ops_show_cmd "$cfx" tunnel --origincert "$cert" create --credentials-file "$creds" "$tunnel"
+  echo "    (if it exists but $creds does not:)"
+  ops_show_cmd "$cfx" tunnel --origincert "$cert" token --cred-file "$creds" "$tunnel"
+  ops_show_cmd "$cfx" tunnel --origincert "$cert" route dns "$tunnel" "$hostname"
   echo "    write $cf_config (the config above)"
   ((run == 0)) || ops_show_cmd "$cfx" tunnel --config "$cf_config" run "$tunnel"
   exit 0
 fi
 
 ((problems == 0)) || ops_die "$problems check(s) failed; nothing was changed"
-if ! "$cf" tunnel info "$tunnel" >/dev/null 2>&1; then
+if ! "$cf" tunnel --origincert "$cert" info "$tunnel" >/dev/null 2>&1; then
   ops_log "creating tunnel $tunnel"
-  "$cf" tunnel create "$tunnel"
+  "$cf" tunnel --origincert "$cert" create --credentials-file "$creds" "$tunnel"
+elif [[ ! -f "$creds" ]]; then
+  ops_log "fetching credentials for the existing tunnel $tunnel"
+  "$cf" tunnel --origincert "$cert" token --cred-file "$creds" "$tunnel"
 fi
+chmod 600 "$creds" 2>/dev/null || true
 ops_log "routing $hostname to tunnel $tunnel"
-"$cf" tunnel route dns "$tunnel" "$hostname" ||
+"$cf" tunnel --origincert "$cert" route dns "$tunnel" "$hostname" ||
   ops_warn "DNS route failed; if a record for $hostname already exists, point it at the tunnel in the Cloudflare dashboard"
 mkdir -p "$(dirname "$cf_config")"
 if [[ -f "$cf_config" ]] && ! cmp -s "$tmp/manthan.yml" "$cf_config"; then

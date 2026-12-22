@@ -65,68 +65,110 @@ ops_toml_server_bind() {
   ' "$1"
 }
 
+# What the configuration says about server.bind. Sets CFG_BIND and CFG_SOURCE (both empty when
+# no source knows). Arguments: config file, binary (may be empty).
+# When the binary is there, `config show` is authoritative: if it fails, or prints no
+# server.bind line this script can read, that is an error, not a reason to guess.
+ops_configured_bind() {
+  local config="$1" bin="$2" shown err
+  CFG_BIND="" CFG_SOURCE=""
+  if [[ -n "$bin" && -x "$bin" ]]; then
+    err="$(mktemp)"
+    if ! shown="$("$bin" --config "$config" config show 2>"$err")"; then
+      local msg
+      msg="$(head -n 5 "$err")"
+      rm -f "$err"
+      ops_die "'$bin --config $config config show' failed: $msg"
+    fi
+    rm -f "$err"
+    # Format (1.F, crates/manthan-server/src/commands.rs): `server.bind = "<value>"  # <source>`.
+    CFG_BIND="$(printf '%s\n' "$shown" | sed -n 's/^server\.bind = "\([^"\\]*\)"  # .*$/\1/p' | head -n 1)"
+    [[ -n "$CFG_BIND" ]] ||
+      ops_die "'$bin config show' printed no server.bind line in the expected form (server.bind = \"...\"  # source)"
+    CFG_SOURCE="$bin config show ($config)"
+    return 0
+  fi
+  if [[ -n "${MANTHAN_SERVER__BIND:-}" ]]; then
+    CFG_BIND="$MANTHAN_SERVER__BIND" CFG_SOURCE="MANTHAN_SERVER__BIND"
+    return 0
+  fi
+  CFG_BIND="$(ops_toml_server_bind "$config")"
+  [[ -z "$CFG_BIND" ]] || CFG_SOURCE="$config [server] bind"
+}
+
 # Sets OPS_BIND (the raw value) and OPS_BIND_SOURCE.
 # Arguments: port, bind, config file, binary (each may be empty).
+# --port/--bind name the target explicitly, but when the configuration is readable they must
+# agree with it: a tunnel pointed at a port the server does not own would expose whatever
+# listens there.
 ops_resolve_bind() {
-  local port="$1" bind="$2" config="$3" bin="$4" shown
+  local port="$1" bind="$2" config="$3" bin="$4" explicit="" how=""
   OPS_BIND="" OPS_BIND_SOURCE=""
   if [[ -n "$port" && -n "$bind" ]]; then ops_die "give --port or --bind, not both"; fi
   if [[ -n "$port" ]]; then
-    OPS_BIND="127.0.0.1:$port" OPS_BIND_SOURCE="--port"
+    [[ "$port" =~ ^[0-9]{1,5}$ ]] || ops_die "--port must be a number"
+    explicit="127.0.0.1:$port" how="--port"
   elif [[ -n "$bind" ]]; then
-    OPS_BIND="$bind" OPS_BIND_SOURCE="--bind"
-  elif [[ -n "$bin" && -x "$bin" ]] &&
-    shown="$("$bin" --config "$config" config show 2>/dev/null)"; then
-    OPS_BIND="$(printf '%s\n' "$shown" | sed -n 's/^server\.bind = "\(.*\)"[[:space:]]*#.*$/\1/p' | head -n 1)"
-    OPS_BIND_SOURCE="$bin config show ($config)"
+    explicit="$bind" how="--bind"
   fi
-  if [[ -z "$OPS_BIND" && -n "${MANTHAN_SERVER__BIND:-}" ]]; then
-    OPS_BIND="$MANTHAN_SERVER__BIND" OPS_BIND_SOURCE="MANTHAN_SERVER__BIND"
+  ops_configured_bind "$config" "$bin"
+  if [[ -z "$explicit" ]]; then
+    [[ -n "$CFG_BIND" ]] || ops_die "cannot tell where the server listens: no [server] bind in $config and no manthan-server binary to ask.
+       Pass --bind ADDR (or --port N), or --bin PATH (so 'config show' can report the default)."
+    OPS_BIND="$CFG_BIND" OPS_BIND_SOURCE="$CFG_SOURCE"
+    return 0
   fi
-  if [[ -z "$OPS_BIND" ]]; then
-    OPS_BIND="$(ops_toml_server_bind "$config")"
-    [[ -n "$OPS_BIND" ]] && OPS_BIND_SOURCE="$config [server] bind"
+  if [[ -z "$CFG_BIND" ]]; then
+    ops_warn "$how could not be checked against the configuration (no binary, env or [server] bind in $config)"
+  elif [[ -n "$port" ]]; then
+    local cfg_port=""
+    [[ "$CFG_BIND" =~ :([0-9]{1,5})$ && "$CFG_BIND" != unix:* ]] && cfg_port="${BASH_REMATCH[1]}"
+    [[ "$cfg_port" == "$port" ]] ||
+      ops_die "--port $port does not match server.bind '$CFG_BIND' (from $CFG_SOURCE)"
+    explicit="$CFG_BIND"
+  elif [[ "$bind" != "$CFG_BIND" ]]; then
+    ops_die "--bind '$bind' does not match server.bind '$CFG_BIND' (from $CFG_SOURCE)"
   fi
-  if [[ -z "$OPS_BIND" ]]; then
-    ops_die "cannot tell where the server listens: no [server] bind in $config and no manthan-server binary to ask.
-       Pass --port N, --bind ADDR, or --bin PATH (so 'config show' can report the default)."
-  fi
+  OPS_BIND="$explicit" OPS_BIND_SOURCE="$how"
 }
 
 # Checks OPS_BIND and sets OPS_KIND (tcp|unix), OPS_HOST, OPS_PORT, OPS_SOCKET.
+# Accepted: unix:<path>, or 127.D.D.D, [::1] or localhost with a port 1-65535. Nothing else,
+# so a value can never smuggle another host into a tunnel target (ADR-0014).
 # A relative socket path resolves against the given working directory, as the server does.
-# Refuses anything that is not loopback: tunnels must reach the server on this machine only
-# (ADR-0014).
 ops_parse_bind() {
   local value="$OPS_BIND" workdir="$1"
   OPS_KIND="" OPS_HOST="" OPS_PORT="" OPS_SOCKET=""
   if [[ "$value" == unix:* ]]; then
     OPS_KIND=unix OPS_SOCKET="${value#unix:}"
     [[ -n "$OPS_SOCKET" ]] || ops_die "server.bind '$value' has no socket path"
+    [[ "$OPS_SOCKET" =~ ^[A-Za-z0-9._/+-]+$ ]] ||
+      ops_die "server.bind '$value': the socket path may only use letters, digits and . _ / + -"
     [[ "$OPS_SOCKET" == /* ]] || OPS_SOCKET="${workdir%/}/$OPS_SOCKET"
     return 0
   fi
   OPS_KIND=tcp
-  if [[ "$value" =~ ^\[([0-9A-Fa-f:.]+)\]:([0-9]+)$ || "$value" =~ ^([^:]+):([0-9]+)$ ]]; then
+  if [[ "$value" =~ ^(127)\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3}):([0-9]{1,5})$ ]]; then
+    local o
+    for o in "${BASH_REMATCH[@]:2:3}"; do
+      ((10#$o <= 255)) || ops_die "server.bind '$value' is not an IPv4 address"
+    done
+    OPS_HOST="127.$((10#${BASH_REMATCH[2]})).$((10#${BASH_REMATCH[3]})).$((10#${BASH_REMATCH[4]}))"
+    OPS_PORT="${BASH_REMATCH[5]}"
+  elif [[ "$value" =~ ^(\[::1\]|localhost):([0-9]{1,5})$ ]]; then
     OPS_HOST="${BASH_REMATCH[1]}" OPS_PORT="${BASH_REMATCH[2]}"
   else
-    ops_die "server.bind '$value' is not host:port or unix:<path>"
+    ops_die "server.bind '$value' is not unix:<path> or a loopback address (127.x.x.x, [::1], localhost) with a port (ADR-0014)"
   fi
-  if ((10#$OPS_PORT < 1 || 10#$OPS_PORT > 65535)); then ops_die "port $OPS_PORT is out of range"; fi
-  case "$OPS_HOST" in
-    127.* | localhost | ::1) ;;
-    *) ops_die "server.bind '$value' is not a loopback address; a tunnel must forward to 127.0.0.1, ::1 or a Unix socket (ADR-0014)" ;;
-  esac
+  OPS_PORT="$((10#$OPS_PORT))"
+  ((OPS_PORT >= 1 && OPS_PORT <= 65535)) || ops_die "port $OPS_PORT is out of range"
 }
 
 # The origin URL a tunnel forwards to, e.g. http://127.0.0.1:8080 (TCP only).
-ops_tcp_origin() {
-  if [[ "$OPS_HOST" == *:* ]]; then
-    printf 'http://[%s]:%s\n' "$OPS_HOST" "$OPS_PORT"
-  else
-    printf 'http://%s:%s\n' "$OPS_HOST" "$OPS_PORT"
-  fi
-}
+ops_tcp_origin() { printf 'http://%s:%s\n' "$OPS_HOST" "$OPS_PORT"; }
+
+# Prints the comment block at the top of a script (after the shebang) as its --help.
+ops_help() { awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$1"; }
 
 # The checks a person should have done before anything is reachable from the internet
 # (ARCHITECTURE-PLAN §9.4, ADR-0014).

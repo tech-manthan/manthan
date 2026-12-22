@@ -10,8 +10,9 @@
 #   scripts/expose-tailscale.sh [target] --yes-expose-publicly   enable Funnel (runs in background)
 #   scripts/expose-tailscale.sh [target] --off [--apply]         turn Funnel off (dry run without --apply)
 #   scripts/expose-tailscale.sh --status                         show `tailscale funnel status`
-# Target (where the server listens; see scripts/lib/ops.sh for the order):
-#   --port N | --bind ADDR | --config FILE [--bin PATH] [--workdir DIR]
+# Target (where the server listens; see scripts/lib/ops.sh):
+#   --config FILE [--bin PATH] [--workdir DIR]   read server.bind (config show, env, or the file)
+#   --bind ADDR | --port N                       name it; must match the config when that is readable
 # Options:
 #   --https-port P   public Funnel port: 443, 8443 or 10000 (default: Tailscale's own default)
 #   -h, --help
@@ -35,7 +36,7 @@ while [[ $# -gt 0 ]]; do
     --off) mode=off; shift ;;
     --apply) apply=1; shift ;;
     --status) mode=status; shift ;;
-    -h | --help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) ops_help "$0"; exit 0 ;;
     *) ops_die "unknown argument: $1 (try --help)" ;;
   esac
 done

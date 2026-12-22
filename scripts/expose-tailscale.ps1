@@ -4,7 +4,8 @@ Manthan: expose the server through Tailscale Funnel on Windows (ADR-0014). The P
 scripts/expose-tailscale.sh.
 
 .DESCRIPTION
-DRY RUN BY DEFAULT. Without -YesExposePublicly it only checks and prints what it would run.
+DRY RUN BY DEFAULT. Without -ExposePublicly yes-expose-publicly (typed out in full) it only
+checks and prints what it would run.
 Enabling Funnel makes the server reachable by anyone on the internet: do it only after the
 checklist it prints, and only with the owner's approval. -Off turns Funnel off (dry run unless
 -Apply). Windows binds must be loopback TCP (no Unix sockets).
@@ -12,7 +13,7 @@ checklist it prints, and only with the owner's approval. -Off turns Funnel off (
 .EXAMPLE
 scripts\expose-tailscale.ps1 -Config C:\ProgramData\Manthan\manthan.toml
 .EXAMPLE
-scripts\expose-tailscale.ps1 -Port 8080 -YesExposePublicly
+scripts\expose-tailscale.ps1 -Config C:\ProgramData\Manthan\manthan.toml -ExposePublicly yes-expose-publicly
 #>
 [CmdletBinding()]
 param(
@@ -21,18 +22,20 @@ param(
     [string]$Config,
     [string]$Bin,
     [string]$HttpsPort = '',
-    [switch]$YesExposePublicly,
+    [string]$ExposePublicly = '',
     [switch]$Off,
     [switch]$Apply,
     [switch]$Status
 )
 $ErrorActionPreference = 'Stop'
-. (Join-Path $PSScriptRoot 'lib\ops.ps1')
+. (Join-Path (Join-Path $PSScriptRoot 'lib') 'ops.ps1')
 
 if ($Port -and $Port -notmatch '^\d+$') { throw '-Port must be a number' }
 if ($HttpsPort -and @('443', '8443', '10000') -notcontains $HttpsPort) { throw "-HttpsPort must be 443, 8443 or 10000 (Funnel's allowed ports)" }
-if ($YesExposePublicly -and ($Off -or $Status)) { throw '-YesExposePublicly only goes with enabling' }
-if ($Apply -and -not $Off) { throw '-Apply only goes with -Off; enabling needs -YesExposePublicly' }
+if ($ExposePublicly -and $ExposePublicly -cne $OpsExposePhrase) { throw "-ExposePublicly must be exactly '$OpsExposePhrase'" }
+$yes = ($ExposePublicly -ceq $OpsExposePhrase)
+if ($yes -and ($Off -or $Status)) { throw '-ExposePublicly only goes with enabling' }
+if ($Apply -and -not $Off) { throw "-Apply only goes with -Off; enabling needs -ExposePublicly $OpsExposePhrase" }
 
 $ts = $env:TAILSCALE
 if (-not $ts) {
@@ -58,7 +61,7 @@ if (-not $ts) {
     $problems += 'tailscale is not installed (https://tailscale.com/download), or set $env:TAILSCALE'
 } else {
     Write-OpsLog "tailscale: $ts"
-    $json = & $ts status --json 2>$null
+    $json = Invoke-OpsNative $ts @('status', '--json')
     if ($LASTEXITCODE -ne 0) {
         $problems += "'tailscale status' failed; is Tailscale running and are you logged in?"
     } else {
@@ -103,8 +106,8 @@ Write-Host '  provider = "tailscale-funnel"'
 Write-Host "  public_url = `"$publicUrl`""
 Write-Host ''
 
-if (-not $YesExposePublicly) {
-    Write-OpsLog 'DRY RUN: nothing was changed. To enable Funnel (public internet), re-run with -YesExposePublicly. It would run:'
+if (-not $yes) {
+    Write-OpsLog 'DRY RUN: nothing was changed. To enable Funnel (public internet), re-run with -ExposePublicly yes-expose-publicly. It would run:'
     Write-Host "    $tsShown $($tsArgs -join ' ')"
     exit 0
 }
