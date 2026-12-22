@@ -101,10 +101,11 @@ All workstreams after 1.0 start at the same time against the traits from `docs/s
 - [x] Redaction layer: never log passwords, tokens, API keys, prompt bodies (unless `privacy.log_prompts` flag is on). (`413eb6d`)
 
 ### 1.H Admin web UI — owns `web/admin`
-- [ ] Svelte 5 + Vite + TypeScript; API client generated from `/openapi.json`.
-- [ ] Pages: login, dashboard (models up, active streams, queue, today's tokens), users (list, role, plan, disable), invites (create with role/plan/uses/expiry, copy link, revoke), waitlist (approve/deny), API keys (own), models (status, load/unload, enable/disable), flags (value, **source layer**, edit override, rules, history), audit log.
-- [ ] `just web` builds into the path `rust-embed` reads; CI builds it.
-- [ ] Accessible, keyboard-navigable; no external CDNs (works offline).
+- [x] Svelte 5 + Vite + TypeScript; API client generated from `/openapi.json`. (`baab9c4`, `93475b7`: hand-written typed client from api.md for now, as briefed; `npm run gen:api` generates types from a downloaded `/openapi.json`, not part of the build)
+- [x] Pages: login, dashboard (models up, active streams, queue, today's tokens), users (list, role, plan, disable), invites (create with role/plan/uses/expiry, copy link, revoke), waitlist (approve/deny), API keys (own), models (status, load/unload, enable/disable), flags (value, **source layer**, edit override, rules, history), audit log. (`0bc3eaa`, `3a13df8`; also signup, verify-email, reset-password, device and account with own invites)
+- [x] `just web` builds into the path `rust-embed` reads; CI builds it. (`baab9c4`, `6591d3f`: `web/admin/dist`; serving contract for 1.F in requests.md #70)
+- [x] Accessible, keyboard-navigable; no external CDNs (works offline). (`3a13df8`: labels, skip link, focus moved to `main` on navigation, visible focus; `npm run lint` and the dist check refuse external URLs)
+- npm licence report (`npm run licenses`, 2026-12-23, dev and runtime): 96 packages, MIT 76, MPL-2.0 12 (`lightningcss`, used by Vite), Apache-2.0 5, BSD-2-Clause 1, BSD-3-Clause 1, ISC 1: all allowed. `happy-dom` is used for tests instead of `jsdom`, whose `lru-cache` is BlueOak-1.0.0 (not on the list). Nothing from npm ends up in the bundle except the Svelte runtime (MIT).
 
 ### 1.I CLI, doctor, exposure, launchd — owns `deploy/`, `scripts/`, `docs/ops/`
 - [ ] `manthan-server doctor`: config valid, DB reachable, `llama-server` found + version, model files present and checksums OK, memory budget fits, port free, `public_url` resolves, TLS valid, SSE streams end to end **through the public URL**.
