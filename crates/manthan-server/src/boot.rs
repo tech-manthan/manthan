@@ -225,14 +225,30 @@ impl Core {
         })
     }
 
-    /// Waits for queued mail and usage rows, then closes the database. Call before a command
-    /// exits and at the end of `serve` (row 40 b).
-    pub async fn finish(&self) {
-        self.auth.drain().await;
-        self.usage.shutdown(Duration::from_secs(10)).await;
+    /// Flushes usage rows, then waits for queued mail, each at most `budget`, then closes the
+    /// database (row 40 b). Usage goes first: a hanging mail server must not lose it (M4).
+    pub async fn finish_within(&self, budget: Duration) {
+        self.usage.shutdown(budget).await;
+        if tokio::time::timeout(budget, self.auth.drain())
+            .await
+            .is_err()
+        {
+            tracing::warn!(
+                budget_ms = u64::try_from(budget.as_millis()).unwrap_or(u64::MAX),
+                "mail still queued at shutdown was dropped"
+            );
+        }
         self.db.close().await;
     }
+
+    /// [`Core::finish_within`] with [`COMMAND_BUDGET`], for the CLI commands.
+    pub async fn finish(&self) {
+        self.finish_within(COMMAND_BUDGET).await;
+    }
 }
+
+/// How long a CLI command waits for its mail and usage rows before it exits.
+pub const COMMAND_BUDGET: Duration = Duration::from_secs(30);
 
 fn captcha(config: &Config) -> Result<Arc<dyn CaptchaVerifier>, Error> {
     let endpoint = Url::parse(TurnstileVerifier::SITEVERIFY_URL)?;

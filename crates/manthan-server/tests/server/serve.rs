@@ -248,3 +248,67 @@ async fn smtp_without_tls_to_a_remote_host_is_refused_at_startup() {
         .expect("refused");
     assert!(error.to_string().contains("tls"), "{error}");
 }
+
+/// M4: a mail server that accepts and never answers does not hold shutdown past its deadline
+/// (`shutdown_grace` for streams, as much again for cleanup), and usage is flushed before the
+/// mail wait.
+#[tokio::test]
+async fn shutdown_is_bounded_with_a_hanging_mail_server() {
+    let smtp = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = smtp.local_addr().unwrap().port();
+    let hold = tokio::spawn(async move {
+        let mut open = Vec::new();
+        while let Ok((socket, _)) = smtp.accept().await {
+            open.push(socket); // never greets
+        }
+    });
+    let (_tmp, loaded) = config(&format!(
+        "\n[email]\nmailer = \"smtp\"\nfrom = \"Manthan <noreply@example.test>\"\n\
+         [email.smtp]\nhost = \"127.0.0.1\"\nport = {port}\ntls = \"none\"\ntimeout = \"60s\"\n"
+    ));
+    let database = loaded.config.database.clone();
+    let running = start(loaded).await;
+    user(&running, "m@example.test", Role::Member).await;
+    let token = login(&running, "m@example.test").await;
+    let body = json!({"model": MODEL, "messages": [{"role": "user", "content": "hi"}]});
+    let (status, _) = call(
+        &running,
+        Method::POST,
+        "/v1/chat/completions",
+        &token,
+        Some(body),
+    )
+    .await;
+    assert_eq!(status, 200);
+    let (status, _) = call(
+        &running,
+        Method::POST,
+        "/auth/password/forgot",
+        "",
+        Some(json!({"email": "m@example.test"})),
+    )
+    .await;
+    assert_eq!(status, 202);
+
+    let started = std::time::Instant::now();
+    tokio::time::timeout(Duration::from_secs(15), running.shutdown())
+        .await
+        .expect("shutdown is bounded");
+    // grace 1s for streams (+2s for connections), then 1s for cleanup.
+    assert!(
+        started.elapsed() < Duration::from_secs(6),
+        "{:?}",
+        started.elapsed()
+    );
+    hold.abort();
+
+    let db = manthan_db::Database::connect(&database).await.unwrap();
+    let (requests, _tokens) = db
+        .repos()
+        .usage
+        .totals_since(manthan_protocol::time::UnixMillis(0))
+        .await
+        .unwrap();
+    assert_eq!(requests, 1, "the usage row was flushed");
+    db.close().await;
+}

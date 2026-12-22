@@ -56,25 +56,33 @@ pub async fn start(
     if let Some(telemetry) = telemetry {
         watch_log_level(&core, telemetry);
     }
-    let server = Server::start(core).await?;
-    let state = server.state.clone();
-    let config = state.config.clone();
-
+    // Bind first: a taken port fails before any sidecar starts (L11).
+    let config = core.loaded.config.clone();
     let listener = Listener::bind(&config.server.bind)
         .await
         .map_err(|e| fail(format!("server.bind: {e}")))?;
     let addr = listener.local_addr();
+    let bind = config.telemetry.metrics.bind.trim();
+    let metrics_tcp = if !bind.is_empty() && core.flags.ops_metrics_enabled(&EvalContext::default())
+    {
+        Some(
+            TcpListener::bind(bind)
+                .await
+                .map_err(|e| fail(format!("telemetry.metrics.bind: {e}")))?,
+        )
+    } else {
+        None
+    };
+    let server = Server::start(core).await?;
+    let state = server.state.clone();
+
     let app = manthan_gateway::router(state.clone());
     let options = ServeOptions::from_config(&config.server);
     let listener = tokio::spawn(serve(listener, app, options, state.shutdown.clone()));
 
     let mut metrics = None;
     let mut metrics_addr = None;
-    let bind = config.telemetry.metrics.bind.trim();
-    if !bind.is_empty() && state.flags.ops_metrics_enabled(&EvalContext::default()) {
-        let tcp = TcpListener::bind(bind)
-            .await
-            .map_err(|e| fail(format!("telemetry.metrics.bind: {e}")))?;
+    if let Some(tcp) = metrics_tcp {
         metrics_addr = tcp.local_addr().ok();
         let token = config.telemetry.metrics.token.clone();
         let stop = state.shutdown.clone();
@@ -125,17 +133,30 @@ fn watch_log_level(core: &Core, telemetry: Arc<Telemetry>) {
 
 impl Running {
     /// Graceful shutdown: readiness fails and new requests get 503 `shutting_down`; the listener
-    /// stops accepting; streams get `server.shutdown_grace`; then sidecars stop, mail and usage are
-    /// flushed and the database is closed.
+    /// stops accepting; streams get `server.shutdown_grace`; then sidecars stop, usage and mail
+    /// are flushed and the database is closed, which together get another `shutdown_grace` (M4):
+    /// nothing waits longer, also not a hanging mail server.
     pub async fn shutdown(self) {
         tracing::info!("shutting down");
+        let grace = self.state.config.server.shutdown_grace;
         self.state.shutdown.cancel();
+        // The listener bounds itself by the grace (plus a little for closing connections).
         let _ = self.listener.await;
+        let cleanup = tokio::time::Instant::now() + grace.max(Duration::from_secs(1));
         if let Some(metrics) = self.metrics {
             let _ = tokio::time::timeout(Duration::from_secs(2), metrics).await;
         }
-        self.server.sidecars.shutdown().await;
-        self.server.core.finish().await;
+        if tokio::time::timeout_at(cleanup, self.server.sidecars.shutdown())
+            .await
+            .is_err()
+        {
+            tracing::warn!("sidecars did not stop within the shutdown grace");
+        }
+        let left = cleanup.saturating_duration_since(tokio::time::Instant::now());
+        self.server
+            .core
+            .finish_within(left.max(Duration::from_millis(500)))
+            .await;
         tracing::info!("stopped");
     }
 }
