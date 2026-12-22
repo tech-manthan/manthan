@@ -6,6 +6,7 @@ use std::time::Instant;
 use axum::extract::{MatchedPath, Request, State};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
+use futures::FutureExt as _;
 use http::{HeaderValue, Method, header};
 use manthan_protocol::error::ErrorCode;
 use manthan_protocol::ids::RequestId;
@@ -50,7 +51,22 @@ pub async fn edge(State(state): State<AppState>, mut req: Request, next: Next) -
         if let Some(refusal) = refuse(&state, &mut req) {
             return refusal.into_response();
         }
-        next.run(req).await
+        // A panicking handler answers 500 `internal_error` with the request id, like any other
+        // internal failure (T-EXPO-04); the panic itself goes to the log.
+        match std::panic::AssertUnwindSafe(next.run(req))
+            .catch_unwind()
+            .await
+        {
+            Ok(response) => response,
+            Err(panic) => {
+                let what = panic
+                    .downcast_ref::<&str>()
+                    .map(|s| (*s).to_owned())
+                    .or_else(|| panic.downcast_ref::<String>().cloned())
+                    .unwrap_or_default();
+                ApiError::internal(format_args!("handler panicked: {what}")).into_response()
+            }
+        }
     };
     let mut response = REQUEST_ID
         .scope(request_id, work.instrument(span.clone()))
