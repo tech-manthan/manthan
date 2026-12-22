@@ -149,6 +149,11 @@ async fn cors_rejects_foreign_origin_with_credentials() {
     assert_eq!(h["access-control-allow-origin"], "https://manthan.test");
     assert_eq!(h["access-control-allow-credentials"], "true");
     assert_eq!(h["access-control-max-age"], "600");
+    let allowed = h["access-control-allow-headers"]
+        .to_str()
+        .unwrap()
+        .to_ascii_lowercase();
+    assert!(allowed.contains("if-none-match"), "{allowed}");
 }
 
 struct CountingHealth(Arc<AtomicUsize>, bool);

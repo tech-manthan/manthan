@@ -14,8 +14,10 @@ use crate::{
 };
 
 /// Headers a browser may send cross-origin.
-const ALLOWED_HEADERS: [HeaderName; 6] = [
+const ALLOWED_HEADERS: [HeaderName; 7] = [
     header::AUTHORIZATION,
+    // `GET /v1/flags` answers 304 to a matching `If-None-Match`.
+    header::IF_NONE_MATCH,
     header::CONTENT_TYPE,
     HeaderName::from_static("x-csrf-token"),
     HeaderName::from_static("x-request-id"),

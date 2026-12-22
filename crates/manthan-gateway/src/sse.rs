@@ -40,6 +40,10 @@ pub trait Chunk: serde::Serialize + Send + 'static {
     fn text(&self) -> String;
     /// Id and created of the chunk.
     fn ident(&self) -> (String, i64);
+    /// The JSON of the frame.
+    fn wire(&self, _fixed: &Fixed) -> Option<String> {
+        serde_json::to_string(self).ok()
+    }
 }
 
 /// What every chunk of one response shares.
@@ -104,6 +108,17 @@ impl Chunk for ChatCompletionChunk {
 }
 
 impl Chunk for TextCompletion {
+    /// With `include_usage`, every chunk but the usage chunk carries `"usage": null`, as for chat
+    /// (the protocol type omits a `None`).
+    fn wire(&self, fixed: &Fixed) -> Option<String> {
+        let mut value = serde_json::to_value(self).ok()?;
+        if fixed.include_usage
+            && let serde_json::Value::Object(map) = &mut value
+        {
+            map.entry("usage").or_insert(serde_json::Value::Null);
+        }
+        serde_json::to_string(&value).ok()
+    }
     fn fix(&mut self, fixed: &Fixed) -> bool {
         self.model.clone_from(&fixed.model);
         self.system_fingerprint = None;
@@ -435,7 +450,7 @@ async fn pump<C: Chunk>(
         if chunk.usage().is_none() {
             fixed.first = false;
         }
-        let Ok(json) = serde_json::to_string(&chunk) else {
+        let Some(json) = chunk.wire(&fixed) else {
             continue;
         };
         if out.frame(&SseFrame::Data(json)).await.is_err() {

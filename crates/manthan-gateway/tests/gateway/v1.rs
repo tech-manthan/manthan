@@ -194,6 +194,38 @@ async fn keepalive_is_sent_while_the_backend_stream_opens() {
     assert!(keepalives >= 2, "{text}");
 }
 
+/// L11: with `include_usage`, completion chunks carry `"usage": null` until the usage chunk.
+#[tokio::test]
+async fn completion_stream_chunks_carry_null_usage_under_include_usage() {
+    let mut app = app();
+    let spy = Spy::new(MockBehaviour::default());
+    with_spy(&mut app, &spy);
+    let body = json!({
+        "model": MODEL, "prompt": "hello", "max_tokens": 4, "stream": true,
+        "stream_options": {"include_usage": true}
+    });
+    let response = send(
+        &app.state,
+        json_req("POST", "/v1/completions", Some(KEY), &body),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let text = text(response).await;
+    let chunks: Vec<Value> = frames(&text)
+        .into_iter()
+        .filter_map(|f| match f {
+            SseFrame::Data(d) if d != "[DONE]" => serde_json::from_str(&d).ok(),
+            _ => None,
+        })
+        .collect();
+    let (last, rest) = chunks.split_last().expect("chunks");
+    assert!(!rest.is_empty(), "{text}");
+    for chunk in rest {
+        assert!(chunk.get("usage").is_some_and(Value::is_null), "{chunk}");
+    }
+    assert!(last["usage"].is_object(), "{last}");
+}
+
 fn frames(text: &str) -> Vec<SseFrame> {
     parse_sse(text)
 }
