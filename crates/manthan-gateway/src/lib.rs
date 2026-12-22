@@ -15,11 +15,14 @@ pub mod edge;
 pub mod error;
 pub mod health;
 pub mod me;
+pub mod openapi;
+pub mod server;
 pub mod site;
 pub mod sse;
 mod state;
 #[cfg(any(test, feature = "test-util"))]
 pub mod testing;
+pub mod ui;
 pub mod usage;
 pub mod v1;
 

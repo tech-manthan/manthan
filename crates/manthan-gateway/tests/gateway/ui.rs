@@ -1,0 +1,181 @@
+//! The embedded SPA, the `/` redirect and `/openapi.json`.
+
+use std::collections::BTreeSet;
+
+use http::StatusCode;
+use manthan_gateway::edge::{JSON_CSP, SPA_CSP};
+use manthan_gateway::openapi::{ENDPOINTS, UI_BASE};
+use serde_json::json;
+
+use crate::common::*;
+
+/// T-UI-01: the SPA CSP, exactly, on the index, a deep SPA route and a bundle file.
+#[tokio::test]
+async fn spa_csp_header_exact() {
+    let app = app();
+    for path in [
+        "/ui/",
+        "/ui/admin/users",
+        "/ui/index.html",
+        "/ui/favicon.svg",
+    ] {
+        let response = send(&app.state, get(path, None)).await;
+        let status = response.status();
+        let csp = response.headers()["content-security-policy"]
+            .to_str()
+            .unwrap()
+            .to_owned();
+        assert_eq!(csp, SPA_CSP, "{path} ({status})");
+        assert!(!csp.contains("unsafe-inline") && !csp.contains("unsafe-eval"));
+    }
+    let index = send(&app.state, get("/ui/", None)).await;
+    assert_eq!(index.status(), StatusCode::OK);
+    assert_eq!(index.headers()["content-type"], "text/html; charset=utf-8");
+    let html = text(index).await;
+    assert!(
+        html.contains("<meta name=\"manthan-base\" content=\"/ui\">"),
+        "{html}"
+    );
+    assert!(!html.contains("<script>"), "no inline script: {html}");
+}
+
+/// T-UI-02: both framing headers on SPA and JSON responses.
+#[tokio::test]
+async fn spa_and_api_forbid_framing() {
+    let app = app();
+    for (path, csp) in [
+        ("/ui/", SPA_CSP),
+        ("/healthz", JSON_CSP),
+        ("/v1/models", JSON_CSP),
+    ] {
+        let response = send(&app.state, get(path, None)).await;
+        let h = response.headers();
+        assert_eq!(h["x-frame-options"], "DENY", "{path}");
+        assert_eq!(h["content-security-policy"], csp, "{path}");
+        assert!(csp.contains("frame-ancestors 'none'"));
+    }
+}
+
+#[tokio::test]
+async fn root_redirects_to_the_ui_while_the_flag_is_on() {
+    let app = app();
+    let response = send(&app.state, get("/", None)).await;
+    assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    assert_eq!(response.headers()["location"], "/ui/");
+    let bare = send(&app.state, get("/ui", None)).await;
+    assert_eq!(bare.headers()["location"], "/ui/");
+
+    app.flags.set("features.admin_ui", json!(false));
+    for path in ["/", "/ui", "/ui/", "/ui/login"] {
+        let response = send(&app.state, get(path, None)).await;
+        assert_eq!(
+            error(response).await,
+            (StatusCode::NOT_FOUND, "not_found".into()),
+            "{path}"
+        );
+    }
+    // The JSON API does not depend on the flag.
+    assert_eq!(
+        send(&app.state, get("/healthz", None)).await.status(),
+        StatusCode::OK
+    );
+}
+
+#[tokio::test]
+async fn a_missing_bundle_file_is_404_not_the_index() {
+    let app = app();
+    let response = send(&app.state, get("/ui/assets/missing-0000.js", None)).await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+}
+
+/// T-EXPO-03: anonymous → 401; with the override on → 200 without restart.
+#[tokio::test]
+async fn openapi_requires_jwt_unless_flag_on() {
+    let app = app();
+    let anonymous = send(&app.state, get("/openapi.json", None)).await;
+    assert_eq!(
+        error(anonymous).await,
+        (StatusCode::UNAUTHORIZED, "missing_credentials".into())
+    );
+    let key = send(&app.state, get("/openapi.json", Some(KEY))).await;
+    assert_eq!(key.status(), StatusCode::FORBIDDEN);
+    let member = send(&app.state, get("/openapi.json", Some(MEMBER))).await;
+    assert_eq!(member.status(), StatusCode::OK);
+
+    app.flags.set("api.openapi.public", json!(true));
+    let public = send(&app.state, get("/openapi.json", None)).await;
+    assert_eq!(public.status(), StatusCode::OK);
+    let doc = json(public).await;
+    assert!(doc["openapi"].as_str().unwrap().starts_with("3.1"));
+}
+
+/// The (method, path) pairs of api.md's endpoint tables: the index (rows 1–34) and the admin
+/// table (rows 35–78).
+fn spec_endpoints() -> BTreeSet<(String, String)> {
+    let spec = include_str!("../../../../docs/specs/api.md");
+    let mut out = BTreeSet::new();
+    for line in spec.lines() {
+        let cells: Vec<&str> = line.split('|').map(str::trim).collect();
+        // ["", "#", "METHOD", "`path`", …]
+        if cells.len() < 5 || cells[1].parse::<u32>().is_err() {
+            continue;
+        }
+        let method = cells[2];
+        if !["GET", "POST", "PUT", "PATCH", "DELETE"].contains(&method) {
+            continue;
+        }
+        let path = cells[3]
+            .trim_matches('`')
+            .replace("{ui.base_path}/*", "{ui.base_path}/{path}");
+        out.insert((method.to_owned(), path));
+    }
+    out
+}
+
+/// api.md: "a CI test diffs the route list".
+#[tokio::test]
+async fn openapi_routes_equal_the_api_spec() {
+    let spec = spec_endpoints();
+    assert_eq!(spec.len(), 78, "api.md lists 78 endpoints");
+    let table: BTreeSet<_> = ENDPOINTS
+        .iter()
+        .map(|(m, p, ..)| ((*m).to_owned(), (*p).to_owned()))
+        .collect();
+    pretty_assertions::assert_eq!(table, spec);
+
+    let app = app();
+    let doc = json(send(&app.state, get("/openapi.json", Some(ADMIN))).await).await;
+    let mut served = BTreeSet::new();
+    for (path, item) in doc["paths"].as_object().unwrap() {
+        for method in item.as_object().unwrap().keys() {
+            let path = path.replacen("/ui/", &format!("{UI_BASE}/"), 1);
+            served.insert((method.to_ascii_uppercase(), path));
+        }
+    }
+    pretty_assertions::assert_eq!(served, spec);
+}
+
+/// Every documented endpoint is routed: the request reaches a route template (the metrics label
+/// is never `other`, which the fallback gets) and the method is not 405.
+#[tokio::test]
+async fn every_documented_endpoint_is_routed() {
+    let app = app();
+    for (method, template, ..) in ENDPOINTS {
+        if template.starts_with(UI_BASE) || *template == "/" {
+            continue; // the SPA routes are built from ui.base_path; tested above
+        }
+        let path = template
+            .split('/')
+            .map(|s| if s.starts_with('{') { "x_1" } else { s })
+            .collect::<Vec<_>>()
+            .join("/");
+        let request = json_req(method, &path, Some(ADMIN), &json!({}));
+        let status = send(&app.state, request).await.status();
+        assert_ne!(status, StatusCode::METHOD_NOT_ALLOWED, "{method} {path}");
+        let metrics = app.state.metrics.render();
+        assert!(
+            !metrics.contains("route=\"other\""),
+            "{method} {path} hit the fallback"
+        );
+    }
+}
