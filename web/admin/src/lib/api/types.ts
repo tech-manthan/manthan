@@ -96,7 +96,11 @@ export interface AuthConfig {
   email_verification_required: boolean;
   password_min_length: number;
   password_max_length: number;
-  captcha: { provider: string; site_key: string | null };
+  /**
+   * `provider` is what sign-up requires (`off` | `turnstile`). `site_key` and `script_url` are
+   * set whenever a captcha is configured, because a login may ask for one too.
+   */
+  captcha: { provider: string; site_key: string | null; script_url?: string | null };
   device_flow: boolean;
 }
 

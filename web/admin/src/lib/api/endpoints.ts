@@ -50,7 +50,7 @@ export function endpoints(c: ApiClient = api) {
   return {
     // Auth (20–34)
     authConfig: () => c.request<AuthConfig>('GET', '/auth/config', { auth: false }),
-    signup: (body: { email: string; password: string; display_name?: string; invite_code?: string }) =>
+    signup: (body: { email: string; password: string; display_name?: string; invite_code?: string; captcha_token?: string }) =>
       pub<TokenResponse | { status: 'waitlisted' }>('/auth/signup', { ...body, token_delivery: 'cookie' }),
     verifyEmail: (token: string) => pub<{ email_verified: boolean }>('/auth/verify-email', { token }),
     resendVerification: () => post<Record<string, never>>('/auth/verify-email/resend'),
@@ -59,7 +59,7 @@ export function endpoints(c: ApiClient = api) {
       pub<Record<string, never>>('/auth/password/reset', { token, new_password }),
     changePassword: (body: { current_password: string; new_password: string; revoke_api_keys: boolean }) =>
       post<Record<string, never>>('/auth/password/change', body),
-    joinWaitlist: (body: { email: string; display_name?: string; message?: string }) =>
+    joinWaitlist: (body: { email: string; display_name?: string; message?: string; captcha_token?: string }) =>
       pub<{ status: 'waitlisted' }>('/auth/waitlist', body),
     deviceLookup: (user_code: string) => get<DeviceLookup>('/auth/device/lookup', { user_code }),
     deviceDecide: (user_code: string, decision: 'approve' | 'deny') =>

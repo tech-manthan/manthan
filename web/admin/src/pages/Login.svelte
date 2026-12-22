@@ -6,6 +6,11 @@
   import { href, loc, navigateNext } from '../lib/router.svelte';
   import { session } from '../lib/session.svelte';
   import Notice from '../components/Notice.svelte';
+  import Captcha from '../components/Captcha.svelte';
+  import { ApiError } from '../lib/api/client';
+  import type { AuthConfig } from '../lib/api/types';
+  import { captchaInfo } from '../lib/captcha';
+  import { CAPTCHA_FAILED, CAPTCHA_UNAVAILABLE } from '../lib/strings';
 
   let email = $state('');
   let password = $state('');
@@ -13,6 +18,14 @@
   let error = $state<string | null>(null);
   let forgot = $state(false);
   let forgotSent = $state(false);
+
+  // A login asks for a CAPTCHA only after the server answers 400 captcha_failed (many failed
+  // logins for the account, R4-4). Tokens are single-use, so each attempt gets a new widget.
+  let config = $state<AuthConfig | null>(null);
+  let captchaWanted = $state(false);
+  let captchaToken = $state<string | null>(null);
+  let attempt = $state(0);
+  const info = $derived(captchaInfo(config));
 
   $effect(() => {
     if (session.user) navigateNext(loc.query.get('next'));
@@ -23,10 +36,16 @@
     busy = true;
     error = null;
     try {
-      await api.login(email.trim(), password);
+      await api.login(email.trim(), password, captchaWanted ? (captchaToken ?? undefined) : undefined);
       password = '';
     } catch (err) {
-      error = errorText(err);
+      if (err instanceof ApiError && err.code === 'captcha_failed') {
+        config ??= await ep.authConfig().catch(() => null);
+        error = captchaInfo(config) ? CAPTCHA_FAILED : CAPTCHA_UNAVAILABLE;
+        captchaWanted = true;
+        captchaToken = null;
+        attempt += 1;
+      } else error = errorText(err);
     } finally {
       busy = false;
     }
@@ -55,8 +74,11 @@
       <input id="login-email" type="email" autocomplete="username" required bind:value={email} />
       <label for="login-password">Password</label>
       <input id="login-password" type="password" autocomplete="current-password" required bind:value={password} />
+      {#if captchaWanted && info}
+        {#key attempt}<Captcha {info} ontoken={(t) => (captchaToken = t)} />{/key}
+      {/if}
       <Notice kind="error" text={error} />
-      <button type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+      <button type="submit" disabled={busy || (captchaWanted && !!info && !captchaToken)}>{busy ? 'Signing in…' : 'Sign in'}</button>
     </form>
     <p>
       <button type="button" class="linklike" onclick={() => ((forgot = true), (error = null))}>Forgot your password?</button>

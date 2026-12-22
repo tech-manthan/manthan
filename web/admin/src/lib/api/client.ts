@@ -218,10 +218,10 @@ export class ApiClient {
   }
 
   /** `POST /auth/login` in cookie mode. */
-  async login(email: string, password: string): Promise<TokenResponse> {
+  async login(email: string, password: string, captchaToken?: string): Promise<TokenResponse> {
     const res = await this.request<TokenResponse>('POST', '/auth/login', {
       auth: false,
-      body: { email, password, token_delivery: 'cookie' },
+      body: { email, password, token_delivery: 'cookie', ...(captchaToken ? { captcha_token: captchaToken } : {}) },
     });
     this.acceptTokens(res);
     return res;

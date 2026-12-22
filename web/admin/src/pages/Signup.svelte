@@ -10,6 +10,10 @@
   import { fragmentParams } from '../lib/nav';
   import { clearFragment, href, navigate } from '../lib/router.svelte';
   import Notice from '../components/Notice.svelte';
+  import Captcha from '../components/Captcha.svelte';
+  import { ApiError } from '../lib/api/client';
+  import { captchaInfo, signupNeedsCaptcha } from '../lib/captcha';
+  import { CAPTCHA_FAILED, CAPTCHA_UNAVAILABLE } from '../lib/strings';
 
   let config = $state<AuthConfig | null>(null);
   let invite = $state('');
@@ -20,6 +24,21 @@
   let busy = $state(false);
   let error = $state<string | null>(null);
   let done = $state<string | null>(null);
+
+  // Sign-up and the waitlist need a token while flag auth.signup.captcha is on.
+  let captchaToken = $state<string | null>(null);
+  let attempt = $state(0);
+  const needCaptcha = $derived(signupNeedsCaptcha(config));
+  const info = $derived(captchaInfo(config));
+  const blocked = $derived(needCaptcha && (!info || !captchaToken));
+
+  function failed(err: unknown): void {
+    if (err instanceof ApiError && err.code === 'captcha_failed') {
+      error = info ? CAPTCHA_FAILED : CAPTCHA_UNAVAILABLE;
+      captchaToken = null;
+      attempt += 1;
+    } else error = errorText(err);
+  }
 
   onMount(() => {
     invite = fragmentParams(window.location.hash).get('invite') ?? '';
@@ -45,6 +64,7 @@
         password,
         display_name: displayName.trim() || undefined,
         invite_code: invite || undefined,
+        captcha_token: needCaptcha ? (captchaToken ?? undefined) : undefined,
       });
       password = '';
       if ('access_token' in res) {
@@ -54,7 +74,7 @@
         done = 'Thanks. You are on the waitlist; we will email you when an admin approves it.';
       }
     } catch (err) {
-      error = errorText(err);
+      failed(err);
     } finally {
       busy = false;
     }
@@ -65,10 +85,15 @@
     busy = true;
     error = null;
     try {
-      await ep.joinWaitlist({ email: email.trim(), display_name: displayName.trim() || undefined, message: message.trim() || undefined });
+      await ep.joinWaitlist({
+        email: email.trim(),
+        display_name: displayName.trim() || undefined,
+        message: message.trim() || undefined,
+        captcha_token: needCaptcha ? (captchaToken ?? undefined) : undefined,
+      });
       done = 'Thanks. You are on the waitlist; we will email you when an admin approves it.';
     } catch (err) {
-      error = errorText(err);
+      failed(err);
     } finally {
       busy = false;
     }
@@ -104,8 +129,11 @@
         bind:value={password}
       />
       <p id="su-password-hint" class="muted">{config.password_min_length}–{config.password_max_length} characters.</p>
+      {#if needCaptcha}
+        {#if info}{#key attempt}<Captcha {info} ontoken={(t) => (captchaToken = t)} />{/key}{:else}<Notice kind="error" text={CAPTCHA_UNAVAILABLE} />{/if}
+      {/if}
       <Notice kind="error" text={error} />
-      <button type="submit" disabled={busy}>Create account</button>
+      <button type="submit" disabled={busy || blocked}>Create account</button>
     </form>
   {:else if waitlistOnly}
     <p>Sign-up is by invitation. Leave your address and an admin may invite you.</p>
@@ -116,8 +144,11 @@
       <input id="wl-name" type="text" autocomplete="name" maxlength="100" bind:value={displayName} />
       <label for="wl-message">Message <span class="muted">(optional)</span></label>
       <textarea id="wl-message" maxlength="1000" rows="3" bind:value={message}></textarea>
+      {#if needCaptcha}
+        {#if info}{#key attempt}<Captcha {info} ontoken={(t) => (captchaToken = t)} />{/key}{:else}<Notice kind="error" text={CAPTCHA_UNAVAILABLE} />{/if}
+      {/if}
       <Notice kind="error" text={error} />
-      <button type="submit" disabled={busy}>Join the waitlist</button>
+      <button type="submit" disabled={busy || blocked}>Join the waitlist</button>
     </form>
   {:else}
     <p>Sign-up is closed. You need an invite link to create an account.</p>
