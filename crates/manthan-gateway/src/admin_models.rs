@@ -5,7 +5,7 @@
 //! [`check_model_path`], and errors never show a resolved path.
 
 use axum::Json;
-use axum::extract::{Path, Query, State};
+use axum::extract::State;
 use axum::http::StatusCode;
 use manthan_backends::check_model_path;
 use manthan_config::duration::{format_duration, parse_duration};
@@ -24,7 +24,7 @@ use serde_json::{Map, Value, json};
 
 use crate::AppState;
 use crate::admin::{Admin, audit, free_text};
-use crate::body::ApiJson;
+use crate::body::{ApiJson, ApiPath, ApiQuery};
 use crate::error::ApiError;
 
 fn bad(param: &str) -> ApiError {
@@ -129,7 +129,7 @@ pub struct ModelsQuery {
 pub async fn list(
     State(state): State<AppState>,
     _: Admin,
-    Query(q): Query<ModelsQuery>,
+    ApiQuery(q): ApiQuery<ModelsQuery>,
 ) -> Result<Json<ListPage<AdminModel>>, ApiError> {
     let rows = state.repos.models.list(q.include_deleted).await?;
     let aliases = state.repos.models.list_aliases().await?;
@@ -353,7 +353,7 @@ async fn row_of(state: &AppState, id: &str) -> Result<ModelRow, ApiError> {
 pub async fn get(
     State(state): State<AppState>,
     _: Admin,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<Json<AdminModel>, ApiError> {
     let row = row_of(&state, &id).await?;
     Ok(Json(one(&state, &row).await?))
@@ -367,7 +367,7 @@ pub async fn get(
 pub async fn update(
     State(state): State<AppState>,
     Admin(caller): Admin,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     ApiJson(req): ApiJson<UpdateModelRequest>,
 ) -> Result<Json<AdminModel>, ApiError> {
     let row = row_of(&state, &id).await?;
@@ -489,7 +489,7 @@ fn settings_patch(row: &ModelRow, extra: &SettingsInput) -> Result<ModelPatch, A
 pub async fn delete(
     State(state): State<AppState>,
     Admin(caller): Admin,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<StatusCode, ApiError> {
     let row = row_of(&state, &id).await?;
     if row.source == ModelSource::Config {
@@ -524,7 +524,7 @@ pub async fn delete(
 pub async fn load(
     State(state): State<AppState>,
     Admin(caller): Admin,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<(StatusCode, Json<AdminModel>), ApiError> {
     let row = row_of(&state, &id).await?;
     let id = ModelId::from_uuid(row.id).to_string();
@@ -574,7 +574,7 @@ pub struct UnloadRequest {
 pub async fn unload(
     State(state): State<AppState>,
     Admin(caller): Admin,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     req: axum::extract::Request,
 ) -> Result<(StatusCode, Json<AdminModel>), ApiError> {
     let body: UnloadRequest = crate::auth_routes::optional_json(&state, req).await?;
@@ -656,7 +656,7 @@ async fn config_alias(state: &AppState, alias: &str) -> Result<bool, ApiError> {
 pub async fn set_alias(
     State(state): State<AppState>,
     Admin(caller): Admin,
-    Path(alias): Path<String>,
+    ApiPath(alias): ApiPath<String>,
     ApiJson(req): ApiJson<AliasRequest>,
 ) -> Result<Json<ModelAlias>, ApiError> {
     if !valid_name(&alias) {
@@ -706,7 +706,7 @@ pub async fn set_alias(
 pub async fn delete_alias(
     State(state): State<AppState>,
     Admin(caller): Admin,
-    Path(alias): Path<String>,
+    ApiPath(alias): ApiPath<String>,
 ) -> Result<StatusCode, ApiError> {
     if config_alias(&state, &alias).await? {
         return Err(ApiError::new(ErrorCode::ReadOnlyResource));

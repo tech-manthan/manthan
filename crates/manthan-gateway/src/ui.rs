@@ -9,7 +9,7 @@ use std::borrow::Cow;
 use std::sync::Arc;
 
 use axum::Extension;
-use axum::extract::{Path, State};
+use axum::extract::State;
 use axum::response::{IntoResponse, Redirect, Response};
 use http::{HeaderValue, StatusCode, header};
 use manthan_flags::{EvalContext, FlagsExt as _};
@@ -17,6 +17,7 @@ use manthan_protocol::error::ErrorCode;
 use rust_embed::RustEmbed;
 
 use crate::AppState;
+use crate::body::ApiPath;
 use crate::error::ApiError;
 
 /// The build output of `web/admin`.
@@ -119,7 +120,7 @@ pub async fn index(
 pub async fn file(
     State(state): State<AppState>,
     Extension(index): Extension<Index>,
-    Path(path): Path<String>,
+    ApiPath(path): ApiPath<String>,
 ) -> Result<Response, ApiError> {
     enabled(&state)?;
     if path == "index.html" {

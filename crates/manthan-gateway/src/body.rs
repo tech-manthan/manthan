@@ -121,3 +121,80 @@ pub(crate) fn is_json(headers: &http::HeaderMap) -> bool {
         .and_then(|v| v.split(';').next())
         .is_some_and(|m| m.trim().eq_ignore_ascii_case("application/json"))
 }
+
+/// A query string of type `T`; a malformed one answers in the API's error format (400
+/// `invalid_body`, the parameter named when serde names it) instead of axum's plain text.
+pub struct ApiQuery<T>(pub T);
+
+impl<T: DeserializeOwned + Send, S: Send + Sync> axum::extract::FromRequestParts<S>
+    for ApiQuery<T>
+{
+    type Rejection = ApiError;
+
+    #[allow(clippy::unused_async_trait_impl)]
+    async fn from_request_parts(
+        parts: &mut http::request::Parts,
+        _state: &S,
+    ) -> Result<Self, ApiError> {
+        axum::extract::Query::<T>::try_from_uri(&parts.uri)
+            .map(|axum::extract::Query(v)| Self(v))
+            .map_err(|e| query_error(&e.body_text()))
+    }
+}
+
+/// 400 `invalid_body` for a query string or form that does not deserialize.
+pub(crate) fn query_error(detail: &str) -> ApiError {
+    let detail = detail.trim_start_matches("Failed to deserialize query string: ");
+    let mut error = ApiError::new(ErrorCode::InvalidBody)
+        .message(format!("The parameters are invalid: {detail}."));
+    if let Some(field) = field_named(detail) {
+        error = error.param(field);
+    }
+    error
+}
+
+/// An `application/x-www-form-urlencoded` body, at most `limit` bytes.
+///
+/// # Errors
+/// 413 over the limit, 400 when it does not deserialize.
+pub(crate) async fn form<T: DeserializeOwned>(
+    state: &AppState,
+    body: axum::body::Body,
+    limit: usize,
+) -> Result<T, ApiError> {
+    let bytes = read(state, body, limit).await?;
+    let text = std::str::from_utf8(&bytes).map_err(|_| query_error("not UTF-8"))?;
+    let uri: http::Uri = format!("/?{text}")
+        .parse()
+        .map_err(|_| query_error("not URL-encoded"))?;
+    axum::extract::Query::<T>::try_from_uri(&uri)
+        .map(|axum::extract::Query(v)| v)
+        .map_err(|e| query_error(&e.body_text()))
+}
+
+/// A path parameter of type `T`, rejected in the API's error format.
+pub struct ApiPath<T>(pub T);
+
+impl<T: DeserializeOwned + Send, S: Send + Sync> axum::extract::FromRequestParts<S> for ApiPath<T> {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(
+        parts: &mut http::request::Parts,
+        state: &S,
+    ) -> Result<Self, ApiError> {
+        axum::extract::Path::<T>::from_request_parts(parts, state)
+            .await
+            .map(|axum::extract::Path(v)| Self(v))
+            .map_err(|e| {
+                ApiError::new(ErrorCode::InvalidBody)
+                    .message(format!("The path is invalid: {}.", e.body_text()))
+            })
+    }
+}
+
+/// The field in serde's "missing field `x`" or "...: field `x`" messages.
+fn field_named(detail: &str) -> Option<String> {
+    let start = detail.find('`')? + 1;
+    let len = detail[start..].find('`')?;
+    Some(detail[start..start + len].to_owned())
+}

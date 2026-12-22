@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::State;
 use axum::response::{IntoResponse, Response};
 use futures::FutureExt as _;
 use http::{HeaderMap, HeaderValue};
@@ -26,7 +26,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::AppState;
 use crate::authz::Caller;
-use crate::body::ApiJson;
+use crate::body::{ApiJson, ApiPath};
 use crate::error::ApiError;
 use crate::sse::{self, Fixed, StreamSettings};
 use crate::usage::Recorder;
@@ -753,7 +753,7 @@ pub async fn models(
 /// 404 `model_not_found`.
 pub async fn model(
     State(state): State<AppState>,
-    Path(name): Path<String>,
+    ApiPath(name): ApiPath<String>,
     caller: Caller,
 ) -> Result<Json<Model>, ApiError> {
     caller.key_or_jwt(ApiKeyScope::Inference)?;

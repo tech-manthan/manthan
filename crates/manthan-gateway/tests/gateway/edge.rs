@@ -222,3 +222,20 @@ async fn healthz_is_ok() {
     let response = send(&app.state, get("/healthz", None)).await;
     assert_eq!(json(response).await, json!({"status": "ok"}));
 }
+
+/// L1: malformed query strings answer in the API's error format, naming the parameter.
+#[tokio::test]
+async fn query_rejections_use_the_error_format() {
+    let app = app();
+    let response = send(&app.state, get("/admin/users?limit=abc", Some(ADMIN))).await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let body = json(response).await;
+    assert_eq!(body["error"]["code"], "invalid_body", "{body}");
+    assert_eq!(body["error"]["type"], "invalid_request_error");
+
+    let response = send(&app.state, get("/auth/device/lookup", Some(MEMBER))).await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let body = json(response).await;
+    assert_eq!(body["error"]["code"], "invalid_body", "{body}");
+    assert_eq!(body["error"]["param"], "user_code", "{body}");
+}

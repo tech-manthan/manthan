@@ -2,7 +2,7 @@
 //! Every write validates first, writes through `FlagRepo`, then refreshes the evaluator.
 
 use axum::Json;
-use axum::extract::{Path, Query, State};
+use axum::extract::State;
 use axum::http::StatusCode;
 use manthan_db::{AuditQuery, FlagRulePatch, FlagRuleRow, NewFlagRule, RepoError};
 use manthan_flags::{EvalContext, FlagDef};
@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 
 use crate::AppState;
 use crate::admin::{Admin, audit, audit_entry, free_text};
-use crate::body::ApiJson;
+use crate::body::{ApiJson, ApiPath, ApiQuery};
 use crate::error::ApiError;
 use crate::me::{Paging, list as page_list};
 
@@ -241,7 +241,7 @@ pub struct FlagsQuery {
 pub async fn list(
     State(state): State<AppState>,
     _: Admin,
-    Query(q): Query<FlagsQuery>,
+    ApiQuery(q): ApiQuery<FlagsQuery>,
 ) -> Result<Json<ListPage<FlagView>>, ApiError> {
     let prefix = q.prefix.unwrap_or_default();
     let data = store(&state).list(&prefix).await?;
@@ -255,7 +255,7 @@ pub async fn list(
 pub async fn get(
     State(state): State<AppState>,
     _: Admin,
-    Path(key): Path<String>,
+    ApiPath(key): ApiPath<String>,
 ) -> Result<Json<FlagView>, ApiError> {
     Ok(Json(view_of(&store(&state), &key, true).await?))
 }
@@ -267,7 +267,7 @@ pub async fn get(
 pub async fn set_override(
     State(state): State<AppState>,
     Admin(caller): Admin,
-    Path(key): Path<String>,
+    ApiPath(key): ApiPath<String>,
     ApiJson(req): ApiJson<SetOverrideRequest>,
 ) -> Result<Json<FlagView>, ApiError> {
     let note = req.note.as_deref().unwrap_or("");
@@ -295,7 +295,7 @@ pub async fn set_override(
 pub async fn clear_override(
     State(state): State<AppState>,
     Admin(caller): Admin,
-    Path(key): Path<String>,
+    ApiPath(key): ApiPath<String>,
 ) -> Result<Json<FlagView>, ApiError> {
     let old = store(&state).clear_override(&key).await?;
     audit(
@@ -323,8 +323,8 @@ pub struct ExplainQuery {
 pub async fn explain(
     State(state): State<AppState>,
     _: Admin,
-    Path(key): Path<String>,
-    Query(q): Query<ExplainQuery>,
+    ApiPath(key): ApiPath<String>,
+    ApiQuery(q): ApiQuery<ExplainQuery>,
 ) -> Result<Json<FlagExplanation>, ApiError> {
     Ok(Json(store(&state).explain(&key, q.user.as_deref()).await?))
 }
@@ -359,7 +359,7 @@ const fn yes() -> bool {
 pub async fn create_rule(
     State(state): State<AppState>,
     Admin(caller): Admin,
-    Path(key): Path<String>,
+    ApiPath(key): ApiPath<String>,
     ApiJson(req): ApiJson<CreateRuleRequest>,
 ) -> Result<(StatusCode, Json<FlagRule>), ApiError> {
     definition(&store(&state), &key)?;
@@ -418,7 +418,7 @@ async fn db_rule(state: &AppState, key: &str, rule_id: &str) -> Result<FlagRuleR
 pub async fn update_rule(
     State(state): State<AppState>,
     Admin(caller): Admin,
-    Path((key, rule_id)): Path<(String, String)>,
+    ApiPath((key, rule_id)): ApiPath<(String, String)>,
     ApiJson(req): ApiJson<RuleRequest>,
 ) -> Result<Json<FlagRule>, ApiError> {
     let old = db_rule(&state, &key, &rule_id).await?;
@@ -471,7 +471,7 @@ pub async fn update_rule(
 pub async fn delete_rule(
     State(state): State<AppState>,
     Admin(caller): Admin,
-    Path((key, rule_id)): Path<(String, String)>,
+    ApiPath((key, rule_id)): ApiPath<(String, String)>,
 ) -> Result<StatusCode, ApiError> {
     let rule = db_rule(&state, &key, &rule_id).await?;
     let row = state.repos.flags.delete_rule(rule.id).await?;
@@ -496,8 +496,8 @@ pub async fn delete_rule(
 pub async fn history(
     State(state): State<AppState>,
     _: Admin,
-    Path(key): Path<String>,
-    Query(paging): Query<Paging>,
+    ApiPath(key): ApiPath<String>,
+    ApiQuery(paging): ApiQuery<Paging>,
 ) -> Result<Json<ListPage<AuditEntry>>, ApiError> {
     definition(&store(&state), &key)?;
     let q = AuditQuery {

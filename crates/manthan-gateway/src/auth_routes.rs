@@ -2,7 +2,7 @@
 //! the CSRF check of the two cookie routes, and the RFC 8628 device endpoints.
 
 use axum::Json;
-use axum::extract::{FromRequest, Query, Request, State};
+use axum::extract::{FromRequest, Request, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use base64::Engine as _;
@@ -24,7 +24,7 @@ use serde_json::{Value, json};
 
 use crate::AppState;
 use crate::authz::{Caller, Meta, header_text};
-use crate::body::{self, ApiJson};
+use crate::body::{self, ApiJson, ApiQuery};
 use crate::error::ApiError;
 use crate::v1::maintenance;
 
@@ -442,9 +442,9 @@ async fn json_or_form<T: DeserializeOwned + Send>(state: &AppState, req: Request
         .and_then(|v| v.to_str().ok())
         .is_some_and(|v| v.starts_with("application/x-www-form-urlencoded"));
     if form {
-        axum::Form::<T>::from_request(req, state)
+        // Bounded like every small body and under the body read timeout (L6).
+        body::form::<T>(state, req.into_body(), body::SMALL_BODY)
             .await
-            .map(|f| f.0)
             .map_err(|_| ())
     } else if body::is_json(req.headers()) {
         ApiJson::<T>::from_request(req, state)
@@ -571,7 +571,7 @@ pub struct LookupQuery {
 pub async fn device_lookup(
     State(state): State<AppState>,
     caller: Caller,
-    Query(q): Query<LookupQuery>,
+    ApiQuery(q): ApiQuery<LookupQuery>,
 ) -> Result<Json<DeviceLookupResponse>, ApiError> {
     caller.jwt()?;
     Ok(Json(

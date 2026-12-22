@@ -201,6 +201,10 @@ async fn device_endpoints_take_forms_and_answer_in_rfc_format() {
     )
     .await;
     assert_eq!(response.status(), StatusCode::OK);
+    // L6: a form is a small body like any other.
+    let huge = format!("client_id=manthan-cli&pad={}", "a".repeat(70 * 1024));
+    let response = send(&app.state, form("/auth/device/code", &huge)).await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     let response = send(&app.state, form("/auth/device/code", "nope=1")).await;
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     assert_eq!(json(response).await["error"], "invalid_request");

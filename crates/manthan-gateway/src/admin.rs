@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use axum::Json;
-use axum::extract::{FromRequestParts, Path, Query, State};
+use axum::extract::{FromRequestParts, State};
 use axum::http::StatusCode;
 use http::request::Parts;
 use manthan_auth::{api_key_view, invite_view, waitlist_view};
@@ -31,7 +31,7 @@ use serde_json::{Value, json};
 
 use crate::AppState;
 use crate::authz::Caller;
-use crate::body::ApiJson;
+use crate::body::{ApiJson, ApiPath, ApiQuery};
 use crate::error::ApiError;
 use crate::me::{Paging, acting, list};
 
@@ -80,7 +80,7 @@ pub struct UserQuery {
 pub async fn users(
     State(state): State<AppState>,
     _: Admin,
-    Query(q): Query<UserQuery>,
+    ApiQuery(q): ApiQuery<UserQuery>,
 ) -> Result<Json<ListPage<AdminUser>>, ApiError> {
     let page = Paging {
         limit: q.limit,
@@ -138,7 +138,7 @@ pub async fn create_user(
 pub async fn user(
     State(state): State<AppState>,
     _: Admin,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<Json<AdminUser>, ApiError> {
     let id = UserId::from_uuid(parse_id::<UserKind>(&id)?);
     Ok(Json(state.accounts.admin_user_view(id).await?))
@@ -151,7 +151,7 @@ pub async fn user(
 pub async fn update_user(
     State(state): State<AppState>,
     Admin(caller): Admin,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     ApiJson(req): ApiJson<UpdateUserRequest>,
 ) -> Result<Json<AdminUser>, ApiError> {
     let id = UserId::from_uuid(parse_id::<UserKind>(&id)?);
@@ -170,7 +170,7 @@ pub async fn update_user(
 pub async fn delete_user(
     State(state): State<AppState>,
     Admin(caller): Admin,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<StatusCode, ApiError> {
     let id = UserId::from_uuid(parse_id::<UserKind>(&id)?);
     state
@@ -187,7 +187,7 @@ pub async fn delete_user(
 pub async fn revoke_sessions(
     State(state): State<AppState>,
     Admin(caller): Admin,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<Json<Value>, ApiError> {
     let id = UserId::from_uuid(parse_id::<UserKind>(&id)?);
     let revoked = state
@@ -204,7 +204,7 @@ pub async fn revoke_sessions(
 pub async fn password_reset(
     State(state): State<AppState>,
     Admin(caller): Admin,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let id = UserId::from_uuid(parse_id::<UserKind>(&id)?);
     state
@@ -221,8 +221,8 @@ pub async fn password_reset(
 pub async fn user_keys(
     State(state): State<AppState>,
     _: Admin,
-    Path(id): Path<String>,
-    Query(paging): Query<Paging>,
+    ApiPath(id): ApiPath<String>,
+    ApiQuery(paging): ApiQuery<Paging>,
 ) -> Result<Json<ListPage<ApiKey>>, ApiError> {
     let id = parse_id::<UserKind>(&id)?;
     let rows = state
@@ -244,7 +244,7 @@ pub async fn user_keys(
 pub async fn revoke_key(
     State(state): State<AppState>,
     Admin(caller): Admin,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<StatusCode, ApiError> {
     let id = ApiKeyId::from_uuid(parse_id::<ApiKeyKind>(&id)?);
     state
@@ -281,7 +281,7 @@ async fn plan_names(state: &AppState) -> Result<BTreeMap<uuid::Uuid, String>, Re
 pub async fn invites(
     State(state): State<AppState>,
     _: Admin,
-    Query(q): Query<InviteQuery>,
+    ApiQuery(q): ApiQuery<InviteQuery>,
 ) -> Result<Json<ListPage<Invite>>, ApiError> {
     let page = Paging {
         limit: q.limit,
@@ -339,7 +339,7 @@ pub async fn create_invite(
 pub async fn invite(
     State(state): State<AppState>,
     _: Admin,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<Json<Value>, ApiError> {
     let id = parse_id::<InviteKind>(&id)?;
     let row = state.repos.invites.get(id).await?;
@@ -369,7 +369,7 @@ pub async fn invite(
 pub async fn revoke_invite(
     State(state): State<AppState>,
     Admin(caller): Admin,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<StatusCode, ApiError> {
     let id = InviteId::from_uuid(parse_id::<InviteKind>(&id)?);
     state
@@ -394,7 +394,7 @@ pub struct WaitlistQuery {
 pub async fn waitlist(
     State(state): State<AppState>,
     _: Admin,
-    Query(q): Query<WaitlistQuery>,
+    ApiQuery(q): ApiQuery<WaitlistQuery>,
 ) -> Result<Json<ListPage<WaitlistEntry>>, ApiError> {
     let page = Paging {
         limit: q.limit,
@@ -417,7 +417,7 @@ pub async fn waitlist(
 pub async fn approve(
     State(state): State<AppState>,
     Admin(caller): Admin,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     ApiJson(req): ApiJson<WaitlistDecisionRequest>,
 ) -> Result<Json<WaitlistEntry>, ApiError> {
     let id = WaitlistId::from_uuid(parse_id::<WaitlistKind>(&id)?);
@@ -436,7 +436,7 @@ pub async fn approve(
 pub async fn deny(
     State(state): State<AppState>,
     Admin(caller): Admin,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     ApiJson(req): ApiJson<WaitlistDecisionRequest>,
 ) -> Result<Json<WaitlistEntry>, ApiError> {
     let id = WaitlistId::from_uuid(parse_id::<WaitlistKind>(&id)?);
@@ -603,7 +603,7 @@ pub async fn create_plan(
 pub async fn plan(
     State(state): State<AppState>,
     _: Admin,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<Json<Plan>, ApiError> {
     let id = parse_id::<manthan_protocol::ids::PlanKind>(&id)?;
     let row = state.repos.plans.get(id).await?;
@@ -633,7 +633,7 @@ pub struct UpdatePlanRequest {
 pub async fn update_plan(
     State(state): State<AppState>,
     Admin(caller): Admin,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     ApiJson(req): ApiJson<UpdatePlanRequest>,
 ) -> Result<Json<Plan>, ApiError> {
     let id = parse_id::<manthan_protocol::ids::PlanKind>(&id)?;
@@ -684,7 +684,7 @@ pub async fn update_plan(
 pub async fn delete_plan(
     State(state): State<AppState>,
     Admin(caller): Admin,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<StatusCode, ApiError> {
     let id = parse_id::<manthan_protocol::ids::PlanKind>(&id)?;
     state
@@ -766,7 +766,7 @@ fn usage_query(state: &AppState, p: &UsageParams) -> Result<UsageQuery, ApiError
 pub async fn usage(
     State(state): State<AppState>,
     _: Admin,
-    Query(p): Query<UsageParams>,
+    ApiQuery(p): ApiQuery<UsageParams>,
 ) -> Result<Json<ListPage<UsageBucket>>, ApiError> {
     let q = usage_query(&state, &p)?;
     let group_by = q.group_by;
@@ -791,7 +791,7 @@ pub async fn usage(
 pub async fn usage_events(
     State(state): State<AppState>,
     _: Admin,
-    Query(p): Query<UsageParams>,
+    ApiQuery(p): ApiQuery<UsageParams>,
 ) -> Result<Json<ListPage<UsageEvent>>, ApiError> {
     let q = usage_query(&state, &p)?;
     let page = Paging {
@@ -867,7 +867,7 @@ pub(crate) fn audit_entry(r: &manthan_db::AuditRow) -> AuditEntry {
 pub async fn audit_log(
     State(state): State<AppState>,
     _: Admin,
-    Query(p): Query<AuditParams>,
+    ApiQuery(p): ApiQuery<AuditParams>,
 ) -> Result<Json<ListPage<AuditEntry>>, ApiError> {
     let page = Paging {
         limit: p.limit,

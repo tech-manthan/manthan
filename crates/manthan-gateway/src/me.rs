@@ -1,7 +1,7 @@
 //! `/v1/me*` and `/v1/flags` (`docs/specs/api.md` § Me, § Flags), and list paging.
 
 use axum::Json;
-use axum::extract::{Path, Query, State};
+use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use http::{HeaderMap, HeaderValue, header};
@@ -21,7 +21,7 @@ use sha2::Digest as _;
 
 use crate::AppState;
 use crate::authz::Caller;
-use crate::body::ApiJson;
+use crate::body::{ApiJson, ApiPath, ApiQuery};
 use crate::error::ApiError;
 
 /// `?limit=&after=` of every paginated list.
@@ -89,7 +89,7 @@ pub async fn me(State(state): State<AppState>, caller: Caller) -> Result<Json<Us
 pub async fn list_keys(
     State(state): State<AppState>,
     caller: Caller,
-    Query(paging): Query<Paging>,
+    ApiQuery(paging): ApiQuery<Paging>,
 ) -> Result<Json<ListPage<ApiKey>>, ApiError> {
     caller.jwt()?;
     let page = paging.request::<manthan_protocol::ids::ApiKeyKind>()?;
@@ -129,7 +129,7 @@ pub async fn create_key(
 pub async fn revoke_key(
     State(state): State<AppState>,
     caller: Caller,
-    Path(key_id): Path<String>,
+    ApiPath(key_id): ApiPath<String>,
 ) -> Result<StatusCode, ApiError> {
     caller.jwt()?;
     let id: ApiKeyId = key_id
@@ -166,7 +166,7 @@ fn may_invite(state: &AppState, caller: &Caller) -> Result<(), ApiError> {
 pub async fn list_invites(
     State(state): State<AppState>,
     caller: Caller,
-    Query(paging): Query<Paging>,
+    ApiQuery(paging): ApiQuery<Paging>,
 ) -> Result<Json<ListPage<Invite>>, ApiError> {
     may_invite(&state, &caller)?;
     let page = paging.request::<manthan_protocol::ids::InviteKind>()?;
@@ -216,7 +216,7 @@ pub async fn create_invite(
 pub async fn revoke_invite(
     State(state): State<AppState>,
     caller: Caller,
-    Path(invite_id): Path<String>,
+    ApiPath(invite_id): ApiPath<String>,
 ) -> Result<StatusCode, ApiError> {
     may_invite(&state, &caller)?;
     let id: InviteId = invite_id
