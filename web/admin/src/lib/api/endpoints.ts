@@ -8,7 +8,29 @@ import type {
   WaitlistEntry,
 } from './types';
 
-const enc = encodeURIComponent;
+/**
+ * One path segment. encodeURIComponent leaves `.` alone, so an empty or dot-only id would
+ * change the path (`/admin/users/..`); those are refused before any request.
+ */
+export function enc(segment: string): string {
+  if (segment === '' || /^\.+$/.test(segment)) throw new Error('Invalid id in a request path.');
+  return encodeURIComponent(segment);
+}
+
+/**
+ * Flag keys are dot-separated segments of `a-z 0-9 _ -` (`-` appears in model names, as in
+ * `models.main-chat.enabled`). Empty and dot-only segments are refused, so a key such as
+ * `.` or `..` can never turn `/admin/flags/{key}` into another path.
+ */
+export function validFlagKey(key: string): boolean {
+  return key.length <= 200 && /^[a-z0-9_-]+(\.[a-z0-9_-]+)*$/.test(key);
+}
+
+/** `/admin/flags/{key}` plus `rest`, after checking the key. */
+export function flagPath(key: string, rest = ''): string {
+  if (!validFlagKey(key)) throw new Error('This is not a valid flag key.');
+  return `/admin/flags/${enc(key)}${rest}`;
+}
 
 export type Page = {
   limit?: number;
@@ -82,16 +104,16 @@ export function endpoints(c: ApiClient = api) {
 
     // Admin: flags (66–74)
     flags: (prefix?: string) => get<ListPage<FlagView>>('/admin/flags', { prefix }),
-    flag: (key: string) => get<FlagView>(`/admin/flags/${enc(key)}`),
+    flag: (key: string) => get<FlagView>(flagPath(key)),
     setOverride: (key: string, value: Json, note: string) =>
-      put<FlagView>(`/admin/flags/${enc(key)}/override`, { value, note }),
-    clearOverride: (key: string) => c.request<FlagView>('DELETE', `/admin/flags/${enc(key)}/override`),
-    explainFlag: (key: string, user: string) => get<FlagExplanation>(`/admin/flags/${enc(key)}/explain`, { user }),
-    createRule: (key: string, body: RuleRequest) => post<FlagRule>(`/admin/flags/${enc(key)}/rules`, body),
+      put<FlagView>(flagPath(key, `/override`), { value, note }),
+    clearOverride: (key: string) => c.request<FlagView>('DELETE', flagPath(key, `/override`)),
+    explainFlag: (key: string, user: string) => get<FlagExplanation>(flagPath(key, `/explain`), { user }),
+    createRule: (key: string, body: RuleRequest) => post<FlagRule>(flagPath(key, `/rules`), body),
     updateRule: (key: string, id: string, body: RuleRequest) =>
-      patch<FlagRule>(`/admin/flags/${enc(key)}/rules/${enc(id)}`, body),
-    deleteRule: (key: string, id: string) => del(`/admin/flags/${enc(key)}/rules/${enc(id)}`),
-    flagHistory: (key: string, p: Page = {}) => get<ListPage<AuditEntry>>(`/admin/flags/${enc(key)}/history`, { ...p }),
+      patch<FlagRule>(flagPath(key, `/rules/${enc(id)}`), body),
+    deleteRule: (key: string, id: string) => del(flagPath(key, `/rules/${enc(id)}`)),
+    flagHistory: (key: string, p: Page = {}) => get<ListPage<AuditEntry>>(flagPath(key, `/history`), { ...p }),
 
     // Admin: audit and stats (77–78)
     audit: (
