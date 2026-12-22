@@ -392,8 +392,13 @@ pub async fn update(
             overrides.push((key, value));
         }
     }
-    if req.settings.is_some() {
-        let patch = settings_patch(&row, &extra)?;
+    // Everything is validated before the first write (L10).
+    let patch = req
+        .settings
+        .is_some()
+        .then(|| settings_patch(&row, &extra))
+        .transpose()?;
+    if let Some(patch) = patch {
         state
             .repos
             .models

@@ -549,7 +549,28 @@ pub(crate) async fn audit(
         request_id: Some(caller.meta.request_id),
         details,
     };
-    state.audit.record(event).await.map_err(ApiError::from)
+    // The repositories have no transactions spanning a write and its audit row (request 81),
+    // so the write comes first and the entry after it. Once the write is done, failing the
+    // request would make the client repeat a change that already happened: retry the entry
+    // once, then keep it in the error log with everything it would have said (L10).
+    let retry = event.clone();
+    let (actor, details) = (event.actor.clone(), event.details.clone());
+    if let Err(first) = state.audit.record(event).await {
+        tracing::warn!(error = %first, action, "audit write failed; retrying");
+        let lost = (retry.action, retry.target_kind, retry.target_id.clone());
+        if let Err(error) = state.audit.record(retry).await {
+            tracing::error!(
+                %error,
+                action = lost.0,
+                target_kind = lost.1,
+                target_id = %lost.2,
+                actor = ?actor,
+                details = %details,
+                "audit entry lost"
+            );
+        }
+    }
+    Ok(())
 }
 
 /// `POST /admin/plans`.

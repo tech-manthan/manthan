@@ -204,3 +204,61 @@ async fn mid_stream_error_event_and_log_carry_the_request_id() {
         .unwrap_or_else(|| panic!("the cause is logged: {text}"));
     assert!(line.contains(&id), "under the request id: {line}");
 }
+
+/// An audit sink that fails its first `failures` writes.
+struct FlakyAudit {
+    failures: std::sync::atomic::AtomicU32,
+    rows: Mutex<Vec<&'static str>>,
+}
+
+#[async_trait]
+impl manthan_telemetry::AuditSink for FlakyAudit {
+    async fn record(&self, event: manthan_telemetry::AuditEvent) -> Result<(), RepoError> {
+        let left = self.failures.load(std::sync::atomic::Ordering::SeqCst);
+        if left > 0 {
+            self.failures
+                .store(left - 1, std::sync::atomic::Ordering::SeqCst);
+            return Err(RepoError::Database("audit down".to_owned()));
+        }
+        self.rows.lock().unwrap().push(event.action);
+        Ok(())
+    }
+}
+
+/// L10: once the write is done, an audit failure neither fails the request (the client would
+/// repeat a change that happened) nor loses the entry silently: one retry, then the error log.
+#[tokio::test]
+async fn audit_failure_after_a_write_is_retried_then_logged() {
+    let (logs, _guard) = capture();
+    for (failures, rows, lost) in [(1, 1, false), (2, 0, true)] {
+        let mut app = app();
+        let sink = Arc::new(FlakyAudit {
+            failures: std::sync::atomic::AtomicU32::new(failures),
+            rows: Mutex::default(),
+        });
+        app.state.audit = sink.clone();
+        let request = req("DELETE", "/admin/flags/auth.signup.mode/override")
+            .header("authorization", format!("Bearer {ADMIN}"))
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let response = send(&app.state, request).await;
+        let status = response.status();
+        let answer = text(response).await;
+        assert_eq!(
+            status,
+            StatusCode::OK,
+            "{failures}: {answer} {}",
+            logs.text()
+        );
+        assert_eq!(sink.rows.lock().unwrap().len(), rows, "{failures}");
+        let text = logs.text();
+        let lost_line = text.lines().find(|l| l.contains("audit entry lost"));
+        assert_eq!(lost_line.is_some(), lost, "{text}");
+        if let Some(line) = lost_line {
+            assert!(
+                line.contains("flag.override.clear") && line.contains("auth.signup.mode"),
+                "{line}"
+            );
+        }
+    }
+}
