@@ -1,7 +1,7 @@
 // A small history-API router. All in-app URLs are `{base}{route}`; the gateway serves
 // index.html for any path under the base, so deep links and reloads work.
 import { base } from './base';
-import { routeOf, safeNext } from './nav';
+import { resolveTarget, routeOf, safeNext } from './nav';
 
 class Location {
   path = $state('/');
@@ -28,7 +28,7 @@ export function href(route: string): string {
 
 /** Navigates to an app route (or a full path already under the base). */
 export function navigate(to: string, opts: { replace?: boolean } = {}): void {
-  const full = to.startsWith(`${base()}/`) || to === base() ? to : href(to);
+  const full = resolveTarget(to, base(), window.location.origin);
   if (opts.replace) window.history.replaceState(null, '', full);
   else window.history.pushState(null, '', full);
   loc.sync();

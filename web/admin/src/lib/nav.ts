@@ -22,6 +22,21 @@ export function safeNext(raw: string | null | undefined, base: string, origin: s
   const path = url.pathname;
   if (path !== base && !path.startsWith(`${base}/`)) return home;
   // `..` segments are resolved by URL; re-check that the result stayed under the base.
+  const out = `${path}${url.search}${url.hash}`;
+  // Never hand back something a browser would read as protocol-relative.
+  if (out.startsWith('//') || out.includes('\\')) return home;
+  return out;
+}
+
+/**
+ * The full in-app URL for `to`: either an app route (`/admin/users?x=1`) or a full path that
+ * is already under the base (`/ui?x=1`, `/ui/account#k`). The pathname is compared without
+ * the query and fragment, so `/ui?x=1` is not prefixed a second time.
+ */
+export function resolveTarget(to: string, base: string, origin: string): string {
+  const url = new URL(to, `${origin}/`);
+  const underBase = base !== '' && (url.pathname === base || url.pathname.startsWith(`${base}/`));
+  const path = underBase ? url.pathname : `${base}${url.pathname}`;
   return `${path}${url.search}${url.hash}`;
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fragmentParams, routeOf, safeNext } from './nav';
+import { fragmentParams, resolveTarget, routeOf, safeNext } from './nav';
 
 const ORIGIN = 'https://manthan.example.ts.net';
 
@@ -34,6 +34,34 @@ describe('safeNext', () => {
     expect(safeNext('/ui/device?user_code=WDJB-MJHT', '/ui', ORIGIN)).toBe('/ui/device?user_code=WDJB-MJHT');
     expect(safeNext('/ui', '/ui', ORIGIN)).toBe('/ui');
     expect(safeNext('/console/account', '/console', ORIGIN)).toBe('/console/account');
+  });
+});
+
+describe('safeNext never returns a protocol-relative path', () => {
+  it('rejects // after resolution, and backslashes', () => {
+    for (const raw of ['/ui//evil.example', '/ui/%2F%2Fevil', '/ui/a\\b']) {
+      const out = safeNext(raw, '/ui', ORIGIN);
+      expect(out.startsWith('//'), raw).toBe(false);
+      expect(out.includes('\\'), raw).toBe(false);
+    }
+    // `/.//evil` resolves to the pathname `//evil`, which a browser reads as a host.
+    expect(safeNext('/.//evil.example', '', ORIGIN)).toBe('/');
+    expect(safeNext('//evil.example', '', ORIGIN)).toBe('/');
+  });
+});
+
+describe('resolveTarget', () => {
+  it('does not prefix a path already under the base, whatever its query or fragment', () => {
+    expect(resolveTarget('/ui?x=1', '/ui', ORIGIN)).toBe('/ui?x=1');
+    expect(resolveTarget('/ui#top', '/ui', ORIGIN)).toBe('/ui#top');
+    expect(resolveTarget('/ui/account?welcome=verify', '/ui', ORIGIN)).toBe('/ui/account?welcome=verify');
+  });
+
+  it('prefixes app routes', () => {
+    expect(resolveTarget('/admin/users?q=a', '/ui', ORIGIN)).toBe('/ui/admin/users?q=a');
+    expect(resolveTarget('/login?next=%2Fui%2Fadmin', '/ui', ORIGIN)).toBe('/ui/login?next=%2Fui%2Fadmin');
+    expect(resolveTarget('/uix', '/ui', ORIGIN)).toBe('/ui/uix');
+    expect(resolveTarget('/account', '', ORIGIN)).toBe('/account');
   });
 });
 
