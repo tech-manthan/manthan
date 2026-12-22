@@ -253,3 +253,42 @@ async fn usage_ranges_are_checked() {
     let ok = send(&app.state, get("/admin/usage?from=0&to=86400", Some(ADMIN))).await;
     assert_eq!(ok.status(), StatusCode::OK);
 }
+
+/// L9: PATCH checks `ctx_size` and `max_output_tokens` as create does; create checks the
+/// `mmproj_sha256` format.
+#[tokio::test]
+async fn admin_model_sizes_and_hashes_are_checked_on_patch_and_create() {
+    let app = app();
+    let bad_hash = model(&json!({"settings": {"mmproj_sha256": "not-a-hash"}}));
+    let response = create(&app, &bad_hash).await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(
+        json(response).await["error"]["param"],
+        "settings.mmproj_sha256"
+    );
+
+    let response = create(&app, &model(&json!({}))).await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let id = json(response).await["id"].as_str().unwrap().to_owned();
+    for settings in [
+        json!({"ctx_size": 0}),
+        json!({"max_output_tokens": 0}),
+        json!({"max_output_tokens": 8192}),
+        json!({"ctx_size": 256}),
+    ] {
+        let patch = json!({ "settings": settings });
+        let response = send(
+            &app.state,
+            json_req("PATCH", &format!("/admin/models/{id}"), Some(ADMIN), &patch),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{patch}");
+    }
+    let patch = json!({"settings": {"ctx_size": 8192, "max_output_tokens": 2048}});
+    let response = send(
+        &app.state,
+        json_req("PATCH", &format!("/admin/models/{id}"), Some(ADMIN), &patch),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+}

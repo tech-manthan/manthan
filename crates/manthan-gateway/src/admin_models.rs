@@ -275,6 +275,7 @@ pub async fn create(
         }
     }
     check_sha(req.sha256.as_ref(), "sha256")?;
+    check_sha(extra.mmproj_sha256.as_ref(), "settings.mmproj_sha256")?;
     if req.ctx_size == 0 || req.max_output_tokens == 0 || req.max_output_tokens > req.ctx_size {
         return Err(bad("max_output_tokens"));
     }
@@ -443,6 +444,17 @@ fn settings_patch(row: &ModelRow, extra: &SettingsInput) -> Result<ModelPatch, A
     }
     check_sha(extra.sha256.as_ref(), "settings.sha256")?;
     check_sha(extra.mmproj_sha256.as_ref(), "settings.mmproj_sha256")?;
+    // As on create, for the values the model ends up with (L9).
+    let ctx = extra.ctx_size.unwrap_or(row.ctx_size);
+    let output = extra.max_output_tokens.unwrap_or(row.max_output_tokens);
+    if ctx == 0 || output == 0 || output > ctx {
+        let param = if extra.max_output_tokens.is_some() {
+            "settings.max_output_tokens"
+        } else {
+            "settings.ctx_size"
+        };
+        return Err(bad(param));
+    }
     let mut settings = row.settings.clone();
     if let Some(p) = extra.parallel {
         settings.parallel = p.clamp(1, 64);
