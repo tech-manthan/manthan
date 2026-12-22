@@ -39,7 +39,7 @@
   }
 </script>
 
-<section class="narrow">
+<section>
   <h1>Choose a new password</h1>
   {#if ok}
     <Notice kind="success" text="Your password is changed. You were signed out everywhere and your API keys were revoked." />
@@ -50,7 +50,7 @@
       <input id="rp-new" type="password" autocomplete="new-password" required bind:value={password} />
       <label for="rp-confirm">Repeat the new password</label>
       <input id="rp-confirm" type="password" autocomplete="new-password" required bind:value={confirm} />
-      <p class="muted">This signs you out on every device and revokes all your API keys.</p>
+      <p class="hint">This signs you out on every device and revokes all your API keys.</p>
       <Notice kind="error" text={error} />
       <button type="submit" disabled={busy}>Set password</button>
     </form>

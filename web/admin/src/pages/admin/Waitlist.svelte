@@ -62,7 +62,7 @@
   });
 </script>
 
-<h1>Waitlist</h1>
+<div class="page-head"><div><h1>Waitlist</h1><p>People who asked to join. Approving one sends them an invite.</p></div></div>
 <div class="filters">
   <div><label for="wl-filter">Status</label>
     <select id="wl-filter" bind:value={filter} onchange={() => load()}>
@@ -74,7 +74,7 @@
 <div class="table-wrap">
   <table>
     <caption class="sr-only">Waitlist entries</caption>
-    <thead><tr><th scope="col">Email</th><th scope="col">Name</th><th scope="col">Message</th><th scope="col">Joined</th><th scope="col">Status</th><th scope="col">Decided</th><th scope="col">Actions</th></tr></thead>
+    <thead><tr><th scope="col">Email</th><th scope="col">Name</th><th scope="col">Message</th><th scope="col">Joined</th><th scope="col">Status</th><th scope="col">Decided</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
     <tbody>
       {#each entries as w (w.id)}
         <tr>
@@ -82,7 +82,7 @@
           <td>{w.display_name}</td>
           <td class="wrap">{w.message}</td>
           <td>{when(w.created_at)}</td>
-          <td>{w.status}</td>
+          <td><span class="badge {w.status === 'approved' ? 'ok' : w.status === 'pending' ? 'accent' : ''}">{w.status}</span></td>
           <td>{when(w.decided_at)} {w.decision_note ?? ''}</td>
           <td class="actions">
             {#if w.status === 'pending'}
@@ -96,7 +96,7 @@
           </td>
         </tr>
       {:else}
-        <tr><td colspan="7" class="muted">{busy ? 'Loading…' : 'Nobody is waiting.'}</td></tr>
+        <tr><td colspan="7" class="empty">{busy ? 'Loading…' : 'Nobody is waiting.'}</td></tr>
       {/each}
     </tbody>
   </table>

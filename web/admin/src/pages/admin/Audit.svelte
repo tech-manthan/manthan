@@ -56,7 +56,7 @@
   onMount(() => void load());
 </script>
 
-<h1>Audit log</h1>
+<div class="page-head"><div><h1>Audit log</h1><p>Who did what and when, newest first.</p></div></div>
 <form class="filters" onsubmit={search} aria-label="Filter the audit log">
   <div><label for="a-actor">Actor</label><input id="a-actor" type="text" placeholder="usr_…" bind:value={actor} /></div>
   <div><label for="a-action">Action starts with</label><input id="a-action" type="text" placeholder="auth.login" bind:value={action} /></div>
@@ -76,7 +76,7 @@
         <tr>
           <td>{when(a.occurred_at)}</td>
           <td class="mono">{a.action}</td>
-          <td>{a.outcome}</td>
+          <td><span class="badge {a.outcome === 'success' ? 'ok' : a.outcome === 'failure' || a.outcome === 'denied' ? 'bad' : ''}">{a.outcome}</span></td>
           <td class="mono">{a.actor_user_id ?? a.actor_api_key_id ?? a.actor_kind}</td>
           <td class="mono">{a.target_kind}{a.target_id ? `: ${a.target_id}` : ''}</td>
           <td class="mono">{a.ip}</td>
@@ -84,7 +84,7 @@
           <td class="wrap"><JsonText value={a.details} /></td>
         </tr>
       {:else}
-        <tr><td colspan="8" class="muted">{busy ? 'Loading…' : 'No entries match.'}</td></tr>
+        <tr><td colspan="8" class="empty">{busy ? 'Loading…' : 'No entries match.'}</td></tr>
       {/each}
     </tbody>
   </table>

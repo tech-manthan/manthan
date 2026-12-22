@@ -131,13 +131,11 @@
   onMount(load);
 </script>
 
-<h1>Plans</h1>
+<div class="page-head"><div><h1>Plans</h1><p>Limits that apply to everyone on a plan: rate, daily tokens, streams and models.</p></div>{#if !open}<div class="row"><button type="button" onclick={startCreate}>New plan</button></div>{/if}</div>
 <Notice kind="error" text={error} />
 <Notice kind="success" text={info} />
-{#if !open}
-  <button type="button" onclick={startCreate}>New plan</button>
-{:else}
-  <section aria-labelledby="h-plan-form">
+{#if open}
+  <section class="sheet" aria-labelledby="h-plan-form">
     <h2 id="h-plan-form">{editing ? `Edit ${editing.name}` : 'New plan'}</h2>
     <form class="inline-form" onsubmit={save}>
       {#if !editing}
@@ -163,27 +161,27 @@
 <div class="table-wrap">
   <table>
     <caption class="sr-only">Plans</caption>
-    <thead><tr><th scope="col">Name</th><th scope="col">Requests/min</th><th scope="col">Tokens/day</th><th scope="col">Streams</th><th scope="col">Context</th><th scope="col">Max output</th><th scope="col">Models</th><th scope="col">Priority</th><th scope="col">Users</th><th scope="col">Actions</th></tr></thead>
+    <thead><tr><th scope="col">Name</th><th scope="col" class="num">Requests/min</th><th scope="col" class="num">Tokens/day</th><th scope="col" class="num">Streams</th><th scope="col" class="num">Context</th><th scope="col" class="num">Max output</th><th scope="col">Models</th><th scope="col">Priority</th><th scope="col" class="num">Users</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
     <tbody>
       {#each plans as p (p.id)}
         <tr>
-          <td><strong>{p.display_name}</strong><br /><span class="mono muted">{p.name}</span>{#if p.builtin} <span class="muted">(built-in)</span>{/if}
-            {#if p.description}<br /><span class="muted">{p.description}</span>{/if}</td>
-          <td>{num(p.rpm)}</td>
-          <td>{num(p.tokens_per_day)}</td>
-          <td>{num(p.concurrent_streams)}</td>
-          <td>{num(p.max_context)}</td>
-          <td>{num(p.max_output_tokens)}</td>
+          <td><strong>{p.display_name}</strong> {#if p.builtin}<span class="badge">Built-in</span>{/if}<span class="sub mono">{p.name}</span>
+            {#if p.description}<span class="sub">{p.description}</span>{/if}</td>
+          <td class="num">{num(p.rpm)}</td>
+          <td class="num">{num(p.tokens_per_day)}</td>
+          <td class="num">{num(p.concurrent_streams)}</td>
+          <td class="num">{num(p.max_context)}</td>
+          <td class="num">{num(p.max_output_tokens)}</td>
           <td>{p.allowed_models.join(', ')}</td>
           <td>{p.priority_max}</td>
-          <td>{num(p.users_count)}</td>
+          <td class="num">{num(p.users_count)}</td>
           <td class="actions">
             <button type="button" class="small secondary" onclick={() => startEdit(p)} aria-label={`Edit plan ${p.name}`}>Edit</button>
             {#if !p.builtin}<button type="button" class="small danger" onclick={() => remove(p)} aria-label={`Delete plan ${p.name}`}>Delete</button>{/if}
           </td>
         </tr>
       {:else}
-        <tr><td colspan="10" class="muted">{loaded ? 'No plans.' : 'Loading…'}</td></tr>
+        <tr><td colspan="10" class="empty">{loaded ? 'No plans.' : 'Loading…'}</td></tr>
       {/each}
     </tbody>
   </table>

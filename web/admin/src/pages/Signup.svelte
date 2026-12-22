@@ -100,7 +100,7 @@
   }
 </script>
 
-<section class="narrow">
+<section>
   <h1>{waitlistOnly ? 'Join the waitlist' : 'Create an account'}</h1>
   {#if done}
     <Notice kind="success" text={done} />
@@ -128,7 +128,7 @@
         aria-describedby="su-password-hint"
         bind:value={password}
       />
-      <p id="su-password-hint" class="muted">{config.password_min_length}–{config.password_max_length} characters.</p>
+      <p id="su-password-hint" class="hint">{config.password_min_length}–{config.password_max_length} characters.</p>
       {#if needCaptcha}
         {#if info}{#key attempt}<Captcha {info} ontoken={(t) => (captchaToken = t)} />{/key}{:else}<Notice kind="error" text={CAPTCHA_UNAVAILABLE} />{/if}
       {/if}
@@ -136,7 +136,7 @@
       <button type="submit" disabled={busy || blocked}>Create account</button>
     </form>
   {:else if waitlistOnly}
-    <p>Sign-up is by invitation. Leave your address and an admin may invite you.</p>
+    <p class="lede">Sign-up is by invitation. Leave your address and an admin may invite you.</p>
     <form onsubmit={join}>
       <label for="wl-email">Email</label>
       <input id="wl-email" type="email" autocomplete="email" required bind:value={email} />
@@ -151,7 +151,7 @@
       <button type="submit" disabled={busy || blocked}>Join the waitlist</button>
     </form>
   {:else}
-    <p>Sign-up is closed. You need an invite link to create an account.</p>
+    <p class="lede">Sign-up is closed. You need an invite link to create an account.</p>
   {/if}
-  <p>Already have an account? <a href={href('/login')}>Sign in</a></p>
+  <p class="after">Already have an account? <a href={href('/login')}>Sign in</a></p>
 </section>
