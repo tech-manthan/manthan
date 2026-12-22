@@ -41,16 +41,32 @@ export interface RequestOptions {
 
 export type Fetch = (input: string, init: RequestInit) => Promise<Response>;
 
-const CSRF_COOKIES = ['__Host-manthan_csrf', 'manthan_csrf'];
 const LOCK_NAME = 'manthan-refresh';
 
-/** Reads the CSRF cookie (not HttpOnly by design). */
-export function readCsrfCookie(cookie: string): string | null {
+/**
+ * The CSRF cookie's name for this page: `__Host-manthan_csrf` on https, and `manthan_csrf`
+ * only on plain http (loopback development, api.md § Browser sessions). On https the
+ * unprefixed name is never read, so a cookie planted by a sibling host cannot be used.
+ */
+export function csrfCookieName(protocol: string): string {
+  return protocol === 'http:' ? 'manthan_csrf' : '__Host-manthan_csrf';
+}
+
+/** The value is base64url; anything else is treated as absent. */
+const CSRF_VALUE = /^[A-Za-z0-9_-]{16,256}={0,2}$/;
+
+/**
+ * Reads the CSRF cookie (not HttpOnly by design) by exact name, whatever the cookie order.
+ * The value is used as is (no percent-decoding); a malformed value counts as absent.
+ */
+export function readCsrfCookie(cookie: string, protocol: string): string | null {
+  const want = csrfCookieName(protocol);
   for (const part of cookie.split(';')) {
     const i = part.indexOf('=');
     if (i < 0) continue;
-    const name = part.slice(0, i).trim();
-    if (CSRF_COOKIES.includes(name)) return decodeURIComponent(part.slice(i + 1).trim());
+    if (part.slice(0, i).trim() !== want) continue;
+    const value = part.slice(i + 1).trim();
+    return CSRF_VALUE.test(value) ? value : null;
   }
   return null;
 }
@@ -79,6 +95,7 @@ export class ApiClient {
     private readonly fetchFn: Fetch = (i, init) => fetch(i, init),
     private readonly cookies: () => string = () => (typeof document === 'undefined' ? '' : document.cookie),
     private readonly locks: LockManager | undefined = typeof navigator === 'undefined' ? undefined : navigator.locks,
+    private readonly protocol: () => string = () => (typeof location === 'undefined' ? 'https:' : location.protocol),
   ) {}
 
   /** Called with the user after login/refresh, and with `null` when the session ends. */
@@ -108,7 +125,7 @@ export class ApiClient {
   }
 
   private csrf(): string {
-    return readCsrfCookie(this.cookies()) ?? this.csrfToken ?? '';
+    return readCsrfCookie(this.cookies(), this.protocol()) ?? this.csrfToken ?? '';
   }
 
   private async send(method: Method, path: string, opts: RequestOptions, csrf = false): Promise<Response> {

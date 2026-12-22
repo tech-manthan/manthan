@@ -64,11 +64,11 @@ describe('ApiClient', () => {
 
   it('sends the CSRF cookie value as x-csrf-token on refresh, with a JSON body', async () => {
     const s = server();
-    const c = new ApiClient(s.fetchFn, () => 'a=b; __Host-manthan_csrf=from-cookie; c=d', undefined);
+    const c = new ApiClient(s.fetchFn, () => 'a=b; __Host-manthan_csrf=from-cookie-0123456789; c=d', undefined, () => 'https:');
     await c.refresh();
     const call = s.calls.find((x) => x.url === '/auth/refresh');
     const h = call?.init.headers as Record<string, string>;
-    expect(h['x-csrf-token']).toBe('from-cookie');
+    expect(h['x-csrf-token']).toBe('from-cookie-0123456789');
     expect(h['content-type']).toBe('application/json');
     expect(h.authorization).toBeUndefined();
     expect(call?.init.body).toBe('{}');
@@ -109,9 +109,37 @@ describe('ApiClient', () => {
     expect((err as ApiError).message).toBe('Slow down.');
   });
 
+  it('picks the CSRF cookie by exact name for the scheme, never by order', () => {
+    const good = 'AbCdEfGhIjKlMnOpQrStUvWxYz012345-_';
+    const both = `manthan_csrf=planted-by-sibling-0000; __Host-manthan_csrf=${good}`;
+    expect(readCsrfCookie(both, 'https:')).toBe(good);
+    expect(readCsrfCookie(`__Host-manthan_csrf=${good}; manthan_csrf=planted-by-sibling-0000`, 'https:')).toBe(good);
+    // On https the unprefixed cookie alone is never used.
+    expect(readCsrfCookie('manthan_csrf=planted-by-sibling-0000', 'https:')).toBeNull();
+    // On loopback http only the unprefixed name exists.
+    expect(readCsrfCookie(`__Host-manthan_csrf=x; manthan_csrf=${good}`, 'http:')).toBe(good);
+    // Names that merely contain the cookie name do not match.
+    expect(readCsrfCookie(`x__Host-manthan_csrf=${good}`, 'https:')).toBeNull();
+  });
+
+  it('treats a malformed CSRF value as absent, without throwing', () => {
+    expect(readCsrfCookie('__Host-manthan_csrf=%E0%A4%A', 'https:')).toBeNull();
+    expect(readCsrfCookie('__Host-manthan_csrf=has spaces and ; semis', 'https:')).toBeNull();
+    expect(readCsrfCookie('__Host-manthan_csrf=', 'https:')).toBeNull();
+    expect(readCsrfCookie('__Host-manthan_csrf=<script>alert(1)</script>', 'https:')).toBeNull();
+  });
+
+  it('falls back to the csrf_token of the last response when the cookie is unusable', async () => {
+    const s = server();
+    const c = new ApiClient(s.fetchFn, () => '__Host-manthan_csrf=%%%bad', undefined, () => 'https:');
+    await c.login('a@x.test', 'pw');
+    await c.refresh();
+    const call = s.calls.find((x) => x.url === '/auth/refresh');
+    expect((call?.init.headers as Record<string, string>)['x-csrf-token']).toBe('csrf-1');
+  });
+
   it('helpers', () => {
-    expect(readCsrfCookie('manthan_csrf=abc')).toBe('abc');
-    expect(readCsrfCookie('other=1')).toBeNull();
+    expect(readCsrfCookie('other=1', 'https:')).toBeNull();
     expect(withQuery('/admin/users', { q: 'a b', role: '', after: null, limit: 5 })).toBe('/admin/users?q=a+b&limit=5');
   });
 });
