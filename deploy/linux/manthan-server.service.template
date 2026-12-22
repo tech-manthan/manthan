@@ -1,0 +1,54 @@
+# systemd unit template for manthan-server. deploy/linux/install.sh fills in every placeholder;
+# see deploy/linux/README.md. manthan-server starts and stops its own llama-server sidecars,
+# so there is no separate unit for llama-server.
+[Unit]
+Description=Manthan Server (OpenAI-compatible LLM gateway)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=@@USER@@
+Group=@@GROUP@@
+@@SUPPLEMENTARY_GROUPS@@
+WorkingDirectory=@@WORK_DIR@@
+ExecStart=@@MANTHAN_BIN@@ --config @@CONFIG_FILE@@ serve
+Environment=PATH=@@PATH@@
+Environment=RUST_LOG=@@RUST_LOG@@
+# Restart after a crash; a clean exit stays stopped.
+Restart=on-failure
+RestartSec=10
+# SIGTERM to the server, which drains streams for server.shutdown_grace and stops its sidecars;
+# anything left after TimeoutStopSec is killed. Keep TimeoutStopSec above shutdown_grace.
+KillMode=mixed
+TimeoutStopSec=@@STOP_TIMEOUT@@
+UMask=0077
+
+# Hardening. The server needs: its working directory (data dir, socket) writable, the config and
+# models readable, loopback networking and, for CUDA/Vulkan builds of llama-server, the GPU
+# device nodes (so no PrivateDevices, and no MemoryDenyWriteExecute: GPU drivers JIT code).
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=@@WORK_DIR@@
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+RemoveIPC=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target

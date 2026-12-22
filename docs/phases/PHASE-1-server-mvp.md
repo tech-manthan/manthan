@@ -109,10 +109,10 @@ All workstreams after 1.0 start at the same time against the traits from `docs/s
 
 ### 1.I CLI, doctor, exposure, launchd — owns `deploy/`, `scripts/`, `docs/ops/`
 - [ ] `manthan-server doctor`: config valid, DB reachable, `llama-server` found + version, model files present and checksums OK, memory budget fits, port free, `public_url` resolves, TLS valid, SSE streams end to end **through the public URL**.
-- [ ] Tailscale Funnel: `scripts/expose-tailscale.sh` (checks `tailscale` installed + logged in, enables Funnel to `127.0.0.1:<port>`, prints the URL and the `public_url` to set). **Ask the user before enabling public exposure.**
-- [ ] Cloudflare Tunnel alternative documented and scripted (`scripts/expose-cloudflare.sh`), unused by default.
-- [ ] launchd plists for `manthan-server` (and `caffeinate` behaviour) in `deploy/macos/`, install/uninstall script.
-- [ ] `docs/ops/mac-hosting.md`: step-by-step for the user, including keep-awake settings (§9.4).
+- [x] Tailscale Funnel: `scripts/expose-tailscale.sh` (checks `tailscale` installed + logged in, enables Funnel to `127.0.0.1:<port>`, prints the URL and the `public_url` to set). **Ask the user before enabling public exposure.** Dry run unless `--yes-expose-publicly`; PowerShell twin for Windows. (`679ad4b`, `17858fc`, `2c717a3`, `c6a3970`, `9b10a95`)
+- [x] Cloudflare Tunnel alternative documented and scripted (`scripts/expose-cloudflare.sh`), unused by default. (`93a692b`, `17858fc`, `47d7fa5`, `c6a3970`)
+- [x] launchd plists for `manthan-server` (and `caffeinate` behaviour) in `deploy/macos/`, install/uninstall script. Also `deploy/linux/` (systemd) and `deploy/windows/` (Task Scheduler), each with a dry run. (`7ba7b71`, `21f2362`, `17858fc`, `cc66b02`)
+- [x] `docs/ops/mac-hosting.md`: step-by-step for the user, including keep-awake settings (§9.4). Written as `docs/ops/hosting.md` + `macos.md`, `linux.md`, `windows.md` (deployment is OS-independent; request 80). (`47d7fa5`, `2c67f3e`, `1a3df2d`)
 
 ### 1.J Test suites + load test — owns `tests/` (workspace-level), `loadtest/`
 - [ ] End-to-end tests (spawn server with MockBackend): sign-up modes, invite redemption, login/refresh/logout, API key auth, device flow, limits → 429, flag override changes behaviour live, admin authz (member can't call admin routes).
