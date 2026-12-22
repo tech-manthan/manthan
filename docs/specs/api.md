@@ -18,7 +18,7 @@ This is the hand-written contract. The OpenAPI document generated with `utoipa` 
 - **Security headers** (GAP-11), exactly:
   - every response: `x-content-type-options: nosniff`, `referrer-policy: no-referrer`, `x-frame-options: DENY`, and `strict-transport-security: max-age=31536000` when `public_url` is https. **No** `server` or `x-powered-by` header.
   - JSON and SSE responses: `content-security-policy: default-src 'none'; frame-ancestors 'none'`.
-  - SPA responses (`{ui.base_path}/*`): `content-security-policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`. No `unsafe-inline`, no `unsafe-eval`.
+  - SPA responses (`{ui.base_path}/*`): `content-security-policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`. No `unsafe-inline`, no `unsafe-eval`. When a captcha is configured (`auth.turnstile.site_key` and the secret are set), and only then, the widget's origin `auth.turnstile.script_origin` (default `https://challenges.cloudflare.com`) is added as `script-src 'self' <origin>` and a `frame-src <origin>` directive is inserted after `font-src`; nothing else changes. Without it, a login that needs a captcha (after `auth.login.max_failures_per_account_global`) could not be completed in the SPA, so failed-login spraying would lock the owner out (1.H review M2).
 - **Host allow-list** (GAP-05): the main listener accepts only a `Host` (or HTTP/2 `:authority`) equal to the host of `public_url`, a loopback name or address (`localhost`, `127.0.0.1`, `[::1]`, any port), or a host of `exposure.extra_origins`. Anything else → 421 `misdirected_request`. Generated links never use the request's `Host`; they come from `public_url`.
 - **Request logging** (GAP-08) records the method, the **path without the query string**, the status, the latency and the request id. Query strings, bodies and auth headers are never logged. Email and invite links carry their secrets in the URL **fragment** (`#token=`, `#invite=`), which never reaches the server; the SPA reads it and POSTs it.
 - **Free-text fields** (GAP-22) are trimmed, may not contain control characters (Unicode category Cc) or bidi controls (U+202A–U+202E, U+2066–U+2069), and are limited to: `display_name` 100 chars, invite `note` 500, waitlist `message` 1000, flag override `note` / rule `description` 500, model `display_name` 100, API key `name` 100. Violations → 400 `invalid_body` with `param`.
@@ -365,10 +365,12 @@ Public, so that the sign-up and login pages can render. 200:
   "email_verification_required": true,
   "password_min_length": 8,
   "password_max_length": 128,
-  "captcha": { "provider": "off", "site_key": null },
+  "captcha": { "provider": "off", "site_key": null, "script_url": null },
   "device_flow": true
 }
 ```
+
+`captcha.provider` is what sign-up requires (flag `auth.signup.captcha`). `site_key` and `script_url` (`{auth.turnstile.script_origin}/turnstile/v0/api.js?render=explicit`) are set whenever a captcha is configured, whatever `provider` says, because a login may also ask for one; otherwise both are `null`.
 
 ### `POST /auth/signup`
 Request:

@@ -40,6 +40,47 @@ async fn spa_csp_header_exact() {
     assert!(!html.contains("<script>"), "no inline script: {html}");
 }
 
+/// T-UI-01 with a captcha configured: the widget origin (from `auth.turnstile.script_origin`)
+/// may load its script and frame, nothing else changes, and `/auth/config` names the script.
+/// JSON responses keep their CSP.
+#[tokio::test]
+async fn spa_csp_header_exact_with_captcha() {
+    let mut app = app();
+    let mut config = (*app.state.config).clone();
+    config.auth.turnstile.site_key = "0xSITEKEY".to_owned();
+    config.auth.turnstile.secret = Some(manthan_config::Secret::new("s".to_owned()));
+    config.auth.turnstile.script_origin = "https://captcha.example".to_owned();
+    app.state.config = std::sync::Arc::new(config);
+    with_public_url(&mut app.state, "https://manthan.test");
+    let expected = "default-src 'self'; script-src 'self' https://captcha.example; \
+                    style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; \
+                    frame-src https://captcha.example; object-src 'none'; base-uri 'none'; \
+                    form-action 'self'; frame-ancestors 'none'";
+    for path in ["/ui/", "/ui/login"] {
+        let response = send(&app.state, get(path, None)).await;
+        let csp = response.headers()["content-security-policy"]
+            .to_str()
+            .unwrap()
+            .to_owned();
+        assert_eq!(csp, expected, "{path}");
+        assert!(!csp.contains("unsafe-inline") && !csp.contains("unsafe-eval"));
+    }
+    let response = send(&app.state, get("/auth/config", None)).await;
+    assert_eq!(response.headers()["content-security-policy"], JSON_CSP);
+    let body = json(response).await;
+    assert_eq!(body["captcha"]["site_key"], "0xSITEKEY");
+    let script = body["captcha"]["script_url"].as_str().unwrap();
+    assert!(script.starts_with("https://captcha.example/"), "{script}");
+
+    // Without a captcha the CSP is exactly api.md's and `/auth/config` names no script.
+    let plain = crate::common::app();
+    let response = send(&plain.state, get("/ui/", None)).await;
+    assert_eq!(response.headers()["content-security-policy"], SPA_CSP);
+    let body = json(send(&plain.state, get("/auth/config", None)).await).await;
+    assert_eq!(body["captcha"]["site_key"], serde_json::Value::Null);
+    assert_eq!(body["captcha"]["script_url"], serde_json::Value::Null);
+}
+
 /// T-UI-02: both framing headers on SPA and JSON responses.
 #[tokio::test]
 async fn spa_and_api_forbid_framing() {

@@ -237,6 +237,12 @@ fn check_auth(c: &Config, f: &mut Findings) {
         "auth.device_flow.client_ids",
         "must not contain an empty id",
     );
+    let origin = &c.auth.turnstile.script_origin;
+    match crate::urls::parse_origin(origin) {
+        Ok(url) if url.scheme() == "https" => {}
+        Ok(_) => f.error("auth.turnstile.script_origin", "must be https"),
+        Err(message) => f.error("auth.turnstile.script_origin", message),
+    }
 }
 
 fn require_file(path: &Path, key: &str, f: &mut Findings) {

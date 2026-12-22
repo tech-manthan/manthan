@@ -31,6 +31,9 @@ use crate::v1::maintenance;
 /// The refresh cookie: `HttpOnly; Secure; SameSite=Strict; Path=/auth`, host-only.
 pub const REFRESH_COOKIE: &str = "manthan_refresh";
 
+/// Path of the Turnstile widget script under `auth.turnstile.script_origin` (explicit rendering).
+const TURNSTILE_SCRIPT_PATH: &str = "/turnstile/v0/api.js?render=explicit";
+
 fn global() -> EvalContext {
     EvalContext::default()
 }
@@ -169,9 +172,17 @@ pub async fn config(State(state): State<AppState>) -> Json<AuthConfig> {
         .ok()
         .and_then(|v| v.as_str().map(str::to_owned))
         .unwrap_or_else(|| "off".to_owned());
-    let site_key = (provider != "off")
-        .then(|| state.config.auth.turnstile.site_key.clone())
-        .filter(|k| !k.is_empty());
+    // Set whenever a captcha is configured: a login may ask for one too.
+    let site_key = state
+        .site
+        .captcha_origin
+        .is_some()
+        .then(|| state.config.auth.turnstile.site_key.clone());
+    let script_url = state
+        .site
+        .captcha_origin
+        .as_ref()
+        .map(|origin| format!("{origin}{TURNSTILE_SCRIPT_PATH}"));
     let mode = f.auth_signup_mode(&who);
     Json(AuthConfig {
         signup_mode: mode,
@@ -181,7 +192,11 @@ pub async fn config(State(state): State<AppState>) -> Json<AuthConfig> {
         email_verification_required: f.auth_email_verification_required(&who),
         password_min_length: f.auth_password_min_length(&who),
         password_max_length: f.auth_password_max_length(&who),
-        captcha: CaptchaConfig { provider, site_key },
+        captcha: CaptchaConfig {
+            provider,
+            site_key,
+            script_url,
+        },
         device_flow: f.auth_device_flow_enabled(&who),
     })
 }

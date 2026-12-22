@@ -108,6 +108,7 @@ If `public_url` is empty, `serve` uses `http://<server.bind>` and logs a warning
 | `auth.password.hash_queue_timeout` | duration | `"5s"` | `MANTHAN_AUTH__PASSWORD__HASH_QUEUE_TIMEOUT` | Waiting longer than this for the hash semaphore → 429 `too_many_attempts` with `Retry-After` (GAP-27) |
 | `auth.turnstile.site_key` | string | `""` | `MANTHAN_AUTH__TURNSTILE__SITE_KEY` | Public site key, returned by `GET /auth/config` |
 | `auth.turnstile.secret` | string (**secret**) | — | `MANTHAN_AUTH__TURNSTILE__SECRET` / `…__SECRET_FILE` | Required when flag `auth.signup.captcha = turnstile` |
+| `auth.turnstile.script_origin` | https origin | `"https://challenges.cloudflare.com"` | `MANTHAN_AUTH__TURNSTILE__SCRIPT_ORIGIN` | Where the widget script and frame come from. Added to the SPA CSP (`script-src`, `frame-src`) only while a captcha is configured, and used for `script_url` in `GET /auth/config` |
 | `auth.device_flow.client_ids` | list | `["manthan-cli"]` | `MANTHAN_AUTH__DEVICE_FLOW__CLIENT_IDS` | Accepted `client_id` values (public clients, no secret) |
 
 ### `[email]`

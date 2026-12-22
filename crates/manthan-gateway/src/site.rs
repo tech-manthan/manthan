@@ -19,6 +19,10 @@ pub struct Site {
     pub https: bool,
     /// `ui.base_path`, e.g. `/ui`.
     pub ui_base: String,
+    /// Origin of the captcha widget when a captcha is configured (`auth.turnstile.script_origin`).
+    pub captcha_origin: Option<String>,
+    /// The CSP of SPA responses: [`crate::edge::SPA_CSP`], plus the captcha origin when there is one.
+    pub spa_csp: String,
 }
 
 impl Site {
@@ -26,6 +30,12 @@ impl Site {
     #[must_use]
     pub fn new(public_url: &Url, config: &Config) -> Self {
         let origin = public_url.origin().ascii_serialization();
+        let turnstile = &config.auth.turnstile;
+        let captcha_origin = turnstile
+            .configured()
+            .then(|| Url::parse(&turnstile.script_origin).ok())
+            .flatten()
+            .map(|u| u.origin().ascii_serialization());
         let mut cors_origins = vec![origin.clone()];
         let mut extra_hosts = Vec::new();
         for extra in &config.exposure.extra_origins {
@@ -49,6 +59,8 @@ impl Site {
             cors_origins,
             https: public_url.scheme() == "https",
             ui_base: config.ui.base_path.trim_end_matches('/').to_owned(),
+            spa_csp: crate::edge::spa_csp(captcha_origin.as_deref()),
+            captcha_origin,
         }
     }
 

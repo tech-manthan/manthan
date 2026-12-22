@@ -23,6 +23,20 @@ pub const JSON_CSP: &str = "default-src 'none'; frame-ancestors 'none'";
 /// CSP of the SPA (`{ui.base_path}/*`).
 pub const SPA_CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
+/// The SPA CSP. Without a captcha it is exactly [`SPA_CSP`] (api.md); with one, the widget's
+/// origin is allowed to load its script and frame, and nothing else changes (T-UI-01).
+#[must_use]
+pub fn spa_csp(captcha_origin: Option<&str>) -> String {
+    match captcha_origin {
+        None => SPA_CSP.to_owned(),
+        Some(origin) => format!(
+            "default-src 'self'; script-src 'self' {origin}; style-src 'self'; img-src 'self' data:; \
+             connect-src 'self'; font-src 'self'; frame-src {origin}; object-src 'none'; \
+             base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+        ),
+    }
+}
+
 /// Routes that take `application/x-www-form-urlencoded` (RFC 8628) and use no cookies.
 const FORM_ROUTES: [&str; 2] = ["/auth/device/code", "/auth/device/token"];
 
@@ -148,11 +162,12 @@ fn secure_headers(state: &AppState, response: &mut Response, spa: bool) {
             HeaderValue::from_static("max-age=31536000"),
         );
     }
-    let csp = if spa { SPA_CSP } else { JSON_CSP };
-    headers.insert(
-        header::CONTENT_SECURITY_POLICY,
-        HeaderValue::from_static(csp),
-    );
+    let csp = if spa {
+        HeaderValue::from_str(&state.site.spa_csp).unwrap_or(HeaderValue::from_static(SPA_CSP))
+    } else {
+        HeaderValue::from_static(JSON_CSP)
+    };
+    headers.insert(header::CONTENT_SECURITY_POLICY, csp);
 }
 
 /// Routes that do not exist answer 404 `not_found` in the error format.
