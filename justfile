@@ -44,9 +44,13 @@ migrate:
 diagrams +FILES:
     python3 scripts/render_diagrams.py "$@"
 
-# Build the admin UI (web/admin, Phase 1).
+# Build the admin UI (web/admin) into web/admin/dist, which the gateway embeds.
 web:
     if [ -f web/admin/package.json ]; then cd web/admin && npm ci && npm run build; else echo "web/admin not created yet (Phase 1)"; fi
+
+# Admin UI checks as CI runs them: source lint, svelte-check, vitest, build + bundle check, licences.
+web-check:
+    cd web/admin && npm ci && npm run ci
 
 # Install the lefthook pre-commit hook (rustfmt + clippy on changed crates). Needs `brew install lefthook`.
 hooks:
