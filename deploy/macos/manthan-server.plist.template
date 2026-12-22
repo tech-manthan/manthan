@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
   launchd agent template for running manthan-server on a Mac.
-  See deploy/macos/README.md. Every @@NAME@@ is a placeholder; render with
-  the plutil commands in the README, then install into ~/Library/LaunchAgents.
+  See deploy/macos/README.md. Every @@NAME@@ is a placeholder that
+  deploy/macos/install.sh fills in (with plutil, so values are data, never markup).
 
   manthan-server starts and stops its own llama-server sidecars, so there is
   no separate plist for llama-server.
@@ -16,7 +16,7 @@
   <!--
     caffeinate -i -m -s keeps the Mac from idle/system sleep for as long as
     manthan-server runs (-s only applies on AC power). Remove the first four
-    strings to run manthan-server directly.
+    strings (install.sh --no-caffeinate) to run manthan-server directly.
   -->
   <key>ProgramArguments</key>
   <array>
@@ -35,9 +35,9 @@
 
   <key>EnvironmentVariables</key>
   <dict>
-    <!-- llama-server and other tools are found through PATH (Homebrew on Apple Silicon). -->
+    <!-- llama-server is found through PATH unless the config names it; install.sh builds this. -->
     <key>PATH</key>
-    <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <string>@@PATH@@</string>
     <key>RUST_LOG</key>
     <string>@@RUST_LOG@@</string>
   </dict>
