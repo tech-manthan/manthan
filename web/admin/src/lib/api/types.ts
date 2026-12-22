@@ -1,0 +1,300 @@
+// Request and response types, hand-written from docs/specs/api.md (Phase 1 contract) and the
+// Rust types in `manthan-protocol`. Kept in one file with the same names as the Rust types so it
+// can later be replaced by types generated from `/openapi.json` (`npm run gen:api`).
+
+/** Unix seconds. */
+export type Unix = number;
+
+export type Role = 'admin' | 'member';
+export type UserStatus = 'active' | 'disabled';
+export type Priority = 'interactive' | 'agent' | 'batch';
+export type SignupMode = 'open' | 'approval' | 'invite_only' | 'closed';
+export type ApiKeyScope = 'inference' | 'flags:read' | 'me:read';
+
+export interface ListPage<T> {
+  object: 'list';
+  data: T[];
+  has_more?: boolean;
+  last_id?: string | null;
+}
+
+export interface ApiErrorBody {
+  error: { message: string; type: string; code: string | null; param: string | null };
+}
+
+export interface TokenTotals {
+  prompt_tokens: number;
+  completion_tokens: number;
+  total_tokens: number;
+}
+
+export interface Plan {
+  id: string;
+  name: string;
+  display_name: string;
+  rpm: number;
+  tokens_per_day: number;
+  concurrent_streams: number;
+  max_context: number;
+  max_output_tokens: number;
+  allowed_models: string[];
+  priority_max: Priority;
+  description?: string;
+  builtin?: boolean;
+  users_count?: number;
+  created_at?: Unix;
+  updated_at?: Unix;
+}
+
+export interface User {
+  id: string;
+  object: 'user';
+  email: string;
+  display_name: string;
+  role: Role;
+  status: UserStatus;
+  email_verified: boolean;
+  plan: Plan;
+  usage_today: TokenTotals;
+  created_at: Unix;
+  last_login_at: Unix | null;
+  prompt_logging: boolean;
+}
+
+export interface AdminUser extends User {
+  signup_source: string;
+  invited_by: string | null;
+  deleted_at: Unix | null;
+  updated_at: Unix;
+  active_api_keys: number;
+}
+
+export interface TokenResponse {
+  token_type: 'Bearer';
+  access_token: string;
+  expires_in: number;
+  refresh_token?: string;
+  csrf_token?: string;
+  user: User;
+}
+
+export interface AuthConfig {
+  signup_mode: SignupMode;
+  invites_enabled: boolean;
+  waitlist_enabled: boolean;
+  password_login: boolean;
+  email_verification_required: boolean;
+  password_min_length: number;
+  password_max_length: number;
+  captcha: { provider: string; site_key: string | null };
+  device_flow: boolean;
+}
+
+export interface ApiKey {
+  id: string;
+  object: 'api_key';
+  name: string;
+  prefix: string;
+  scopes: ApiKeyScope[];
+  priority: Priority;
+  created_at: Unix;
+  expires_at: Unix | null;
+  last_used_at: Unix | null;
+  revoked_at: Unix | null;
+}
+
+export interface CreatedApiKey extends ApiKey {
+  key: string;
+}
+
+export interface CreateApiKeyRequest {
+  name: string;
+  scopes?: ApiKeyScope[];
+  expires_in_days?: number;
+  priority?: Priority;
+  current_password?: string;
+}
+
+export type InviteStatus = 'active' | 'expired' | 'used_up' | 'revoked';
+
+export interface Invite {
+  id: string;
+  object: 'invite';
+  code_hint: string;
+  role: Role;
+  plan: string;
+  max_uses: number;
+  uses_count: number;
+  email: string | null;
+  note: string;
+  source: string;
+  created_by: string | null;
+  created_at: Unix;
+  expires_at: Unix | null;
+  revoked_at: Unix | null;
+  status: InviteStatus;
+}
+
+export interface CreatedInvite extends Invite {
+  code: string;
+  url: string;
+}
+
+export interface CreateInviteRequest {
+  role?: Role;
+  plan?: string;
+  max_uses?: number;
+  expires_in?: string;
+  email?: string;
+  note?: string;
+}
+
+export type WaitlistStatus = 'pending' | 'approved' | 'denied';
+
+export interface WaitlistEntry {
+  id: string;
+  object: 'waitlist_entry';
+  email: string;
+  display_name: string;
+  message: string;
+  status: WaitlistStatus;
+  created_at: Unix;
+  decided_at: Unix | null;
+  decided_by: string | null;
+  decision_note: string | null;
+  invite_id: string | null;
+}
+
+export interface DeviceLookup {
+  user_code: string;
+  client_id: string;
+  status: string;
+  ip: string;
+  created_at: Unix;
+  expires_at: Unix;
+}
+
+export type ModelState = 'unloaded' | 'loading' | 'ready' | 'unloading' | 'error' | 'disabled';
+export type LoadMode = 'always' | 'on_demand' | 'manual';
+
+export interface AdminModel {
+  id: string;
+  object: 'model';
+  name: string;
+  display_name: string;
+  source: 'config' | 'admin' | string;
+  backend: string;
+  capabilities: string[];
+  path: string | null;
+  mmproj_path: string | null;
+  url: string | null;
+  ctx_size: number;
+  parallel: number;
+  max_output_tokens: number;
+  memory_estimate_mb: number | null;
+  aliases: string[];
+  owned_by: string;
+  effective: {
+    enabled: boolean;
+    allowed_plans: string[];
+    load_mode: LoadMode | string;
+    idle_unload: string;
+    max_context: number;
+  };
+  runtime: {
+    state: ModelState;
+    slots_total: number;
+    slots_busy: number;
+    queue_depth: number;
+    loaded_at: Unix | null;
+    last_error: string | null;
+  };
+  created_at: Unix;
+  updated_at: Unix;
+}
+
+export type FlagType = 'bool' | 'int' | 'enum' | 'string' | 'duration' | 'list' | 'json';
+export type FlagLayer = 'default' | 'file' | 'env' | 'override' | 'rule';
+export type FlagScope = 'global' | 'role' | 'plan' | 'user' | 'percent';
+export type Json = null | boolean | number | string | Json[] | { [k: string]: Json };
+
+export interface FlagView {
+  key: string;
+  type: FlagType;
+  allowed?: string[];
+  default: Json;
+  value: Json;
+  source: FlagLayer;
+  override: { value: Json; note: string; updated_by: string | null; updated_at: Unix } | null;
+  scopes: FlagScope[];
+  client_visible: boolean;
+  restart_required: boolean;
+  pending_restart: boolean;
+  description: string;
+  rules?: FlagRule[];
+}
+
+export interface RuleMatch {
+  users?: string[];
+  roles?: Role[];
+  plans?: string[];
+  percent?: number;
+}
+
+export interface FlagRule {
+  id: string;
+  flag: string;
+  priority: number;
+  match: RuleMatch;
+  value: Json;
+  enabled: boolean;
+  description: string;
+  source: 'db' | 'file';
+  created_by: string | null;
+  created_at: Unix;
+  updated_at: Unix;
+}
+
+export interface RuleRequest {
+  match?: RuleMatch;
+  value?: Json;
+  priority?: number;
+  enabled?: boolean;
+  description?: string;
+}
+
+export interface FlagExplanation {
+  key: string;
+  value: Json;
+  source: FlagLayer;
+  rule_id: string | null;
+  layers: { source: FlagLayer; value: Json }[];
+}
+
+export interface AuditEntry {
+  id: string;
+  occurred_at: Unix;
+  actor_kind: string;
+  actor_user_id: string | null;
+  actor_api_key_id: string | null;
+  action: string;
+  target_kind: string;
+  target_id: string;
+  outcome: string;
+  ip: string;
+  user_agent: string;
+  request_id: string;
+  details: Json;
+}
+
+export interface AdminStats {
+  models: { ready: number; loading: number; total: number };
+  active_streams: number;
+  queued: number;
+  tokens_today: number;
+  requests_today: number;
+  users: { total: number; active_today: number };
+  checks: Record<string, string>;
+  version: string;
+  uptime_s: number;
+}
