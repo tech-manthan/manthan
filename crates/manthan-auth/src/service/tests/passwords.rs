@@ -163,8 +163,15 @@ async fn breached_password_rejected() {
         assert_eq!(code(reset), ErrorCode::PasswordPolicy);
         // The refused password did not spend the link.
         w.reset(&token, NEW_PASSWORD).await.unwrap();
+        // Only in the large bundled list (xato.net via SecLists), not in the handwritten one.
+        let listed = json!({"email": "c@x.test", "password": "ybrbnbyf"});
+        assert_eq!(
+            code(w.signup(listed.clone()).await),
+            ErrorCode::PasswordPolicy
+        );
         w.flags.set("auth.password.breached_check", json!(false));
         w.signup(body).await.unwrap();
+        w.signup(listed).await.unwrap();
     }
 }
 
