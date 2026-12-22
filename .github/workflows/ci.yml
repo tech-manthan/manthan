@@ -1,6 +1,7 @@
 # CI for the Manthan Cargo workspace. What it runs (see also .github/README.md):
 #   check    macOS arm64, Linux x86_64, Windows x86_64: fmt, clippy -D warnings, test, release build
 #   deny     Linux only: cargo deny check (licences, advisories, bans, sources; config in deny.toml)
+#   web      the admin SPA (web/admin): source lint, svelte-check, vitest, build + bundle check, licences
 #   actionlint  lints the workflow files themselves
 # The same gates run locally with `just check`.
 #
@@ -114,6 +115,47 @@ jobs:
         with:
           command: check
           arguments: --all-features
+
+  web:
+    name: admin UI (web/admin)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web/admin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/admin/package-lock.json
+
+      # No package needs an install script (only fsevents has one, and it is macOS-only and
+      # optional), so none run: a compromised dependency cannot execute code at install time.
+      - name: install
+        run: npm ci --ignore-scripts
+
+      # Fails on {@html}, eval, inline styles, browser storage and external URLs (threat model T-UI-01/04).
+      - name: lint
+        run: npm run lint
+
+      - name: svelte-check
+        run: npm run check
+
+      - name: test
+        run: npm run test
+
+      # Builds into web/admin/dist (what the gateway embeds), then checks the bundle for inline
+      # scripts/styles and external origins.
+      - name: build
+        run: npm run build
+
+      - name: licences
+        run: npm run licenses
 
   actionlint:
     name: actionlint

@@ -1,0 +1,147 @@
+// Typed functions for the routes the SPA uses, one per row of docs/specs/api.md.
+// Paths are copied from the spec's endpoint index (numbers in comments).
+import { api, type ApiClient, type Query } from './client';
+import type {
+  AdminModel, AdminStats, AdminUser, ApiKey, AuditEntry, AuthConfig, CreateApiKeyRequest,
+  CreatedApiKey, CreatedInvite, CreateModelRequest, CreatePlanRequest, CreateUserRequest, ModelAlias, PlanFields,
+  UsageBucket, UsageEvent, UsageGroupBy, CreateInviteRequest, DeviceLookup, FlagExplanation, FlagRule,
+  FlagView, Invite, Json, ListPage, Plan, Role, RuleRequest, TokenResponse, User, UserStatus,
+  WaitlistEntry,
+} from './types';
+
+/**
+ * One path segment. encodeURIComponent leaves `.` alone, so an empty or dot-only id would
+ * change the path (`/admin/users/..`); those are refused before any request.
+ */
+export function enc(segment: string): string {
+  if (segment === '' || /^\.+$/.test(segment)) throw new Error('Invalid id in a request path.');
+  return encodeURIComponent(segment);
+}
+
+/**
+ * Flag keys are dot-separated segments of `a-z 0-9 _ -` (`-` appears in model names, as in
+ * `models.main-chat.enabled`). Empty and dot-only segments are refused, so a key such as
+ * `.` or `..` can never turn `/admin/flags/{key}` into another path.
+ */
+export function validFlagKey(key: string): boolean {
+  return key.length <= 200 && /^[a-z0-9_-]+(\.[a-z0-9_-]+)*$/.test(key);
+}
+
+/** `/admin/flags/{key}` plus `rest`, after checking the key. */
+export function flagPath(key: string, rest = ''): string {
+  if (!validFlagKey(key)) throw new Error('This is not a valid flag key.');
+  return `/admin/flags/${enc(key)}${rest}`;
+}
+
+export type Page = {
+  limit?: number;
+  after?: string | null;
+};
+
+export type UsageQuery = { from?: number; to?: number; group_by?: UsageGroupBy; user?: string; model?: string };
+
+export type UserFilter = { q?: string; role?: string; status?: string; plan?: string; include_deleted?: boolean };
+
+export function endpoints(c: ApiClient = api) {
+  const get = <T>(path: string, query?: Query) => c.request<T>('GET', path, { query });
+  const post = <T>(path: string, body?: unknown) => c.request<T>('POST', path, { body });
+  const patch = <T>(path: string, body: unknown) => c.request<T>('PATCH', path, { body });
+  const put = <T>(path: string, body: unknown) => c.request<T>('PUT', path, { body });
+  const del = (path: string) => c.request<void>('DELETE', path);
+  const pub = <T>(path: string, body: unknown) => c.request<T>('POST', path, { body, auth: false });
+
+  return {
+    // Auth (20–34)
+    authConfig: () => c.request<AuthConfig>('GET', '/auth/config', { auth: false }),
+    signup: (body: { email: string; password: string; display_name?: string; invite_code?: string; captcha_token?: string }) =>
+      pub<TokenResponse | { status: 'waitlisted' }>('/auth/signup', { ...body, token_delivery: 'cookie' }),
+    verifyEmail: (token: string) => pub<{ email_verified: boolean }>('/auth/verify-email', { token }),
+    resendVerification: () => post<Record<string, never>>('/auth/verify-email/resend'),
+    forgotPassword: (email: string) => pub<Record<string, never>>('/auth/password/forgot', { email }),
+    resetPassword: (token: string, new_password: string) =>
+      pub<Record<string, never>>('/auth/password/reset', { token, new_password }),
+    changePassword: (body: { current_password: string; new_password: string; revoke_api_keys: boolean }) =>
+      post<Record<string, never>>('/auth/password/change', body),
+    joinWaitlist: (body: { email: string; display_name?: string; message?: string; captcha_token?: string }) =>
+      pub<{ status: 'waitlisted' }>('/auth/waitlist', body),
+    deviceLookup: (user_code: string) => get<DeviceLookup>('/auth/device/lookup', { user_code }),
+    deviceDecide: (user_code: string, decision: 'approve' | 'deny') =>
+      post<{ status: string }>('/auth/device/approve', { user_code, decision }),
+
+    // Me (13–19)
+    me: () => get<User>('/v1/me'),
+    myKeys: (p: Page = {}) => get<ListPage<ApiKey>>('/v1/me/api-keys', { ...p }),
+    createKey: (body: CreateApiKeyRequest) => post<CreatedApiKey>('/v1/me/api-keys', body),
+    revokeKey: (id: string) => del(`/v1/me/api-keys/${enc(id)}`),
+    myInvites: (p: Page = {}) => get<ListPage<Invite>>('/v1/me/invites', { ...p }),
+    createMyInvite: (body: CreateInviteRequest) => post<CreatedInvite>('/v1/me/invites', body),
+    revokeMyInvite: (id: string) => del(`/v1/me/invites/${enc(id)}`),
+
+    // Admin: users (35–43)
+    users: (q: UserFilter & Page = {}) => get<ListPage<AdminUser>>('/admin/users', q),
+    createUser: (body: CreateUserRequest) => post<AdminUser>('/admin/users', body),
+    deleteUser: (id: string) => del(`/admin/users/${enc(id)}`),
+    updateUser: (
+      id: string,
+      body: Partial<{ display_name: string; role: Role; plan: string; status: UserStatus; email_verified: boolean }>,
+    ) => patch<AdminUser>(`/admin/users/${enc(id)}`, body),
+    revokeSessions: (id: string) => post<{ revoked: number }>(`/admin/users/${enc(id)}/revoke-sessions`),
+    sendPasswordReset: (id: string) => post<unknown>(`/admin/users/${enc(id)}/password-reset`),
+
+    // Admin: invites (44–47)
+    invites: (q: { status?: string } & Page = {}) => get<ListPage<Invite>>('/admin/invites', q),
+    createInvite: (body: CreateInviteRequest) => post<CreatedInvite>('/admin/invites', body),
+    revokeInvite: (id: string) => del(`/admin/invites/${enc(id)}`),
+
+    // Admin: waitlist (48–50)
+    waitlist: (q: { status?: string } & Page = {}) => get<ListPage<WaitlistEntry>>('/admin/waitlist', q),
+    approveWaitlist: (id: string, body: { plan?: string; role?: Role; note?: string; expires_in?: string }) =>
+      post<WaitlistEntry>(`/admin/waitlist/${enc(id)}/approve`, body),
+    denyWaitlist: (id: string, note: string) => post<WaitlistEntry>(`/admin/waitlist/${enc(id)}/deny`, { note }),
+
+    // Admin: models (51–57)
+    models: () => get<ListPage<AdminModel>>('/admin/models'),
+    updateModel: (id: string, body: { enabled?: boolean }) => patch<AdminModel>(`/admin/models/${enc(id)}`, body),
+    loadModel: (id: string) => post<AdminModel>(`/admin/models/${enc(id)}/load`),
+    unloadModel: (id: string, force: boolean) => post<AdminModel>(`/admin/models/${enc(id)}/unload`, { force }),
+
+    createModel: (body: CreateModelRequest) => post<AdminModel>('/admin/models', body),
+    deleteModel: (id: string) => del(`/admin/models/${enc(id)}`),
+    aliases: () => get<ListPage<ModelAlias>>('/admin/model-aliases'),
+    setAlias: (alias: string, model: string) => put<ModelAlias>(`/admin/model-aliases/${enc(alias)}`, { model }),
+    deleteAlias: (alias: string) => del(`/admin/model-aliases/${enc(alias)}`),
+
+    // Admin: plans (61–65)
+    plans: () => get<ListPage<Plan>>('/admin/plans'),
+    createPlan: (body: CreatePlanRequest) => post<Plan>('/admin/plans', body),
+    updatePlan: (id: string, body: Partial<PlanFields>) => patch<Plan>(`/admin/plans/${enc(id)}`, body),
+    deletePlan: (id: string) => del(`/admin/plans/${enc(id)}`),
+
+    // Admin: usage (75–76)
+    usage: (q: UsageQuery) => get<ListPage<UsageBucket>>('/admin/usage', q),
+    usageEvents: (q: Omit<UsageQuery, 'group_by'> & { status?: string } & Page) =>
+      get<ListPage<UsageEvent>>('/admin/usage/events', q),
+
+    // Admin: flags (66–74)
+    flags: (prefix?: string) => get<ListPage<FlagView>>('/admin/flags', { prefix }),
+    flag: (key: string) => get<FlagView>(flagPath(key)),
+    setOverride: (key: string, value: Json, note: string) =>
+      put<FlagView>(flagPath(key, `/override`), { value, note }),
+    clearOverride: (key: string) => c.request<FlagView>('DELETE', flagPath(key, `/override`)),
+    explainFlag: (key: string, user: string) => get<FlagExplanation>(flagPath(key, `/explain`), { user }),
+    createRule: (key: string, body: RuleRequest) => post<FlagRule>(flagPath(key, `/rules`), body),
+    updateRule: (key: string, id: string, body: RuleRequest) =>
+      patch<FlagRule>(flagPath(key, `/rules/${enc(id)}`), body),
+    deleteRule: (key: string, id: string) => del(flagPath(key, `/rules/${enc(id)}`)),
+    flagHistory: (key: string, p: Page = {}) => get<ListPage<AuditEntry>>(flagPath(key, `/history`), { ...p }),
+
+    // Admin: audit and stats (77–78)
+    audit: (
+      q: { actor?: string; action?: string; target_kind?: string; target_id?: string; from?: number; to?: number } & Page = {},
+    ) => get<ListPage<AuditEntry>>('/admin/audit', q),
+    stats: () => get<AdminStats>('/admin/stats'),
+  };
+}
+
+/** The endpoints on the app's client. */
+export const ep = endpoints();

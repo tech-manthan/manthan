@@ -1,0 +1,2 @@
+# Reviewed static uses of {@html}, one `path:line` per line (relative to web/admin).
+# Empty: the SPA uses none. Never add a line that renders data from the API.

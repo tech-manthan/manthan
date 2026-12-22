@@ -1,0 +1,32 @@
+{
+  "name": "manthan-admin",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Manthan Server admin and account web UI (served by the gateway under ui.base_path)",
+  "type": "module",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=20.19"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && node scripts/check-dist.mjs",
+    "preview": "vite preview --host 127.0.0.1",
+    "check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
+    "lint": "node scripts/check-source.mjs",
+    "test": "vitest run",
+    "licenses": "node scripts/check-licenses.mjs",
+    "ci": "npm run lint && npm run check && npm run test && npm run build && npm run licenses",
+    "gen:api": "node scripts/gen-api.mjs"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7.4.0",
+    "@tsconfig/svelte": "^5.0.9",
+    "happy-dom": "^21.0.4",
+    "svelte": "^5.63.0",
+    "svelte-check": "^4.8.2",
+    "typescript": "~6.0.3",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
+  }
+}
