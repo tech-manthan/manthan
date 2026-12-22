@@ -102,7 +102,7 @@ async fn spa_and_api_forbid_framing() {
 async fn root_redirects_to_the_ui_while_the_flag_is_on() {
     let app = app();
     let response = send(&app.state, get("/", None)).await;
-    assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    assert_eq!(response.status(), StatusCode::FOUND);
     assert_eq!(response.headers()["location"], "/ui/");
     let bare = send(&app.state, get("/ui", None)).await;
     assert_eq!(bare.headers()["location"], "/ui/");

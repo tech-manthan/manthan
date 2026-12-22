@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use axum::Extension;
 use axum::extract::State;
-use axum::response::{IntoResponse, Redirect, Response};
+use axum::response::{IntoResponse, Response};
 use http::{HeaderValue, StatusCode, header};
 use manthan_flags::{EvalContext, FlagsExt as _};
 use manthan_protocol::error::ErrorCode;
@@ -66,7 +66,10 @@ fn base(state: &AppState) -> &str {
 /// 404 while the flag is off.
 pub async fn root(State(state): State<AppState>) -> Result<Response, ApiError> {
     enabled(&state)?;
-    Ok(Redirect::to(&format!("{}/", base(&state))).into_response())
+    // 302 as api.md says (request 75); axum's `Redirect::to` would be 303.
+    let target = format!("{}/", base(&state));
+    let location = HeaderValue::from_str(&target).map_err(|_| ApiError::internal("ui base"))?;
+    Ok((StatusCode::FOUND, [(header::LOCATION, location)]).into_response())
 }
 
 /// `GET {ui.base_path}`: 302 to the same path with a slash, so relative URLs resolve.
