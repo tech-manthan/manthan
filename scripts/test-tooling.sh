@@ -55,17 +55,38 @@ if command -v just >/dev/null 2>&1; then
   grep -qF "[a b.md]" "$tmp/python3.log" || fail "just split an argument"
 fi
 
-# R3-9: the macOS installer treats hostile paths as data (macOS only; launchctl is a fake)
+# Fakes record every call, one line each: [arg][arg]...; the second argument is the fake's body.
+fake() {
+  # shellcheck disable=SC2016
+  printf '#!/bin/sh\nfor a in "$@"; do printf "[%%s]" "$a"; done >>"%s/%s.log"\necho >>"%s/%s.log"\n%s\n' \
+    "$tmp" "$1" "$tmp" "$1" "$2" >"$tmp/bin/$1"
+  chmod +x "$tmp/bin/$1"
+}
+called() { [[ -e "$tmp/$1.log" ]] && grep -qE "$2" "$tmp/$1.log"; }
+
+# Ops scripts (1.I): syntax and lint.
+ops_scripts=(scripts/lib/ops.sh scripts/expose-tailscale.sh scripts/expose-cloudflare.sh
+  deploy/macos/install.sh deploy/macos/uninstall.sh deploy/linux/install.sh deploy/linux/uninstall.sh)
+for f in "${ops_scripts[@]}"; do bash -n "$f" || fail "bash -n $f"; done
+if command -v shellcheck >/dev/null 2>&1; then
+  shellcheck -x "${ops_scripts[@]}" scripts/test-tooling.sh || fail "shellcheck"
+fi
+for f in "${ops_scripts[@]:1}"; do
+  "$f" --help >"$tmp/out" 2>&1 || fail "$f --help"
+  if grep -qE '^(set -|# shellcheck|\. )' "$tmp/out"; then fail "$f --help prints code"; fi
+done
+
+# R3-9: the macOS installer treats hostile paths as data (macOS only; launchctl is a fake that
+# keeps "loaded" state in a file)
 if command -v plutil >/dev/null 2>&1; then
   home="$tmp/h&o|me<x"
-  mkdir -p "$home/bin"
+  mkdir -p "$home/bin" "$home/Library/Logs/manthan"
+  chmod 755 "$home/Library/Logs/manthan"
   printf '#!/bin/sh\n' >"$home/bin/manthan-server"
   chmod +x "$home/bin/manthan-server"
   touch "$home/manthan.toml"
   # shellcheck disable=SC2016
-  printf '#!/bin/sh\nfor a in "$@"; do printf "[%%s]" "$a"; done >>"%s/launchctl.log"\necho >>"%s/launchctl.log"\n[ "$1" != print ]\n' \
-    "$tmp" "$tmp" >"$tmp/bin/launchctl"
-  chmod +x "$tmp/bin/launchctl"
+  fake launchctl 'case "$1" in print) [ -e "'"$tmp"'/loaded" ] ;; bootstrap) touch "'"$tmp"'/loaded" ;; bootout) rm -f "'"$tmp"'/loaded" ;; esac'
   mac_install() {
     attack env HOME="$home" LAUNCHCTL="$tmp/bin/launchctl" deploy/macos/install.sh \
       --bin "$home/bin/manthan-server" --config "$home/manthan.toml" "$@"
@@ -78,33 +99,28 @@ if command -v plutil >/dev/null 2>&1; then
   plutil -lint "$plist" >/dev/null || fail "plist is not valid"
   if grep -q '<string>.*@@' "$plist"; then fail "plist still has placeholders"; fi
   [[ "$(plutil -extract ProgramArguments raw "$plist")" == 8 ]] || fail "plist argument count"
-  [[ "$(plutil -extract ProgramArguments.7 raw "$plist")" == "$home/manthan.toml" ]] || fail "plist config path"
-  grep -qF "[bootstrap][gui/$(id -u)][$plist]" "$tmp/launchctl.log" || fail "launchctl bootstrap: $(cat "$tmp/launchctl.log")"
+  # the global --config goes before the subcommand (1.F cli.rs)
+  [[ "$(plutil -extract ProgramArguments.5 raw "$plist")" == --config ]] || fail "plist --config position"
+  [[ "$(plutil -extract ProgramArguments.6 raw "$plist")" == "$home/manthan.toml" ]] || fail "plist config path"
+  [[ "$(plutil -extract ProgramArguments.7 raw "$plist")" == serve ]] || fail "plist subcommand"
+  called launchctl "^\[bootstrap\]\[gui/$(id -u)\]" || fail "launchctl bootstrap: $(cat "$tmp/launchctl.log")"
+  [[ "$(stat -f %Lp "$home/Library/Logs/manthan")" == 755 ]] || fail "installer changed the mode of an existing log dir"
   : >"$tmp/launchctl.log"
-  mac_install --no-load || fail "macOS reinstall: $(cat "$tmp/out")"
-  grep -q "already up to date" "$tmp/out" || fail "macOS install is not idempotent"
+  mac_install || fail "macOS reinstall: $(cat "$tmp/out")"
+  grep -q "nothing to do" "$tmp/out" || fail "macOS install is not idempotent"
+  if called launchctl '^\[boot'; then fail "an unchanged reinstall reloaded the agent"; fi
+  mac_install --rust-log debug || fail "macOS reinstall with a change: $(cat "$tmp/out")"
+  [[ "$(grep -oE '^\[(bootout|bootstrap)\]' "$tmp/launchctl.log" | tr -d '\n')" == "[bootout][bootstrap]" ]] ||
+    fail "a changed reinstall must bootout, wait, then bootstrap: $(cat "$tmp/launchctl.log")"
   attack env HOME="$home" LAUNCHCTL="$tmp/bin/launchctl" deploy/macos/uninstall.sh --dry-run || fail "uninstall dry run"
-  [[ -e "$plist" ]] || fail "uninstall dry run removed the plist"
+  [[ -e "$plist" && -e "$tmp/loaded" ]] || fail "uninstall dry run changed something"
   attack env HOME="$home" LAUNCHCTL="$tmp/bin/launchctl" deploy/macos/uninstall.sh || fail "uninstall"
-  [[ ! -e "$plist" ]] || fail "uninstall left the plist"
+  [[ ! -e "$plist" && ! -e "$tmp/loaded" ]] || fail "uninstall left the plist or the agent"
   attack env HOME="$home" LAUNCHCTL="$tmp/bin/launchctl" deploy/macos/uninstall.sh || fail "second uninstall"
   grep -q "nothing to do" "$tmp/out" || fail "uninstall is not idempotent"
 fi
 
-# Ops scripts (1.I): syntax, lint, and that nothing is exposed or installed without the explicit flag.
-ops_scripts=(scripts/lib/ops.sh scripts/expose-tailscale.sh scripts/expose-cloudflare.sh
-  deploy/macos/install.sh deploy/macos/uninstall.sh deploy/linux/install.sh deploy/linux/uninstall.sh)
-for f in "${ops_scripts[@]}"; do bash -n "$f" || fail "bash -n $f"; done
-if command -v shellcheck >/dev/null 2>&1; then
-  shellcheck -x "${ops_scripts[@]}" scripts/test-tooling.sh || fail "shellcheck"
-fi
-# Fakes record every call, one line each: [arg][arg]...
-fake() {
-  # shellcheck disable=SC2016
-  printf '#!/bin/sh\nfor a in "$@"; do printf "[%%s]" "$a"; done >>"%s/%s.log"\necho >>"%s/%s.log"\n%s\n' \
-    "$tmp" "$1" "$tmp" "$1" "$2" >"$tmp/bin/$1"
-  chmod +x "$tmp/bin/$1"
-}
+# Exposure: nothing is exposed without the exact flag, and the target is always the server.
 # shellcheck disable=SC2016 # the fake's body is shell code for later
 fake tailscale 'case "$1" in
   status) printf "{\"BackendState\":\"%s\",\"Self\":{\"DNSName\":\"box.tail0.ts.net.\"}}\n" "$(cat "'"$tmp"'/ts_state")" ;;
@@ -112,18 +128,46 @@ fake tailscale 'case "$1" in
 esac'
 echo Running >"$tmp/ts_state"
 expose_ts() { attack env TAILSCALE="$tmp/bin/tailscale" scripts/expose-tailscale.sh "$@"; }
+no_funnel() { if called tailscale '^\[funnel\]'; then fail "$1 called tailscale funnel"; fi; }
 expose_ts --port 18080 || fail "tailscale dry run: $(cat "$tmp/out")"
 grep -q "DRY RUN" "$tmp/out" || fail "tailscale dry run did not say so"
 grep -qF 'public_url = "https://box.tail0.ts.net"' "$tmp/out" || fail "tailscale public_url: $(cat "$tmp/out")"
-if grep -q '^\[funnel\]' "$tmp/tailscale.log"; then fail "tailscale dry run called funnel"; fi
+no_funnel "the dry run"
 expose_ts --port 18080 --off || fail "tailscale --off dry run"
-if grep -q '^\[funnel\]' "$tmp/tailscale.log"; then fail "tailscale --off without --apply called funnel"; fi
-if expose_ts --bind 0.0.0.0:18080 --yes-expose-publicly; then fail "tailscale accepted a non-loopback bind"; fi
+no_funnel "--off without --apply"
+for flag in --yes-expose-publicly=false --yes --yes-expose; do
+  if expose_ts --port 18080 "$flag"; then fail "tailscale accepted $flag"; fi
+done
+no_funnel "a near-miss flag"
+# M1: only 127.D.D.D, [::1] or localhost, with a port
+for b in 0.0.0.0:18080 127.0.0.1@evil.example:443 127.evil.example:80 '127.0.0.1" # x:80' 127.0.0.256:80 \
+  '127.0.0.1:80 ' localhost.evil.example:80 ::1:80 '[::1]:0' 127.0.0.1:99999 'unix:/tmp/a b' unix:@abstract; do
+  if expose_ts --bind "$b" --yes-expose-publicly; then fail "tailscale accepted bind '$b'"; fi
+done
+no_funnel "a refused bind"
 if expose_ts --config "$tmp/missing.toml"; then fail "tailscale guessed a port"; fi
 echo NeedsLogin >"$tmp/ts_state"
 if expose_ts --port 18080 --yes-expose-publicly; then fail "tailscale enabled Funnel while logged out"; fi
-if grep -q '^\[funnel\]' "$tmp/tailscale.log"; then fail "tailscale called funnel while logged out"; fi
+no_funnel "a logged-out run"
 echo Running >"$tmp/ts_state"
+# M3: --port and --bind must match the configuration when it is readable
+printf '[server]\nbind = "127.0.0.1:19000"\n' >"$tmp/tcp.toml"
+if expose_ts --config "$tmp/tcp.toml" --port 18080 --yes-expose-publicly; then fail "--port accepted against a different server.bind"; fi
+if expose_ts --config "$tmp/tcp.toml" --bind 127.0.0.1:18080; then fail "--bind accepted against a different server.bind"; fi
+if MANTHAN_SERVER__BIND=0.0.0.0:19000 expose_ts --config "$tmp/tcp.toml" --port 19000; then fail "--port hid a non-loopback env bind"; fi
+no_funnel "a mismatched target"
+expose_ts --config "$tmp/tcp.toml" --port 19000 || fail "--port matching server.bind: $(cat "$tmp/out")"
+# M4: config show is authoritative and must be readable
+mkdir -p "$tmp/fakebin"
+printf '#!/bin/sh\necho "server.bind = \\"127.0.0.1:19001\\"  # file %s/tcp.toml:2"\n' "$tmp" >"$tmp/fakebin/manthan-server"
+printf '#!/bin/sh\necho "bad config" >&2\nexit 2\n' >"$tmp/fakebin/broken"
+printf '#!/bin/sh\necho "server.bind = 127.0.0.1:19001"\n' >"$tmp/fakebin/odd"
+chmod +x "$tmp/fakebin/"*
+expose_ts --config "$tmp/tcp.toml" --bin "$tmp/fakebin/manthan-server" || fail "config show: $(cat "$tmp/out")"
+grep -q "127.0.0.1:19001 (from $tmp/fakebin/manthan-server config show" "$tmp/out" || fail "config show not used: $(cat "$tmp/out")"
+for b in broken odd; do
+  if expose_ts --config "$tmp/tcp.toml" --bin "$tmp/fakebin/$b"; then fail "a $b config show was ignored"; fi
+done
 printf '[server]\nbind = "unix:data/run/m.sock"\n' >"$tmp/m.toml"
 expose_ts --config "$tmp/m.toml" --workdir /srv/m --https-port 8443 --yes-expose-publicly ||
   fail "tailscale enable: $(cat "$tmp/out")"
@@ -131,22 +175,29 @@ grep -qxF "[funnel][--bg][--https=8443][unix:/srv/m/data/run/m.sock]" "$tmp/tail
   fail "tailscale funnel arguments: $(cat "$tmp/tailscale.log")"
 
 # shellcheck disable=SC2016
-fake cloudflared '[ "$1 $2" != "tunnel info" ]'
+fake cloudflared 'case " $* " in *" info "*) exit 1 ;; esac'
 cf_dir="$tmp/cf"
 mkdir "$cf_dir"
-expose_cf() { attack env CLOUDFLARED="$tmp/bin/cloudflared" CLOUDFLARED_DIR="$cf_dir" scripts/expose-cloudflare.sh "$@"; }
+expose_cf() { attack env CLOUDFLARED="$tmp/bin/cloudflared" scripts/expose-cloudflare.sh --cf-dir "$cf_dir" "$@"; }
+cf_changed() { called cloudflared '\]\[(create|route|run|token)\]'; }
 if expose_cf --port 18080; then fail "cloudflare ran without --hostname"; fi
 expose_cf --port 18080 --hostname llm.example.test || fail "cloudflare dry run: $(cat "$tmp/out")"
 grep -q "DRY RUN" "$tmp/out" || fail "cloudflare dry run did not say so"
 grep -qF 'service: "http://127.0.0.1:18080"' "$tmp/out" || fail "cloudflare ingress: $(cat "$tmp/out")"
-if grep -qE '^\[tunnel\]\[(create|route|run)\]|\]\[run\]' "$tmp/cloudflared.log"; then fail "cloudflare dry run changed something"; fi
+grep -qF "credentials-file: \"$cf_dir/manthan.json\"" "$tmp/out" || fail "cloudflare config lacks credentials-file"
+if cf_changed; then fail "cloudflare dry run changed something"; fi
+for flag in --yes-expose-publicly=false --yes; do
+  if expose_cf --port 18080 --hostname llm.example.test "$flag"; then fail "cloudflare accepted $flag"; fi
+done
 if expose_cf --port 18080 --hostname llm.example.test --yes-expose-publicly; then fail "cloudflare ran without login (cert.pem)"; fi
-if grep -qE '\[(create|route)\]|\]\[run\]' "$tmp/cloudflared.log"; then fail "cloudflare acted without login"; fi
-if expose_cf --port 18080 --hostname 'a;b' ; then fail "cloudflare accepted a bad hostname"; fi
+if expose_cf --bind 127.0.0.1@evil.example:443 --hostname llm.example.test; then fail "cloudflare accepted a smuggled host"; fi
+if expose_cf --port 18080 --hostname 'a;b'; then fail "cloudflare accepted a bad hostname"; fi
+if cf_changed; then fail "cloudflare acted without login or with a bad argument"; fi
 touch "$cf_dir/cert.pem"
 expose_cf --config "$tmp/m.toml" --workdir /srv/m --hostname llm.example.test --yes-expose-publicly ||
   fail "cloudflare enable: $(cat "$tmp/out")"
-for call in "[tunnel][create][manthan]" "[tunnel][route][dns][manthan][llm.example.test]" \
+for call in "[tunnel][--origincert][$cf_dir/cert.pem][create][--credentials-file][$cf_dir/manthan.json][manthan]" \
+  "[tunnel][--origincert][$cf_dir/cert.pem][route][dns][manthan][llm.example.test]" \
   "[tunnel][--config][$cf_dir/manthan.yml][run][manthan]"; do
   grep -qxF "$call" "$tmp/cloudflared.log" || fail "cloudflare missing $call: $(cat "$tmp/cloudflared.log")"
 done
@@ -155,7 +206,8 @@ if command -v cloudflared >/dev/null 2>&1 && [[ "$(command -v cloudflared)" != "
   cloudflared tunnel --config "$cf_dir/manthan.yml" ingress validate >/dev/null 2>&1 || fail "real cloudflared rejects the config"
 fi
 
-# Linux unit: renders on any OS in --dry-run, refuses values a unit file would interpret.
+# Linux unit: renders on any OS in --dry-run, refuses values a unit file would interpret and
+# working directories it must not take over (H1).
 fake systemctl 'exit 0'
 linux_install() { attack env SYSTEMCTL="$tmp/bin/systemctl" deploy/linux/install.sh --dry-run "$@"; }
 linux_install --gpu-groups "video render" || fail "linux dry run: $(cat "$tmp/out")"
@@ -167,11 +219,22 @@ done
 if grep -q '@@' "$tmp/out"; then fail "linux unit has placeholders"; fi
 linux_install || fail "linux dry run without gpu groups"
 if grep -q 'SupplementaryGroups' "$tmp/out"; then fail "linux unit has an empty SupplementaryGroups"; fi
-if linux_install --config '/etc/m%n.toml' || linux_install --workdir 'relative'; then fail "linux accepted an unsafe path"; fi
+if linux_install --config '/etc/m%n.toml'; then fail "linux accepted an unsafe path"; fi
+for w in /home/ /var /var/lib /var/lib/manthan/.. /var/lib/./manthan /opt /home/alice relative /; do
+  if linux_install --workdir "$w"; then fail "linux accepted --workdir $w"; fi
+done
+if linux_install --workdir /opt --allow-any-workdir; then fail "linux accepted --workdir /opt with the override"; fi
+linux_install --workdir /srv/manthan || fail "linux refused /srv/manthan"
+linux_install --workdir /opt/manthan --allow-any-workdir || fail "linux refused the override"
+mkdir -p "$tmp/taken/x" "$tmp/empty"
+if linux_install --workdir "$tmp/taken" --allow-any-workdir; then fail "linux took over a non-empty directory of another user"; fi
+linux_install --workdir "$tmp/empty" --allow-any-workdir || fail "linux refused an empty directory"
+grep -q "left as it is" "$tmp/out" || fail "linux did not say it leaves an existing directory alone"
 [[ ! -e "$tmp/systemctl.log" ]] || fail "linux dry run called systemctl"
 attack deploy/linux/uninstall.sh --dry-run --unit-dir "$tmp/none" || fail "linux uninstall dry run"
 
-# Windows scripts: PowerShell syntax when pwsh is installed (CI's Windows and Linux runners have it).
+# Windows scripts: ASCII, and when pwsh is installed (CI's Windows and Linux runners have it)
+# syntax and the exposure phrase.
 ps_scripts=(scripts/lib/ops.ps1 scripts/expose-tailscale.ps1 scripts/expose-cloudflare.ps1
   deploy/windows/install.ps1 deploy/windows/uninstall.ps1)
 if LC_ALL=C grep -n '[^ -~]' "${ps_scripts[@]}"; then fail "PowerShell scripts must be ASCII (Windows PowerShell 5.1 reads BOM-less files as ANSI)"; fi
@@ -181,6 +244,16 @@ if command -v pwsh >/dev/null 2>&1; then
     pwsh -NoProfile -NonInteractive -Command '$e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile($args[0], [ref]$null, [ref]$e); if ($e) { $e | ForEach-Object { $_.ToString() }; exit 1 }' "$f" ||
       fail "PowerShell parse errors in $f"
   done
+  : >"$tmp/tailscale.log"
+  ps_ts() { attack env TAILSCALE="$tmp/bin/tailscale" pwsh -NoProfile -NonInteractive -File scripts/expose-tailscale.ps1 "$@"; }
+  ps_ts -Port 18080 || fail "pwsh tailscale dry run: $(cat "$tmp/out")"
+  for args in "-Y" "-Yes" "-ExposePublicly yes" "-ExposePublicly YES-EXPOSE-PUBLICLY" "-Bind 127.0.0.1@evil.example:443 -ExposePublicly yes-expose-publicly"; do
+    # shellcheck disable=SC2086 # split on purpose
+    if ps_ts -Port 18080 $args; then fail "pwsh tailscale accepted $args"; fi
+  done
+  no_funnel "pwsh without the phrase"
+  ps_ts -Port 18080 -ExposePublicly yes-expose-publicly || fail "pwsh tailscale enable: $(cat "$tmp/out")"
+  grep -qxF "[funnel][--bg][http://127.0.0.1:18080]" "$tmp/tailscale.log" || fail "pwsh funnel arguments: $(cat "$tmp/tailscale.log")"
 fi
 
 # R3-5: pinned renderer
