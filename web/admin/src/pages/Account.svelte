@@ -112,6 +112,8 @@
   let invitesMore = $state(false);
   let invitesCursor: string | null = null;
   let invitesAllowed = $state(true);
+  /** 403 email_not_verified: invites need a verified address, always (R4-3). */
+  let invitesNeedVerify = $state(false);
   let invitesErr = $state<string | null>(null);
   let invEmail = $state('');
   let invUses = $state(1);
@@ -128,6 +130,7 @@
       invitesCursor = page.last_id ?? null;
     } catch (e) {
       if (e instanceof ApiError && e.code === 'invites_disabled') invitesAllowed = false;
+      else if (e instanceof ApiError && e.code === 'email_not_verified') invitesNeedVerify = true;
       else invitesErr = errorText(e);
     }
   }
@@ -160,6 +163,8 @@
   }
 
   onMount(() => {
+    // The record from the last token response may be stale (verification, plan changes).
+    ep.me().then((u) => (session.user = u), () => {});
     void loadKeys(true);
     void loadInvites(true);
   });
@@ -262,7 +267,12 @@
     <LoadMore more={keysMore} onmore={() => loadKeys()} />
   </section>
 
-  {#if invitesAllowed}
+  {#if invitesNeedVerify}
+    <section aria-labelledby="h-invites">
+      <h2 id="h-invites">Your invites</h2>
+      <p data-testid="invites-need-verify">Verify your email address to invite people. Use the link in the verification email{user.email_verified ? '' : ', or resend it above'}.</p>
+    </section>
+  {:else if invitesAllowed}
     <section aria-labelledby="h-invites">
       <h2 id="h-invites">Your invites</h2>
       {#if createdInvite}

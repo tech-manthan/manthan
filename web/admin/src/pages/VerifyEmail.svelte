@@ -3,6 +3,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { ep } from '../lib/api/endpoints';
+  import { session } from '../lib/session.svelte';
   import { errorText } from '../lib/format';
   import { fragmentParams } from '../lib/nav';
   import { clearFragment, href } from '../lib/router.svelte';
@@ -25,6 +26,14 @@
       await ep.verifyEmail(token);
       ok = true;
       token = '';
+      // A signed-in user's record still says "not verified": fetch it again.
+      if (session.user) {
+        try {
+          session.user = await ep.me();
+        } catch {
+          // The page still says it worked; the account page reloads the user anyway.
+        }
+      }
     } catch (e) {
       error = errorText(e);
     } finally {
