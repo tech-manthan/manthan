@@ -171,6 +171,18 @@ if linux_install --config '/etc/m%n.toml' || linux_install --workdir 'relative';
 [[ ! -e "$tmp/systemctl.log" ]] || fail "linux dry run called systemctl"
 attack deploy/linux/uninstall.sh --dry-run --unit-dir "$tmp/none" || fail "linux uninstall dry run"
 
+# Windows scripts: PowerShell syntax when pwsh is installed (CI's Windows and Linux runners have it).
+ps_scripts=(scripts/lib/ops.ps1 scripts/expose-tailscale.ps1 scripts/expose-cloudflare.ps1
+  deploy/windows/install.ps1 deploy/windows/uninstall.ps1)
+if LC_ALL=C grep -n '[^ -~]' "${ps_scripts[@]}"; then fail "PowerShell scripts must be ASCII (Windows PowerShell 5.1 reads BOM-less files as ANSI)"; fi
+if command -v pwsh >/dev/null 2>&1; then
+  for f in "${ps_scripts[@]}"; do
+    # shellcheck disable=SC2016
+    pwsh -NoProfile -NonInteractive -Command '$e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile($args[0], [ref]$null, [ref]$e); if ($e) { $e | ForEach-Object { $_.ToString() }; exit 1 }' "$f" ||
+      fail "PowerShell parse errors in $f"
+  done
+fi
+
 # R3-5: pinned renderer
 grep -qE 'mermaid-cli@[0-9]+\.[0-9]+\.[0-9]+"' scripts/render_diagrams.py || fail "mermaid-cli is not pinned"
 echo "tooling checks passed"
