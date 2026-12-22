@@ -134,8 +134,10 @@ jobs:
           cache: npm
           cache-dependency-path: web/admin/package-lock.json
 
+      # No package needs an install script (only fsevents has one, and it is macOS-only and
+      # optional), so none run: a compromised dependency cannot execute code at install time.
       - name: install
-        run: npm ci
+        run: npm ci --ignore-scripts
 
       # Fails on {@html}, eval, inline styles, browser storage and external URLs (threat model T-UI-01/04).
       - name: lint

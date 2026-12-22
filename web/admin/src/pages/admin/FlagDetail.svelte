@@ -72,7 +72,7 @@
   let rUsers = $state('');
   let rPercent = $state<number | null>(null);
   let rValue = $state('');
-  let rPriority = $state(100);
+  let rPriority = $state<number | null>(100);
   let rDescription = $state('');
   let ruleErr = $state<string | null>(null);
 
@@ -99,7 +99,8 @@
           percent: rPercent === null ? undefined : Math.round(rPercent * 100),
         },
         value: p.value,
-        priority: rPriority,
+        // A cleared field is left out (the server's default, 100), never sent as null.
+        priority: typeof rPriority === 'number' && Number.isFinite(rPriority) ? rPriority : undefined,
         enabled: true,
         description: rDescription.trim(),
       });

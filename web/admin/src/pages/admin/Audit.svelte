@@ -20,19 +20,24 @@
   let from = $state('');
   let to = $state('');
 
+  // The filter last submitted; "Load more" pages through it, not through unsent edits.
+  let applied: Parameters<typeof ep.audit>[0] = {};
+
   async function load(reset = true): Promise<void> {
     busy = true;
     error = null;
-    try {
-      const page = await ep.audit({
+    if (reset) {
+      applied = {
         actor: actor.trim() || undefined,
         action: action.trim() || undefined,
         target_kind: targetKind.trim() || undefined,
         target_id: targetId.trim() || undefined,
         from: dateToUnix(from),
         to: dateToUnix(to, true),
-        after: reset ? null : cursor,
-      });
+      };
+    }
+    try {
+      const page = await ep.audit({ ...applied, after: reset ? null : cursor });
       entries = reset ? page.data : [...entries, ...page.data];
       more = !!page.has_more;
       cursor = page.last_id ?? null;
