@@ -69,6 +69,16 @@ export interface AdminUser extends User {
   active_api_keys: number;
 }
 
+export interface CreateUserRequest {
+  email: string;
+  display_name?: string;
+  role: Role;
+  plan?: string;
+  password?: string;
+  send_reset_link?: boolean;
+  email_verified?: boolean;
+}
+
 export interface TokenResponse {
   token_type: 'Bearer';
   access_token: string;

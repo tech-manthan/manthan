@@ -52,7 +52,7 @@ const SVELTE_RULES = [
 const problems = [];
 let files = 0;
 for (const file of walk(src)) {
-  if (/\.test\.ts$/.test(file)) continue;
+  if (/\.test\.ts$/.test(file) || file.startsWith(join(src, 'test'))) continue; // tests are not shipped
   files += 1;
   const rel = relative(root, file);
   const raw = readFileSync(file, 'utf8');

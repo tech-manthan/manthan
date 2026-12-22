@@ -3,7 +3,7 @@
 import { api, type ApiClient, type Query } from './client';
 import type {
   AdminModel, AdminStats, AdminUser, ApiKey, AuditEntry, AuthConfig, CreateApiKeyRequest,
-  CreatedApiKey, CreatedInvite, CreateInviteRequest, DeviceLookup, FlagExplanation, FlagRule,
+  CreatedApiKey, CreatedInvite, CreateUserRequest, CreateInviteRequest, DeviceLookup, FlagExplanation, FlagRule,
   FlagView, Invite, Json, ListPage, Plan, Role, RuleRequest, TokenResponse, User, UserStatus,
   WaitlistEntry,
 } from './types';
@@ -36,6 +36,8 @@ export type Page = {
   limit?: number;
   after?: string | null;
 };
+
+export type UserFilter = { q?: string; role?: string; status?: string; plan?: string; include_deleted?: boolean };
 
 export function endpoints(c: ApiClient = api) {
   const get = <T>(path: string, query?: Query) => c.request<T>('GET', path, { query });
@@ -73,8 +75,9 @@ export function endpoints(c: ApiClient = api) {
     revokeMyInvite: (id: string) => del(`/v1/me/invites/${enc(id)}`),
 
     // Admin: users (35–43)
-    users: (q: { q?: string; role?: string; status?: string; plan?: string } & Page = {}) =>
-      get<ListPage<AdminUser>>('/admin/users', q),
+    users: (q: UserFilter & Page = {}) => get<ListPage<AdminUser>>('/admin/users', q),
+    createUser: (body: CreateUserRequest) => post<AdminUser>('/admin/users', body),
+    deleteUser: (id: string) => del(`/admin/users/${enc(id)}`),
     updateUser: (
       id: string,
       body: Partial<{ display_name: string; role: Role; plan: string; status: UserStatus; email_verified: boolean }>,
