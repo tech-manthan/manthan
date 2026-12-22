@@ -178,6 +178,22 @@ async fn refused_admission_makes_no_tokenize_call() {
     assert_eq!(tokenized(), before + 1);
 }
 
+/// L3: while the backend is still opening its stream, keep-alives go out.
+#[tokio::test]
+async fn keepalive_is_sent_while_the_backend_stream_opens() {
+    let mut app = app();
+    let spy = Spy::new(MockBehaviour::default());
+    *spy.open_delay.lock().unwrap() = Duration::from_millis(1300);
+    with_spy(&mut app, &spy);
+    app.flags
+        .set("streaming.keepalive_interval", json!("500ms"));
+    let response = chat(&app.state, chat_body(json!({"stream": true}))).await;
+    let text = text(response).await;
+    let first_data = text.find("data: ").unwrap();
+    let keepalives = text[..first_data].matches(": keep-alive").count();
+    assert!(keepalives >= 2, "{text}");
+}
+
 fn frames(text: &str) -> Vec<SseFrame> {
     parse_sse(text)
 }

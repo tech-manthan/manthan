@@ -160,3 +160,47 @@ async fn logs_redact_query_tokens_on_ui_routes() {
     );
     assert!(!text.contains("SENTINEL"), "{text}");
 }
+
+/// M2: an error in the middle of a stream names the request id, and what the stream task logs
+/// carries it too (the task keeps the request's task-local and span).
+#[tokio::test]
+async fn mid_stream_error_event_and_log_carry_the_request_id() {
+    use manthan_backends::BackendError;
+    use manthan_backends::testing::{MockBehaviour, MockFailure};
+    let (logs, _guard) = capture();
+    let mut app = app();
+    let spy = Spy::new(MockBehaviour {
+        failure: Some(MockFailure {
+            after_tokens: 2,
+            error: BackendError::Upstream {
+                status: 500,
+                message: "SENTINEL_MID_STREAM".to_owned(),
+            },
+        }),
+        ..MockBehaviour::default()
+    });
+    with_spy(&mut app, &spy);
+    let body = chat_body(serde_json::json!({"stream": true}));
+    let response = send(
+        &app.state,
+        json_req("POST", "/v1/chat/completions", Some(KEY), &body),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let id = response.headers()["x-request-id"]
+        .to_str()
+        .unwrap()
+        .to_owned();
+    let stream = text(response).await;
+    let event = stream
+        .lines()
+        .find(|l| l.contains("backend_error"))
+        .unwrap_or_else(|| panic!("an error event: {stream}"));
+    assert!(event.contains(&format!("(request id: {id})")), "{event}");
+    let text = logs.text();
+    let line = text
+        .lines()
+        .find(|l| l.contains("SENTINEL_MID_STREAM"))
+        .unwrap_or_else(|| panic!("the cause is logged: {text}"));
+    assert!(line.contains(&id), "under the request id: {line}");
+}

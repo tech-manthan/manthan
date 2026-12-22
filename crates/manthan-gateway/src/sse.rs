@@ -19,6 +19,7 @@ use manthan_telemetry::DisconnectPhase;
 use tokio::sync::mpsc;
 use tokio::time::{Instant, sleep_until};
 use tokio_util::sync::CancellationToken;
+use tracing::Instrument as _;
 
 use crate::error::ApiError;
 use crate::usage::Recorder;
@@ -187,7 +188,13 @@ pub fn respond<C: Chunk>(
     extra_headers: http::HeaderMap,
 ) -> Response {
     let (tx, rx) = mpsc::channel::<Bytes>(BUFFER);
-    tokio::spawn(pump(ticket, open, fixed, settings, recorder, tx));
+    // The task keeps the request id (5xx messages, logs) and the request span (M2).
+    let pump =
+        pump(ticket, open, fixed, settings, recorder, tx).instrument(tracing::Span::current());
+    match crate::error::current_request_id() {
+        Some(id) => tokio::spawn(crate::error::REQUEST_ID.scope(id, pump)),
+        None => tokio::spawn(pump),
+    };
     let body = futures::stream::unfold(rx, |mut rx| async move {
         rx.recv().await.map(|b| (Ok::<_, Infallible>(b), rx))
     });
@@ -313,11 +320,35 @@ async fn pump<C: Chunk>(
     let cancel = CancellationToken::new();
     let _abort = cancel.clone().drop_guard();
     let deadline = Instant::now() + settings.total;
-    let (lease, opened) = tokio::select! {
-        opened = open(lease, cancel.clone()) => opened,
-        () = tx.closed() => {
-            recorder.disconnected(DisconnectPhase::Running);
-            return;
+    // Opening can take a while (prompt processing): keep-alives and shutdown still apply (L3).
+    let opening = open(lease, cancel.clone());
+    tokio::pin!(opening);
+    let (lease, opened) = loop {
+        tokio::select! {
+            biased;
+            () = tx.closed() => {
+                recorder.disconnected(DisconnectPhase::Running);
+                return;
+            }
+            () = settings.shutdown.cancelled() => {
+                cancel.cancel();
+                let _ = out.error(&ApiError::new(ErrorCode::ShuttingDown)).await;
+                recorder.failed(ErrorCode::ShuttingDown);
+                return;
+            }
+            opened = &mut opening => break opened,
+            () = sleep_until(deadline) => {
+                cancel.cancel();
+                let _ = out.error(&ApiError::new(ErrorCode::BackendTimeout)).await;
+                recorder.failed(ErrorCode::BackendTimeout);
+                return;
+            }
+            () = sleep_until(out.last + settings.keepalive) => {
+                if out.frame(&SseFrame::keepalive()).await.is_err() {
+                    recorder.disconnected(DisconnectPhase::Running);
+                    return;
+                }
+            }
         }
     };
     recorder.lease(lease);

@@ -106,6 +106,8 @@ pub struct Spy {
     pub chats: std::sync::Mutex<Vec<manthan_protocol::openai::ChatCompletionRequest>>,
     pub cached: u64,
     pub tokenized: std::sync::atomic::AtomicUsize,
+    /// How long opening a chat stream takes (prompt processing).
+    pub open_delay: std::sync::Mutex<std::time::Duration>,
 }
 
 impl Spy {
@@ -118,6 +120,7 @@ impl Spy {
             chats: std::sync::Mutex::default(),
             cached: 0,
             tokenized: std::sync::atomic::AtomicUsize::new(0),
+            open_delay: std::sync::Mutex::default(),
         })
     }
     pub fn calls(&self) -> usize {
@@ -168,6 +171,8 @@ mod spy_impl {
         ) -> Result<BoxStream<'static, Result<ChatCompletionChunk, BackendError>>, BackendError>
         {
             self.chats.lock().unwrap().push(req.clone());
+            let delay = *self.open_delay.lock().unwrap();
+            tokio::time::sleep(delay).await;
             let cached = self.cached;
             let stream = self.inner.chat_stream(req, ctx).await?;
             Ok(stream
