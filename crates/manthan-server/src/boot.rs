@@ -335,6 +335,7 @@ impl Server {
             ready: Arc::default(),
             config,
         };
+        manthan_gateway::body::watch_parse_limit(&state);
         Ok(Self {
             core,
             sidecars,

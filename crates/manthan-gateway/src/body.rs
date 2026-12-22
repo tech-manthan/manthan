@@ -203,3 +203,47 @@ fn field_named(detail: &str) -> Option<String> {
     let len = detail[start..].find('`')?;
     Some(detail[start..start + len].to_owned())
 }
+
+/// Keeps `state.parses` at `limits.max_concurrent_parses` as the flag changes (L7): grows at
+/// once, shrinks as permits come back. Ends at shutdown.
+pub fn watch_parse_limit(state: &AppState) -> tokio::task::JoinHandle<()> {
+    let (flags, parses, stop) = (
+        state.flags.clone(),
+        state.parses.clone(),
+        state.shutdown.clone(),
+    );
+    let wanted = move || {
+        usize::try_from(
+            flags
+                .limits_max_concurrent_parses(&EvalContext::default())
+                .max(1),
+        )
+        .unwrap_or(1)
+    };
+    let mut changes = state.flags.subscribe();
+    let mut current = parses.available_permits();
+    tokio::spawn(async move {
+        loop {
+            let target = wanted();
+            if target > current {
+                parses.add_permits(target - current);
+                current = target;
+            } else if target < current {
+                let take = u32::try_from(current - target).unwrap_or(u32::MAX);
+                tokio::select! {
+                    permits = parses.acquire_many(take) => {
+                        if let Ok(permits) = permits {
+                            permits.forget();
+                            current = target;
+                        }
+                    }
+                    () = stop.cancelled() => return,
+                }
+            }
+            tokio::select! {
+                next = changes.changed() => if next.is_err() { return },
+                () = stop.cancelled() => return,
+            }
+        }
+    })
+}

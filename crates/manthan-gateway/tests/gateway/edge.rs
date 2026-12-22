@@ -264,3 +264,22 @@ async fn bearer_scheme_is_case_insensitive() {
         StatusCode::UNAUTHORIZED
     );
 }
+
+/// L7: `limits.max_concurrent_parses` applies at runtime, up and down.
+#[tokio::test]
+async fn parse_limit_follows_the_flag() {
+    let app = app();
+    let task = manthan_gateway::body::watch_parse_limit(&app.state);
+    let permits = || app.state.parses.available_permits();
+    assert_eq!(permits(), 4);
+    for (value, expected) in [(1, 1), (6, 6), (2, 2)] {
+        app.flags.set("limits.max_concurrent_parses", json!(value));
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(2);
+        while permits() != expected && tokio::time::Instant::now() < deadline {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        assert_eq!(permits(), expected, "after setting {value}");
+    }
+    app.state.shutdown.cancel();
+    task.await.unwrap();
+}
