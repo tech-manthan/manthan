@@ -136,6 +136,18 @@ pub static FIXED: &[FlagDef] = &[
         description: "Max active (unexpired, unrevoked, not used up) invites a member may hold. Admins are not limited",
     },
     FlagDef {
+        key: "auth.invites.member_max_uses",
+        flag_type: FlagType::Int,
+        default_json: "1",
+        allowed: &[],
+        min: Some(1),
+        max: Some(1_000),
+        scopes: &[FlagScope::Role, FlagScope::Plan, FlagScope::User],
+        client_visible: false,
+        restart_required: false,
+        description: "Largest max_uses of an invite a member creates; more is 400 invalid_body. Admins are not limited",
+    },
+    FlagDef {
         key: "auth.invites.default_expiry",
         flag_type: FlagType::Duration,
         default_json: "\"7d\"",
@@ -1192,6 +1204,11 @@ pub trait FlagsExt: Flags {
     /// `auth.invites.max_per_user`
     fn auth_invites_max_per_user(&self, ctx: &EvalContext) -> u32 {
         number(self, "auth.invites.max_per_user", ctx)
+    }
+
+    /// `auth.invites.member_max_uses`
+    fn auth_invites_member_max_uses(&self, ctx: &EvalContext) -> u32 {
+        number(self, "auth.invites.member_max_uses", ctx)
     }
 
     /// `auth.invites.default_expiry`

@@ -217,6 +217,11 @@ impl Inner {
             {
                 return Err(ErrorCode::InviteLimitReached.into());
             }
+            // One member invite must not admit any number of people (request 45).
+            let most = self.flags.auth_invites_member_max_uses(&account.context());
+            if member.is_some() && draft.max_uses > most {
+                return Err(invalid("max_uses"));
+            }
         }
         let (new, code, url) = self.new_invite(&draft, by);
         let row = self.repos.invites.create(new).await?;

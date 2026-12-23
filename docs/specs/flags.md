@@ -87,6 +87,7 @@ Columns: **CV** = client-visible (returned by `GET /v1/flags`). **RR** = restart
 | `auth.invites.enabled` | bool | `true` | global | yes | no | Invite links can be created and redeemed. Off: redemption fails with `invites_disabled` (except in `open` mode, where the invite is ignored and normal sign-up applies) |
 | `auth.invites.who_can_invite` | enum `admins` \| `members` | `admins` | global | yes | no | Who may create invites. `members` enables `/v1/me/invites` for members (member invites always grant role `member` and plan `plans.invited`) |
 | `auth.invites.max_per_user` | int (0–1000) | `5` | role, plan, user | no | no | Max active (unexpired, unrevoked, not used up) invites a member may hold. Admins are not limited |
+| `auth.invites.member_max_uses` | int (1–1000) | `1` | role, plan, user | no | no | Largest `max_uses` of an invite a member creates; more is 400 `invalid_body`. Admins are not limited |
 | `auth.invites.default_expiry` | duration | `7d` | global | no | no | Expiry when the creator gives none |
 | `auth.invites.max_expiry` | duration | `30d` | global | no | no | Longest expiry a creator may set |
 | `auth.email_verification.required` | bool | `true` | global | yes | no | Unverified users can log in but get `email_not_verified` on model calls and key creation |

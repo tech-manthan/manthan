@@ -502,7 +502,10 @@ async fn otlp_accepts_https_endpoints() {
             protocol,
         };
         let provider = otlp::provider(&otlp, "x");
-        assert!(matches!(provider, Ok(Some(_))), "{protocol:?}: {provider:?}");
+        assert!(
+            matches!(provider, Ok(Some(_))),
+            "{protocol:?}: {provider:?}"
+        );
     }
 }
 
