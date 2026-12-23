@@ -1,0 +1,12 @@
+{
+  "name": "manthan-sdk-compat-node",
+  "private": true,
+  "description": "OpenAI Node SDK compatibility tests against a running Manthan Server (1.J).",
+  "type": "module",
+  "scripts": {
+    "test": "node --test test.mjs"
+  },
+  "dependencies": {
+    "openai": "7.82.1"
+  }
+}
