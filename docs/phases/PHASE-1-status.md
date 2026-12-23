@@ -61,7 +61,7 @@ All R4 findings, R5-1 to R5-4, R2-4, R2-9, R2-11 and the R1-1 parse semaphore ar
 | 1.G fix | the live log-level reload asked the wrong subscriber when rebuilding tracing's callsite cache; fixed and merged 2026-12-23 (`fix/telemetry-reload`) |
 | 1.I | merged 2026-12-23 after review (H1, H2, M1–M5, L1–L10 fixed). Dry-run by default; PowerShell and systemd checks not yet run (need CI, request 79). Left: `doctor` after 1.F; requests 77–81 |
 | 1.J | not started; needs 1.F merged |
-| 1.H2 | UI redesign (user: "not at all looking good"), on `ws/p1-h2-ui-design`; also the headless /ui/login "Loading…" hang |
+| 1.H2 | **done**, merged c1c7812: sidebar shell, split public pages, live model panel, light and dark tokens; login hang fixed (headless Chrome never grants Web Locks, so refresh falls back after 3 s). Tooling test made independent of a live `manthan.toml`. Live server rebuilt and restarted 2026-12-23 |
 | 1.K | model catalog (user decision 2026-12-23): Hugging Face GGUF browse/search/install + import from the local Ollama store; backend, API and CLI on `ws/p1-k-model-catalog`, UI page after 1.H2 |
 
 ## Notes for the next coordinator session
