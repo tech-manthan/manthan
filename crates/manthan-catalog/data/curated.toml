@@ -1,0 +1,43 @@
+# Curated suggestions for the model catalog (api.md § Model catalog). Override with
+# `catalog.curated_file`. Entries are hints only: the files route checks each one against the repo.
+# Sizes are approximate. Licences are the repo's declared licence; read it before installing.
+
+[[models]]
+repo = "ggml-org/Qwen3-0.6B-GGUF"
+file = "Qwen3-0.6B-Q8_0.gguf"
+name = "qwen3-0.6b"
+display_name = "Qwen3 0.6B (Q8_0)"
+description = "Tiny chat model; good for testing the pipeline."
+capabilities = ["chat", "completions", "tools"]
+license = "apache-2.0"
+size_mb = 610
+
+[[models]]
+repo = "ggml-org/Qwen3-4B-GGUF"
+file = "Qwen3-4B-Q4_K_M.gguf"
+name = "qwen3-4b"
+display_name = "Qwen3 4B (Q4_K_M)"
+description = "Small general chat and tool-use model that fits a 16 GB Mac."
+capabilities = ["chat", "completions", "tools", "json_schema"]
+license = "apache-2.0"
+size_mb = 2400
+
+[[models]]
+repo = "ggml-org/gemma-3-4b-it-GGUF"
+file = "gemma-3-4b-it-Q4_K_M.gguf"
+name = "gemma-3-4b"
+display_name = "Gemma 3 4B instruct (Q4_K_M)"
+description = "Chat model with a vision projector (mmproj) in the same repo."
+capabilities = ["chat", "completions", "vision"]
+license = "gemma"
+size_mb = 2400
+
+[[models]]
+repo = "Qwen/Qwen3-Embedding-0.6B-GGUF"
+file = "Qwen3-Embedding-0.6B-Q8_0.gguf"
+name = "qwen3-embed-0.6b"
+display_name = "Qwen3 Embedding 0.6B (Q8_0)"
+description = "Embedding model (pooling last)."
+capabilities = ["embeddings"]
+license = "apache-2.0"
+size_mb = 640
