@@ -26,7 +26,15 @@ pub fn store_dir(configured: &Path) -> Option<PathBuf> {
     if let Some(dir) = std::env::var_os("OLLAMA_MODELS").filter(|d| !d.is_empty()) {
         return Some(PathBuf::from(dir));
     }
-    std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".ollama/models"))
+    home(|k| std::env::var_os(k)).map(|h| h.join(".ollama").join("models"))
+}
+
+/// The home directory: `HOME`, else (Windows) `USERPROFILE`. Empty values are ignored.
+fn home(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> Option<PathBuf> {
+    ["HOME", "USERPROFILE"]
+        .into_iter()
+        .find_map(|k| var(k).filter(|v| !v.is_empty()))
+        .map(PathBuf::from)
 }
 
 /// A layer: blob digest (hex) and size.
@@ -237,4 +245,30 @@ pub fn parse_name(text: &str, tag: Option<&str>) -> Result<(String, String, Stri
         ));
     }
     Ok((ns.to_owned(), name.to_owned(), tag.to_owned()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn home_falls_back_to_userprofile() {
+        let env = |pairs: &'static [(&'static str, &'static str)]| {
+            move |k: &str| {
+                pairs
+                    .iter()
+                    .find(|(n, _)| *n == k)
+                    .map(|(_, v)| (*v).into())
+            }
+        };
+        assert_eq!(
+            home(env(&[("HOME", "/h"), ("USERPROFILE", "C:/u")])),
+            Some(PathBuf::from("/h"))
+        );
+        assert_eq!(
+            home(env(&[("HOME", ""), ("USERPROFILE", "C:/u")])),
+            Some(PathBuf::from("C:/u"))
+        );
+        assert_eq!(home(env(&[])), None);
+    }
 }

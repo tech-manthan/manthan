@@ -87,6 +87,32 @@ fn hash_file(path: &Path, cancel: &CancellationToken) -> Result<(String, [u8; 4]
     Ok((hex(&hasher.finalize()), head))
 }
 
+/// Moves a verified file into place without ever replacing what is there: a hard link fails
+/// when the target exists (on every platform), then the partial name is removed. Where links
+/// are not supported, a rename after a fresh existence check (review L8: `rename` replaces an
+/// existing file on Unix, and Windows refuses or replaces depending on the call).
+fn place(part: &Path, target: &Path, shown: &str) -> Result<(), Fail> {
+    let exists = || {
+        Fail(
+            "already_exists",
+            format!("A file appeared at {shown} during the download."),
+        )
+    };
+    match std::fs::hard_link(part, target) {
+        Ok(()) => {
+            let _ = std::fs::remove_file(part);
+            Ok(())
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(exists()),
+        Err(_) => {
+            if std::fs::symlink_metadata(target).is_ok() {
+                return Err(exists());
+            }
+            std::fs::rename(part, target).map_err(|_| Fail::io("moving the file into place"))
+        }
+    }
+}
+
 /// `bytes <start>-<end>/<total>` → `(start, total)`, with `end = total - 1`.
 fn content_range(value: Option<&str>) -> Option<(u64, u64)> {
     let rest = value?.trim().strip_prefix("bytes ")?;
@@ -352,7 +378,7 @@ impl Catalog {
                 std::fs::create_dir_all(parent)
                     .map_err(|_| Fail::io("creating the target directory"))?;
             }
-            std::fs::rename(&part, &target).map_err(|_| Fail::io("moving the file into place"))?;
+            place(&part, &target, &file.target)?;
             done += file.size;
             self.set_progress(id, done);
             self.repos
@@ -708,5 +734,23 @@ mod tests {
             assert_eq!(content_range(Some(bad)), None, "{bad}");
         }
         assert_eq!(content_range(None), None);
+    }
+
+    /// Review L8: a verified file never replaces one that appeared at the target meanwhile.
+    #[test]
+    fn placing_never_replaces_a_target() {
+        let dir = tempfile::tempdir().unwrap();
+        let (part, target) = (dir.path().join("0.part"), dir.path().join("m.gguf"));
+        std::fs::write(&part, b"new").unwrap();
+        std::fs::write(&target, b"old").unwrap();
+        assert_eq!(
+            place(&part, &target, "m.gguf").unwrap_err().0,
+            "already_exists"
+        );
+        assert_eq!(std::fs::read(&target).unwrap(), b"old");
+        std::fs::remove_file(&target).unwrap();
+        place(&part, &target, "m.gguf").unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), b"new");
+        assert!(!part.exists());
     }
 }
