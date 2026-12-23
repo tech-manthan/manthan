@@ -1,0 +1,4 @@
+input: {"path":"e.txt"}
+is_error: false
+---
+[e.txt is empty]

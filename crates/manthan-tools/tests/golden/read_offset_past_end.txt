@@ -1,0 +1,4 @@
+input: {"offset":9,"path":"n.txt"}
+is_error: true
+---
+offset 9 is past the end of n.txt, which has 3 lines.

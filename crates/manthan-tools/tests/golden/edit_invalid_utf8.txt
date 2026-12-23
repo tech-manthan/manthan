@@ -1,0 +1,6 @@
+input: {"new_string":"tea","old_string":"caf","path":"f.rs"}
+is_error: true
+---
+f.rs is not valid UTF-8; edit changes UTF-8 text only. Use write to replace it.
+--- file after ---
+caf�

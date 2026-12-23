@@ -10,9 +10,10 @@ use crate::ToolContext;
 /// wants).
 pub fn resolve(input: &str, ctx: &ToolContext) -> PathBuf {
     let trimmed = input.trim();
-    let raw = if let Some(rest) = trimmed.strip_prefix("~/").or_else(|| {
-        if trimmed == "~" { Some("") } else { None }
-    }) {
+    let raw = if let Some(rest) = trimmed
+        .strip_prefix("~/")
+        .or_else(|| if trimmed == "~" { Some("") } else { None })
+    {
         match home_dir() {
             Some(home) => home.join(rest),
             None => PathBuf::from(trimmed),
@@ -55,6 +56,15 @@ pub fn display(path: &Path, ctx: &ToolContext) -> String {
         Err(_) => path.to_path_buf(),
     };
     shown.to_string_lossy().replace('\\', "/")
+}
+
+/// A directory for a sentence: like [`display`], but the root reads "the project root".
+pub fn display_dir(path: &Path, ctx: &ToolContext) -> String {
+    if path == ctx.project_root {
+        "the project root".to_owned()
+    } else {
+        display(path, ctx)
+    }
 }
 
 /// The user's home directory from the environment (`HOME`, else `USERPROFILE`).

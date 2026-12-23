@@ -1,0 +1,6 @@
+input: {"new_string":"first line\n","old_string":"","path":"f.rs"}
+is_error: false
+---
+Filled the empty file f.rs (1 line).
+--- file after ---
+first line

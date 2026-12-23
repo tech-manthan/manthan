@@ -1,0 +1,4 @@
+input: {"path":"readme.txt"}
+is_error: true
+---
+File not found: readme.txt (resolved to <root>/readme.txt). Did you mean: Readme.md?

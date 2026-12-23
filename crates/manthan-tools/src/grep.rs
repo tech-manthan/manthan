@@ -67,6 +67,8 @@ pub struct GrepTool;
 struct Collect<'a> {
     shown: &'a str,
     max_chars: usize,
+    /// Context lines are on, so gaps between groups get `--`.
+    context: bool,
     lines: Vec<String>,
     matches: usize,
     last_line: Option<u64>,
@@ -75,7 +77,8 @@ struct Collect<'a> {
 impl Collect<'_> {
     fn push(&mut self, sep: char, line_number: Option<u64>, bytes: &[u8]) {
         let n = line_number.unwrap_or(0);
-        if let Some(last) = self.last_line
+        if self.context
+            && let Some(last) = self.last_line
             && n > last + 1
             && !self.lines.is_empty()
         {
@@ -120,9 +123,13 @@ fn file_filter(glob: Option<&str>) -> Result<Option<(globset::GlobMatcher, bool)
         .map_err(|e| format!("Invalid glob {pattern:?}: {e}"))
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one linear pass: validate, walk, collect per output mode"
+)]
 fn run_blocking(input: &GrepInput, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
     let root = search_root(input.path.as_deref(), ctx);
-    let shown_root = paths::display(&root, ctx);
+    let shown_root = paths::display_dir(&root, ctx);
     if !root.exists() {
         return Ok(model_error(format!(
             "{shown_root} does not exist (resolved to {}).",
@@ -162,7 +169,8 @@ fn run_blocking(input: &GrepInput, ctx: &ToolContext) -> Result<ToolOutput, Tool
     let search_dir = if root.is_dir() {
         root.clone()
     } else {
-        root.parent().map_or_else(|| root.clone(), Path::to_path_buf)
+        root.parent()
+            .map_or_else(|| root.clone(), Path::to_path_buf)
     };
     for entry in walker(&root) {
         if ctx.cancel.is_cancelled() {
@@ -173,7 +181,10 @@ fn run_blocking(input: &GrepInput, ctx: &ToolContext) -> Result<ToolOutput, Tool
             continue;
         }
         if let Some((glob, anchored)) = &filter {
-            let rel = entry.path().strip_prefix(&search_dir).unwrap_or(entry.path());
+            let rel = entry
+                .path()
+                .strip_prefix(&search_dir)
+                .unwrap_or(entry.path());
             let hit = if *anchored {
                 glob.is_match(rel)
             } else {
@@ -187,11 +198,15 @@ fn run_blocking(input: &GrepInput, ctx: &ToolContext) -> Result<ToolOutput, Tool
         let mut sink = Collect {
             shown: &shown,
             max_chars,
+            context: context > 0,
             lines: Vec::new(),
             matches: 0,
             last_line: None,
         };
-        if searcher.search_path(&matcher, entry.path(), &mut sink).is_err() {
+        if searcher
+            .search_path(&matcher, entry.path(), &mut sink)
+            .is_err()
+        {
             continue;
         }
         if sink.matches == 0 {
@@ -233,7 +248,7 @@ fn run_blocking(input: &GrepInput, ctx: &ToolContext) -> Result<ToolOutput, Tool
     }
     if files == 0 {
         return Ok(ok(format!(
-            "No matches for {:?} in {shown_root}.",
+            "No matches for {:?} under {shown_root}.",
             input.pattern
         )));
     }

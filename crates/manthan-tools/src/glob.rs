@@ -53,7 +53,7 @@ pub(crate) fn walker(root: &std::path::Path) -> ignore::Walk {
 
 fn run_blocking(input: &GlobInput, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
     let root = search_root(input.path.as_deref(), ctx);
-    let shown_root = paths::display(&root, ctx);
+    let shown_root = paths::display_dir(&root, ctx);
     if !root.is_dir() {
         return Ok(model_error(format!(
             "{shown_root} is not a directory (resolved to {}).",
@@ -67,7 +67,11 @@ fn run_blocking(input: &GlobInput, ctx: &ToolContext) -> Result<ToolOutput, Tool
         .build()
     {
         Ok(g) => g.compile_matcher(),
-        Err(e) => return Ok(model_error(format!("Invalid glob pattern {pattern:?}: {e}"))),
+        Err(e) => {
+            return Ok(model_error(format!(
+                "Invalid glob pattern {pattern:?}: {e}"
+            )));
+        }
     };
     let max = usize::try_from(ctx.config.max_results).unwrap_or(usize::MAX);
     let mut found = Vec::new();
@@ -97,7 +101,9 @@ fn run_blocking(input: &GlobInput, ctx: &ToolContext) -> Result<ToolOutput, Tool
         }
     }
     if found.is_empty() {
-        return Ok(ok(format!("No files match {pattern:?} in {shown_root}.")));
+        return Ok(ok(format!(
+            "No files under {shown_root} match {pattern:?}."
+        )));
     }
     let mut out = found.join("\n");
     out.push('\n');

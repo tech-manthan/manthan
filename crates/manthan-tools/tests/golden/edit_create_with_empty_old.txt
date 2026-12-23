@@ -1,0 +1,6 @@
+input: {"new_string":"hello\n","old_string":"","path":"new/dir/f.rs"}
+is_error: false
+---
+Created new/dir/f.rs (1 line).
+--- file after ---
+hello

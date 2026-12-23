@@ -1,0 +1,5 @@
+input: {"path":"w.txt"}
+is_error: false
+---
+     1	first
+     2	second

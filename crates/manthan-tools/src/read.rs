@@ -230,7 +230,7 @@ fn read_window(
     let io_err = |e: std::io::Error| Ok(model_error(format!("Cannot read {shown}: {e}")));
     match is_binary(path) {
         Ok(true) => {
-            let len = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+            let len = std::fs::metadata(path).map_or(0, |m| m.len());
             return Ok(model_error(format!(
                 "{shown} is a binary file ({len} bytes); read shows text files only."
             )));

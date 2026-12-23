@@ -1,0 +1,30 @@
+input: {"content":"hello\nworld\n","path":"new.txt"}
+is_error: false
+---
+Created new.txt (2 lines, 12 bytes).
+
+input: {"content":"fn main() {}\n","path":"nested/deep/x.rs"}
+is_error: false
+---
+Created nested/deep/x.rs (1 line, 13 bytes).
+
+input: {"content":"replaced\n","file_path":"old.txt"}
+is_error: false
+---
+Overwrote old.txt (1 line, 9 bytes; it had 2 lines).
+
+input: {"content":"x","path":"adir"}
+is_error: true
+---
+adir is a directory; give a file path.
+
+input: {"content":"a\r\nb\r\n","path":"crlf.txt"}
+is_error: false
+---
+Created crlf.txt (2 lines, 6 bytes).
+
+input: {"content":"","path":"empty.txt"}
+is_error: false
+---
+Created empty.txt (0 lines, 0 bytes).
+

@@ -1,0 +1,6 @@
+input: {"path":"./u.rs"}
+is_error: false
+---
+     1	fn main() {
+     2		let s = "héllo wörld ✓ 日本";
+     3	}

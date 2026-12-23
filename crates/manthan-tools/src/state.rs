@@ -41,7 +41,7 @@ impl FileState {
             self.seen
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
-                .insert((thread.clone(), path.to_path_buf()), stamp);
+                .insert((*thread, path.to_path_buf()), stamp);
         }
     }
 
@@ -52,7 +52,7 @@ impl FileState {
             .seen
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .get(&(thread.clone(), path.to_path_buf()))
+            .get(&(*thread, path.to_path_buf()))
             .copied();
         match seen {
             Some(before) => FileStamp::of(path) != Some(before),

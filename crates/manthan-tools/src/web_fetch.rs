@@ -62,9 +62,14 @@ pub fn same_host_redirects() -> Policy {
             return attempt.error("too many redirects");
         }
         let same = first.is_some_and(|f| {
-            f.host_str() == attempt.url().host_str() && f.port_or_known_default() == attempt.url().port_or_known_default()
+            f.host_str() == attempt.url().host_str()
+                && f.port_or_known_default() == attempt.url().port_or_known_default()
         });
-        if same { attempt.follow() } else { attempt.stop() }
+        if same {
+            attempt.follow()
+        } else {
+            attempt.stop()
+        }
     })
 }
 
@@ -180,7 +185,10 @@ impl Tool for WebFetchTool {
                 Ok(r) => r,
                 Err(e) if e.is_timeout() => return Err(ToolError::Timeout(timeout)),
                 Err(e) => {
-                    return Ok(model_error(format!("Fetching {url} failed: {}", error_chain(&e))));
+                    return Ok(model_error(format!(
+                        "Fetching {url} failed: {}",
+                        error_chain(&e)
+                    )));
                 }
             };
             let status = resp.status();
@@ -251,7 +259,7 @@ impl Tool for WebFetchTool {
                 let _ = writeln!(out, "[Body cut at {max} bytes.]");
             }
             out.push('\n');
-            out.push_str(&text);
+            out.push_str(text.trim_end());
             out.push('\n');
             finish(out, !status.is_success(), &ctx)
         };

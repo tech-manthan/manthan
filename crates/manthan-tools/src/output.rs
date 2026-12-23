@@ -27,6 +27,15 @@ pub fn model_error(content: impl Into<String>) -> ToolOutput {
     }
 }
 
+/// "1 line" / "N lines".
+pub fn lines(n: usize) -> String {
+    if n == 1 {
+        "1 line".to_owned()
+    } else {
+        format!("{n} lines")
+    }
+}
+
 /// `true` when `handle` has the shape of a spill handle (letters, digits, `_`, `-`, `.`, no
 /// path separators, not hidden).
 pub fn is_valid_handle(handle: &str) -> bool {
@@ -229,7 +238,10 @@ mod tests {
     fn large_output_spills_with_head_tail_and_handle() {
         let dir = tempfile::tempdir().unwrap();
         let ctx = small_ctx(dir.path());
-        let content: String = (1..=100).map(|i| format!("line {i}\n")).collect();
+        let content = (1..=100)
+            .map(|i| format!("line {i}\n"))
+            .collect::<Vec<_>>()
+            .concat();
         let out = finish(content.clone(), false, &ctx).unwrap();
         let t = out.truncation.clone().unwrap();
         assert_eq!(t.handle, "call_test");
@@ -238,7 +250,7 @@ mod tests {
         assert_eq!(t.total_bytes, content.len() as u64);
         pretty_assertions::assert_eq!(
             out.content,
-            "line 1\nline 2\nline 3\n\n[95 lines omitted (100 lines, 892 bytes in all), read with \
+            "line 1\nline 2\nline 3\n\n[95 lines omitted (100 lines, 792 bytes in all), read with \
              handle call_test: read {\"handle\": \"call_test\", \"offset\": 4}]\n\nline 99\nline 100"
         );
         let saved = std::fs::read_to_string(handle_path(&ctx, "call_test").unwrap()).unwrap();

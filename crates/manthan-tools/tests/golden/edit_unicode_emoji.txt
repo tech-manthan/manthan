@@ -1,0 +1,8 @@
+input: {"new_string":"🚀🚀","old_string":"🎉","path":"f.rs"}
+is_error: false
+---
+Edited f.rs: replaced 1 occurrence.
+     1	emoji 🚀🚀 end
+
+--- file after ---
+emoji 🚀🚀 end

@@ -1,0 +1,10 @@
+input: {"new_string":"deux\r\n","old_string":"two\r\n","path":"f.rs"}
+is_error: false
+---
+Edited f.rs: replaced 1 occurrence.
+     1	one
+     2	deux
+
+--- file after ---
+one\r
+deux\r

@@ -9,7 +9,7 @@ use manthan_agent_protocol::ApprovalDetail;
 use schemars::JsonSchema;
 use serde::Deserialize;
 
-use crate::output::{model_error, ok};
+use crate::output::{lines, model_error, ok};
 use crate::read::{check_readable, is_binary};
 use crate::state::FileState;
 use crate::write::{changed_error, unified_diff};
@@ -210,16 +210,15 @@ fn plan(path: &Path, input: &EditInput, files: &FileState, ctx: &ToolContext) ->
     let exists = path.exists();
     if !exists {
         if input.old_string.is_empty() {
-            let lines = input.new_string.lines().count();
+            let n = lines(input.new_string.lines().count());
             return Plan::Write {
                 content: input.new_string.clone(),
-                message: format!("Created {shown} ({lines} lines)."),
+                message: format!("Created {shown} ({n})."),
             };
         }
         if let Some(mut err) = check_readable(path, &shown) {
-            err.content.push_str(
-                " To create a new file use write, or edit with an empty old_string.",
-            );
+            err.content
+                .push_str(" To create a new file use write, or edit with an empty old_string.");
             return Plan::Fail(err);
         }
     }
@@ -249,10 +248,10 @@ fn plan(path: &Path, input: &EditInput, files: &FileState, ctx: &ToolContext) ->
     };
     if input.old_string.is_empty() {
         if content.is_empty() {
-            let lines = input.new_string.lines().count();
+            let n = lines(input.new_string.lines().count());
             return Plan::Write {
                 content: input.new_string.clone(),
-                message: format!("Filled the empty file {shown} ({lines} lines)."),
+                message: format!("Filled the empty file {shown} ({n})."),
             };
         }
         return Plan::Fail(model_error(format!(
@@ -288,7 +287,12 @@ fn plan(path: &Path, input: &EditInput, files: &FileState, ctx: &ToolContext) ->
     }
 }
 
-fn run_blocking(path: &PathBuf, input: &EditInput, files: &FileState, ctx: &ToolContext) -> ToolOutput {
+fn run_blocking(
+    path: &PathBuf,
+    input: &EditInput,
+    files: &FileState,
+    ctx: &ToolContext,
+) -> ToolOutput {
     match plan(path, input, files, ctx) {
         Plan::Fail(err) => err,
         Plan::Write { content, message } => {

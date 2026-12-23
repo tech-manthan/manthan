@@ -1,0 +1,24 @@
+input: {"todos":[{"content":"Read the code","status":"completed"},{"content":"Fix the bug","status":"in_progress"},{"content":"Run tests","status":"pending"}]}
+is_error: false
+---
+Plan:
+[x] Read the code
+[>] Fix the bug
+[ ] Run tests
+
+
+input: {"todos":[{"content":"a","status":"in_progress"},{"content":"b","status":"in_progress"}]}
+is_error: true
+---
+2 items are in_progress; mark only the one you are working on now.
+
+input: {"todos":[{"content":"  ","status":"pending"}]}
+is_error: true
+---
+Every todo needs non-empty content.
+
+input: {"todos":[]}
+is_error: false
+---
+Plan cleared.
+

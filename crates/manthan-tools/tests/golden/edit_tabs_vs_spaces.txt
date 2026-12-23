@@ -1,0 +1,9 @@
+input: {"new_string":"    let x = 3;","old_string":"    let x = 1;\n    let y = 2;","path":"f.rs"}
+is_error: true
+---
+old_string was not found in f.rs. Lines 2-3 match when indentation and trailing spaces are ignored, so the whitespace differs (tabs vs spaces?). Read those lines and copy them exactly.
+--- file after ---
+fn f() {
+	let x = 1;
+	let y = 2;
+}

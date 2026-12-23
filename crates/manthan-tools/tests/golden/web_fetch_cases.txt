@@ -1,0 +1,85 @@
+input: {"url":"http://127.0.0.1:<port>/page.html"}
+is_error: false
+---
+URL: http://127.0.0.1:<port>/page.html
+Status: 200
+Content-Type: text/html; charset=utf-8
+
+# Title
+
+Some **bold** text and a [link](/plain.txt).
+
+*   one
+*   two
+
+
+input: {"url":"http://127.0.0.1:<port>/plain.txt"}
+is_error: false
+---
+URL: http://127.0.0.1:<port>/plain.txt
+Status: 200
+Content-Type: text/plain
+
+just text
+
+
+input: {"url":"http://127.0.0.1:<port>/data.json"}
+is_error: false
+---
+URL: http://127.0.0.1:<port>/data.json
+Status: 200
+Content-Type: application/json
+
+{"a":1}
+
+
+input: {"url":"http://127.0.0.1:<port>/big.txt"}
+is_error: false
+---
+URL: http://127.0.0.1:<port>/big.txt
+Status: 200
+Content-Type: text/plain
+[Body cut at 100 bytes.]
+
+0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789
+
+
+input: {"url":"http://127.0.0.1:<port>/image.png"}
+is_error: true
+---
+http://127.0.0.1:<port>/image.png returned binary content (image/png, 6 bytes); web_fetch returns text only.
+
+input: {"url":"http://127.0.0.1:<port>/untyped"}
+is_error: false
+---
+URL: http://127.0.0.1:<port>/untyped
+Status: 200
+
+sniffed
+
+
+input: {"url":"http://127.0.0.1:<port>/missing"}
+is_error: true
+---
+URL: http://127.0.0.1:<port>/missing
+Status: 404
+Content-Type: text/html
+
+# Not here
+
+
+input: {"url":"http://127.0.0.1:<port>/same-host"}
+is_error: false
+---
+URL: http://127.0.0.1:<port>/plain.txt
+Status: 200
+Content-Type: text/plain
+
+just text
+
+
+input: {"url":"http://127.0.0.1:<port>/other-host"}
+is_error: false
+---
+http://127.0.0.1:<port>/other-host redirects to http://localhost:<port>/plain.txt, on another host. Call web_fetch with that URL to follow it.
+

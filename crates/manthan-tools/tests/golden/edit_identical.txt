@@ -1,0 +1,6 @@
+input: {"new_string":"same","old_string":"same","path":"f.rs"}
+is_error: true
+---
+old_string and new_string are identical; there is nothing to change.
+--- file after ---
+same

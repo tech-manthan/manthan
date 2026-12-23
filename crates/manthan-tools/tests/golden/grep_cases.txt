@@ -1,0 +1,84 @@
+input: {"pattern":"helper"}
+is_error: false
+---
+docs/notes.md:2:helper docs (see main.rs)
+src/lib.rs:1:pub fn helper() {
+src/main.rs:3:    helper();
+
+
+input: {"case_insensitive":true,"pattern":"todo"}
+is_error: false
+---
+src/lib.rs:2:    // TODO: tidy
+src/nested/deep.rs:1:// todo later
+
+
+input: {"output_mode":"files_with_matches","pattern":"helper"}
+is_error: false
+---
+docs/notes.md
+src/lib.rs
+src/main.rs
+
+
+input: {"output_mode":"count","pattern":"helper"}
+is_error: false
+---
+docs/notes.md:1
+src/lib.rs:1
+src/main.rs:1
+
+
+input: {"glob":"*.md","pattern":"helper"}
+is_error: false
+---
+docs/notes.md:2:helper docs (see main.rs)
+
+
+input: {"path":"src/lib.rs","pattern":"fn"}
+is_error: false
+---
+src/lib.rs:1:pub fn helper() {
+src/lib.rs:5:pub fn Helper2() {}
+
+
+input: {"context":1,"pattern":"TODO"}
+is_error: false
+---
+src/lib.rs:1-pub fn helper() {
+src/lib.rs:2:    // TODO: tidy
+src/lib.rs:3-}
+
+
+input: {"literal":true,"pattern":"println!("}
+is_error: false
+---
+src/main.rs:2:    println!("hello");
+
+
+input: {"pattern":"println!("}
+is_error: true
+---
+Invalid regex "println!(": regex parse error:
+    (?:println!()
+    ^
+error: unclosed group. Escape special characters or set literal to true.
+
+input: {"pattern":"nothing-matches-this"}
+is_error: false
+---
+No matches for "nothing-matches-this" under the project root.
+
+input: {"path":"missing","pattern":"x"}
+is_error: true
+---
+missing does not exist (resolved to <root>/missing).
+
+input: {"glob":"src/**/*.rs","pattern":"fn \\w+\\(\\)"}
+is_error: false
+---
+src/lib.rs:1:pub fn helper() {
+src/lib.rs:5:pub fn Helper2() {}
+src/main.rs:1:fn main() {
+
+

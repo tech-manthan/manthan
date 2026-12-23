@@ -1,0 +1,224 @@
+## read
+Read a text file. Returns lines as `<line number>\t<text>` (numbers start at 1; the number and tab are not part of the file). By default the first lines up to a limit are returned; use `offset` (first line, 1-based) and `limit` (number of lines) to page through long files. Very long lines are cut. Binary files are refused. Paths are relative to the working directory or absolute. When a tool output was too long it was saved and the result names a handle: read it with {"handle": "<handle>", "offset": N}.
+
+{
+  "properties": {
+    "handle": {
+      "description": "Handle of a saved long output, instead of `path`.",
+      "type": "string"
+    },
+    "limit": {
+      "description": "Most lines to return (default from config).",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "offset": {
+      "description": "First line to return, 1-based (default 1).",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "path": {
+      "description": "File to read (relative to the working directory, or absolute).",
+      "type": "string"
+    }
+  },
+  "type": "object"
+}
+
+## write
+Write a whole file: creates it (and missing parent directories) or replaces all of its content. Prefer edit to change part of an existing file. Read an existing file before overwriting it.
+
+{
+  "properties": {
+    "content": {
+      "description": "The complete new content.",
+      "type": "string"
+    },
+    "path": {
+      "description": "File to write (relative to the working directory, or absolute).",
+      "type": "string"
+    }
+  },
+  "required": [
+    "path",
+    "content"
+  ],
+  "type": "object"
+}
+
+## edit
+Replace exact text in a file. `old_string` must match the file exactly, including indentation (tabs or spaces) and line breaks, and must occur exactly once unless `replace_all` is true; include a few surrounding lines to make it unique. Do not include the line-number prefixes that read shows. Read the file first. An empty `old_string` creates a new file (or fills an empty one) with `new_string`.
+
+{
+  "properties": {
+    "new_string": {
+      "description": "Text to put in its place.",
+      "type": "string"
+    },
+    "old_string": {
+      "description": "Exact text to replace.",
+      "type": "string"
+    },
+    "path": {
+      "description": "File to change (relative to the working directory, or absolute).",
+      "type": "string"
+    },
+    "replace_all": {
+      "default": false,
+      "description": "Replace every occurrence instead of requiring exactly one (default false).",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "path",
+    "old_string",
+    "new_string"
+  ],
+  "type": "object"
+}
+
+## glob
+Find files by name pattern, e.g. `**/*.rs` or `src/**/test_*.py`. A pattern without `/` matches file names at any depth (`*.toml`). Files ignored by .gitignore and hidden files are skipped. `path` is the directory to search (default: the working directory). Results are sorted by path.
+
+{
+  "properties": {
+    "path": {
+      "description": "Directory to search (default: the working directory).",
+      "type": "string"
+    },
+    "pattern": {
+      "description": "Glob pattern (`*`, `?`, `**`, `[abc]`, `{a,b}`).",
+      "type": "string"
+    }
+  },
+  "required": [
+    "pattern"
+  ],
+  "type": "object"
+}
+
+## grep
+Search file contents with a regular expression (Rust regex syntax, like ripgrep). `path` is a file or directory (default: the working directory); `glob` limits which files are searched (`*.rs`, `src/**/*.ts`). Files ignored by .gitignore, hidden files and binary files are skipped. `output_mode`: `content` (default; `path:line:text`, context lines use `-`), `files_with_matches` (paths only) or `count` (matches per file).
+
+{
+  "properties": {
+    "case_insensitive": {
+      "default": false,
+      "description": "Ignore case (default false).",
+      "type": "boolean"
+    },
+    "context": {
+      "description": "Lines of context before and after each match (content mode, default 0).",
+      "maximum": 255,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "glob": {
+      "description": "Only search files matching this glob.",
+      "type": "string"
+    },
+    "literal": {
+      "default": false,
+      "description": "Treat `pattern` as literal text, not a regex (default false).",
+      "type": "boolean"
+    },
+    "output_mode": {
+      "description": "What to return (default `content`).",
+      "enum": [
+        "content",
+        "files_with_matches",
+        "count"
+      ],
+      "type": "string"
+    },
+    "path": {
+      "description": "File or directory to search (default: the working directory).",
+      "type": "string"
+    },
+    "pattern": {
+      "description": "Regular expression to search for.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "pattern"
+  ],
+  "type": "object"
+}
+
+## bash
+Run a shell command in a persistent shell: the working directory, exported variables and functions carry over to the next call. Output (stdout and stderr together, colours removed) is returned with the exit code. Commands get no input (stdin is empty), so use non-interactive flags (`-y`, `--no-pager`). Long-running commands are stopped at `timeout_secs` and the shell restarts. Prefer the read, grep, glob and edit tools over cat, grep, find and sed.
+
+{
+  "properties": {
+    "command": {
+      "description": "The command line (may span several lines).",
+      "type": "string"
+    },
+    "timeout_secs": {
+      "description": "Stop the command after this many seconds (default and maximum from config).",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "command"
+  ],
+  "type": "object"
+}
+
+## web_fetch
+Fetch a web page or file over HTTP(S) and return its content: HTML is converted to markdown, text and JSON are returned as they are, binary content is refused. Large pages are cut. Redirects to another host are not followed; the result names the new URL so you can fetch it.
+
+{
+  "properties": {
+    "url": {
+      "description": "Absolute `http://` or `https://` URL.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "url"
+  ],
+  "type": "object"
+}
+
+## todo
+Keep a plan for a multi-step task. Send the whole list every time (it replaces the previous one). Mark one item `in_progress` while you work on it and `completed` as soon as it is done. Use it for tasks with three or more steps; skip it for simple requests.
+
+{
+  "properties": {
+    "todos": {
+      "description": "The complete plan, in order.",
+      "items": {
+        "description": "One plan item.",
+        "properties": {
+          "content": {
+            "description": "What to do.",
+            "type": "string"
+          },
+          "status": {
+            "description": "`pending`, `in_progress` or `completed`.",
+            "enum": [
+              "pending",
+              "in_progress",
+              "completed"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "content",
+          "status"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "todos"
+  ],
+  "type": "object"
+}
+

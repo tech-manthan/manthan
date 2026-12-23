@@ -91,15 +91,20 @@ pub fn shell_program(configured: Option<&str>) -> Result<String, String> {
         None => match std::env::var("SHELL").ok().filter(|s| !s.trim().is_empty()) {
             Some(s) => s,
             None if cfg!(windows) => {
-                return Err("bash needs a POSIX shell, and none is configured on Windows. Set \
+                return Err(
+                    "bash needs a POSIX shell, and none is configured on Windows. Set \
                             tools.shell to bash.exe (Git Bash, MSYS2 or WSL) in config.toml."
-                    .to_owned());
+                        .to_owned(),
+                );
             }
             None => "/bin/sh".to_owned(),
         },
     };
     let name = shell_name(&program);
-    if matches!(name.as_str(), "cmd" | "powershell" | "pwsh" | "fish" | "nu" | "elvish") {
+    if matches!(
+        name.as_str(),
+        "cmd" | "powershell" | "pwsh" | "fish" | "nu" | "elvish"
+    ) {
         return Err(format!(
             "The configured shell {program} is not a POSIX shell, which bash needs. Set \
              tools.shell to bash, zsh or sh."
@@ -116,78 +121,91 @@ fn shell_name(program: &str) -> String {
         .unwrap_or_default()
 }
 
+/// Parts of a shell running in a PTY: writer, child, master, output receiver.
+type PtyParts = (
+    Box<dyn std::io::Write + Send>,
+    Box<dyn Child + Send + Sync>,
+    Box<dyn MasterPty + Send>,
+    mpsc::UnboundedReceiver<Vec<u8>>,
+);
+
+/// Opens a PTY, starts `program` in `cwd` inside it and a thread that forwards its output.
+async fn spawn_pty(program: &str, cwd: &Path) -> Result<PtyParts, ToolError> {
+    let program_owned = program.to_owned();
+    let cwd_owned = cwd.to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        let pty = native_pty_system();
+        let pair = pty
+            .openpty(PtySize {
+                rows: 50,
+                cols: 200,
+                pixel_width: 0,
+                pixel_height: 0,
+            })
+            .map_err(|e| ToolError::Internal(format!("cannot open a PTY: {e:#}")))?;
+        let mut cmd = CommandBuilder::new(&program_owned);
+        match shell_name(&program_owned).as_str() {
+            "bash" => {
+                cmd.arg("--noprofile");
+                cmd.arg("--norc");
+            }
+            "zsh" => cmd.arg("-f"),
+            _ => {}
+        }
+        cmd.cwd(&cwd_owned);
+        for (k, v) in [
+            ("TERM", "dumb"),
+            ("NO_COLOR", "1"),
+            ("PAGER", "cat"),
+            ("GIT_PAGER", "cat"),
+            ("MANPAGER", "cat"),
+            ("GIT_TERMINAL_PROMPT", "0"),
+            ("PS1", ""),
+            ("PS2", ""),
+        ] {
+            cmd.env(k, v);
+        }
+        let child = pair.slave.spawn_command(cmd).map_err(|e| {
+            ToolError::Internal(format!("cannot start the shell {program_owned}: {e:#}"))
+        })?;
+        drop(pair.slave);
+        let mut reader = pair
+            .master
+            .try_clone_reader()
+            .map_err(|e| ToolError::Internal(format!("cannot read the PTY: {e:#}")))?;
+        let writer = pair
+            .master
+            .take_writer()
+            .map_err(|e| ToolError::Internal(format!("cannot write the PTY: {e:#}")))?;
+        let (tx, rx) = mpsc::unbounded_channel();
+        std::thread::Builder::new()
+            .name("manthan-bash-pty".to_owned())
+            .spawn(move || {
+                let mut buf = vec![0u8; 8192];
+                loop {
+                    match reader.read(&mut buf) {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => {
+                            if tx.send(buf[..n].to_vec()).is_err() {
+                                break;
+                            }
+                        }
+                    }
+                }
+            })
+            .map_err(|e| ToolError::Internal(format!("cannot start the PTY reader: {e}")))?;
+        Ok::<_, ToolError>((writer, child, pair.master, rx))
+    })
+    .await
+    .map_err(|e| ToolError::Internal(format!("shell start failed: {e}")))?
+}
+
 impl Shell {
     /// Starts `program` in `cwd` and waits until it is ready.
     async fn start(program: &str, cwd: &Path, script_dir: PathBuf) -> Result<Self, ToolError> {
         create_private_dir(&script_dir)
             .map_err(|e| ToolError::Internal(format!("cannot create the bash script dir: {e}")))?;
-        let program_owned = program.to_owned();
-        let cwd_owned = cwd.to_path_buf();
-        let (writer, child, master, rx) = tokio::task::spawn_blocking(move || {
-            let pty = native_pty_system();
-            let pair = pty
-                .openpty(PtySize {
-                    rows: 50,
-                    cols: 200,
-                    pixel_width: 0,
-                    pixel_height: 0,
-                })
-                .map_err(|e| ToolError::Internal(format!("cannot open a PTY: {e:#}")))?;
-            let mut cmd = CommandBuilder::new(&program_owned);
-            match shell_name(&program_owned).as_str() {
-                "bash" => {
-                    cmd.arg("--noprofile");
-                    cmd.arg("--norc");
-                }
-                "zsh" => cmd.arg("-f"),
-                _ => {}
-            }
-            cmd.cwd(&cwd_owned);
-            for (k, v) in [
-                ("TERM", "dumb"),
-                ("NO_COLOR", "1"),
-                ("PAGER", "cat"),
-                ("GIT_PAGER", "cat"),
-                ("MANPAGER", "cat"),
-                ("GIT_TERMINAL_PROMPT", "0"),
-                ("PS1", ""),
-                ("PS2", ""),
-            ] {
-                cmd.env(k, v);
-            }
-            let child = pair.slave.spawn_command(cmd).map_err(|e| {
-                ToolError::Internal(format!("cannot start the shell {program_owned}: {e:#}"))
-            })?;
-            drop(pair.slave);
-            let mut reader = pair
-                .master
-                .try_clone_reader()
-                .map_err(|e| ToolError::Internal(format!("cannot read the PTY: {e:#}")))?;
-            let writer = pair
-                .master
-                .take_writer()
-                .map_err(|e| ToolError::Internal(format!("cannot write the PTY: {e:#}")))?;
-            let (tx, rx) = mpsc::unbounded_channel();
-            std::thread::Builder::new()
-                .name("manthan-bash-pty".to_owned())
-                .spawn(move || {
-                    let mut buf = vec![0u8; 8192];
-                    loop {
-                        match reader.read(&mut buf) {
-                            Ok(0) | Err(_) => break,
-                            Ok(n) => {
-                                if tx.send(buf[..n].to_vec()).is_err() {
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                })
-                .map_err(|e| ToolError::Internal(format!("cannot start the PTY reader: {e}")))?;
-            Ok::<_, ToolError>((writer, child, pair.master, rx))
-        })
-        .await
-        .map_err(|e| ToolError::Internal(format!("shell start failed: {e}")))??;
+        let (writer, child, master, rx) = spawn_pty(program, cwd).await?;
 
         let mut shell = Self {
             writer,
@@ -210,7 +228,7 @@ impl Shell {
             if let Some(pos) = find(&shell.pending, marker.as_bytes()) {
                 let after = pos + marker.len();
                 if let Some(nl) = shell.pending[after..].iter().position(|&b| b == b'\n') {
-                    shell.pending.drain(..after + nl + 1);
+                    shell.pending.drain(..=after + nl);
                     return Ok(shell);
                 }
             }
@@ -248,7 +266,7 @@ fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
 }
 
 /// PTY bytes to text for the model: CRLF to LF, carriage-return overwrites applied (progress
-/// bars keep their last state), ANSI escapes removed.
+/// bars keep their last state), ANSI escapes removed, tabs kept.
 pub fn clean(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len());
     for (i, line) in bytes.split(|&b| b == b'\n').enumerate() {
@@ -260,7 +278,13 @@ pub fn clean(bytes: &[u8]) -> String {
             Some(cr) => &line[cr + 1..],
             None => line,
         };
-        out.push_str(&String::from_utf8_lossy(&strip_ansi_escapes::strip(line)));
+        // `strip_ansi_escapes` drops tabs: strip each tab-separated piece.
+        for (j, piece) in line.split(|&b| b == b'\t').enumerate() {
+            if j > 0 {
+                out.push('\t');
+            }
+            out.push_str(&String::from_utf8_lossy(&strip_ansi_escapes::strip(piece)));
+        }
     }
     out
 }
@@ -328,7 +352,7 @@ async fn run_command(
     let script_arg = shell_quote(&script.to_string_lossy().replace('\\', "/"));
     let line = format!(
         " printf '__MANTHAN_%s_START__\\n' {id}; . {script_arg} < /dev/null; \
-         __manthan_rc=$?; printf '\\n__MANTHAN_%s_END__ %s %s\\n' {id} \"$__manthan_rc\" \"$PWD\"\n"
+         __manthan_rc=$?; printf '__MANTHAN_%s_END__ %s %s\\n' {id} \"$__manthan_rc\" \"$PWD\"\n"
     );
     shell.pending.clear();
     shell.send(&line)?;
@@ -361,12 +385,6 @@ async fn run_command(
                         .to_owned();
                     shell.pending = capture.bytes.split_off(after + nl + 1);
                     capture.bytes.truncate(pos);
-                    // Drop the newline printed before the end marker.
-                    if capture.bytes.ends_with(b"\r\n") {
-                        capture.bytes.truncate(capture.bytes.len() - 2);
-                    } else if capture.bytes.ends_with(b"\n") {
-                        capture.bytes.pop();
-                    }
                     let (code, cwd) = tail.split_once(' ').unwrap_or((tail.as_str(), ""));
                     break End::Done {
                         code: code.trim().parse().unwrap_or(-1),
@@ -471,7 +489,7 @@ impl BashTool {
             self.shells
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
-                .entry(thread.clone())
+                .entry(*thread)
                 .or_default(),
         )
     }
@@ -480,7 +498,7 @@ impl BashTool {
         self.cwds
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .insert(thread.clone(), cwd);
+            .insert(*thread, cwd);
     }
 }
 
@@ -575,7 +593,7 @@ impl Tool for BashTool {
                 return Err(e);
             }
         };
-        let mut out = text;
+        let out = text;
         let is_error = match end {
             End::Done { code, cwd } => {
                 if let Some(cwd) = cwd {
@@ -594,7 +612,7 @@ impl Tool for BashTool {
                 let _ = write!(
                     notes,
                     "\n[The shell exited; the next command starts a new shell in {}.]",
-                    paths::display(&before, &ctx)
+                    paths::display_dir(&before, &ctx)
                 );
                 true
             }
@@ -606,13 +624,14 @@ impl Tool for BashTool {
                      runs in {}. Use a longer timeout_secs (at most {max}) or run it in the \
                      background.]",
                     after.as_secs(),
-                    paths::display(&before, &ctx)
+                    paths::display_dir(&before, &ctx)
                 );
                 true
             }
         };
+        let mut out = out.trim_end_matches(['\n', '\r']).to_owned();
         if out.trim().is_empty() && notes.is_empty() {
-            out = "(no output)".to_owned();
+            "(no output)".clone_into(&mut out);
         }
         out.push_str(&notes);
         finish(out.trim_start_matches('\n').to_owned(), is_error, &ctx)

@@ -1,0 +1,10 @@
+input: {"new_string":"fn b() { a(); }","old_string":"fn b() {}","path":"f.rs"}
+is_error: false
+---
+Edited f.rs: replaced 1 occurrence.
+     1	fn a() {}
+     2	fn b() { a(); }
+
+--- file after ---
+fn a() {}
+fn b() { a(); }

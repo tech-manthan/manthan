@@ -1,0 +1,16 @@
+input: {"new_string":"B\nC\nC2\n","old_string":"b\nc\n","path":"f.rs"}
+is_error: false
+---
+Edited f.rs: replaced 1 occurrence.
+     1	a
+     2	B
+     3	C
+     4	C2
+     5	d
+
+--- file after ---
+a
+B
+C
+C2
+d

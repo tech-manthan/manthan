@@ -8,7 +8,7 @@ use manthan_agent_protocol::ApprovalDetail;
 use schemars::JsonSchema;
 use serde::Deserialize;
 
-use crate::output::{model_error, ok};
+use crate::output::{lines, model_error, ok};
 use crate::state::FileState;
 use crate::{
     PathAccess, PermissionTarget, Tool, ToolContext, ToolError, ToolKind, ToolOutput, input, paths,
@@ -146,13 +146,13 @@ impl Tool for WriteTool {
                 return model_error(format!("Cannot write {shown}: {e}"));
             }
             files.record(&ctx.thread_id, &path);
-            let lines = line_count(&input.content);
+            let n = lines(line_count(&input.content));
             let bytes = input.content.len();
             ok(match old {
-                None => format!("Created {shown} ({lines} lines, {bytes} bytes)."),
+                None => format!("Created {shown} ({n}, {bytes} bytes)."),
                 Some(old) => format!(
-                    "Overwrote {shown} ({lines} lines, {bytes} bytes; it had {} lines).",
-                    line_count(&String::from_utf8_lossy(&old))
+                    "Overwrote {shown} ({n}, {bytes} bytes; it had {}).",
+                    lines(line_count(&String::from_utf8_lossy(&old)))
                 ),
             })
         })

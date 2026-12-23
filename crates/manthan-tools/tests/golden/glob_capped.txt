@@ -1,0 +1,6 @@
+input: {"pattern":"**/*.rs"}
+is_error: false
+---
+src/lib.rs
+src/main.rs
+[1 more files match; showing the first 2. Use a narrower pattern or path.]

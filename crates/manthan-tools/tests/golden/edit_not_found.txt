@@ -1,0 +1,7 @@
+input: {"new_string":"gamma","old_string":"delta","path":"f.rs"}
+is_error: true
+---
+old_string was not found in f.rs. Read the file again and copy the text exactly, including whitespace and line breaks.
+--- file after ---
+alpha
+beta
