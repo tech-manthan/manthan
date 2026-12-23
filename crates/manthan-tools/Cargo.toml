@@ -1,0 +1,41 @@
+[package]
+name = "manthan-tools"
+description = "The Tool trait and the built-in tools: read, write, edit, glob, grep, bash, web_fetch, todo."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[features]
+# In-memory fakes for tests (`testing` module).
+test-util = []
+
+[dependencies]
+manthan-agent-protocol = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+async-trait = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+grep-searcher = { workspace = true }
+grep-regex = { workspace = true }
+grep-matcher = { workspace = true }
+ignore = { workspace = true }
+globset = { workspace = true }
+portable-pty = { workspace = true }
+strip-ansi-escapes = { workspace = true }
+reqwest = { workspace = true }
+url = { workspace = true }
+htmd = { workspace = true }
+schemars = { workspace = true }
+similar = { workspace = true }
+
+[dev-dependencies]
+pretty_assertions = { workspace = true }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,6 @@
+[
+  { "type": "none" },
+  { "type": "paths", "paths": [ "/work/demo/src/a.rs", "/work/demo/src/b.rs" ], "access": "read" },
+  { "type": "command", "command": "npm test && rm -rf build", "cwd": "/work/demo" },
+  { "type": "url", "url": "https://docs.example.org/page" }
+]

@@ -1,0 +1,31 @@
+[package]
+name = "manthan-store"
+description = "Session store (SQLite + FTS5), JSONL transcripts, memory files and the ~/.manthan layout."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[features]
+# In-memory fakes for tests (`testing` module).
+test-util = []
+
+[dependencies]
+manthan-agent-protocol = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+async-trait = { workspace = true }
+tokio = { workspace = true }
+sha2 = { workspace = true }
+tracing = { workspace = true }
+sqlx = { workspace = true }
+
+[dev-dependencies]
+pretty_assertions = { workspace = true }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }
+
+[lints]
+workspace = true

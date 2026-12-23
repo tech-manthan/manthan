@@ -1,0 +1,34 @@
+[package]
+name = "manthan-providers"
+description = "The ModelProvider trait and its adapters: Manthan Server, Anthropic, OpenAI, OpenAI-compatible."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[features]
+# In-memory fakes for tests (`testing` module).
+test-util = []
+
+[dependencies]
+manthan-agent-protocol = { workspace = true }
+# OpenAI-format wire types the server speaks (chat requests, chunks, error bodies).
+manthan-protocol = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+async-trait = { workspace = true }
+futures = { workspace = true }
+tokio = { workspace = true }
+url = { workspace = true }
+bytes = { workspace = true }
+tracing = { workspace = true }
+reqwest = { workspace = true }
+
+[dev-dependencies]
+pretty_assertions = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }
+
+[lints]
+workspace = true

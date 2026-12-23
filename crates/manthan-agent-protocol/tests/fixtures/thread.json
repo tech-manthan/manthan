@@ -1,0 +1,11 @@
+{
+  "id": "thr_01kd7jw401e008000000000002",
+  "created_at": 1766577600000,
+  "updated_at": 1766577660000,
+  "project_root": "/work/demo",
+  "cwd": "/work/demo/src",
+  "title": "Fix the failing parser test",
+  "model": { "provider": "manthan", "model": "qwen3-8b-q4" },
+  "mode": "accept-edits",
+  "forked_from": { "thread_id": "thr_01kd7jw400e008000000000001", "through_item": "item_01kd7jw407e008000000000008" }
+}

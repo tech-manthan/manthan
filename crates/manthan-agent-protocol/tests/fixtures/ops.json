@@ -1,0 +1,11 @@
+[
+  { "type": "start_turn", "input": { "content": [ { "type": "text", "text": "fix the test" } ] } },
+  { "type": "steer", "input": { "content": [ { "type": "text", "text": "use pnpm, not npm" } ] } },
+  { "type": "interrupt" },
+  { "type": "approve", "approval_id": "apr_01kd7jw40ce00800000000000d", "decision": { "type": "allow_once" } },
+  { "type": "set_mode", "mode": "bypass" },
+  { "type": "set_model", "model": { "provider": "openai-compat", "model": "local-model" } },
+  { "type": "compact", "instructions": "keep the failing test names" },
+  { "type": "compact" },
+  { "type": "clear" }
+]

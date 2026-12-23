@@ -25,6 +25,7 @@ specific than [`ARCHITECTURE-PLAN.md`](../../ARCHITECTURE-PLAN.md), the ADR wins
 | [0015](0015-licenses.md) | Dependency licences: permissive only, enforced by cargo-deny | Accepted |
 | [0016](0016-observability.md) | Observability: tracing + OpenTelemetry, Prometheus `/metrics` | Accepted |
 | [0017](0017-os-portability.md) | OS portability through one glue crate, `manthan-os` | Accepted |
+| [0018](0018-agent-architecture.md) | Agent architecture: headless core behind traits, Codex-shaped protocol | Accepted |
 
 Statuses: **Proposed** (under discussion) · **Accepted** (in force) · **Superseded by ADR-NNNN** ·
 **Deprecated** (no longer relevant, nothing replaces it).

@@ -44,8 +44,8 @@ flowchart TB
 </details>
 
 ### 2.0 Contract step — coordinator
-- [ ] `manthan-agent-protocol`: `Thread`, `Turn`, `Item` (user message, assistant text, reasoning, tool call, tool result, approval request/decision, error), streaming `Event`s. Modelled after Codex's app-server thread/turn/item model so the Phase 4 JSON-RPC protocol is a thin mapping.
-- [ ] Traits: `ModelProvider` (stream chat with tools; count tokens; capabilities: context size, vision, tool calling), `Tool` (name, JSON schema, read-only?, `permission_target()`, `run(ctx) -> ToolResult`), `PermissionEngine` (`check(call) -> Allow | Ask(prompt) | Deny(reason)`), `ApprovalUi` (async ask, implemented by the CLI now and by other clients later).
+- [x] `manthan-agent-protocol`: `Thread`, `Turn`, `Item` (user message, assistant text, reasoning, tool call, tool result, approval request/decision, error), streaming `Event`s. Modelled after Codex's app-server thread/turn/item model so the Phase 4 JSON-RPC protocol is a thin mapping. (047c9fd; spec `docs/specs/agent-interfaces.md` d7a9232)
+- [x] Traits: `ModelProvider` (stream chat with tools; count tokens; capabilities: context size, vision, tool calling), `Tool` (name, JSON schema, read-only?, `permission_target()`, `run(ctx) -> ToolResult`), `PermissionEngine` (`check(call) -> Allow | Ask(prompt) | Deny(reason)`), `ApprovalUi` (async ask, implemented by the CLI now and by other clients later). Plus store and core traits, fakes behind `test-util`, pre-approved dependencies (a44cb1d), ADR-0018 (444ea09). Open questions: requests 91–95.
 
 ### 2.A Providers — owns `crates/manthan-providers`
 - [ ] Manthan Server provider (OpenAI format, uses the device-login token), Anthropic Messages provider, OpenAI provider, generic OpenAI-compatible provider.

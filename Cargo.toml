@@ -13,6 +13,13 @@ members = [
     "crates/manthan-catalog",
     "crates/manthan-gateway",
     "crates/manthan-server",
+    "crates/manthan-agent-protocol",
+    "crates/manthan-providers",
+    "crates/manthan-tools",
+    "crates/manthan-permissions",
+    "crates/manthan-store",
+    "crates/manthan-agent-core",
+    "crates/manthan-cli",
     "tests/e2e",
 ]
 
@@ -38,6 +45,13 @@ manthan-backends = { path = "crates/manthan-backends" }
 manthan-router = { path = "crates/manthan-router" }
 manthan-catalog = { path = "crates/manthan-catalog" }
 manthan-gateway = { path = "crates/manthan-gateway" }
+# Agent crates (Phase 2; DAG in docs/specs/agent-interfaces.md § Crate homes).
+manthan-agent-protocol = { path = "crates/manthan-agent-protocol" }
+manthan-providers = { path = "crates/manthan-providers" }
+manthan-tools = { path = "crates/manthan-tools" }
+manthan-permissions = { path = "crates/manthan-permissions" }
+manthan-store = { path = "crates/manthan-store" }
+manthan-agent-core = { path = "crates/manthan-agent-core" }
 
 # Contract crates (interfaces.md)
 async-trait = "0.1.92"
@@ -104,6 +118,23 @@ windows-sys = { version = "0.61.2", features = [
 # `manthan-server service run`: the Windows Service Control Manager (request 78).
 windows-service = "0.8.1"
 clap = { version = "4.6.10", features = ["derive", "env"] }
+
+# Agent and CLI (Phase 2.0, pre-approved; one-line reasons in docs/specs/agent-interfaces.md § Dependencies)
+ratatui = "0.30.2"
+crossterm = "0.29.0"
+pulldown-cmark = { version = "0.13.6", default-features = false }
+portable-pty = "0.9.0"
+grep-searcher = "0.1.17"
+grep-regex = "0.1.14"
+grep-matcher = "0.1.9"
+ignore = "0.4.35"
+globset = "0.4.22"
+tree-sitter = "0.27.3"
+tree-sitter-bash = "0.25.1"
+htmd = "0.8.1"
+schemars = "1.2.3"
+similar = "3.3.0"
+strip-ansi-escapes = "0.2.1"
 
 # Dev only
 proptest = "1.11.0"

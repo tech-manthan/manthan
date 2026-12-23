@@ -87,6 +87,11 @@ skip = [
     { crate = "syn@2", reason = "proc-macro ecosystem is migrating to syn 3; build-time only" },
     { crate = "windows-link@0.2", reason = "parking_lot/windows-sys 0.61; Windows only" },
     { crate = "windows-sys@0.61", reason = "tokio/mio/errno; Windows only" },
+    # Phase 2.0 (agent and CLI, docs/specs/agent-interfaces.md § Dependencies):
+    { crate = "bitflags@1", reason = "portable-pty 0.9 still uses bitflags 1; everything else uses 2" },
+    { crate = "thiserror@1", reason = "filedescriptor 0.8 (portable-pty) still uses thiserror 1" },
+    { crate = "thiserror-impl@1", reason = "via thiserror 1 (filedescriptor, portable-pty)" },
+    { crate = "itertools@0.14", reason = "ratatui 0.30 uses 0.14; prost-derive (OTLP) uses 0.15" },
 ]
 skip-tree = []
 deny = [
@@ -107,11 +112,20 @@ allow-build-scripts = [
     "aws-lc-rs",
     "aws-lc-sys",
     "libsqlite3-sys",
-    # Only probe rustc, set cfg/link flags, or generate Rust code into OUT_DIR.
+    # tree-sitter's runtime (lib.c) and the bash grammar (parser.c, scanner.c), with cc; used to
+    # parse shell commands for permission checks (2.C). Read for Phase 2.0.
+    "tree-sitter",
+    "tree-sitter-bash",
+    # Only probe rustc, set cfg/link flags, or generate Rust code into OUT_DIR. pulldown-cmark and
+    # signal-hook do nothing unless a feature we do not enable is on (test generation, C helper);
+    # winreg only fails the build on non-Windows targets.
     "anyhow",
     "cpufeatures",
+    "crossbeam-deque",
+    "crossbeam-epoch",
     "crossbeam-utils",
     "curve25519-dalek",
+    "encoding_rs",
     "figment",
     "getrandom",
     "httparse",
@@ -122,20 +136,27 @@ allow-build-scripts = [
     "mime_guess",
     "mockall",
     "mockall_derive",
+    "nix",
     "num-traits",
     "parking_lot_core",
     "proc-macro2",
     "proc-macro2-diagnostics",
+    "pulldown-cmark",
     "quote",
+    "ref-cast",
     "rustix",
     "rustls",
     "rustversion",
     "serde",
     "serde_core",
     "serde_json",
+    "signal-hook",
     "thiserror",
+    "tree-sitter-language",
     "uncased",
+    "web_atoms",
     "winapi",
+    "winreg",
     "zerocopy",
     "zmij",
 ]
