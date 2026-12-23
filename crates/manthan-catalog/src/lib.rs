@@ -638,16 +638,14 @@ impl Catalog {
             ));
         };
         self.name_is_free(&req.name).await?;
-        let stem = if ns == "library" {
-            format!("{name}-{tag}")
-        } else {
-            format!("{ns}-{name}-{tag}")
-        };
+        // One directory per name part: segments cannot hold '/' and never start with '.', so
+        // two names never map to one path (review L7: `foo-bar:baz` vs `foo:bar-baz`).
+        let base = format!("ollama/{ns}/{name}/{tag}");
         let mut list = vec![DownloadFile {
             path: format!("sha256-{}", layer.digest),
             size: layer.size,
             sha256: layer.digest.clone(),
-            target: format!("ollama/{stem}.gguf"),
+            target: format!("{base}/model.gguf"),
             kind: "model".to_owned(),
         }];
         if let Some(p) = &found.projector {
@@ -655,7 +653,7 @@ impl Catalog {
                 path: format!("sha256-{}", p.digest),
                 size: p.size,
                 sha256: p.digest.clone(),
-                target: format!("ollama/{stem}-mmproj.gguf"),
+                target: format!("{base}/mmproj.gguf"),
                 kind: "mmproj".to_owned(),
             });
         }

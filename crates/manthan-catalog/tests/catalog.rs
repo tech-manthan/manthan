@@ -1045,6 +1045,39 @@ async fn huge_metadata_answers_are_refused() {
     }
 }
 
+/// Review L7: names that a flat `<name>-<tag>` would merge get different targets.
+#[tokio::test]
+async fn ollama_targets_never_collide() {
+    let w = World::new().await;
+    let store = w.dir.path().join("ollama");
+    let one = crate_header("llama", 3000);
+    let two = crate_header("qwen3", 3000);
+    ollama_model(&store, "foo-bar", "baz", &one, &one);
+    ollama_model(&store, "foo", "bar-baz", &two, &two);
+    let c = w.catalog();
+    let mut targets = Vec::new();
+    for (name, model) in [("foo-bar:baz", "m1"), ("foo:bar-baz", "m2")] {
+        let mut req = import(name);
+        req.name = model.to_owned();
+        let row = c.start_ollama_import(req, None).await.unwrap();
+        let done = finish(&c, row.id).await;
+        assert_eq!(
+            done.status,
+            DownloadStatus::Done,
+            "{name}: {:?}",
+            done.error_message
+        );
+        targets.push(done.files[0].target.clone());
+    }
+    assert_eq!(
+        targets,
+        [
+            "ollama/library/foo-bar/baz/model.gguf",
+            "ollama/library/foo/bar-baz/model.gguf"
+        ]
+    );
+}
+
 fn job(status_bytes: &[u8]) -> NewDownload {
     NewDownload {
         id: Uuid::now_v7(),
@@ -1231,7 +1264,7 @@ async fn ollama_import_verifies_digest_and_never_writes_store() {
         .unwrap();
     assert_eq!(row.license.as_deref(), Some("Apache License 2.0"));
     assert_eq!(finish(&c, row.id).await.status, DownloadStatus::Done);
-    let target = w.models().join("ollama/qwen3-0.6b.gguf");
+    let target = w.models().join("ollama/library/qwen3/0.6b/model.gguf");
     let blob = store.join(format!("blobs/sha256-{digest}"));
     assert_eq!(std::fs::read(&target).unwrap(), bytes);
     assert!(
@@ -1262,11 +1295,18 @@ async fn ollama_import_verifies_digest_and_never_writes_store() {
     let row = c.start_ollama_import(req, None).await.unwrap();
     let done = finish(&c, row.id).await;
     assert_eq!(done.error_code.as_deref(), Some("checksum_mismatch"));
-    assert!(!w.models().join("ollama/bad-latest.gguf").exists());
+    assert!(
+        !w.models()
+            .join("ollama/library/bad/latest/model.gguf")
+            .exists()
+    );
     assert_eq!(listing(&store), before, "the store is unchanged");
     let calls = w.registrar.calls.lock().unwrap();
     assert_eq!(calls[0].origin["kind"], "ollama");
-    assert_eq!(calls[0].body["path"], "ollama/qwen3-0.6b.gguf");
+    assert_eq!(
+        calls[0].body["path"],
+        "ollama/library/qwen3/0.6b/model.gguf"
+    );
 }
 
 /// Threat: T-CAT-06.
