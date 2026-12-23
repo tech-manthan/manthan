@@ -50,7 +50,7 @@ If `public_url` is empty, `serve` uses `http://<server.bind>` and logs a warning
 
 | Key | Type | Default | Env | Description |
 |---|---|---|---|---|
-| `server.bind` | socket address or `unix:<path>` | `"127.0.0.1:8080"` | `MANTHAN_SERVER__BIND` | Main HTTP listener. `unix:<path>` listens on a Unix socket, created 0600 in a 0700 directory. Must be a loopback address when `exposure.provider` is a tunnel (ADR-0014) |
+| `server.bind` | socket address or `unix:<path>` | `"127.0.0.1:8080"` | `MANTHAN_SERVER__BIND` | Main HTTP listener. `unix:<path>` listens on a Unix socket, created 0600 in a 0700 directory; refused as a config error on Windows (no Unix sockets there). Must be a loopback address when `exposure.provider` is a tunnel (ADR-0014) |
 | `server.shutdown_grace` | duration | `"30s"` | `MANTHAN_SERVER__SHUTDOWN_GRACE` | How long to drain in-flight streams on SIGTERM |
 | `server.trusted_proxies` | list of CIDR | `["127.0.0.1/32", "::1/128"]` | `MANTHAN_SERVER__TRUSTED_PROXIES` | Peers whose forwarding header is believed |
 | `server.proxy_secret_file` | path (**secret**) | `""` | `MANTHAN_SERVER__PROXY_SECRET_FILE` | Shared secret the proxy sends as `x-manthan-proxy-secret` (constant-time check). The header is always removed before logging and handling |
@@ -92,7 +92,7 @@ If `public_url` is empty, `serve` uses `http://<server.bind>` and logs a warning
 
 | Key | Type | Default | Env | Description |
 |---|---|---|---|---|
-| `data.dir` | path | `"data"` | `MANTHAN_DATA__DIR` | Writable state: SQLite file, generated JWT key, sidecar logs, `mail.log`. Created with mode 0700. The SQLite file and its `-wal`/`-shm`, the JWT key, `mail.log` and sidecar logs are created **0600 regardless of umask** (GAP-17) |
+| `data.dir` | path | `"data"` | `MANTHAN_DATA__DIR` | Writable state: SQLite file, generated JWT key, sidecar logs, `mail.log`. Created with mode 0700. The SQLite file and its `-wal`/`-shm`, the JWT key, `mail.log` and sidecar logs are created **0600 regardless of umask** (GAP-17). On Windows "0700/0600" means a protected ACL granting full control to the server's account, SYSTEM and Administrators only (`manthan-os`) |
 
 ### `[auth]`
 
@@ -145,7 +145,7 @@ If `public_url` is empty, `serve` uses `http://<server.bind>` and logs a warning
 The launch contract for every `llama-server` sidecar. 1.D implements it in `SidecarSpec` ([interfaces.md § Backends](interfaces.md#backends-crate-manthan-backends)); flag behaviour was checked against build 11146 ([test-models.md § 5](test-models.md#5-llama-server-flags-and-endpoints-we-rely-on)).
 
 - **Per-spawn API key, env only.** For each spawn the manager generates a random 32-byte key (base64url) and passes it in the environment variable **`LLAMA_API_KEY`**. It is never on argv (where `ps` shows it) and never in a file (`--api-key` and `--api-key-file` are reserved). Every call to the sidecar sends `Authorization: Bearer <key>`.
-- **Clean environment.** The child is spawned with `env_clear()` and then only these variables: `LLAMA_API_KEY` (above), `HOME`, `TMPDIR`, `LANG`, `LC_ALL`, plus the names listed in `backends.llama_server.env_passthrough`. `PATH` is not passed: the binary is resolved to an absolute path before spawning. This matters because `llama-server` reads `LLAMA_ARG_*` variables as flags (`LLAMA_ARG_HOST`, `LLAMA_ARG_MODEL`, ...), so an inherited variable could rebind the host or swap the model. Names starting with `LLAMA_` or `MANTHAN_` are rejected in `env_passthrough` at startup.
+- **Clean environment.** The child is spawned with `env_clear()` and then only these variables: `LLAMA_API_KEY` (above), `HOME`, `TMPDIR`, `LANG`, `LC_ALL` (on Windows instead: `USERPROFILE`, `LOCALAPPDATA`, `TEMP`, `TMP`, `SystemRoot`, `SystemDrive`, `WINDIR`), plus the names listed in `backends.llama_server.env_passthrough`. `PATH` is not passed: the binary is resolved to an absolute path before spawning. This matters because `llama-server` reads `LLAMA_ARG_*` variables as flags (`LLAMA_ARG_HOST`, `LLAMA_ARG_MODEL`, ...), so an inherited variable could rebind the host or swap the model. Names starting with `LLAMA_` or `MANTHAN_` are rejected in `env_passthrough` at startup.
 - **Fixed arguments**, set by the manager and never by config:
   - always: `--host 127.0.0.1 --port <port> -m <path> --alias <model name> --no-webui --metrics --fit off --ctx-size <ctx_size> --parallel <parallel> --n-gpu-layers <gpu_layers>`. `--alias` keeps local file paths out of the `model` field; `--fit off` stops llama-server from silently changing context or offload to fit memory.
   - chat and completions models: `--jinja` when `jinja = true` (the default), `--no-jinja` when `jinja = false`. `--mmproj <mmproj_path>` when set. `--cache-type-k/-v` when set.
@@ -286,7 +286,7 @@ Secrets come **only** from env vars or `*_file` paths and are never read from th
 
 `*_FILE` contents are trimmed of a trailing newline.
 
-**File permissions (GAP-17).** `doctor` checks and reports: `data.dir` (0700), the DB file and its `-wal`/`-shm`, the JWT key, every `*_FILE`, `mail.log` (0600), `manthan.toml` (not world-writable), and `models_dir` (not writable by other users: the sidecar loads whatever files it finds there).
+**File permissions (GAP-17).** `doctor` checks and reports: `data.dir` (0700), the DB file and its `-wal`/`-shm`, the JWT key, every `*_FILE`, `mail.log` (0600), `manthan.toml` (not world-writable), and `models_dir` (not writable by other users: the sidecar loads whatever files it finds there). On Windows the same checks read ACLs: other entries than the server's account, SYSTEM and Administrators count as other users.
 
 ## CLI flags (highest layer)
 
