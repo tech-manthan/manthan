@@ -1,6 +1,6 @@
 # Specs (binding contracts)
 
-These files are the contracts Phase 1 workstreams build against. Changing one needs a change request (`docs/phases/requests.md`), an ADR update where a decision changes, and the user's approval (`docs/phases/README.md` §1).
+These files are the contracts the Phase 1 and Phase 2 workstreams build against. Changing one needs a change request (`docs/phases/requests.md`), an ADR update where a decision changes, and the user's approval (`docs/phases/README.md` §1).
 
 | File | What it fixes | Owner |
 |---|---|---|
@@ -12,6 +12,7 @@ These files are the contracts Phase 1 workstreams build against. Changing one ne
 | [config.md](config.md) | Every `manthan.toml` key, its default and `MANTHAN_*` env name; secrets list; `public_url` derivations | 0.C |
 | [interfaces.md](interfaces.md) | Trait signatures (`Backend`, `Mailer`, `FlagSource`, `Clock`, repositories, router) for mocking across workstreams | 0.C |
 | [threat-model.md](threat-model.md) | Assets, trust boundaries, STRIDE, mitigations and the tests that prove them | 0.D |
+| [agent-interfaces.md](agent-interfaces.md) | Phase 2 agent contract: protocol types (threads, turns, items, events, ops) and the Codex mapping; `ModelProvider`, `Tool`, `PermissionEngine`, `ApprovalUi`, store and core traits; ownership per workstream; `config.toml` and `settings.json`; pre-approved dependencies | 2.0 |
 | [test-models.md](test-models.md) | Chosen test models for the 16 GB M4, measured speeds, `llama-server` flags we rely on | 0.E |
 
 Rust wire types for api/streaming/errors live in `crates/manthan-protocol`, with round-trip tests against real OpenAI-format samples in `crates/manthan-protocol/tests/fixtures/`.
