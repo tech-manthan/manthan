@@ -29,6 +29,9 @@ pub enum Command {
     /// Read and change feature flags (overrides are audited as `cli`).
     #[command(subcommand)]
     Flags(FlagsCommand),
+    /// Model catalog: Hugging Face GGUF search and install, Ollama import (1.K).
+    #[command(subcommand)]
+    Models(ModelsCommand),
     /// Check the configuration, database, files and models.
     Doctor(DbArgs),
     /// Print the merged configuration with the source of each value.
@@ -181,4 +184,98 @@ pub enum FlagsCommand {
 pub enum ConfigCommand {
     /// The merged configuration; secrets shown as `<redacted>`.
     Show,
+}
+
+/// `models …` (api.md § Model catalog). Same checks and flags as the admin API; jobs run in this
+/// process, are audited as `cli`, and a running server sees new models after a restart.
+#[derive(Debug, Subcommand)]
+pub enum ModelsCommand {
+    /// The curated list.
+    Curated,
+    /// Search Hugging Face for GGUF repos.
+    Search {
+        /// Search text.
+        query: String,
+        /// At most this many (1–50).
+        #[arg(long)]
+        limit: Option<u32>,
+    },
+    /// Installable variants of a repo.
+    Files {
+        /// `owner/name`.
+        repo: String,
+        /// Branch, tag or commit.
+        #[arg(long)]
+        revision: Option<String>,
+        /// Context for the memory estimate.
+        #[arg(long)]
+        ctx_size: Option<u32>,
+    },
+    /// Download, verify and register one variant; waits for it.
+    Install(InstallArgs),
+    /// Catalog jobs, newest first.
+    Downloads {
+        /// Only this status.
+        #[arg(long)]
+        status: Option<String>,
+    },
+    /// Models in the local Ollama store.
+    OllamaList,
+    /// Import a model from the local Ollama store; waits for it.
+    ImportOllama(ImportArgs),
+}
+
+/// Registration fields of `install` and `import-ollama`.
+#[derive(Debug, Args)]
+pub struct ModelArgs {
+    /// Model name in Manthan.
+    #[arg(long)]
+    pub name: String,
+    /// Display name.
+    #[arg(long)]
+    pub display_name: Option<String>,
+    /// Capabilities, comma separated (default chat,completions).
+    #[arg(long, value_delimiter = ',')]
+    pub capabilities: Option<Vec<String>>,
+    /// `--ctx-size` of the sidecar (default 8192).
+    #[arg(long)]
+    pub ctx_size: Option<u32>,
+    /// Slots.
+    #[arg(long)]
+    pub parallel: Option<u32>,
+    /// Cap on `max_tokens`.
+    #[arg(long)]
+    pub max_output_tokens: Option<u32>,
+    /// Accept the model's licence (required).
+    #[arg(long)]
+    pub accept_license: bool,
+}
+
+/// `models install`.
+#[derive(Debug, Args)]
+pub struct InstallArgs {
+    /// `owner/name`.
+    pub repo: String,
+    /// The files of one variant (all shards of a split model).
+    #[arg(required = true)]
+    pub files: Vec<String>,
+    /// Branch, tag or commit (default main).
+    #[arg(long)]
+    pub revision: Option<String>,
+    /// A vision projector of the repo.
+    #[arg(long)]
+    pub mmproj: Option<String>,
+    /// Registration fields.
+    #[command(flatten)]
+    pub model: ModelArgs,
+}
+
+/// `models import-ollama`.
+#[derive(Debug, Args)]
+pub struct ImportArgs {
+    /// `name`, `name:tag` or `namespace/name:tag`.
+    pub ollama_name: String,
+    /// Registration fields.
+    #[command(flatten)]
+    pub model: ModelArgs,
 }

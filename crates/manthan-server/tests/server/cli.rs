@@ -228,3 +228,46 @@ async fn doctor_fails_on_pending_migrations_and_open_data_dir() {
     assert!(out.contains("[FAIL] data.dir"), "{out}");
     assert!(out.contains("pending migration"), "{out}");
 }
+
+/// `models …` (1.K): the flags gate it as in the API; nothing is fetched for these commands.
+#[tokio::test]
+async fn models_commands_follow_the_catalog_flags() {
+    use manthan_server::cli::{InstallArgs, ModelArgs, ModelsCommand};
+    let run = |extra: &'static str, command: ModelsCommand| async move {
+        let (tmp, loaded) = config(extra);
+        let mut out = Vec::new();
+        let result = commands::catalog(loaded, BTreeMap::new(), command, &mut out).await;
+        drop(tmp);
+        result
+            .map(|()| String::from_utf8(out).unwrap())
+            .map_err(|e| e.to_string())
+    };
+    let off = run("", ModelsCommand::Curated).await.unwrap_err();
+    assert!(off.starts_with("feature_disabled"), "{off}");
+    let on = "[flags.models.catalog]\nenabled = true\n[flags.models.ollama]\nimport_enabled = true\n[catalog.ollama]\ndir = \"/nonexistent/manthan-test-ollama\"\n";
+    let curated = run(on, ModelsCommand::Curated).await.unwrap();
+    assert!(curated.lines().count() >= 3, "{curated}");
+    let listed = run(on, ModelsCommand::OllamaList).await.unwrap();
+    assert!(listed.starts_with("No Ollama store found"), "{listed}");
+    let install = ModelsCommand::Install(InstallArgs {
+        repo: "o/r".into(),
+        files: vec!["m.gguf".into()],
+        revision: None,
+        mmproj: None,
+        model: ModelArgs {
+            name: "m".into(),
+            display_name: None,
+            capabilities: None,
+            ctx_size: None,
+            parallel: None,
+            max_output_tokens: None,
+            accept_license: false,
+        },
+    });
+    let refused = run(on, install).await.unwrap_err();
+    assert!(refused.starts_with("license_not_accepted"), "{refused}");
+    let downloads = run(on, ModelsCommand::Downloads { status: None })
+        .await
+        .unwrap();
+    assert_eq!(downloads, "");
+}

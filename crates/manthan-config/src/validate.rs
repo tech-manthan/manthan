@@ -72,6 +72,7 @@ pub fn check(c: &Config, env: &BTreeMap<String, String>, f: &mut Findings) {
     check_telemetry(c, f);
     check_backends(c, f);
     check_models(c, env, f);
+    check_catalog(c, f);
 }
 
 fn check_ranges(c: &Config, f: &mut Findings) {
@@ -388,6 +389,11 @@ fn check_models(c: &Config, env: &BTreeMap<String, String>, f: &mut Findings) {
                     key(field),
                     format!("`{name}` must match ^[a-z0-9][a-z0-9._-]{{0,63}}$"),
                 );
+            } else if crate::schema::RESERVED_MODEL_NAMES.contains(&name.as_str()) {
+                f.error(
+                    key(field),
+                    format!("`{name}` is reserved (flags models.{name}.*)"),
+                );
             } else if !names.insert(name.as_str()) {
                 f.error(key(field), format!("`{name}` is already a model or alias"));
             }
@@ -557,4 +563,61 @@ fn check_capabilities(m: &ModelConfig, key: &impl Fn(&str) -> String, f: &mut Fi
 /// Control characters and bidi controls (GAP-22).
 fn is_unprintable(c: char) -> bool {
     c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
+/// A `catalog.hf.download_hosts` entry: a lowercase host name, or `*.` and one.
+#[must_use]
+pub fn is_host_pattern(pattern: &str) -> bool {
+    let host = pattern.strip_prefix("*.").unwrap_or(pattern);
+    !host.is_empty()
+        && host.len() <= 253
+        && host.split('.').all(|label| {
+            !label.is_empty()
+                && label.len() <= 63
+                && !label.starts_with('-')
+                && label
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        })
+}
+
+fn check_catalog(c: &Config, f: &mut Findings) {
+    let cat = &c.catalog;
+    let url = &cat.hf.base_url;
+    let plain = url.username().is_empty()
+        && url.password().is_none()
+        && url.query().is_none()
+        && url.fragment().is_none()
+        && matches!(url.path(), "" | "/");
+    if url.scheme() != "https" || url.host_str().is_none() || !plain {
+        f.error(
+            "catalog.hf.base_url",
+            "must be an https URL without path, query or user info",
+        );
+    }
+    if !cat.hf.download_hosts.iter().all(|h| is_host_pattern(h)) {
+        f.error(
+            "catalog.hf.download_hosts",
+            "must hold lowercase host names, optionally starting with `*.`",
+        );
+    }
+    if cat.max_redirects > 10 {
+        f.error("catalog.max_redirects", "must be at most 10");
+    }
+    if !(1..=4).contains(&cat.max_concurrent_downloads) {
+        f.error("catalog.max_concurrent_downloads", "must be 1 to 4");
+    }
+    if cat.job_lease < Duration::from_secs(3) {
+        f.error("catalog.job_lease", "must be at least 3s");
+    }
+    for (key, value) in [
+        ("catalog.api_timeout", cat.api_timeout),
+        ("catalog.connect_timeout", cat.connect_timeout),
+        ("catalog.read_timeout", cat.read_timeout),
+        ("catalog.job_lease", cat.job_lease),
+    ] {
+        if value.is_zero() || value > Duration::from_hours(1) {
+            f.error(key, "must be between 1ms and 1h");
+        }
+    }
 }

@@ -185,7 +185,7 @@ Each entry is upserted into the `models` table at start (`source = 'config'`). T
 
 | Key | Type | Default | Description |
 |---|---|---|---|
-| `name` | string `^[a-z0-9][a-z0-9._-]{0,63}$` | required | OpenAI-visible model id |
+| `name` | string `^[a-z0-9][a-z0-9._-]{0,63}$` | required | OpenAI-visible model id. `catalog` and `ollama` are reserved (flags.md) |
 | `display_name` | string | `name` | |
 | `backend` | enum `llama_server` \| `openai_compat` \| `mock` | required | |
 | `capabilities` | list of `chat` \| `completions` \| `embeddings` \| `tools` \| `vision` \| `json_schema` | `["chat", "completions"]` (same default as the `models.capabilities` column) | What the model can serve; requests needing a missing one fail with `unsupported_parameter`/`unsupported_content_part`. `embeddings` cannot be combined with `chat` or `completions` |
@@ -235,6 +235,25 @@ ctx_size = 8192
 parallel = 4
 ```
 
+### `[catalog]` (model catalog, 1.K; api.md § Model catalog)
+
+Config only: the outbound endpoints and the token are operator choices, never flags. The switches and limits are flags (`models.catalog.*`, `models.ollama.import_enabled`).
+
+| Key | Type | Default | Env | Description |
+|---|---|---|---|---|
+| `catalog.hf.base_url` | URL | `"https://huggingface.co/"` | `MANTHAN_CATALOG__HF__BASE_URL` | Hugging Face API and file base. Must be `https` (startup error otherwise), no path, query or user info |
+| `catalog.hf.download_hosts` | list of host patterns | `["huggingface.co", "*.huggingface.co", "hf.co", "*.hf.co"]` | `MANTHAN_CATALOG__HF__DOWNLOAD_HOSTS` | Hosts a download may be redirected to (Hugging Face sends LFS and Xet files to `cdn-lfs*.hf.co` and `cas-bridge.xethub.hf.co`). `*.x` matches any subdomain of `x`, not `x` itself. The host of `base_url` always matches. Only `https` targets |
+| `catalog.hf.token` | string (**secret**) | — | `MANTHAN_CATALOG__HF__TOKEN` / `…__TOKEN_FILE` | Hugging Face access token for gated repos. Sent only to the origin of `base_url`, never to redirect targets; never logged |
+| `catalog.curated_file` | path | `""` | `MANTHAN_CATALOG__CURATED_FILE` | TOML list of curated models; empty = the built-in list (`crates/manthan-catalog/data/curated.toml`) |
+| `catalog.api_timeout` | duration | `"30s"` | `MANTHAN_CATALOG__API_TIMEOUT` | Whole-request timeout for metadata calls |
+| `catalog.connect_timeout` | duration | `"10s"` | `MANTHAN_CATALOG__CONNECT_TIMEOUT` | |
+| `catalog.read_timeout` | duration | `"60s"` | `MANTHAN_CATALOG__READ_TIMEOUT` | A download that receives no bytes for this long fails the attempt (resumed up to 3 times) |
+| `catalog.max_redirects` | int (0–10) | `5` | `MANTHAN_CATALOG__MAX_REDIRECTS` | |
+| `catalog.max_concurrent_downloads` | int (1–4) | `1` | `MANTHAN_CATALOG__MAX_CONCURRENT_DOWNLOADS` | Jobs beyond this wait as `queued` |
+| `catalog.job_lease` | duration (3s–1h) | `"30s"` | `MANTHAN_CATALOG__JOB_LEASE` | A job belongs to one runner (the server or a `models` CLI process) while its lease is fresh; the runner renews it every third of this. `serve` resumes only jobs whose lease has expired |
+| `catalog.ollama.dir` | path | `""` | `MANTHAN_CATALOG__OLLAMA__DIR` | Ollama store. Empty = `$OLLAMA_MODELS`, else `.ollama/models` in the home directory (`HOME`, else `USERPROFILE` on Windows). Read only |
+| `catalog.ollama.hard_link` | bool | `false` | `MANTHAN_CATALOG__OLLAMA__HARD_LINK` | Hard-link Ollama blobs into `models_dir` instead of copying them. Saves disk, but the store and the model then share one inode: a later change to the blob changes the model (threat-model.md T-CAT-06) |
+
 ### `[telemetry]`
 
 | Key | Type | Default | Env | Description |
@@ -261,6 +280,7 @@ Secrets come **only** from env vars or `*_file` paths and are never read from th
 | SMTP password | `MANTHAN_EMAIL__SMTP__PASSWORD` | `MANTHAN_EMAIL__SMTP__PASSWORD_FILE` |
 | Turnstile secret | `MANTHAN_AUTH__TURNSTILE__SECRET` | `MANTHAN_AUTH__TURNSTILE__SECRET_FILE` |
 | Proxy shared secret | — | `server.proxy_secret_file` / `MANTHAN_SERVER__PROXY_SECRET_FILE` |
+| Hugging Face token | `MANTHAN_CATALOG__HF__TOKEN` | `MANTHAN_CATALOG__HF__TOKEN_FILE` |
 | Metrics bearer token | `MANTHAN_TELEMETRY__METRICS__TOKEN` | `MANTHAN_TELEMETRY__METRICS__TOKEN_FILE` |
 | Upstream API keys for `openai_compat` models | the env var named by `[[models]].api_key_env` | — |
 

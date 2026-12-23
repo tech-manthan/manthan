@@ -460,6 +460,24 @@ pub struct ModelSettings {
     pub extra_args: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub api_key_env: Option<String>,
+    /// Catalog provenance (1.K): `{kind, repo, revision, files, license, license_accepted_by,
+    /// license_accepted_at, download_id}`. Absent for other models.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub origin: Option<serde_json::Value>,
+    /// Every file of a split model with its SHA-256, first shard first (1.K). `path` and
+    /// `sha256` of the model name the first shard only. Empty for single-file models.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub shards: Vec<ModelShard>,
+}
+
+/// One file of a split model (`ModelSettings::shards`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModelShard {
+    /// Relative to `backends.models_dir`.
+    pub path: String,
+    /// Lowercase hex.
+    pub sha256: String,
 }
 
 impl Default for ModelSettings {
@@ -473,6 +491,8 @@ impl Default for ModelSettings {
             pooling: None,
             extra_args: Vec::new(),
             api_key_env: None,
+            origin: None,
+            shards: Vec::new(),
         }
     }
 }
@@ -785,4 +805,82 @@ pub struct DeviceCodeRow {
     pub last_polled_at: Option<UnixMillis>,
     /// The session family that approved the code; `None` unless approved (migration 0002).
     pub approved_family_id: Option<Uuid>,
+}
+
+// --- model_downloads (1.K) ------------------------------------------------------------------------
+
+text_enum! {
+    /// `model_downloads.source`.
+    DownloadSource { HuggingFace => "huggingface", Ollama => "ollama" }
+}
+text_enum! {
+    /// `model_downloads.status`.
+    DownloadStatus {
+        Queued => "queued", Running => "running", Verifying => "verifying",
+        Registering => "registering", Done => "done", Failed => "failed", Cancelled => "cancelled",
+    }
+}
+
+impl DownloadStatus {
+    /// `done`, `failed` or `cancelled`: never moved again.
+    pub const fn is_finished(self) -> bool {
+        matches!(self, Self::Done | Self::Failed | Self::Cancelled)
+    }
+}
+
+/// One file of a download job (`model_downloads.files`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DownloadFile {
+    /// Path in the repo (Hugging Face) or the blob name (Ollama).
+    pub path: String,
+    pub size: u64,
+    /// Expected SHA-256, lowercase hex.
+    pub sha256: String,
+    /// Path relative to `backends.models_dir`.
+    pub target: String,
+    /// `model` or `mmproj`.
+    pub kind: String,
+}
+
+/// A `model_downloads` row.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DownloadRow {
+    pub id: Uuid,
+    pub source: DownloadSource,
+    pub repo: String,
+    pub revision: String,
+    pub files: Vec<DownloadFile>,
+    pub model_name: String,
+    pub request: serde_json::Value,
+    pub status: DownloadStatus,
+    pub bytes_total: u64,
+    pub bytes_done: u64,
+    pub error_code: Option<String>,
+    pub error_message: Option<String>,
+    pub license: Option<String>,
+    pub license_accepted: bool,
+    pub model_id: Option<Uuid>,
+    pub created_by: Option<Uuid>,
+    pub created_at: UnixMillis,
+    pub updated_at: UnixMillis,
+    pub finished_at: Option<UnixMillis>,
+    /// The runner holding the job, and until when (catalog.job_lease).
+    pub runner_id: Option<String>,
+    pub lease_until: Option<UnixMillis>,
+}
+
+/// Insert for `model_downloads` (status `queued`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct NewDownload {
+    pub id: Uuid,
+    pub source: DownloadSource,
+    pub repo: String,
+    pub revision: String,
+    pub files: Vec<DownloadFile>,
+    pub model_name: String,
+    pub request: serde_json::Value,
+    pub bytes_total: u64,
+    pub license: Option<String>,
+    pub created_by: Option<Uuid>,
+    pub created_at: UnixMillis,
 }

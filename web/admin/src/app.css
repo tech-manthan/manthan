@@ -578,3 +578,16 @@ code.json { overflow-wrap: anywhere; white-space: pre-wrap; font-size: var(--fs-
 .split-form .warning { margin: var(--s4) 0; }
 .device-facts { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: var(--s3) var(--s4); }
 .split-form div.actions { margin-top: var(--s4); }
+
+/* ---------------------------------------------------------------- model catalog */
+.progress-cell { min-width: 9rem; }
+progress.progress {
+  display: block; width: 100%; max-width: 12rem; height: 0.5rem; margin: 0.25rem 0 0;
+  border: 1px solid var(--line); border-radius: 999px; background: var(--surface-alt); overflow: hidden;
+  appearance: none; accent-color: var(--live);
+}
+progress.progress::-webkit-progress-bar { background: var(--surface-alt); }
+progress.progress::-webkit-progress-value { background: var(--live); }
+progress.progress::-moz-progress-bar { background: var(--live); }
+.sheet .warning { margin: 0 0 var(--s3); }
+.sheet h3:first-child { margin-top: 0; }

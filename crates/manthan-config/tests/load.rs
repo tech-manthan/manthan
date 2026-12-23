@@ -680,3 +680,55 @@ fn tunnel_on_tcp_needs_a_proxy_secret_or_trust_loopback_proxy() {
             .any(|w| w.key == "server.trust_loopback_proxy")
     );
 }
+
+/// Threat: T-CAT-01. The catalog base URL is https only, and host patterns are plain names.
+#[test]
+fn catalog_rejects_http_base_url() {
+    Setup::new("[catalog.hf]\nbase_url = \"http://huggingface.co\"\n")
+        .rejects("catalog.hf.base_url");
+    Setup::new("[catalog.hf]\nbase_url = \"https://u:p@huggingface.co\"\n")
+        .rejects("catalog.hf.base_url");
+    Setup::new("[catalog.hf]\nbase_url = \"https://huggingface.co/x?y=1\"\n")
+        .rejects("catalog.hf.base_url");
+    Setup::new("[catalog.hf]\ndownload_hosts = [\"*\"]\n").rejects("catalog.hf.download_hosts");
+    Setup::new("[catalog.hf]\ndownload_hosts = [\"a.com/x\"]\n")
+        .rejects("catalog.hf.download_hosts");
+    Setup::new("[catalog]\nmax_concurrent_downloads = 9\n")
+        .rejects("catalog.max_concurrent_downloads");
+    let ok = Setup::new(
+        "[catalog.hf]\nbase_url = \"https://hf.example\"\ndownload_hosts = [\"*.hf.example\"]\n",
+    );
+    assert!(ok.load().is_ok());
+}
+
+/// Threat: T-CAT-04. The token is a secret: never in the TOML, read from a file, never shown.
+#[test]
+fn catalog_token_is_a_secret() {
+    Setup::new("[catalog.hf]\ntoken = \"hf_x\"\n").rejects("catalog.hf.token");
+    let s = Setup::new("");
+    let file = s.file("hf", "hf_secret_value\n");
+    let l = s
+        .env("MANTHAN_CATALOG__HF__TOKEN_FILE", &file)
+        .load()
+        .unwrap();
+    assert_eq!(
+        l.config
+            .catalog
+            .hf
+            .token
+            .as_ref()
+            .map(|t| t.expose().clone()),
+        Some("hf_secret_value".to_owned())
+    );
+    assert!(!format!("{:?}", l.config).contains("hf_secret_value"));
+    let shown = format!("{:?}", l.show());
+    assert!(!shown.contains("hf_secret_value"));
+}
+
+#[test]
+fn catalog_and_ollama_model_names_are_reserved() {
+    for name in ["catalog", "ollama"] {
+        let toml = format!("[[models]]\nname = \"{name}\"\nbackend = \"mock\"\n");
+        Setup::new(&toml).rejects("models[0].name");
+    }
+}

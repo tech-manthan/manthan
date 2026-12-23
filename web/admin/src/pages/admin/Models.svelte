@@ -10,6 +10,7 @@
   import { errorText, num, when } from '../../lib/format';
   import { stateLabel } from '../../lib/live';
   import Notice from '../../components/Notice.svelte';
+  import { href } from '../../lib/router.svelte';
 
   let models = $state<AdminModel[]>([]);
   let error = $state<string | null>(null);
@@ -180,7 +181,7 @@
   });
 </script>
 
-<div class="page-head"><div><h1>Models</h1><p>Load, unload and enable models, and point aliases at them. The dashboard shows them working.</p></div>{#if !showCreate}<div class="row"><button type="button" onclick={() => (showCreate = true)}>Add a model</button></div>{/if}</div>
+<div class="page-head"><div><h1>Models</h1><p>Load, unload and enable models, and point aliases at them. The dashboard shows them working; new ones come from the <a href={href('/admin/catalog')}>model catalog</a>.</p></div>{#if !showCreate}<div class="row"><button type="button" onclick={() => (showCreate = true)}>Add a model</button></div>{/if}</div>
 <Notice kind="error" text={error} />
 <Notice kind="success" text={info} />
 <div class="table-wrap">

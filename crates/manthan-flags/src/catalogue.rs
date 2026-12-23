@@ -8,7 +8,9 @@ use manthan_protocol::manthan::SignupMode;
 use manthan_protocol::manthan::admin::LoadMode;
 use manthan_protocol::manthan::flags::{FlagScope, FlagType};
 
-use crate::accessors::{duration, list, model_list, model_truth, number, parsed, text, truth};
+use crate::accessors::{
+    big_number, duration, list, model_list, model_truth, number, parsed, text, truth,
+};
 use crate::{BackoffScope, CaptchaProvider, EvalContext, FlagDef, Flags, WhoCanInvite};
 
 /// The 83 fixed flags, in spec order.
@@ -722,6 +724,54 @@ pub static FIXED: &[FlagDef] = &[
         description: "A model loaded less than this long ago is never evicted to make room for another. If nothing can be evicted, the new request gets 503 model_unavailable + Retry-After (stops load thrashing, GAP-20)",
     },
     FlagDef {
+        key: "models.catalog.enabled",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Global],
+        client_visible: false,
+        restart_required: false,
+        description: "Model catalog routes /admin/catalog/{curated,search,repos,downloads} (api.md § Model catalog). Off → 403 feature_disabled. Default off: the catalog makes outbound requests to catalog.hf.base_url",
+    },
+    FlagDef {
+        key: "models.catalog.max_download_bytes",
+        flag_type: FlagType::Int,
+        default_json: "21474836480",
+        allowed: &[],
+        min: Some(1_048_576),
+        max: Some(1_099_511_627_776),
+        scopes: &[FlagScope::Global],
+        client_visible: false,
+        restart_required: false,
+        description: "Most bytes one catalog download may fetch (all its files). Over → 422 download_too_large",
+    },
+    FlagDef {
+        key: "models.catalog.min_free_disk_mb",
+        flag_type: FlagType::Int,
+        default_json: "5120",
+        allowed: &[],
+        min: Some(0),
+        max: Some(1_048_576),
+        scopes: &[FlagScope::Global],
+        client_visible: false,
+        restart_required: false,
+        description: "Free space that must remain in backends.models_dir after a download or import. Less → 507 insufficient_storage (checked at start and before each file)",
+    },
+    FlagDef {
+        key: "models.ollama.import_enabled",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Global],
+        client_visible: false,
+        restart_required: false,
+        description: "/admin/catalog/ollama*: list and import models from the local Ollama store (catalog.ollama.dir). Off → 403 feature_disabled",
+    },
+    FlagDef {
         key: "features.tools",
         flag_type: FlagType::Bool,
         default_json: "true",
@@ -1387,6 +1437,26 @@ pub trait FlagsExt: Flags {
     /// `models.min_resident`
     fn models_min_resident(&self, ctx: &EvalContext) -> Duration {
         duration(self, "models.min_resident", ctx)
+    }
+
+    /// `models.catalog.enabled`
+    fn models_catalog_enabled(&self, ctx: &EvalContext) -> bool {
+        truth(self, "models.catalog.enabled", ctx)
+    }
+
+    /// `models.catalog.max_download_bytes`
+    fn models_catalog_max_download_bytes(&self, ctx: &EvalContext) -> u64 {
+        big_number(self, "models.catalog.max_download_bytes", ctx)
+    }
+
+    /// `models.catalog.min_free_disk_mb`
+    fn models_catalog_min_free_disk_mb(&self, ctx: &EvalContext) -> u32 {
+        number(self, "models.catalog.min_free_disk_mb", ctx)
+    }
+
+    /// `models.ollama.import_enabled`
+    fn models_ollama_import_enabled(&self, ctx: &EvalContext) -> bool {
+        truth(self, "models.ollama.import_enabled", ctx)
     }
 
     /// `features.tools`

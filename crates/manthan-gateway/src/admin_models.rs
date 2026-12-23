@@ -89,6 +89,7 @@ pub fn view(state: &AppState, row: &ModelRow, aliases: &[manthan_db::AliasRow]) 
             idle_unload: format_duration(f.model_idle_unload(&row.name, &ctx)),
             max_context: f.model_max_context(&row.name, &ctx),
         },
+        origin: row.settings.origin.clone(),
         runtime,
         created_at: row.created_at.as_secs(),
         updated_at: row.updated_at.as_secs(),
@@ -157,6 +158,7 @@ struct SettingsInput {
     jinja: Option<bool>,
     pooling: Option<Pooling>,
     owned_by: Option<String>,
+    shards: Option<Vec<manthan_db::ModelShard>>,
 }
 
 /// Refuses the config-only and outbound keys before typed parsing, so the error names them.
@@ -251,6 +253,29 @@ pub async fn create(
     Admin(caller): Admin,
     ApiJson(req): ApiJson<CreateModelRequest>,
 ) -> Result<(StatusCode, Json<AdminModel>), ApiError> {
+    let new = new_model(req, state.clock.now())?;
+    let row = insert(&state, new).await?;
+    let id = ModelId::from_uuid(row.id).to_string();
+    audit(
+        &state,
+        &caller,
+        "model.create",
+        "model",
+        id,
+        json!({"name": row.name}),
+    )
+    .await?;
+    Ok((StatusCode::CREATED, Json(one(&state, &row).await?)))
+}
+
+/// The checks of `POST /admin/models`, shared with catalog registration (1.K) and the CLI.
+///
+/// # Errors
+/// 400 `invalid_body`, `invalid_model_path`.
+pub fn new_model(
+    req: CreateModelRequest,
+    now: manthan_protocol::time::UnixMillis,
+) -> Result<NewModel, ApiError> {
     let extra = settings_input(req.settings.as_ref())?;
     match req.backend {
         BackendKind::LlamaServer | BackendKind::Mock => {}
@@ -262,7 +287,7 @@ pub async fn create(
     if req.url.is_some() {
         return Err(bad("url"));
     }
-    if !valid_name(&req.name) {
+    if !valid_name(&req.name) || manthan_config::RESERVED_MODEL_NAMES.contains(&req.name.as_str()) {
         return Err(bad("name"));
     }
     check_capabilities(&req.capabilities)?;
@@ -276,6 +301,13 @@ pub async fn create(
     }
     check_sha(req.sha256.as_ref(), "sha256")?;
     check_sha(extra.mmproj_sha256.as_ref(), "settings.mmproj_sha256")?;
+    for shard in extra.shards.iter().flatten() {
+        check_sha(Some(&shard.sha256), "settings.shards")?;
+        manthan_backends::check_model_path(&shard.path).map_err(|_| bad("settings.shards"))?;
+    }
+    if extra.shards.as_ref().is_some_and(|s| s.len() > 64) {
+        return Err(bad("settings.shards"));
+    }
     if req.ctx_size == 0 || req.max_output_tokens == 0 || req.max_output_tokens > req.ctx_size {
         return Err(bad("max_output_tokens"));
     }
@@ -292,6 +324,8 @@ pub async fn create(
         pooling: req.pooling.or(extra.pooling),
         extra_args: Vec::new(),
         api_key_env: None,
+        origin: None,
+        shards: extra.shards.unwrap_or_default(),
     };
     let display = req.display_name.as_deref().unwrap_or(&req.name);
     let new = NewModel {
@@ -316,24 +350,19 @@ pub async fn create(
         allowed_plans: req.allowed_plans.unwrap_or_else(|| vec!["*".to_owned()]),
         enabled: true,
         owned_by: extra.owned_by.unwrap_or_else(|| "manthan".to_owned()),
-        created_at: state.clock.now(),
+        created_at: now,
     };
+    Ok(new)
+}
+
+/// Inserts and reloads the registry.
+pub(crate) async fn insert(state: &AppState, new: NewModel) -> Result<ModelRow, ApiError> {
     let row = state.repos.models.create(new).await.map_err(|e| match e {
         RepoError::Conflict(_) => ApiError::new(ErrorCode::AlreadyExists).param("name"),
         other => other.into(),
     })?;
-    changed(&state).await?;
-    let id = ModelId::from_uuid(row.id).to_string();
-    audit(
-        &state,
-        &caller,
-        "model.create",
-        "model",
-        id,
-        json!({"name": row.name}),
-    )
-    .await?;
-    Ok((StatusCode::CREATED, Json(one(&state, &row).await?)))
+    changed(state).await?;
+    Ok(row)
 }
 
 async fn row_of(state: &AppState, id: &str) -> Result<ModelRow, ApiError> {

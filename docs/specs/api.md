@@ -82,7 +82,7 @@ The gateway calls the sidecar's `/health`, `/props`, `/slots`, `/metrics`, `/tok
 
 ## Endpoint index
 
-**79 endpoints** in total (6 health/meta/UI + 5 OpenAI + 1 flags + 7 me + 15 auth + 45 admin).
+**88 endpoints** in total (6 health/meta/UI + 5 OpenAI + 1 flags + 7 me + 15 auth + 54 admin).
 
 | # | Method | Path | Auth | Notes |
 |---|---|---|---|---|
@@ -130,6 +130,7 @@ The gateway calls the sidecar's `/health`, `/props`, `/slots`, `/metrics`, `/tok
 | 77 | GET | `/admin/audit` | admin | |
 | 78 | GET | `/admin/stats` | admin | dashboard numbers |
 | 79 | POST | `/admin/users/{user_id}/anonymise` | admin | erasure |
+| 80–88 | | `/admin/catalog…` | admin | 9; model catalog (1.K), flags `models.catalog.enabled`, `models.ollama.import_enabled` |
 
 Not in Phase 1 (deliberately): session listing, organisations, `/v1/messages` (Anthropic), Files/Batch APIs.
 
@@ -539,9 +540,87 @@ Shared objects:
 
 **Rule**: `{ "id": "rul_…", "flag": "features.vision", "priority": 100, "match": {"roles": ["admin"]}, "value": true, "enabled": true, "description": "", "source": "db"|"file", "created_by": "usr_…", "created_at": 0, "updated_at": 0 }`.
 
+## Model catalog (`/admin/catalog/*`, 1.K)
+
+Admins browse Hugging Face for GGUF models and install one in one step (download, verify, register, optionally load), or import a model already pulled with Ollama from the local Ollama store. The engine stays `llama-server` (ADR-0004): Ollama's registry API is never called, and Ollama is never run. The routes are admin only like every `/admin/*` route; the writes are audited.
+
+**Gates.** Rows 80–83 need flag `models.catalog.enabled` (default `false`: the feature makes outbound requests); rows 87–88 need `models.ollama.import_enabled` (default `false`); rows 84–86 (jobs of both kinds) need either. The flag is checked before the path, query or body is parsed, so a malformed request with the flag off also answers 403 `feature_disabled`. Off → 403 `feature_disabled` with `param` = the flag key, before any outbound request or file access. A download that is already running keeps running when the flag is turned off; a new one is refused.
+
+**Where the catalog comes from.** Hugging Face at `catalog.hf.base_url` (config only, https only, default `https://huggingface.co/`). Metadata: `GET {base}/api/models?search=…&filter=gguf`, `GET {base}/api/models/{repo}/revision/{revision}` and `GET {base}/api/models/{repo}/tree/{sha}?recursive=true`. Files: `GET {base}/{repo}/resolve/{sha}/{path}`. A metadata answer is read only up to 32 MiB: refused up front by `Content-Length`, and while streaming otherwise (502 `upstream_error`). Redirects are followed by hand, at most `catalog.max_redirects` hops, and only to `https` hosts that match `catalog.hf.download_hosts` (the host of `base_url` always matches); any other target fails the request with 502 `upstream_error` (route) or the job with `redirect_refused`. The optional token (`catalog.hf.token`, for gated repos) is sent as `Authorization: Bearer` only to the origin of `base_url`, never to a redirect target, and is never logged, audited or returned.
+
+**Names.** A repo is `owner/name`, each part `^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$` without `..`; anything else → 400 `invalid_body` (`param: repo`) and nothing is fetched. A file is a relative path of at most 4 segments, each `^[A-Za-z0-9][A-Za-z0-9._-]{0,159}$` without `..`, ending in `.gguf`; it must be listed in the repo's tree at the pinned commit. A revision is a branch or tag name `^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$` without `..` (default `main`) or a 40-hex commit; it is always resolved to the commit `sha` first, and that sha is what is downloaded and recorded. Downloaded files land at `hf/<owner>/<name>/<file>` under `backends.models_dir`; imports at `ollama/<namespace>/<name>/<tag>/model.gguf` (and `mmproj.gguf` beside it): one directory per name part, so two Ollama names never share a target. Both pass `check_model_path` and, at load, `resolve_model_path` (T-SIDE-05).
+
+**Model names** `catalog` and `ollama` are reserved (they would collide with the flags `models.catalog.*` and `models.ollama.*`): `POST /admin/models`, the catalog routes and `[[models]]` refuse them.
+
+**Objects.**
+
+**CatalogModel** (a search hit):
+```json
+{ "id": "ggml-org/Qwen3-0.6B-GGUF", "object": "catalog_model", "author": "ggml-org",
+  "downloads": 1234, "likes": 5, "gated": false, "license": "apache-2.0",
+  "tags": ["gguf", "text-generation"], "last_modified": "2026-05-01T10:00:00.000Z" }
+```
+`gated` is `false`, `"auto"` or `"manual"` as Hugging Face reports it. `license` comes from the `license:<id>` tag, or null.
+
+**CuratedModel**: `{ "object": "curated_model", "repo", "file", "name", "display_name", "description", "capabilities": [...], "license", "size_mb" }`. The list is the data file `crates/manthan-catalog/data/curated.toml`, embedded at build time, or the file named by `catalog.curated_file`. Entries are suggestions only: `file` and `size_mb` are not trusted, the files route checks them.
+
+**CatalogRepo** (row 82):
+```json
+{ "object": "catalog_repo", "repo": "ggml-org/Qwen3-0.6B-GGUF", "revision": "main",
+  "sha": "<40 hex>", "gated": false, "license": "apache-2.0", "license_name": null, "license_link": null,
+  "memory_budget_mb": 9216, "ctx_size": 8192,
+  "variants": [
+    { "id": "Qwen3-0.6B-Q8_0.gguf", "files": ["Qwen3-0.6B-Q8_0.gguf"], "quantization": "Q8_0",
+      "size": 639447744, "sha256": ["<64 hex>"], "shards": 1, "memory_estimate_mb": 1003, "fits": true,
+      "complete": true }
+  ],
+  "mmproj": [ { "path": "mmproj-Qwen3-0.6B-f16.gguf", "size": 1000, "sha256": "<64 hex>", "quantization": "F16" } ],
+  "other_files": 3 }
+```
+A **variant** is one installable model: a single `.gguf` file, or a split model whose shards are named `<stem>-00001-of-0000N.gguf` (all `N` shards make one variant; `complete: false` when one is missing, and such a variant cannot be downloaded). `id` is the first file. `quantization` is parsed from the file name (`Q4_K_M`, `IQ4_XS`, `Q8_0`, `F16`, `BF16`, …) or null. Files whose name contains `mmproj` are vision projectors, listed apart. `memory_estimate_mb` = file size × 1.2 + the KV estimate for `ctx_size` (query parameter, default 8192), the formula config.md gives for `memory_estimate_mb`; `fits` = `memory_estimate_mb ≤ models.memory_budget_mb`. Files without an LFS SHA-256 are not offered.
+
+**Download** (rows 83–86; also the result of row 88):
+```json
+{ "id": "dl_01…", "object": "model_download", "source": "huggingface", "repo": "ggml-org/Qwen3-0.6B-GGUF",
+  "revision": "<40 hex>", "files": [ { "path": "Qwen3-0.6B-Q8_0.gguf", "size": 639447744,
+  "sha256": "<64 hex>", "target": "hf/ggml-org/Qwen3-0.6B-GGUF/Qwen3-0.6B-Q8_0.gguf", "kind": "model" } ],
+  "model_name": "qwen3-0.6b", "status": "running", "bytes_total": 639447744, "bytes_done": 104857600,
+  "error": null, "license": "apache-2.0", "license_accepted": true, "load": false, "model_id": null,
+  "created_by": "usr_01…", "created_at": 1797638400, "updated_at": 1797638460, "finished_at": null }
+```
+`source` ∈ `huggingface|ollama` (for Ollama, `repo` is `name:tag` and `revision` the manifest's model-layer digest). `status` ∈ `queued|running|verifying|registering|done|failed|cancelled`. `error` is null or `{ "code", "message" }` with `code` ∈ `checksum_mismatch|not_gguf|redirect_refused|upstream_error|too_large|insufficient_storage|interrupted|cancelled|already_exists|register_failed|io_error|feature_disabled`; messages never hold a resolved path, a URL with a query, or the token. `kind` ∈ `model|mmproj`.
+
+**Job rules.**
+- A job is created `queued`, its audit entry (`catalog.download.start`, `catalog.ollama.import`) is written, and only then does it start, so no download runs before its entry. The API keeps its audit policy (one retry, then the error log; request 83). The CLI drops the job (`cancelled`, `io_error`) and fails when the entry cannot be written.
+- At most `catalog.max_concurrent_downloads` jobs run at once (default 1); others wait as `queued`, in creation order.
+- Bytes stream to `<models_dir>/.partial/<job uuid>/<n>.part` while being hashed, then the size and SHA-256 are compared with the tree's LFS `size` and `oid`, the first 4 bytes must be `GGUF`, and the file is moved into place (same filesystem, atomic) without ever replacing a file that appeared at the target meanwhile (that fails the job with `already_exists`). A mismatch deletes the partial file and fails the job. A regular file that is already at the target with the same SHA-256 is reused; a different one, or anything that is not a regular file (checked before it is read: a FIFO or device would block), fails the job with `already_exists`.
+- An interrupted transfer resumes with `Range: bytes=<done>-`. A `206` is appended only when its `Content-Range` is `bytes <done>-<size-1>/<size>`; any other range deletes the partial file and the next attempt starts from zero, as does a `200`. No data for `catalog.read_timeout` fails the attempt; up to 3 attempts per file.
+- **One runner per job.** The server and each `models` CLI process have a random runner id. A runner takes a job with a conditional update (`claim`) and renews its lease every third of `catalog.job_lease` (default 30 s). When a renewal fails (the job was cancelled from another process, or another runner took it after the lease expired), the runner stops at once without touching the row or the files. Partial files are opened under an exclusive lock, and truncated only once it is held, so two writers never share one.
+- Jobs are rows in `model_downloads` (db-schema.md). At start, jobs left `queued`, `running`, `verifying` or `registering` whose lease has expired (or that have none) are resumed from their partial files when `models.catalog.enabled` (or, for Ollama, `models.ollama.import_enabled`) is on; otherwise they become `failed` with `interrupted` and their partial files are deleted. A job with a live lease belongs to another process and is left alone.
+- When all files are in place the model is registered through the same validation as `POST /admin/models` (`source: admin`, `backend: llama_server`, `path`/`mmproj_path` relative to `models_dir`, `sha256` recorded, so `backends.verify_checksums` applies; for a split model every shard's SHA-256 is kept in `settings.shards`, and verifying the other shards at load is request 85), with `settings.origin` = `{kind, repo, revision, files, license, license_accepted_by, license_accepted_at, download_id}`, audited `model.create` with the same `origin`. A retried job (after a restart or a lease takeover) that finds a live model of its name whose `settings.origin.download_id` is this job uses that model and is marked `done`, instead of failing with `already_exists`. With `load: true` the model is then loaded as by `POST /admin/models/{id}/load`; a load failure does not fail the job (the model stays registered).
+- Cancelling deletes the partial files. Only a `queued`, `running` or `verifying` job can be cancelled, decided by one conditional update; once it is `registering`, or finished (`done`, `failed`, `cancelled`), the answer is 409 `download_finished` (for `registering` the message says to delete the model instead). So a job that reads `cancelled` never has a registered model. If a job's final update finds it already finished, the model it registered is still recorded in `model_id`.
+
+| # | Method | Path | Request | Response | Errors / notes |
+|---|---|---|---|---|---|
+| 80 | GET | `/admin/catalog/curated` | | `{"object":"list","data":[CuratedModel]}` | no outbound request |
+| 81 | GET | `/admin/catalog/search` | query `q` (1–100 chars, required), `limit` (1–50, default 20) | `{"object":"list","data":[CatalogModel]}` sorted by downloads | 400 `invalid_body` (`q`, `limit`); 502 `upstream_error`; 504 `backend_timeout` after `catalog.api_timeout` |
+| 82 | GET | `/admin/catalog/repos/{owner}/{repo}/files` | query `revision` (default `main`), `ctx_size` (256–1048576, default 8192) | CatalogRepo | 400 `invalid_body` (`repo`, `revision`); 404 `not_found` (Hugging Face 404); 502, 504 as row 81 |
+| 83 | POST | `/admin/catalog/downloads` | `{repo, revision?: "main", files: [path, …], mmproj?: path, name, display_name?, capabilities?: ["chat","completions"], ctx_size?: 8192, parallel?: 1, max_output_tokens?: 4096, accept_license: true, load?: false}` | 202 Download | 400 `license_not_accepted` (`param: accept_license`) unless `true`; 400 `invalid_body` (name rules of `POST /admin/models`, `files` not one complete variant of the repo, unknown file, `mmproj` not a projector); 409 `already_exists` (the model name, or a live job for the same name; a partial unique index on live jobs settles a race between two requests); 422 `download_too_large` when the files add up to more than `models.catalog.max_download_bytes`; 507 `insufficient_storage` when the free space of the filesystem of `models_dir` (its nearest existing ancestor if it does not exist yet), minus the bytes still to write for this job and for every other live job, would drop below `models.catalog.min_free_disk_mb` (where free space cannot be read, the check is skipped and a warning is logged); the revision is resolved to its commit sha here; audited `catalog.download.start` with `{repo, sha, files, name, license, license_accepted: true}` |
+| 84 | GET | `/admin/catalog/downloads` | query `status`, pagination | list of Download, newest first | |
+| 85 | GET | `/admin/catalog/downloads/{download_id}` | | Download | 404 |
+| 86 | DELETE | `/admin/catalog/downloads/{download_id}` | | 200 Download (`cancelled`) | 409 `download_finished` (already `registering` or finished); audited `catalog.download.cancel` |
+| 87 | GET | `/admin/catalog/ollama` | | `{"object":"list","dir_found":true,"data":[OllamaModel]}` | reads only `<dir>/manifests` and the blobs they name; `dir_found: false` and an empty list when the store does not exist |
+| 88 | POST | `/admin/catalog/ollama/import` | `{ollama_name, tag?: "latest", name, display_name?, capabilities?, ctx_size?, parallel?, max_output_tokens?, accept_license: true, load?: false}` | 202 Download (`source: ollama`) | 400 `license_not_accepted`; 400 `invalid_body` (names); 404 `not_found` (no such manifest); 422 `incompatible_model_file` (the blob is not GGUF, or uses a GGUF version llama.cpp cannot read); 409, 422, 507 as row 83; audited `catalog.ollama.import` |
+
+**CLI.** `manthan-server models curated|search <q>|files <owner/name>|install <owner/name> <file>… --name N --accept-license|downloads|ollama-list|import-ollama <name[:tag]> --name N --accept-license` runs the same `Catalog` code with the same flags and checks. Jobs run in the CLI process (which waits for them), are audited with actor `cli`, and register straight into the database: a running server serves the new model after a restart.
+
+**OllamaModel**: `{ "object": "ollama_model", "ollama_name": "qwen3", "tag": "0.6b", "namespace": "library", "size": 522653767, "digest": "sha256:<64 hex>", "projector": null | {"size", "digest"}, "license": "<first 200 chars>" | null, "format": "gguf", "gguf_version": 3, "architecture": "qwen3", "compatible": true, "note": null }`. `compatible` is false (with `note`) when the model layer is missing, its blob is missing, is not a regular file, does not start with `GGUF`, or has a GGUF version other than 2 or 3. Some models that Ollama runs with its own engine have architectures this llama.cpp build may not know; `architecture` is shown so the admin can check, and the load reports the failure if so.
+
+**Ollama import.** The manifest is `<dir>/manifests/registry.ollama.ai/<namespace>/<name>/<tag>` (`namespace` defaults to `library`; `ollama_name` may be `ns/name`), every segment `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`. Its layer with `mediaType` `application/vnd.ollama.image.model` names the blob `<dir>/blobs/sha256-<64 hex>`; `application/vnd.ollama.image.projector` is imported as the `mmproj`; `application/vnd.ollama.image.license` is shown and recorded. Symlinks in the store are refused. The blob is copied into `models_dir` (as a job, with progress), opened without following links and checked as a regular file on the open handle. With `catalog.ollama.hard_link = true` (default `false`) it is hard-linked instead when both are on one filesystem, and the link is checked to be the same inode as a regular file; it is never a symlink. Then its SHA-256 is checked against the digest and the GGUF magic again, and the model is registered as for a download. Nothing is ever written to the Ollama store.
+
 ## Audit actions
 
-`auth.login.success`, `auth.login.failure`, `auth.logout`, `auth.refresh.reuse_detected`, `user.signup`, `user.create`, `user.admin_created`, `user.update`, `user.delete`, `user.email_verified`, `user.password_reset`, `user.password_changed`, `user.sessions_revoked`, `api_key.create`, `api_key.revoke`, `invite.create`, `invite.revoke`, `invite.redeem`, `waitlist.join`, `waitlist.approve`, `waitlist.deny`, `device.approve`, `device.deny`, `device.token_issued`, `model.create`, `model.update`, `model.delete`, `model.load`, `model.unload`, `model.alias.set`, `model.alias.delete`, `plan.create`, `plan.update`, `plan.delete`, `flag.override.set`, `flag.override.clear`, `flag.rule.create`, `flag.rule.update`, `flag.rule.delete`.
+`auth.login.success`, `auth.login.failure`, `auth.logout`, `auth.refresh.reuse_detected`, `user.signup`, `user.create`, `user.admin_created`, `user.update`, `user.delete`, `user.email_verified`, `user.password_reset`, `user.password_changed`, `user.sessions_revoked`, `api_key.create`, `api_key.revoke`, `invite.create`, `invite.revoke`, `invite.redeem`, `waitlist.join`, `waitlist.approve`, `waitlist.deny`, `device.approve`, `device.deny`, `device.token_issued`, `model.create`, `model.update`, `model.delete`, `model.load`, `model.unload`, `model.alias.set`, `model.alias.delete`, `plan.create`, `plan.update`, `plan.delete`, `flag.override.set`, `flag.override.clear`, `flag.rule.create`, `flag.rule.update`, `flag.rule.delete`, `catalog.download.start`, `catalog.download.cancel`, `catalog.ollama.import`.
 `user.admin_created` is an **alert**: it is written whenever a user becomes admin by any route (sign-up with an admin invite, create, update, CLI), logged at `warn`, and mailed to every other active, verified admin (R4-3).
 `details` never contains passwords, tokens, keys, codes or prompt text. Login failures record the normalized email only when an account with that email exists (otherwise `"email": null`), so unknown addresses are not collected.
 

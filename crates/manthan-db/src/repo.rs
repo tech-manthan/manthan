@@ -381,4 +381,58 @@ pub struct Repos {
     pub email_tokens: Arc<dyn EmailTokenRepo>,
     pub device_codes: Arc<dyn DeviceCodeRepo>,
     pub health: Arc<dyn HealthRepo>,
+    /// Catalog jobs (1.K).
+    pub downloads: Arc<dyn DownloadRepo>,
+}
+
+/// `model_downloads` (1.K): catalog download and import jobs.
+#[async_trait]
+pub trait DownloadRepo: Send + Sync + 'static {
+    async fn create(&self, new: NewDownload) -> Result<DownloadRow, RepoError>;
+    async fn get(&self, id: Uuid) -> Result<DownloadRow, RepoError>;
+    /// Newest first.
+    async fn list(
+        &self,
+        status: Option<DownloadStatus>,
+        page: PageReq,
+    ) -> Result<Page<DownloadRow>, RepoError>;
+    /// Jobs a restart interrupted: not finished, oldest first.
+    async fn unfinished(&self) -> Result<Vec<DownloadRow>, RepoError>;
+    async fn progress(&self, id: Uuid, bytes_done: u64, now: UnixMillis) -> Result<(), RepoError>;
+    /// Moves to `status`; a finished status also sets `finished_at`. A finished row is never
+    /// moved again: `Conflict("finished")`.
+    async fn set_status(
+        &self,
+        id: Uuid,
+        status: DownloadStatus,
+        error: Option<(String, String)>,
+        model_id: Option<Uuid>,
+        now: UnixMillis,
+    ) -> Result<DownloadRow, RepoError>;
+    /// Cancels a job that is `queued`, `running` or `verifying`, in one conditional update.
+    /// `Conflict("registering")` once registration has started, `Conflict("finished")` after.
+    async fn cancel(
+        &self,
+        id: Uuid,
+        error: (String, String),
+        now: UnixMillis,
+    ) -> Result<DownloadRow, RepoError>;
+    /// Takes the job for `runner` until `lease_until` when it is unfinished and its lease is
+    /// free, expired or already `runner`'s. False when another runner holds it.
+    async fn claim(
+        &self,
+        id: Uuid,
+        runner: &str,
+        lease_until: UnixMillis,
+        now: UnixMillis,
+    ) -> Result<bool, RepoError>;
+    /// Extends `runner`'s lease. False when the job finished or another runner took it.
+    async fn renew(
+        &self,
+        id: Uuid,
+        runner: &str,
+        lease_until: UnixMillis,
+    ) -> Result<bool, RepoError>;
+    /// Records the model a job registered, whatever its status.
+    async fn set_model_id(&self, id: Uuid, model_id: Uuid) -> Result<(), RepoError>;
 }

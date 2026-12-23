@@ -9,8 +9,8 @@ use http::{HeaderName, HeaderValue, Method, header};
 use tower_http::cors::{AllowOrigin, CorsLayer};
 
 use crate::{
-    AppState, admin, admin_flags as flags, admin_models as models, auth_routes as auth, edge,
-    health, me, openapi, ui, v1,
+    AppState, admin, admin_catalog as catalog, admin_flags as flags, admin_models as models,
+    auth_routes as auth, edge, health, me, openapi, ui, v1,
 };
 
 /// Headers a browser may send cross-origin.
@@ -121,6 +121,13 @@ pub const ROUTES: &[&str] = &[
     "/admin/usage/events",
     "/admin/audit",
     "/admin/stats",
+    "/admin/catalog/curated",
+    "/admin/catalog/search",
+    "/admin/catalog/repos/{owner}/{repo}/files",
+    "/admin/catalog/downloads",
+    "/admin/catalog/downloads/{download_id}",
+    "/admin/catalog/ollama",
+    "/admin/catalog/ollama/import",
 ];
 
 /// The whole HTTP API on one router.
@@ -188,6 +195,22 @@ fn admin_routes() -> Router<AppState> {
             "/admin/users/{user_id}/revoke-sessions",
             post(admin::revoke_sessions),
         )
+        .route("/admin/catalog/curated", get(catalog::curated))
+        .route("/admin/catalog/search", get(catalog::search))
+        .route(
+            "/admin/catalog/repos/{owner}/{repo}/files",
+            get(catalog::files),
+        )
+        .route(
+            "/admin/catalog/downloads",
+            get(catalog::list).post(catalog::start),
+        )
+        .route(
+            "/admin/catalog/downloads/{download_id}",
+            get(catalog::get).delete(catalog::cancel),
+        )
+        .route("/admin/catalog/ollama", get(catalog::ollama))
+        .route("/admin/catalog/ollama/import", post(catalog::ollama_import))
         .route(
             "/admin/users/{user_id}/anonymise",
             post(admin::anonymise_user),

@@ -31,6 +31,7 @@ use crate::rows::{Page, PageReq};
 
 mod access;
 mod admin;
+mod downloads;
 mod models;
 mod usage;
 mod users;
@@ -58,7 +59,8 @@ impl Database {
             audit: db.clone(),
             email_tokens: db.clone(),
             device_codes: db.clone(),
-            health: db,
+            health: db.clone(),
+            downloads: db,
         }
     }
 }
@@ -473,6 +475,11 @@ const CONFLICTS: &[(&str, &str, &str)] = &[
     ("plans_name_uq", "plans.name", "name"),
     ("models_name_uq", "models.name", "name"),
     ("model_aliases_alias_uq", "model_aliases.alias", "alias"),
+    (
+        "model_downloads_live_name",
+        "model_downloads.model_name",
+        "model_name",
+    ),
     (
         "email_tokens_hash_uq",
         "email_tokens.token_hash",

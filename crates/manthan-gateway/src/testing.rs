@@ -68,10 +68,20 @@ impl TestApp {
         let config = Config::default();
         let site = crate::site::Site::new(&public_url, &config);
         let client_ip = crate::client_ip::ClientIpRule::new(&config, None);
+        let repos = MemoryDb::repos();
+        let registrar = crate::admin_catalog::GatewayRegistrar::new();
+        let catalog = manthan_catalog::Catalog::new(
+            &config,
+            flags.clone(),
+            repos.clone(),
+            registrar.clone(),
+            clock.clone(),
+        )
+        .expect("the default catalog config is valid");
         let state = AppState {
             config: Arc::new(config),
             public_url: Arc::new(public_url),
-            repos: MemoryDb::repos(),
+            repos,
             flags: flags.clone(),
             auth: auth.clone(),
             accounts: auth.clone(),
@@ -90,7 +100,9 @@ impl TestApp {
             )),
             parses: Arc::new(tokio::sync::Semaphore::new(4)),
             ready: Arc::default(),
+            catalog,
         };
+        registrar.bind(state.clone());
         Self {
             state,
             auth,

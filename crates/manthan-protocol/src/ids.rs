@@ -213,6 +213,8 @@ id_kinds! {
     RuleKind, RuleId, "rul";
     /// Marker: usage event (`use_`).
     UsageKind, UsageEventId, "use";
+    /// Marker: catalog download job (`dl_`).
+    DownloadKind, DownloadId, "dl";
 }
 
 #[cfg(test)]

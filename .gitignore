@@ -23,7 +23,7 @@ credentials*.json
 
 # Models and data
 models/
-data/
+/data/
 *.gguf
 
 # Node / web

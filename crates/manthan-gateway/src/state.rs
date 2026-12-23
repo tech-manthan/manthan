@@ -58,4 +58,6 @@ pub struct AppState {
     pub parses: Arc<Semaphore>,
     /// The `/readyz` result, cached for 2 s (GAP-21).
     pub ready: Arc<ReadyCache>,
+    /// The model catalog (1.K).
+    pub catalog: Arc<manthan_catalog::Catalog>,
 }

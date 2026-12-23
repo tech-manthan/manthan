@@ -71,7 +71,8 @@ impl MemoryDb {
             audit: self.clone(),
             email_tokens: self.clone(),
             device_codes: self.clone(),
-            health: self,
+            health: self.clone(),
+            downloads: self,
         }
     }
 
@@ -108,6 +109,7 @@ struct State {
     audit: Vec<AuditRow>,
     email_tokens: Vec<EmailTokenRow>,
     device_codes: Vec<DeviceCodeRow>,
+    downloads: Vec<DownloadRow>,
 }
 
 trait HasId: Clone {
@@ -134,6 +136,7 @@ has_id!(
     AuditRow,
     EmailTokenRow,
     DeviceCodeRow,
+    DownloadRow,
 );
 
 fn get<T: HasId>(rows: &[T], id: Uuid) -> Result<&T> {
@@ -1713,4 +1716,166 @@ pub async fn execute_sql(db: &Database, sql: &'static str) -> std::result::Resul
         Pool::Sqlite(p) => sqlx::query(sql).execute(p).await?.rows_affected(),
         Pool::Postgres(p) => sqlx::query(sql).execute(p).await?.rows_affected(),
     })
+}
+
+#[async_trait]
+impl DownloadRepo for MemoryDb {
+    async fn create(&self, new: NewDownload) -> Result<DownloadRow> {
+        self.write(|s| {
+            let row = DownloadRow {
+                id: new.id,
+                source: new.source,
+                repo: new.repo,
+                revision: new.revision,
+                files: new.files,
+                model_name: new.model_name,
+                request: new.request,
+                status: DownloadStatus::Queued,
+                bytes_total: new.bytes_total,
+                bytes_done: 0,
+                error_code: None,
+                error_message: None,
+                license: new.license,
+                license_accepted: true,
+                model_id: None,
+                created_by: new.created_by,
+                created_at: new.created_at,
+                updated_at: new.created_at,
+                finished_at: None,
+                runner_id: None,
+                lease_until: None,
+            };
+            // The partial unique index of migration 0003.
+            if s.downloads
+                .iter()
+                .any(|r| !r.status.is_finished() && r.model_name == row.model_name)
+            {
+                return Err(RepoError::Conflict("model_name"));
+            }
+            insert(&mut s.downloads, row)
+        })
+    }
+
+    async fn get(&self, id: Uuid) -> Result<DownloadRow> {
+        self.read(|s| get(&s.downloads, id).cloned())
+    }
+
+    async fn list(
+        &self,
+        status: Option<DownloadStatus>,
+        req: PageReq,
+    ) -> Result<Page<DownloadRow>> {
+        self.read(|s| {
+            let rows = s
+                .downloads
+                .iter()
+                .filter(|r| status.is_none_or(|st| r.status == st));
+            Ok(page(rows, req))
+        })
+    }
+
+    async fn unfinished(&self) -> Result<Vec<DownloadRow>> {
+        self.read(|s| {
+            let mut rows: Vec<_> = s
+                .downloads
+                .iter()
+                .filter(|r| !r.status.is_finished())
+                .cloned()
+                .collect();
+            rows.sort_by_key(|r| r.id);
+            Ok(rows)
+        })
+    }
+
+    async fn progress(&self, id: Uuid, bytes_done: u64, now: UnixMillis) -> Result<()> {
+        self.write(|s| {
+            let row = get_mut(&mut s.downloads, id)?;
+            if !row.status.is_finished() {
+                row.bytes_done = bytes_done;
+                row.updated_at = now;
+            }
+            Ok(())
+        })
+    }
+
+    async fn set_status(
+        &self,
+        id: Uuid,
+        status: DownloadStatus,
+        error: Option<(String, String)>,
+        model_id: Option<Uuid>,
+        now: UnixMillis,
+    ) -> Result<DownloadRow> {
+        self.write(|s| {
+            let row = get_mut(&mut s.downloads, id)?;
+            if row.status.is_finished() {
+                return Err(RepoError::Conflict("finished"));
+            }
+            row.status = status;
+            (row.error_code, row.error_message) = error.unzip();
+            row.model_id = model_id.or(row.model_id);
+            row.updated_at = now;
+            row.finished_at = status.is_finished().then_some(now);
+            Ok(row.clone())
+        })
+    }
+
+    async fn cancel(
+        &self,
+        id: Uuid,
+        error: (String, String),
+        now: UnixMillis,
+    ) -> Result<DownloadRow> {
+        self.write(|s| {
+            let row = get_mut(&mut s.downloads, id)?;
+            match row.status {
+                DownloadStatus::Registering => return Err(RepoError::Conflict("registering")),
+                st if st.is_finished() => return Err(RepoError::Conflict("finished")),
+                _ => {}
+            }
+            row.status = DownloadStatus::Cancelled;
+            (row.error_code, row.error_message) = (Some(error.0), Some(error.1));
+            row.updated_at = now;
+            row.finished_at = Some(now);
+            Ok(row.clone())
+        })
+    }
+
+    async fn claim(
+        &self,
+        id: Uuid,
+        runner: &str,
+        lease_until: UnixMillis,
+        now: UnixMillis,
+    ) -> Result<bool> {
+        self.write(|s| {
+            let row = get_mut(&mut s.downloads, id)?;
+            let free = row.runner_id.as_deref().is_none_or(|r| r == runner)
+                || row.lease_until.is_none_or(|l| l < now);
+            if row.status.is_finished() || !free {
+                return Ok(false);
+            }
+            row.runner_id = Some(runner.to_owned());
+            row.lease_until = Some(lease_until);
+            Ok(true)
+        })
+    }
+
+    async fn renew(&self, id: Uuid, runner: &str, lease_until: UnixMillis) -> Result<bool> {
+        self.write(|s| {
+            let row = get_mut(&mut s.downloads, id)?;
+            if row.status.is_finished() || row.runner_id.as_deref() != Some(runner) {
+                return Ok(false);
+            }
+            row.lease_until = Some(lease_until);
+            Ok(true)
+        })
+    }
+
+    async fn set_model_id(&self, id: Uuid, model_id: Uuid) -> Result<()> {
+        self.write(|s| {
+            get_mut(&mut s.downloads, id)?.model_id = Some(model_id);
+            Ok(())
+        })
+    }
 }

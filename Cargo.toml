@@ -9,6 +9,7 @@ members = [
     "crates/manthan-auth",
     "crates/manthan-backends",
     "crates/manthan-router",
+    "crates/manthan-catalog",
     "crates/manthan-gateway",
     "crates/manthan-server",
 ]
@@ -32,6 +33,7 @@ manthan-flags = { path = "crates/manthan-flags" }
 manthan-auth = { path = "crates/manthan-auth" }
 manthan-backends = { path = "crates/manthan-backends" }
 manthan-router = { path = "crates/manthan-router" }
+manthan-catalog = { path = "crates/manthan-catalog" }
 manthan-gateway = { path = "crates/manthan-gateway" }
 
 # Contract crates (interfaces.md)
@@ -84,6 +86,8 @@ bytes = "1.12.2"
 utoipa = { version = "5.5.0", features = ["axum_extras", "uuid"] }
 rust-embed = "8.14.0"
 mime_guess = "2.0.5"
+# Free disk space for the model catalog (1.K, request 84); statvfs without unsafe.
+rustix = { version = "1.1.6", default-features = false, features = ["std", "fs"] }
 clap = { version = "4.6.10", features = ["derive", "env"] }
 
 # Dev only

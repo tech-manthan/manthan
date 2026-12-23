@@ -147,6 +147,7 @@ suite!(
     suite::the_last_active_admin_stays,
     suite::an_expired_device_code_is_not_consumed,
     suite::device_consume_refuses_a_revoked_approval,
+    suite::downloads_move_once_to_a_finished_state,
 );
 
 mod concurrent {

@@ -25,6 +25,7 @@ Each trait lives in exactly one crate, and the crates form a DAG (no cycles). `U
 | `manthan-auth` | `Auth`, `TokenService`, `PasswordHasher`, `Principal`, `UserAuth`, `ApiKeyAuth`, `AuthError`, `Mailer`, `CaptchaVerifier`, `CaptchaError`, `AttemptLimiter`, `CredentialCache` | protocol, config, db, telemetry, flags |
 | `manthan-backends` | `Backend`, `ModelManager`, `BackendError`, `SidecarSpec`, `validate_extra_args` | protocol, config, db, flags |
 | `manthan-router` | `Router`, `Admission`, `ResolvedModel`, `QueueTicket`, `Lease`, `AdmissionError`, `RateLimitStore` | protocol, config, db, flags, backends |
+| `manthan-catalog` (1.K) | `Catalog`, `HfClient`, `Registrar`, `CatalogError`, Ollama store reader, curated list | protocol, config, db, flags, backends |
 | `manthan-gateway` | (HTTP handlers; uses all of the above) | all except server |
 | `manthan-server` | binary | all |
 
@@ -747,6 +748,57 @@ pub struct PageReq { pub limit: u32, pub after: Option<Uuid> }
 pub struct Page<T> { pub items: Vec<T>, pub has_more: bool }
 ```
 The row, `New*`, `*Patch`, `*Filter` and `*Query` structs are the column lists from db-schema.md. 1.B writes them in 1.0, and they are part of this contract.
+
+## Model catalog (crate `manthan-catalog`, 1.K)
+
+Shared by the gateway routes (api.md § Model catalog) and the `manthan-server models …` CLI, so both run the same checks.
+
+```rust
+/// Registers a finished job's files as a model, with the same validation as `POST /admin/models`.
+/// The gateway implements it over `AppState` (registry reload, audit `model.create`, optional
+/// load); the CLI over `Repos` (audit actor `cli`; a running server sees the model on restart).
+#[async_trait]
+pub trait Registrar: Send + Sync + 'static {
+    async fn register(&self, job: &DownloadRow, model: RegisterModel) -> Result<Uuid, String>;
+}
+
+pub struct Catalog { /* config, flags, repos, http, semaphore, cancel tokens */ }
+impl Catalog {
+    pub fn new(config: &Config, flags: Arc<dyn Flags>, repos: Repos, registrar: Arc<dyn Registrar>,
+               clock: Arc<dyn Clock>) -> Result<Arc<Self>, CatalogError>;
+    pub fn curated(&self) -> Result<Vec<CuratedModel>, CatalogError>;
+    pub async fn search(&self, q: &str, limit: u32) -> Result<Vec<CatalogModel>, CatalogError>;
+    pub async fn repo_files(&self, repo: &str, revision: &str, ctx_size: u32) -> Result<CatalogRepo, CatalogError>;
+    pub async fn start_download(&self, req: DownloadRequest, by: Option<Uuid>) -> Result<DownloadRow, CatalogError>;
+    pub async fn ollama_list(&self) -> Result<OllamaListing, CatalogError>;
+    pub async fn start_ollama_import(&self, req: OllamaImportRequest, by: Option<Uuid>) -> Result<DownloadRow, CatalogError>;
+    pub async fn cancel(&self, id: Uuid) -> Result<DownloadRow, CatalogError>;
+    /// At start: resume or fail the jobs a restart interrupted.
+    pub async fn recover(self: &Arc<Self>) -> Result<(), CatalogError>;
+    /// Waits for a job to leave queued/running (CLI).
+    pub async fn wait(&self, id: Uuid) -> Result<DownloadRow, CatalogError>;
+}
+
+#[async_trait]
+pub trait DownloadRepo: Send + Sync + 'static {   // crate manthan-db, in `Repos::downloads`
+    async fn create(&self, new: NewDownload) -> Result<DownloadRow, RepoError>;
+    async fn get(&self, id: Uuid) -> Result<DownloadRow, RepoError>;
+    async fn list(&self, status: Option<DownloadStatus>, page: PageReq) -> Result<Page<DownloadRow>, RepoError>;
+    async fn unfinished(&self) -> Result<Vec<DownloadRow>, RepoError>;
+    async fn progress(&self, id: Uuid, bytes_done: u64, now: UnixMillis) -> Result<(), RepoError>;
+    /// Moves to `status`; `done`/`failed`/`cancelled` also set `finished_at`. A finished row is never moved again: Conflict("finished").
+    async fn set_status(&self, id: Uuid, status: DownloadStatus, error: Option<(String, String)>,
+                        model_id: Option<Uuid>, now: UnixMillis) -> Result<DownloadRow, RepoError>;
+    /// Cancels a queued/running/verifying job in one conditional update: Conflict("registering") or Conflict("finished") otherwise.
+    async fn cancel(&self, id: Uuid, error: (String, String), now: UnixMillis) -> Result<DownloadRow, RepoError>;
+    /// Takes an unfinished job whose lease is free, expired or the runner's own; false when another runner holds it.
+    async fn claim(&self, id: Uuid, runner: &str, lease_until: UnixMillis, now: UnixMillis) -> Result<bool, RepoError>;
+    /// Extends the runner's lease; false when the job finished or another runner took it.
+    async fn renew(&self, id: Uuid, runner: &str, lease_until: UnixMillis) -> Result<bool, RepoError>;
+    async fn set_model_id(&self, id: Uuid, model_id: Uuid) -> Result<(), RepoError>;
+}
+```
+`CatalogError` maps to api.md codes (`feature_disabled`, `invalid_body`, `license_not_accepted`, `download_too_large`, `insufficient_storage`, `upstream_error`, `backend_timeout`, `not_found`, `already_exists`, `download_finished`, `incompatible_model_file`). `manthan-flags` exports `estimate_memory_mb(file_bytes, ctx_size)` so the catalog's `fits` uses the same formula as `[[models]]`. `AppState` gains `catalog: Arc<Catalog>`.
 
 ## Additions made in 1.0
 
