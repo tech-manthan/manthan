@@ -460,6 +460,10 @@ pub struct ModelSettings {
     pub extra_args: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub api_key_env: Option<String>,
+    /// Catalog provenance (1.K): `{kind, repo, revision, files, license, license_accepted_by,
+    /// license_accepted_at, download_id}`. Absent for other models.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub origin: Option<serde_json::Value>,
 }
 
 impl Default for ModelSettings {
@@ -473,6 +477,7 @@ impl Default for ModelSettings {
             pooling: None,
             extra_args: Vec::new(),
             api_key_env: None,
+            origin: None,
         }
     }
 }

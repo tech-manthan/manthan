@@ -56,6 +56,11 @@ pub fn number<F: Flags + ?Sized>(flags: &F, key: &str, ctx: &EvalContext) -> u32
     .unwrap_or_default()
 }
 
+/// An int flag that may not fit `u32` (byte counts).
+pub fn big_number<F: Flags + ?Sized>(flags: &F, key: &str, ctx: &EvalContext) -> u64 {
+    read(flags, key, ctx, Value::as_u64).unwrap_or_default()
+}
+
 pub fn duration<F: Flags + ?Sized>(flags: &F, key: &str, ctx: &EvalContext) -> Duration {
     read(flags, key, ctx, |v| {
         v.as_str().and_then(|s| parse_duration(s).ok())

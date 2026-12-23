@@ -28,6 +28,7 @@ pub struct Config {
     pub email: EmailConfig,
     pub backends: BackendsConfig,
     pub models: Vec<ModelConfig>,
+    pub catalog: CatalogConfig,
     pub telemetry: TelemetryConfig,
     pub flags: BTreeMap<String, serde_json::Value>,
 }
@@ -597,4 +598,70 @@ mod tests {
         assert!(BindAddr::try_from("unix:".to_owned()).is_err());
         assert!(BindAddr::try_from("localhost".to_owned()).is_err());
     }
+}
+
+/// Model names that the fixed flags `models.catalog.*` and `models.ollama.*` would shadow.
+pub const RESERVED_MODEL_NAMES: [&str; 2] = ["catalog", "ollama"];
+
+/// `[catalog]`: the model catalog (1.K).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct CatalogConfig {
+    pub hf: HfConfig,
+    pub curated_file: PathBuf,
+    #[serde(with = "crate::duration")]
+    pub api_timeout: Duration,
+    #[serde(with = "crate::duration")]
+    pub connect_timeout: Duration,
+    #[serde(with = "crate::duration")]
+    pub read_timeout: Duration,
+    pub max_redirects: u32,
+    pub max_concurrent_downloads: u32,
+    pub ollama: OllamaConfig,
+}
+
+impl Default for CatalogConfig {
+    fn default() -> Self {
+        Self {
+            hf: HfConfig::default(),
+            curated_file: PathBuf::new(),
+            api_timeout: Duration::from_secs(30),
+            connect_timeout: Duration::from_secs(10),
+            read_timeout: Duration::from_secs(60),
+            max_redirects: 5,
+            max_concurrent_downloads: 1,
+            ollama: OllamaConfig::default(),
+        }
+    }
+}
+
+/// `[catalog.hf]`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct HfConfig {
+    pub base_url: Url,
+    pub download_hosts: Vec<String>,
+    pub token: Option<Secret<String>>,
+    pub token_file: Option<PathBuf>,
+}
+
+impl Default for HfConfig {
+    fn default() -> Self {
+        Self {
+            base_url: Url::parse("https://huggingface.co").expect("static URL"),
+            download_hosts: ["huggingface.co", "*.huggingface.co", "hf.co", "*.hf.co"]
+                .map(str::to_owned)
+                .to_vec(),
+            token: None,
+            token_file: None,
+        }
+    }
+}
+
+/// `[catalog.ollama]`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct OllamaConfig {
+    /// Empty = `$OLLAMA_MODELS`, else `~/.ollama/models`.
+    pub dir: PathBuf,
 }

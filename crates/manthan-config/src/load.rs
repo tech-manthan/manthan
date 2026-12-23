@@ -24,8 +24,9 @@ const PATH_VAR: &str = "MANTHAN_CONFIG";
 const DEFAULT_PATH: &str = "manthan.toml";
 
 /// Keys whose value is always a secret: never in the TOML file, never shown.
-const SECRET_KEYS: [&str; 3] = [
+const SECRET_KEYS: [&str; 4] = [
     "auth.turnstile.secret",
+    "catalog.hf.token",
     "email.smtp.password",
     "telemetry.metrics.token",
 ];
@@ -497,6 +498,12 @@ impl Loader {
                 "telemetry.metrics.token",
                 &mut c.telemetry.metrics.token,
             ),
+            (
+                &c.catalog.hf.token_file,
+                "catalog.hf.token_file",
+                "catalog.hf.token",
+                &mut c.catalog.hf.token,
+            ),
         ] {
             if let Some(secret) = read(file.as_ref(), file_key, key) {
                 *slot = Some(secret);
@@ -518,6 +525,7 @@ fn clear_empty_paths(c: &mut Config) {
         &mut c.auth.turnstile.secret_file,
         &mut c.email.smtp.password_file,
         &mut c.telemetry.metrics.token_file,
+        &mut c.catalog.hf.token_file,
     ] {
         path.take_if(|p| p.as_os_str().is_empty());
     }
@@ -525,6 +533,7 @@ fn clear_empty_paths(c: &mut Config) {
         &mut c.auth.turnstile.secret,
         &mut c.email.smtp.password,
         &mut c.telemetry.metrics.token,
+        &mut c.catalog.hf.token,
     ] {
         secret.take_if(|s| s.expose().is_empty());
     }

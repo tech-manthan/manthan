@@ -89,6 +89,7 @@ pub fn view(state: &AppState, row: &ModelRow, aliases: &[manthan_db::AliasRow]) 
             idle_unload: format_duration(f.model_idle_unload(&row.name, &ctx)),
             max_context: f.model_max_context(&row.name, &ctx),
         },
+        origin: row.settings.origin.clone(),
         runtime,
         created_at: row.created_at.as_secs(),
         updated_at: row.updated_at.as_secs(),
@@ -262,7 +263,7 @@ pub async fn create(
     if req.url.is_some() {
         return Err(bad("url"));
     }
-    if !valid_name(&req.name) {
+    if !valid_name(&req.name) || manthan_config::RESERVED_MODEL_NAMES.contains(&req.name.as_str()) {
         return Err(bad("name"));
     }
     check_capabilities(&req.capabilities)?;
@@ -292,6 +293,7 @@ pub async fn create(
         pooling: req.pooling.or(extra.pooling),
         extra_args: Vec::new(),
         api_key_env: None,
+        origin: None,
     };
     let display = req.display_name.as_deref().unwrap_or(&req.name);
     let new = NewModel {

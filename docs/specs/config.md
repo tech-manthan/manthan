@@ -241,7 +241,7 @@ Config only: the outbound endpoints and the token are operator choices, never fl
 
 | Key | Type | Default | Env | Description |
 |---|---|---|---|---|
-| `catalog.hf.base_url` | URL | `"https://huggingface.co"` | `MANTHAN_CATALOG__HF__BASE_URL` | Hugging Face API and file base. Must be `https` (startup error otherwise), no path, query or user info |
+| `catalog.hf.base_url` | URL | `"https://huggingface.co/"` | `MANTHAN_CATALOG__HF__BASE_URL` | Hugging Face API and file base. Must be `https` (startup error otherwise), no path, query or user info |
 | `catalog.hf.download_hosts` | list of host patterns | `["huggingface.co", "*.huggingface.co", "hf.co", "*.hf.co"]` | `MANTHAN_CATALOG__HF__DOWNLOAD_HOSTS` | Hosts a download may be redirected to (Hugging Face sends LFS and Xet files to `cdn-lfs*.hf.co` and `cas-bridge.xethub.hf.co`). `*.x` matches any subdomain of `x`, not `x` itself. The host of `base_url` always matches. Only `https` targets |
 | `catalog.hf.token` | string (**secret**) | — | `MANTHAN_CATALOG__HF__TOKEN` / `…__TOKEN_FILE` | Hugging Face access token for gated repos. Sent only to the origin of `base_url`, never to redirect targets; never logged |
 | `catalog.curated_file` | path | `""` | `MANTHAN_CATALOG__CURATED_FILE` | TOML list of curated models; empty = the built-in list (`crates/manthan-catalog/data/curated.toml`) |

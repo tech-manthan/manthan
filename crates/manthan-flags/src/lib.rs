@@ -32,7 +32,7 @@ pub mod testing;
 mod value;
 
 pub use catalogue::FlagsExt;
-pub use models::models_from_config;
+pub use models::{estimate_memory_mb, models_from_config};
 pub use openfeature::OpenFeatureProvider;
 pub use service::{FlagService, FlagServiceOptions, FlagStartError};
 pub use source::FlagProblem;

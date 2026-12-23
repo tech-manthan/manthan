@@ -120,6 +120,12 @@ error_codes! {
     InvalidUserCode => "invalid_user_code", 400, InvalidRequest;
     /// Model path escapes the models dir or does not exist.
     InvalidModelPath => "invalid_model_path", 400, InvalidRequest;
+    /// Catalog download or import without `accept_license: true`.
+    LicenseNotAccepted => "license_not_accepted", 400, InvalidRequest;
+    /// Catalog download over `models.catalog.max_download_bytes`.
+    DownloadTooLarge => "download_too_large", 422, InvalidRequest;
+    /// Ollama blob that llama.cpp cannot read.
+    IncompatibleModelFile => "incompatible_model_file", 422, InvalidRequest;
     /// Route exists, method does not.
     MethodNotAllowed => "method_not_allowed", 405, InvalidRequest;
     /// `Host` header not allowed.
@@ -194,6 +200,8 @@ error_codes! {
     AlreadyDecided => "already_decided", 409, Conflict;
     /// Config-sourced resource is read-only.
     ReadOnlyResource => "read_only_resource", 409, Conflict;
+    /// The catalog download already finished.
+    DownloadFinished => "download_finished", 409, Conflict;
     /// Plan RPM exceeded.
     RateLimitExceeded => "rate_limit_exceeded", 429, RateLimit;
     /// Daily tokens used up.
@@ -208,6 +216,10 @@ error_codes! {
     InternalError => "internal_error", 500, Server;
     /// Backend failed.
     BackendError => "backend_error", 502, Server;
+    /// Hugging Face or a download host failed.
+    UpstreamError => "upstream_error", 502, Server;
+    /// Not enough free disk space for a download.
+    InsufficientStorage => "insufficient_storage", 507, Server;
     /// Maintenance mode.
     Maintenance => "maintenance", 503, ServiceUnavailable;
     /// Model cannot be served right now.
@@ -296,7 +308,7 @@ mod tests {
                 409 => ErrorType::Conflict,
                 429 => ErrorType::RateLimit,
                 503 => ErrorType::ServiceUnavailable,
-                500 | 502 | 504 => ErrorType::Server,
+                500 | 502 | 504 | 507 => ErrorType::Server,
                 _ => ErrorType::InvalidRequest,
             };
             assert_eq!(code.error_type(), expected, "{}", code.as_str());

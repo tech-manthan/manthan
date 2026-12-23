@@ -258,6 +258,9 @@ pub struct AdminModel {
     pub owned_by: String,
     /// Flag-resolved values.
     pub effective: ModelEffective,
+    /// Where a catalog-installed model came from (`settings.origin`, api.md § Model catalog).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<serde_json::Value>,
     /// Runtime info.
     pub runtime: ModelRuntime,
     /// Unix seconds.
