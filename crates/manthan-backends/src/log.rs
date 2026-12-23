@@ -3,7 +3,6 @@
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -106,23 +105,18 @@ impl SidecarLog {
     }
 }
 
-/// Always a new file (`create_new`), so mode 0600 applies and no planted symlink is followed.
+/// Always a new file (`create_new`), so it is private (mode 0600, or an owner-only ACL) and no
+/// planted symlink is followed.
 fn rotate(path: &Path) -> io::Result<File> {
     match std::fs::rename(path, path.with_extension("log.1")) {
         Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
         _ => {}
     }
-    OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(path)
+    manthan_os::fs::open_private(OpenOptions::new().write(true).create_new(true), path)
 }
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::fs::PermissionsExt;
-
     use manthan_flags::testing::StaticFlags;
     use serde_json::json;
 
@@ -148,8 +142,13 @@ mod tests {
             (lines[2].len(), lines[3], lines.len()),
             (MAX_LINE, "last line", 4)
         );
-        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
-        assert_eq!(mode & 0o777, 0o600);
+        assert!(manthan_os::fs::is_private(&path).unwrap());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
 
         let flags = StaticFlags::with([("privacy.log_prompts", json!(true))]);
         create(flags).pump(output.as_bytes()).await;

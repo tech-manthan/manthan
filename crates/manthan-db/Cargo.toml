@@ -15,6 +15,7 @@ test-util = []
 pg-tests = []
 
 [dependencies]
+manthan-os = { workspace = true }
 manthan-protocol = { workspace = true }
 manthan-config = { workspace = true }
 serde = { workspace = true }
@@ -27,6 +28,7 @@ sqlx = { workspace = true }
 tokio = { workspace = true }
 
 [dev-dependencies]
+manthan-os = { workspace = true, features = ["test-util"] }
 futures = { workspace = true }
 pretty_assertions = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }

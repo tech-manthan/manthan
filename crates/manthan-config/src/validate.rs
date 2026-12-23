@@ -119,7 +119,19 @@ fn check_ranges(c: &Config, f: &mut Findings) {
     }
 }
 
+/// `unix:<path>` needs Unix sockets; tokio (and so the server) has them only on Unix.
+fn check_bind_supported(bind: &BindAddr, unix_sockets: bool, f: &mut Findings) {
+    if matches!(bind, BindAddr::Unix(_)) && !unix_sockets {
+        f.error(
+            "server.bind",
+            "unix:<path> needs Unix sockets, which this OS does not offer; use a loopback \
+             <ip>:<port> such as 127.0.0.1:8080 (behind a proxy, with server.proxy_secret_file)",
+        );
+    }
+}
+
 fn check_server(c: &Config, f: &mut Findings) {
+    check_bind_supported(&c.server.bind, cfg!(unix), f);
     let provider = c.exposure.provider;
     if let BindAddr::Tcp(addr) = &c.server.bind {
         if provider.is_tunnel() && !addr.ip().is_loopback() {
@@ -627,5 +639,30 @@ fn check_catalog(c: &Config, f: &mut Findings) {
         if value.is_zero() || value > Duration::from_hours(1) {
             f.error(key, "must be between 1ms and 1h");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::*;
+
+    /// Windows: `unix:<path>` is a config error, not a failure at bind time.
+    #[test]
+    fn unix_binds_need_unix_sockets() {
+        let unix = BindAddr::Unix(PathBuf::from("run/m.sock"));
+        let tcp = BindAddr::Tcp("127.0.0.1:8080".parse().unwrap());
+        let errors = |bind: &BindAddr, supported| {
+            let mut f = Findings::default();
+            check_bind_supported(bind, supported, &mut f);
+            f.errors
+        };
+        assert_eq!(errors(&unix, true), []);
+        assert_eq!(errors(&tcp, false), []);
+        let refused = errors(&unix, false);
+        assert_eq!(refused.len(), 1);
+        assert_eq!(refused[0].0, "server.bind");
+        assert!(refused[0].1.contains("Unix sockets"), "{}", refused[0].1);
     }
 }

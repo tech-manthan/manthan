@@ -414,7 +414,8 @@ fn config_rejects_non_loopback_bind_with_tunnel_provider() {
     }
 }
 
-/// Threat: T-LOCAL-03
+/// Threat: T-LOCAL-03. Unix: the Unix-socket half needs Unix sockets.
+#[cfg(unix)]
 #[test]
 fn config_requires_unix_socket_or_proxy_secret_with_exposure() {
     for provider in ["tailscale-funnel", "cloudflare-tunnel", "reverse-proxy"] {
@@ -637,7 +638,12 @@ fn a_client_ip_header_needs_a_proven_proxy() {
         let socket = Setup::new(&toml)
             .env("MANTHAN_SERVER__BIND", "unix:m.sock")
             .env("MANTHAN_EXPOSURE__PUBLIC_URL", "http://localhost:8080");
-        assert!(socket.load().is_ok());
+        // Without Unix sockets (Windows) the bind itself is the error.
+        if cfg!(unix) {
+            assert!(socket.load().is_ok());
+        } else {
+            socket.rejects("server.bind");
+        }
     }
     let none = Setup::new("[server]\nclient_ip_header = \"none\"\n");
     assert!(none.load().is_ok());

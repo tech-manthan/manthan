@@ -334,27 +334,19 @@ pub fn config(report: &mut Report, loaded: &Loaded) {
 }
 
 /// T-LOCAL-02: a config file other users can write lets them change the server.
-#[cfg(unix)]
 fn writable_config(report: &mut Report, file: &Path) {
-    use std::os::unix::fs::PermissionsExt as _;
-    let Ok(meta) = std::fs::metadata(file) else {
+    if !manthan_os::fs::others_can_write(file).unwrap_or(false) {
         return;
-    };
-    let mode = meta.permissions().mode() & 0o777;
-    if mode & 0o022 != 0 {
-        report.warn(
-            "config",
-            format!(
-                "{} has mode {mode:o}: other users can change it",
-                file.display()
-            ),
-            format!("chmod 600 {}", file.display()),
-        );
     }
+    let detail = manthan_os::fs::access(file)
+        .map(|a| a.detail)
+        .unwrap_or_default();
+    report.warn(
+        "config",
+        format!("{} has {detail}: other users can change it", file.display()),
+        manthan_os::fs::fix_command(file, false),
+    );
 }
-
-#[cfg(not(unix))]
-fn writable_config(_report: &mut Report, _file: &Path) {}
 
 /// T-NET-03: where the client IP comes from, and who may set it.
 fn client_ip(report: &mut Report, config: &Config) {
@@ -436,7 +428,8 @@ fn service_user(report: &mut Report, _config: &Config, env: &BTreeMap<String, St
     report.ok("files", format!("running as {name}"));
 }
 
-/// `data.dir` 0700; the database, JWT key and `mail.log` 0600 (GAP-17).
+/// `data.dir` 0700; the database, JWT key and `mail.log` 0600, or owner-only ACLs on Windows
+/// (GAP-17).
 pub fn files(report: &mut Report, config: &Config, env: &BTreeMap<String, String>) {
     service_user(report, config, env);
     let dir = &config.data.dir;
@@ -444,7 +437,8 @@ pub fn files(report: &mut Report, config: &Config, env: &BTreeMap<String, String
         report.warn(
             "files",
             format!("data.dir {} is missing", dir.display()),
-            "`manthan-server serve` or `migrate` creates it with mode 700",
+            "`manthan-server serve` or `migrate` creates it private (mode 700, or an owner-only \
+             ACL on Windows)",
         );
         return;
     }
@@ -460,61 +454,83 @@ pub fn files(report: &mut Report, config: &Config, env: &BTreeMap<String, String
     modes(report, dir, &private);
 }
 
-#[cfg(unix)]
+/// Unix: `data.dir` exactly 0700 and the files without group or other bits. Windows: owner-only
+/// ACLs (the current user, SYSTEM and Administrators).
 fn modes(report: &mut Report, dir: &Path, private: &[PathBuf]) {
-    use std::os::unix::fs::PermissionsExt as _;
-    let mode = |p: &Path| {
-        std::fs::metadata(p)
-            .ok()
-            .map(|m| m.permissions().mode() & 0o777)
+    let dir_ok = match manthan_os::fs::access(dir) {
+        Ok(access) if !access.private || !exact_dir_mode(dir) => {
+            report.fail(
+                "files",
+                format!(
+                    "data.dir {} has {}, expected {}",
+                    dir.display(),
+                    access.detail,
+                    if cfg!(unix) {
+                        "700"
+                    } else {
+                        "an owner-only ACL"
+                    }
+                ),
+                manthan_os::fs::fix_command(dir, true),
+            );
+            false
+        }
+        Ok(_) => true,
+        Err(_) => false,
     };
-    if let Some(m) = mode(dir).filter(|m| *m != 0o700) {
-        report.fail(
-            "files",
-            format!("data.dir {} has mode {m:o}, expected 700", dir.display()),
-            format!("chmod 700 {}", dir.display()),
-        );
-    }
     let mut bad = false;
     for file in private {
-        match mode(file) {
-            Some(m) if m & 0o077 != 0 => {
+        match manthan_os::fs::access(file) {
+            Ok(access) if !access.private => {
                 bad = true;
                 report.fail(
                     "files",
-                    format!("{} has mode {m:o}, expected 600", file.display()),
-                    format!("chmod 600 {}", file.display()),
+                    format!(
+                        "{} has {}, expected {}",
+                        file.display(),
+                        access.detail,
+                        if cfg!(unix) {
+                            "600"
+                        } else {
+                            "an owner-only ACL"
+                        }
+                    ),
+                    manthan_os::fs::fix_command(file, false),
                 );
             }
             _ => {}
         }
     }
-    if !bad && mode(dir) == Some(0o700) {
-        report.ok(
-            "files",
+    if !bad && dir_ok {
+        let text = if cfg!(unix) {
             format!(
                 "data.dir {} is 700, {} private file(s) are 600",
                 dir.display(),
                 private.len()
-            ),
-        );
+            )
+        } else {
+            format!(
+                "data.dir {} and {} private file(s) have owner-only ACLs",
+                dir.display(),
+                private.len()
+            )
+        };
+        report.ok("files", text);
     }
 }
 
-#[cfg(not(unix))]
-fn modes(report: &mut Report, dir: &Path, private: &[PathBuf]) {
-    report.ok(
-        "files",
-        format!(
-            "data.dir {} exists, {} private file(s)",
-            dir.display(),
-            private.len()
-        ),
-    );
-    report.skip(
-        "files",
-        "file modes are not checked on this OS; the installer sets the directory ACL",
-    );
+/// Unix: the directory is exactly 0700 (0500 would break the server). Elsewhere: true.
+fn exact_dir_mode(dir: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::metadata(dir).is_ok_and(|m| m.permissions().mode() & 0o777 == 0o700)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = dir;
+        true
+    }
 }
 
 /// Resolves a binary name through `PATH`, as the sidecar manager does.
@@ -855,7 +871,9 @@ pub async fn memory(report: &mut Report, state: &State, options: &DoctorOptions)
     }
 }
 
-/// Physical memory in MiB, where this OS tells it without a privileged call.
+/// Physical memory in MiB, where this OS tells it without a privileged call. Only macOS needs a
+/// program (`sysctl`) and so the `await`.
+#[cfg_attr(not(target_os = "macos"), allow(clippy::unused_async))]
 async fn total_memory_mb(timeout: Duration) -> Option<u64> {
     #[cfg(target_os = "macos")]
     {
@@ -871,18 +889,10 @@ async fn total_memory_mb(timeout: Duration) -> Option<u64> {
         }
         out.trim().parse::<u64>().ok().map(|b| b / MIB)
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(not(target_os = "macos"))]
     {
         let _ = timeout;
-        let text = std::fs::read_to_string("/proc/meminfo").ok()?;
-        let line = text.lines().find(|l| l.starts_with("MemTotal:"))?;
-        let kib: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
-        Some(kib / 1024)
-    }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    {
-        let _ = timeout;
-        None
+        manthan_os::sys::total_memory().map(|b| b / MIB)
     }
 }
 
@@ -930,15 +940,8 @@ fn nearest_existing(dir: &Path) -> PathBuf {
         .map_or_else(|| PathBuf::from("."), Path::to_path_buf)
 }
 
-#[cfg(unix)]
 fn free_bytes(path: &Path) -> Option<u64> {
-    let stat = rustix::fs::statvfs(path).ok()?;
-    Some(stat.f_bavail.saturating_mul(stat.f_frsize))
-}
-
-#[cfg(not(unix))]
-fn free_bytes(_path: &Path) -> Option<u64> {
-    None
+    manthan_os::fs::available_space(path)
 }
 
 /// What a local `GET /healthz` found.

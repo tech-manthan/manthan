@@ -2,13 +2,13 @@
 //! find processes left behind by a killed server.
 
 use std::net::{Ipv4Addr, TcpListener};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
 
 use manthan_flags::Flags;
+use manthan_os::process::Containment;
 use tokio::process::{Child, Command};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -19,6 +19,8 @@ use crate::{Backend, BackendHealth, LlamaServerBackend, SidecarSpec};
 
 /// Between `/health` polls while a model loads.
 const START_POLL: Duration = Duration::from_millis(100);
+/// Windows: how long a sidecar has to exit after CTRL_BREAK before its job is terminated.
+const STOP_GRACE: Duration = Duration::from_secs(2);
 
 /// Why a sidecar did not come up. Shown to admins, so without paths or addresses.
 #[derive(thiserror::Error, Clone, Debug, PartialEq, Eq)]
@@ -66,13 +68,17 @@ pub(crate) fn free_port(range: Option<(u16, u16)>, taken: &[u16]) -> Result<u16,
 }
 
 /// Finds `binary` as an absolute path. A bare name is looked up in `path`; a relative path with a
-/// directory is taken from the working directory.
+/// directory is taken from the working directory. On Windows a name without an extension also
+/// matches `<name>.exe`.
 pub(crate) fn resolve_binary(binary: &Path, path: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
     let runnable = |p: &Path| {
-        let meta = p.metadata().ok()?;
-        (meta.is_file() && meta.permissions().mode() & 0o111 != 0)
-            .then(|| std::path::absolute(p))?
-            .ok()
+        let exe = std::env::consts::EXE_EXTENSION;
+        let with_exe = (!exe.is_empty() && p.extension().is_none()).then(|| p.with_extension(exe));
+        [Some(p.to_path_buf()), with_exe]
+            .into_iter()
+            .flatten()
+            .find(|p| manthan_os::fs::is_executable(p))
+            .and_then(|p| std::path::absolute(p).ok())
     };
     if binary.components().count() > 1 {
         return runnable(binary);
@@ -84,17 +90,23 @@ pub(crate) fn resolve_binary(binary: &Path, path: Option<&std::ffi::OsStr>) -> O
 }
 
 pub(crate) fn create_private_dir(dir: &Path) -> std::io::Result<()> {
-    std::fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(dir)
+    manthan_os::fs::create_private_dir_all(dir)
 }
 
 /// A ready process. Dropping it kills the process.
 pub(crate) struct Sidecar {
     pub child: Child,
     pub backend: LlamaServerBackend,
+    /// Windows: the Job Object that kills the process if the server dies.
+    containment: Option<Containment>,
     _record: PidRecord,
+}
+
+impl Sidecar {
+    /// Stops and reaps the process.
+    pub(crate) async fn stop(&mut self) {
+        stop(&mut self.child, self.containment.as_ref()).await;
+    }
 }
 
 /// Spawns and waits until the sidecar answers and enforces its key. Whenever this fails or is
@@ -115,6 +127,15 @@ pub(crate) async fn start(
         .command()
         .spawn()
         .map_err(|e| StartError::Spawn(e.kind()))?;
+    // On Windows the job ties the process to this one; without it, a killed server would leave
+    // the process running, so a failure here is only logged (Unix never fails).
+    let containment = match Containment::new(&child) {
+        Ok(containment) => Some(containment),
+        Err(error) => {
+            tracing::warn!(%error, "could not tie the sidecar to the server's lifetime");
+            None
+        }
+    };
     if let Some(pipe) = child.stdout.take() {
         tokio::spawn(log.clone().pump(pipe));
     }
@@ -152,19 +173,21 @@ pub(crate) async fn start(
         result = ready => result,
     };
     if let Err(error) = result {
-        stop(&mut child).await;
+        stop(&mut child, containment.as_ref()).await;
         return Err(error);
     }
     Ok(Sidecar {
         child,
         backend,
+        containment,
         _record: record,
     })
 }
 
-/// Kills and reaps. llama-server keeps no state, so it needs no time to say goodbye.
-pub(crate) async fn stop(child: &mut Child) {
-    if let Err(error) = child.kill().await {
+/// Kills and reaps. llama-server keeps no state, so it needs no time to say goodbye: SIGKILL on
+/// Unix; on Windows CTRL_BREAK, then the job is terminated after [`STOP_GRACE`].
+async fn stop(child: &mut Child, containment: Option<&Containment>) {
+    if let Err(error) = manthan_os::process::stop(child, containment, STOP_GRACE).await {
         tracing::warn!(%error, "could not kill a sidecar");
     }
 }
@@ -180,11 +203,8 @@ impl PidRecord {
         let _ = std::fs::remove_file(&path);
         let Some(pid) = pid else { return Self(path) };
         if let Some((_, identity)) = process_info(pid).await {
-            let file = std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
-                .open(&path);
+            let mut options = std::fs::OpenOptions::new();
+            let file = manthan_os::fs::open_private(options.write(true).create_new(true), &path);
             let text = format!("{pid} {}\n{identity}\n", std::process::id());
             if let Err(error) = file.and_then(|mut f| f.write_all(text.as_bytes())) {
                 tracing::warn!(%error, "could not write a sidecar pid file");
@@ -201,7 +221,17 @@ impl Drop for PidRecord {
 }
 
 /// Parent pid, and start time plus command line: together with the pid they name one process, also
+/// after the pid was reused. Windows has no `ps`, and needs no records: the Job Object kills the
+/// sidecars of a server that dies, so nothing is left to reap.
+#[cfg(not(unix))]
+#[allow(clippy::unused_async)] // the same signature as on Unix
+async fn process_info(_pid: u32) -> Option<(u32, String)> {
+    None
+}
+
+/// Parent pid, and start time plus command line: together with the pid they name one process, also
 /// after the pid was reused.
+#[cfg(unix)]
 async fn process_info(pid: u32) -> Option<(u32, String)> {
     let mut ps = Command::new("/bin/ps");
     ps.args([
@@ -222,8 +252,24 @@ async fn process_info(pid: u32) -> Option<(u32, String)> {
     Some((parent.parse().ok()?, identity.trim().to_owned()))
 }
 
+/// Removes the pid records an earlier Unix server may have left; on Windows the Job Object
+/// already killed its sidecars.
+#[cfg(not(unix))]
+#[allow(clippy::unused_async)] // the same signature as on Unix
+pub(crate) async fn reap_orphans(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for path in entries.flatten().map(|e| e.path()) {
+        if path.extension().is_some_and(|e| e == "pid") {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+}
+
 /// Kills sidecars of an earlier server that was itself killed. Only processes that match their
 /// record exactly and have lost the parent that started them.
+#[cfg(unix)]
 pub(crate) async fn reap_orphans(dir: &Path) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
@@ -287,6 +333,7 @@ mod tests {
         assert!(free_port(None, &[]).unwrap() > 0);
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_binary_becomes_absolute() {
         let find = |binary: &str, path: &str| resolve_binary(binary.as_ref(), Some(path.as_ref()));
@@ -296,7 +343,25 @@ mod tests {
         assert_eq!(find("/etc/hosts", ""), None, "not executable");
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn the_binary_becomes_absolute() {
+        let exe = std::env::current_exe().unwrap();
+        let (dir, name) = (exe.parent().unwrap(), exe.file_stem().unwrap());
+        let path = std::env::join_paths(["relative".as_ref(), dir]).unwrap();
+        assert_eq!(
+            resolve_binary(name.as_ref(), Some(&path)),
+            Some(exe.clone())
+        );
+        assert_eq!(resolve_binary(exe.as_ref(), None), Some(exe.clone()));
+        let data = dir.join("not-a-program.txt");
+        std::fs::write(&data, "x").unwrap();
+        assert_eq!(resolve_binary(&data, None), None, "not executable");
+        let _ = std::fs::remove_file(data);
+    }
+
     /// A process whose parent is gone is killed; one that does not match its record is not.
+    #[cfg(unix)]
     #[tokio::test]
     async fn orphans_of_a_killed_server_are_reaped() {
         let tmp = tempfile::tempdir().unwrap();

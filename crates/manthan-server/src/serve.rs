@@ -161,17 +161,40 @@ impl Running {
     }
 }
 
-/// Resolves on SIGINT or SIGTERM.
+/// Resolves on SIGINT or SIGTERM; on Windows on Ctrl-C, Ctrl-Break, closing the console, logoff
+/// or shutdown. (As a Windows service, the Service Control Manager's stop ends `serve` instead:
+/// `crate::service`.)
 ///
 /// # Errors
 /// The signal handlers cannot be installed.
 pub async fn signal() -> Result<(), Error> {
-    use tokio::signal::unix::{SignalKind, signal};
-    let mut term = signal(SignalKind::terminate())?;
-    let mut int = signal(SignalKind::interrupt())?;
-    tokio::select! {
-        _ = term.recv() => {}
-        _ = int.recv() => {}
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        let mut term = signal(SignalKind::terminate())?;
+        let mut int = signal(SignalKind::interrupt())?;
+        tokio::select! {
+            _ = term.recv() => {}
+            _ = int.recv() => {}
+        }
     }
+    #[cfg(windows)]
+    {
+        use tokio::signal::windows;
+        let mut c = windows::ctrl_c()?;
+        let mut brk = windows::ctrl_break()?;
+        let mut close = windows::ctrl_close()?;
+        let mut shutdown = windows::ctrl_shutdown()?;
+        let mut logoff = windows::ctrl_logoff()?;
+        tokio::select! {
+            _ = c.recv() => {}
+            _ = brk.recv() => {}
+            _ = close.recv() => {}
+            _ = shutdown.recv() => {}
+            _ = logoff.recv() => {}
+        }
+    }
+    #[cfg(not(any(unix, windows)))]
+    tokio::signal::ctrl_c().await?;
     Ok(())
 }

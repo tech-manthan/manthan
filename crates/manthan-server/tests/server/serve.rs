@@ -1,6 +1,5 @@
 //! `serve` with the real services: startup files, auth rules, streaming and shutdown.
 
-use std::os::unix::fs::PermissionsExt as _;
 use std::time::Duration;
 
 use manthan_auth::Caller;
@@ -11,12 +10,28 @@ use serde_json::json;
 
 use crate::common::*;
 
+/// The Unix mode; on Windows the mode an owner-only ACL stands for (0700 for a directory, 0600
+/// for a file), and 0777 for any other ACL, so the same assertions check both.
 fn mode(path: &std::path::Path) -> u32 {
-    std::fs::metadata(path)
-        .unwrap_or_else(|e| panic!("{}: {e}", path.display()))
-        .permissions()
-        .mode()
-        & 0o777
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::metadata(path)
+            .unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+            .permissions()
+            .mode()
+            & 0o777
+    }
+    #[cfg(not(unix))]
+    {
+        let private =
+            manthan_os::fs::is_private(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        match (private, path.is_dir()) {
+            (true, true) => 0o700,
+            (true, false) => 0o600,
+            (false, _) => 0o777,
+        }
+    }
 }
 
 /// T-DATA-01: after `migrate` and one write, the directory is 0700 and the database files 0600.

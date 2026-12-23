@@ -12,6 +12,7 @@ name = "manthan-server"
 path = "src/main.rs"
 
 [dependencies]
+manthan-os = { workspace = true }
 manthan-protocol = { workspace = true }
 manthan-config = { workspace = true }
 manthan-db = { workspace = true }
@@ -35,10 +36,15 @@ reqwest = { workspace = true }
 sha2 = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
-# doctor (1.I): free space under backends.models_dir (statvfs) and the running uid, without unsafe.
+# doctor (1.I): the running uid, without unsafe.
 rustix = { workspace = true, features = ["process"] }
 
+[target.'cfg(windows)'.dependencies]
+# `manthan-server service run` (request 78).
+windows-service = { workspace = true }
+
 [dev-dependencies]
+manthan-os = { workspace = true, features = ["test-util"] }
 tokio = { workspace = true, features = ["test-util"] }
 tempfile = { workspace = true }
 reqwest = { workspace = true }

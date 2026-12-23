@@ -12,6 +12,7 @@ publish = false
 test-util = ["manthan-db/test-util", "manthan-telemetry/test-util", "manthan-flags/test-util"]
 
 [dependencies]
+manthan-os = { workspace = true }
 manthan-protocol = { workspace = true }
 manthan-config = { workspace = true }
 manthan-db = { workspace = true }
@@ -35,6 +36,7 @@ lettre = { workspace = true }
 reqwest = { workspace = true }
 
 [dev-dependencies]
+manthan-os = { workspace = true, features = ["test-util"] }
 manthan-db = { workspace = true, features = ["test-util"] }
 manthan-telemetry = { workspace = true, features = ["test-util"] }
 manthan-flags = { workspace = true, features = ["test-util"] }

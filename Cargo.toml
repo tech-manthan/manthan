@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = [
+    "crates/manthan-os",
     "crates/manthan-config",
     "crates/manthan-flags",
     "crates/manthan-protocol",
@@ -26,6 +27,7 @@ license = "LicenseRef-Proprietary"
 # release when adding one. Crates use `dep = { workspace = true }`.
 
 # Internal crates (DAG in docs/specs/interfaces.md § Crate homes).
+manthan-os = { path = "crates/manthan-os" }
 manthan-protocol = { path = "crates/manthan-protocol" }
 manthan-config = { path = "crates/manthan-config" }
 manthan-db = { path = "crates/manthan-db" }
@@ -79,7 +81,6 @@ axum = { version = "0.8.9", features = ["macros"] }
 tower = { version = "0.5.3", features = ["util", "limit", "timeout"] }
 tower-http = { version = "0.6.11", features = ["cors", "set-header", "trace", "request-id", "limit", "timeout", "sensitive-headers"] }
 http = "1.6.0"
-http-body = "1"
 http-body-util = "0.1.5"
 hyper = { version = "1.13.1", features = ["server", "http1", "http2"] }
 hyper-util = { version = "0.1.22", features = ["server-auto", "service", "tokio"] }
@@ -87,8 +88,21 @@ bytes = "1.12.2"
 utoipa = { version = "5.5.0", features = ["axum_extras", "uuid"] }
 rust-embed = "8.14.0"
 mime_guess = "2.0.5"
-# Free disk space for the model catalog (1.K, request 84); statvfs without unsafe.
+# OS glue in manthan-os (and the catalog, request 84): statvfs and umask without unsafe.
 rustix = { version = "1.1.6", default-features = false, features = ["std", "fs"] }
+# Win32 calls in manthan-os (ACLs, Job Objects, disk space); the version tokio already uses.
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Console",
+    "Win32_System_JobObjects",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+] }
+# `manthan-server service run`: the Windows Service Control Manager (request 78).
+windows-service = "0.8.1"
 clap = { version = "4.6.10", features = ["derive", "env"] }
 
 # Dev only

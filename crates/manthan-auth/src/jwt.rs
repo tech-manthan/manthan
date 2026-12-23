@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 use std::fs;
 use std::io::{self, Write as _};
-use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -230,12 +229,14 @@ fn key_id(key: &VerifyingKey) -> String {
 }
 
 fn read(path: &Path) -> Result<String, SetupError> {
-    let mode = fs::metadata(path)
-        .map_err(io_error(path))?
-        .permissions()
-        .mode();
-    if mode & 0o077 != 0 {
-        tracing::warn!(path = %path.display(), "the signing key is readable by other users; use mode 0600");
+    let access = manthan_os::fs::access(path).map_err(io_error(path))?;
+    if !access.private {
+        tracing::warn!(
+            path = %path.display(),
+            access = %access.detail,
+            fix = %manthan_os::fs::fix_command(path, false),
+            "the signing key is readable by other users",
+        );
     }
     fs::read_to_string(path).map_err(io_error(path))
 }
@@ -264,11 +265,7 @@ fn load_or_generate(data_dir: &Path) -> Result<SigningKey, SetupError> {
 /// Writes a complete file first and then links it into place, so a crash never leaves half a key
 /// and two starting processes end up with the same one.
 fn generate(data_dir: &Path, path: &Path) -> Result<(), SetupError> {
-    fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(data_dir)
-        .map_err(io_error(data_dir))?;
+    manthan_os::fs::create_private_dir_all(data_dir).map_err(io_error(data_dir))?;
     let mut seed = [0_u8; 32];
     rand::rng().fill_bytes(&mut seed);
     let pem = SigningKey::from_bytes(&seed)
@@ -276,11 +273,8 @@ fn generate(data_dir: &Path, path: &Path) -> Result<(), SetupError> {
         .map_err(|_| SetupError::BadKey(path.to_owned()))?;
 
     let temp = data_dir.join(format!(".{KEY_FILE}.{}", Uuid::now_v7()));
-    let written = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&temp)
+    let mut options = fs::OpenOptions::new();
+    let written = manthan_os::fs::open_private(options.write(true).create_new(true), &temp)
         .and_then(|mut file| {
             file.write_all(pem.as_bytes())?;
             file.sync_all()
@@ -472,9 +466,15 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let dir = root.path().join("data");
         let first = service(&dir, URL, &JwtConfig::default());
-        let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode(&dir.join(KEY_FILE)), 0o600);
-        assert_eq!(mode(&dir), 0o700);
+        assert!(manthan_os::fs::is_private(&dir.join(KEY_FILE)).unwrap());
+        assert!(manthan_os::fs::is_private(&dir).unwrap());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode(&dir.join(KEY_FILE)), 0o600);
+            assert_eq!(mode(&dir), 0o700);
+        }
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
         assert_eq!(service(&dir, URL, &JwtConfig::default()).kid, first.kid);
 

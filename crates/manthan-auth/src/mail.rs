@@ -1,6 +1,5 @@
 use std::fs;
 use std::io::{self, Write as _};
-use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
@@ -79,14 +78,11 @@ impl LogMailer {
 }
 
 fn append(path: &Path, text: &str) -> io::Result<()> {
-    let mut file = fs::OpenOptions::new()
-        .append(true)
-        .create(true)
-        .mode(0o600)
-        .open(path)?;
+    let mut options = fs::OpenOptions::new();
+    let mut file = manthan_os::fs::open_private(options.append(true).create(true), path)?;
     // The file may be older than this rule.
-    if file.metadata()?.permissions().mode() & 0o077 != 0 {
-        file.set_permissions(fs::Permissions::from_mode(0o600))?;
+    if !manthan_os::fs::is_private(path)? {
+        manthan_os::fs::restrict_file(path)?;
     }
     // One write, so concurrent mails do not mix.
     file.write_all(text.as_bytes())
@@ -159,7 +155,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("mail.log");
         fs::write(&path, "older\n").unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+        manthan_os::fs::testing::loosen(&path).unwrap();
         let link = "https://manthan.test/reset-password#token=SENTINEL";
         let mail = EmailMessage {
             to: "a@x.test".to_owned(),
@@ -172,8 +168,13 @@ mod tests {
         LogMailer::new(path.clone()).send(mail).await.unwrap();
         let text = fs::read_to_string(&path).unwrap();
         assert!(text.starts_with("older\n") && text.contains(link));
-        let mode = fs::metadata(&path).unwrap().permissions().mode();
-        assert_eq!(mode & 0o777, 0o600);
+        assert!(manthan_os::fs::is_private(&path).unwrap());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mode = fs::metadata(&path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
         let logs = lock(&logs.0).clone();
         assert!(logs.contains("PasswordReset"), "{logs}");
         assert!(!logs.contains("SENTINEL"), "{logs}");

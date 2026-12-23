@@ -1,0 +1,39 @@
+[package]
+name = "manthan-os"
+description = "OS glue: owner-only files and directories, free disk space, child-process containment."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[features]
+# `testing`: loosen a file's permissions, for tests that check they are tightened again.
+test-util = []
+
+[dependencies]
+tokio = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+tokio = { workspace = true }
+
+# The workspace lints, except `unsafe_code`: `deny` instead of `forbid`, so that the Win32 calls
+# in `src/windows/` can allow it (README.md). Keep the rest in step with the workspace table.
+[lints.rust]
+unsafe_code = "deny"
+missing_docs = "warn"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+must_use_candidate = "allow"
+doc_markdown = "allow"
+undocumented_unsafe_blocks = "warn"

@@ -8,8 +8,20 @@ use manthan_db::ModelRow;
 
 use crate::args::{validate_env_passthrough, validate_extra_args};
 
-/// Variables the child gets when they are set here.
-const INHERITED_ENV: [&str; 4] = ["HOME", "TMPDIR", "LANG", "LC_ALL"];
+/// Variables the child gets when they are set here. The Windows ones: the profile and temp
+/// directories, and `SystemRoot`, without which Winsock and the GPU runtimes fail to load.
+#[cfg(not(windows))]
+const INHERITED_ENV: &[&str] = &["HOME", "TMPDIR", "LANG", "LC_ALL"];
+#[cfg(windows)]
+const INHERITED_ENV: &[&str] = &[
+    "USERPROFILE",
+    "LOCALAPPDATA",
+    "TEMP",
+    "TMP",
+    "SystemRoot",
+    "SystemDrive",
+    "WINDIR",
+];
 
 /// Everything needed to spawn one llama-server, as in `docs/specs/config.md` § Sidecar hardening.
 #[derive(Clone, Debug)]
@@ -75,7 +87,7 @@ impl SidecarSpec {
         args.extend(model.settings.extra_args.iter().cloned());
 
         let api_key = Secret::new(URL_SAFE_NO_PAD.encode(rand::random::<[u8; 32]>()));
-        let inherited = INHERITED_ENV.into_iter().map(str::to_owned);
+        let inherited = INHERITED_ENV.iter().map(|name| (*name).to_owned());
         let names = inherited.chain(launch.env_passthrough);
         let mut env: Vec<_> = names
             .filter_map(|name| env(&name).map(|value| (name, Secret::new(value))))
@@ -103,8 +115,8 @@ impl SidecarSpec {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
-            .process_group(0)
             .kill_on_drop(true);
+        manthan_os::process::isolate(&mut command);
         command
     }
 }
@@ -292,7 +304,8 @@ mod tests {
     }
 
     /// Runs `/usr/bin/env` as the child: this test process has `PATH`, `CARGO_*` and more, and
-    /// none of it may arrive.
+    /// none of it may arrive. Unix: the expected list is the Unix one.
+    #[cfg(unix)]
     #[tokio::test]
     async fn sidecar_env_is_cleared() {
         assert!(std::env::var_os("PATH").is_some());

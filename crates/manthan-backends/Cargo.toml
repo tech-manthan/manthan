@@ -12,6 +12,7 @@ publish = false
 test-util = ["manthan-db/test-util", "manthan-flags/test-util"]
 
 [dependencies]
+manthan-os = { workspace = true }
 manthan-protocol = { workspace = true }
 manthan-config = { workspace = true }
 manthan-db = { workspace = true }
