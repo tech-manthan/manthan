@@ -51,3 +51,5 @@ foreach ($shell in $shells) {
 if (Test-Path -LiteralPath $work) { Fail "a dry run created $work" }
 if (Get-Service -Name $name -ErrorAction SilentlyContinue) { Fail 'a dry run registered a service' }
 Write-Host "PowerShell tooling checks passed ($($shells -join ', '))"
+# The last native call above was meant to fail; CI's shell wrapper exits with $LASTEXITCODE.
+exit 0
