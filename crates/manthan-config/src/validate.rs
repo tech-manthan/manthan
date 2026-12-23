@@ -182,6 +182,14 @@ fn check_ui(c: &Config, f: &mut Findings) {
     );
     f.require(!reserved, "ui.base_path", "is a path of the API");
     check_url(&c.ui.dev_proxy, "ui.dev_proxy", f);
+    if !c.ui.dev_proxy.is_empty() {
+        // Deferred (request 73): the Vite dev server proxies the API instead.
+        f.warn(
+            "ui.dev_proxy",
+            "is not implemented yet and is ignored; run `npm run dev` in web/admin with \
+             MANTHAN_DEV_API set to this server's URL instead",
+        );
+    }
 }
 
 fn check_url(text: &str, key: &str, f: &mut Findings) {

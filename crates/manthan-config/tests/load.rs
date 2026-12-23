@@ -681,6 +681,18 @@ fn tunnel_on_tcp_needs_a_proxy_secret_or_trust_loopback_proxy() {
     );
 }
 
+/// Request 73: `ui.dev_proxy` is accepted and checked, but not implemented, so it warns.
+#[test]
+fn dev_proxy_is_checked_and_warns_that_it_is_ignored() {
+    Setup::new("[ui]\ndev_proxy = \"ftp://127.0.0.1:5173\"\n").rejects("ui.dev_proxy");
+    let loaded = Setup::new("[ui]\ndev_proxy = \"http://127.0.0.1:5173\"\n")
+        .load()
+        .unwrap();
+    let warned = |l: &Loaded| l.warnings.iter().any(|w| w.key == "ui.dev_proxy");
+    assert!(warned(&loaded), "{:?}", loaded.warnings);
+    assert!(!warned(&Setup::new("").load().unwrap()));
+}
+
 /// Threat: T-CAT-01. The catalog base URL is https only, and host patterns are plain names.
 #[test]
 fn catalog_rejects_http_base_url() {
