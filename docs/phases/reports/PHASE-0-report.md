@@ -7,14 +7,14 @@
 
 | WS | What | Merge |
 |---|---|---|
-| 0.A | git repo, Cargo workspace (10 stub crates), toolchain, lints, `justfile`, baseline `deny.toml` | `c67db29` |
-| 0.B | GitHub Actions (macOS/Linux/Windows: fmt, clippy, test, build; cargo-deny; actionlint), `deny.toml`, lefthook pre-commit, PR template | `97ac493` |
-| 0.C | Specs (`api`, `streaming`, `errors`, `db-schema`, `flags`, `config`, `interfaces`), `0001_init.sql`, `manthan-protocol` types + fixtures | `520a2af`, review fixes `561860e` |
-| 0.D | Threat model: 79 threats (20 High / 40 Med / 19 Low), each with a mitigation and a named Phase 1 test | `13fd537` |
-| 0.E | `setup-mac.sh`, pinned model downloader (SHA-256), benchmark script, `test-models.md`, launchd template | `6426d84`, `af78353` |
-| 0.F | 16 ADRs + index, `docs/README.md` | `a98bfa3` |
-| 0.G | `CLAUDE.md` update, `AGENTS.md`, `CONTRIBUTING.md`, `requests.md` template | `bef47e8` |
-| 0.X | Reviewer agent: "Ready with fixes" → 4 blocking + 17 should-fix items, all applied | `561860e`, `c6f4709`, `b6e64b9` |
+| 0.A | git repo, Cargo workspace (10 stub crates), toolchain, lints, `justfile`, baseline `deny.toml` | `3133f76` |
+| 0.B | GitHub Actions (macOS/Linux/Windows: fmt, clippy, test, build; cargo-deny; actionlint), `deny.toml`, lefthook pre-commit, PR template | `4c65310` |
+| 0.C | Specs (`api`, `streaming`, `errors`, `db-schema`, `flags`, `config`, `interfaces`), `0001_init.sql`, `manthan-protocol` types + fixtures | `b529922`, review fixes `dc2ad63` |
+| 0.D | Threat model: 79 threats (20 High / 40 Med / 19 Low), each with a mitigation and a named Phase 1 test | `e97b1d5` |
+| 0.E | `setup-mac.sh`, pinned model downloader (SHA-256), benchmark script, `test-models.md`, launchd template | `5c12c87`, `ca704eb` |
+| 0.F | 16 ADRs + index, `docs/README.md` | `7404dce` |
+| 0.G | `CLAUDE.md` update, `AGENTS.md`, `CONTRIBUTING.md`, `requests.md` template | `64e3cd6` |
+| 0.X | Reviewer agent: "Ready with fixes" → 4 blocking + 17 should-fix items, all applied | `dc2ad63`, `11a8d8d`, `baad104` |
 
 All commits are authored by the user's git identity with no AI attribution (checked: `git log --format=%B | grep -ciE "co-authored|generated with"` → `0`).
 

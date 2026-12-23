@@ -57,10 +57,10 @@ flowchart TB
 
 ### 0.A Repo and workspace skeleton — owner: coordinator
 Owns: repo root files, `Cargo.toml`, `crates/*/Cargo.toml`, `crates/*/src/lib.rs` stubs.
-- [x] `git init`; `.gitignore` (target, `.env*`, `*.gguf`, `models/`, `data/`, `node_modules`, `.DS_Store`); `.gitattributes`. (`c67db29`)
-- [x] Move nothing that exists: keep `ARCHITECTURE-PLAN.md` and `diagrams/` at the root. (`c67db29`)
-- [x] `rust-toolchain.toml` (stable, components rustfmt + clippy), `rustfmt.toml`, workspace lints in `Cargo.toml` (`unsafe_code = "forbid"` by default, clippy pedantic as warn). (`c67db29`)
-- [x] Workspace members as empty library crates with a `//!` header saying their purpose: (`c67db29`)
+- [x] `git init`; `.gitignore` (target, `.env*`, `*.gguf`, `models/`, `data/`, `node_modules`, `.DS_Store`); `.gitattributes`. (`3133f76`)
+- [x] Move nothing that exists: keep `ARCHITECTURE-PLAN.md` and `diagrams/` at the root. (`3133f76`)
+- [x] `rust-toolchain.toml` (stable, components rustfmt + clippy), `rustfmt.toml`, workspace lints in `Cargo.toml` (`unsafe_code = "forbid"` by default, clippy pedantic as warn). (`3133f76`)
+- [x] Workspace members as empty library crates with a `//!` header saying their purpose: (`3133f76`)
 
 ```
 crates/
@@ -80,64 +80,64 @@ scripts/              setup and helper scripts
 deploy/               launchd plists, Tailscale/Cloudflare configs (Docker/Helm in Phase 3)
 ```
 
-- [x] `justfile` with: `just check` (fmt, clippy -D warnings, test, deny), `just test`, `just run`, `just migrate`, `just diagrams`, `just web` (build admin UI). (`c67db29`)
-- [x] `cargo build` and `just check` pass on the empty workspace. (`c67db29`)
+- [x] `justfile` with: `just check` (fmt, clippy -D warnings, test, deny), `just test`, `just run`, `just migrate`, `just diagrams`, `just web` (build admin UI). (`3133f76`)
+- [x] `cargo build` and `just check` pass on the empty workspace. (`3133f76`)
 
 ### 0.B CI and quality gates — owner: agent B
 Owns: `.github/`, `deny.toml`, `.pre-commit-config.yaml` (or `lefthook.yml`).
-- [x] GitHub Actions workflow: matrix macOS-arm64, Linux-x86_64, Windows-x86_64 → fmt, clippy, test, `cargo deny check`, build. Cache with `Swatinem/rust-cache`. (`97ac493`)
-- [x] `deny.toml`: license allow-list from ADR-0015, bans duplicate major versions where practical, advisories on. (`97ac493`)
-- [x] Pre-commit hook running fmt + clippy on changed crates. (`97ac493`)
-- [x] PR template with the definition-of-done checklist from `docs/phases/README.md`. (`97ac493`)
-- [x] Don't push or create a GitHub repo. Leave that to the user (ask). (`97ac493`)
+- [x] GitHub Actions workflow: matrix macOS-arm64, Linux-x86_64, Windows-x86_64 → fmt, clippy, test, `cargo deny check`, build. Cache with `Swatinem/rust-cache`. (`4c65310`)
+- [x] `deny.toml`: license allow-list from ADR-0015, bans duplicate major versions where practical, advisories on. (`4c65310`)
+- [x] Pre-commit hook running fmt + clippy on changed crates. (`4c65310`)
+- [x] PR template with the definition-of-done checklist from `docs/phases/README.md`. (`4c65310`)
+- [x] Don't push or create a GitHub repo. Leave that to the user (ask). (`4c65310`)
 
 ### 0.C Specs (the contracts) — owner: agent C
 Owns: `docs/specs/`, `crates/manthan-db/migrations/0001_init.sql`, `crates/manthan-protocol/src/**` (types only).
-- [x] `docs/specs/db-schema.md` + `0001_init.sql`. Tables at minimum: `users`, `credentials_password`, `sessions` (refresh tokens), `api_keys`, `invites`, `invite_redemptions`, `waitlist`, `plans`, `models`, `model_aliases`, `flag_overrides`, `flag_rules`, `usage_events`, `audit_log`, `email_tokens` (verify/reset), `device_codes`. Indexes, FKs, timestamps in UTC, soft-delete where needed. Must run on SQLite and Postgres. (`520a2af, 561860e`)
-- [x] `docs/specs/api.md`: every Phase 1 endpoint with method, path, auth, request/response JSON, errors, streaming format: (`520a2af, 561860e`)
+- [x] `docs/specs/db-schema.md` + `0001_init.sql`. Tables at minimum: `users`, `credentials_password`, `sessions` (refresh tokens), `api_keys`, `invites`, `invite_redemptions`, `waitlist`, `plans`, `models`, `model_aliases`, `flag_overrides`, `flag_rules`, `usage_events`, `audit_log`, `email_tokens` (verify/reset), `device_codes`. Indexes, FKs, timestamps in UTC, soft-delete where needed. Must run on SQLite and Postgres. (`b529922, dc2ad63`)
+- [x] `docs/specs/api.md`: every Phase 1 endpoint with method, path, auth, request/response JSON, errors, streaming format: (`b529922, dc2ad63`)
   - OpenAI-compatible: `POST /v1/chat/completions` (stream + non-stream, tools, `response_format`), `POST /v1/completions`, `POST /v1/embeddings`, `GET /v1/models`.
   - `GET /v1/flags` (client-visible flags for the caller).
   - Auth: `POST /auth/signup`, `/auth/login`, `/auth/logout`, `/auth/refresh`, `/auth/verify-email`, `/auth/password/forgot`, `/auth/password/reset`, device flow `/auth/device/code`, `/auth/device/token`, `/auth/device/approve`.
   - Me: `GET /v1/me`, `GET/POST/DELETE /v1/me/api-keys`.
   - Admin: users, invites, waitlist, models, plans, flags, usage, audit (`/admin/...`).
   - Health: `/healthz`, `/readyz`, `/metrics`.
-- [x] `docs/specs/streaming.md`: SSE framing identical to OpenAI (`data: {...}\n\n`, final `data: [DONE]`), keep-alive comments every 15 s while queued, queue-position events (as SSE comments, so OpenAI SDKs ignore them), behaviour on client disconnect. (`520a2af, 561860e`)
-- [x] `docs/specs/flags.md`: the full Phase 1 flag catalogue: key, type, default, scopes, client-visible, restart-required, description. Start from ARCHITECTURE-PLAN §12.2–12.3. (`520a2af, 561860e`)
-- [x] `docs/specs/config.md`: every `manthan.toml` key with type, default, env var name; secrets list (env/file only). (`520a2af, 561860e`)
-- [x] `docs/specs/errors.md`: error codes table (HTTP status, `type`, `code`, when). (`520a2af, 561860e`)
-- [x] `manthan-protocol` crate: Rust types for all of the above (serde), with round-trip tests against **real OpenAI-format JSON samples** saved under `crates/manthan-protocol/tests/fixtures/`. (`520a2af, 561860e`)
-- [x] Trait signatures (no implementations) agreed in `docs/specs/interfaces.md`: `Backend`, `Mailer`, `FlagSource`, `Clock`, repository traits. These let Phase 1 workstreams mock each other. (`520a2af, 561860e`)
+- [x] `docs/specs/streaming.md`: SSE framing identical to OpenAI (`data: {...}\n\n`, final `data: [DONE]`), keep-alive comments every 15 s while queued, queue-position events (as SSE comments, so OpenAI SDKs ignore them), behaviour on client disconnect. (`b529922, dc2ad63`)
+- [x] `docs/specs/flags.md`: the full Phase 1 flag catalogue: key, type, default, scopes, client-visible, restart-required, description. Start from ARCHITECTURE-PLAN §12.2–12.3. (`b529922, dc2ad63`)
+- [x] `docs/specs/config.md`: every `manthan.toml` key with type, default, env var name; secrets list (env/file only). (`b529922, dc2ad63`)
+- [x] `docs/specs/errors.md`: error codes table (HTTP status, `type`, `code`, when). (`b529922, dc2ad63`)
+- [x] `manthan-protocol` crate: Rust types for all of the above (serde), with round-trip tests against **real OpenAI-format JSON samples** saved under `crates/manthan-protocol/tests/fixtures/`. (`b529922, dc2ad63`)
+- [x] Trait signatures (no implementations) agreed in `docs/specs/interfaces.md`: `Backend`, `Mailer`, `FlagSource`, `Clock`, repository traits. These let Phase 1 workstreams mock each other. (`b529922, dc2ad63`)
 
 ### 0.D Threat model — owner: agent D (starts after 0.C drafts)
 Owns: `docs/specs/threat-model.md`.
-- [x] Assets, trust boundaries (internet → Tailscale/Cloudflare → gateway → sidecar → disk), attacker types (anonymous internet user, malicious signed-up user, stolen API key, compromised admin session). (`13fd537`)
-- [x] STRIDE per boundary; for each threat the mitigation **and the test that proves it** (becomes Phase 1 test cases). Must cover: credential stuffing, sign-up abuse, invite enumeration, token theft/replay, CSRF on cookie routes, SSRF via any URL input, prompt-log privacy, resource exhaustion (huge prompts, many streams, max_tokens), path traversal in model loading, sidecar port exposure (bind 127.0.0.1 only), admin UI XSS, secrets in logs. (`13fd537`)
+- [x] Assets, trust boundaries (internet → Tailscale/Cloudflare → gateway → sidecar → disk), attacker types (anonymous internet user, malicious signed-up user, stolen API key, compromised admin session). (`e97b1d5`)
+- [x] STRIDE per boundary; for each threat the mitigation **and the test that proves it** (becomes Phase 1 test cases). Must cover: credential stuffing, sign-up abuse, invite enumeration, token theft/replay, CSRF on cookie routes, SSRF via any URL input, prompt-log privacy, resource exhaustion (huge prompts, many streams, max_tokens), path traversal in model loading, sidecar port exposure (bind 127.0.0.1 only), admin UI XSS, secrets in logs. (`e97b1d5`)
 
 ### 0.E Mac model environment — owner: agent E
 Owns: `scripts/setup-mac.sh`, `docs/specs/test-models.md`, `deploy/macos/`.
-- [x] `scripts/setup-mac.sh`: installs (via Homebrew) `llama.cpp`, `just`, `sqlx-cli`, `oha` (load testing), `node`; checks Rust toolchain; idempotent; prints versions. (`6426d84, af78353`)
-- [x] **Pick and document test models for the 16 GB M4** (research current options; don't rely on memory). Need three, all permissively licensed, GGUF available: (`6426d84, af78353`)
+- [x] `scripts/setup-mac.sh`: installs (via Homebrew) `llama.cpp`, `just`, `sqlx-cli`, `oha` (load testing), `node`; checks Rust toolchain; idempotent; prints versions. (`5c12c87, ca704eb`)
+- [x] **Pick and document test models for the 16 GB M4** (research current options; don't rely on memory). Need three, all permissively licensed, GGUF available: (`5c12c87, ca704eb`)
   1. Main chat/coding model, ~4–8B, Q4_K_M (≈3–5 GB), with reliable tool calling.
   2. Small vision model with an mmproj file (on demand).
   3. Embedding model.
   Plus a **tiny model (≤1B) for CI/integration tests**.
-- [x] Script to download them into `models/` (ignored by git) with SHA-256 verification. (`6426d84, af78353`)
-- [x] Measure on this Mac: load time, tokens/s single stream, tokens/s with `--parallel 4`, memory used. Record in `docs/specs/test-models.md`. (`6426d84, af78353`)
-- [x] Confirm `llama-server` flags we'll rely on: `--port`, `--host 127.0.0.1`, `--parallel`, `--ctx-size`, `--jinja` (tool-call templates), `--mmproj`, `--metrics`, `--cache-type-k/v`, `/health`, `/v1/chat/completions` streaming, `/tokenize`. (`6426d84, af78353`)
+- [x] Script to download them into `models/` (ignored by git) with SHA-256 verification. (`5c12c87, ca704eb`)
+- [x] Measure on this Mac: load time, tokens/s single stream, tokens/s with `--parallel 4`, memory used. Record in `docs/specs/test-models.md`. (`5c12c87, ca704eb`)
+- [x] Confirm `llama-server` flags we'll rely on: `--port`, `--host 127.0.0.1`, `--parallel`, `--ctx-size`, `--jinja` (tool-call templates), `--mmproj`, `--metrics`, `--cache-type-k/v`, `/health`, `/v1/chat/completions` streaming, `/tokenize`. (`5c12c87, ca704eb`)
 
 ### 0.F ADRs and docs structure — owner: agent F
 Owns: `docs/adr/`, `docs/README.md`.
-- [x] One file per decision in the table above (`docs/adr/0001-rust.md` ...), format: Context / Decision / Consequences / Alternatives. (`a98bfa3`)
-- [x] `docs/README.md`: map of the docs. (`a98bfa3`)
+- [x] One file per decision in the table above (`docs/adr/0001-rust.md` ...), format: Context / Decision / Consequences / Alternatives. (`7404dce`)
+- [x] `docs/README.md`: map of the docs. (`7404dce`)
 
 ### 0.G Agent workflow files — owner: coordinator
 Owns: `CLAUDE.md`, `AGENTS.md`, `CONTRIBUTING.md`, `docs/phases/requests.md`.
-- [x] `CLAUDE.md` exists (written at planning time); update with final commands once 0.A is done. `AGENTS.md` = same content (or a one-line pointer) for non-Claude agents. (`bef47e8`)
-- [x] `CONTRIBUTING.md`: branch naming, commit style (Conventional Commits), worktree workflow, definition of done. (`bef47e8`)
-- [x] `docs/phases/requests.md`: empty template for cross-workstream change requests. (`bef47e8`)
+- [x] `CLAUDE.md` exists (written at planning time); update with final commands once 0.A is done. `AGENTS.md` = same content (or a one-line pointer) for non-Claude agents. (`64e3cd6`)
+- [x] `CONTRIBUTING.md`: branch naming, commit style (Conventional Commits), worktree workflow, definition of done. (`64e3cd6`)
+- [x] `docs/phases/requests.md`: empty template for cross-workstream change requests. (`64e3cd6`)
 
 ### 0.X Review gate — owner: coordinator + **user**
-- [x] Reviewer agent checks specs for consistency (API ↔ DB ↔ flags ↔ protocol types ↔ threat model). (review 2026-12-19; fixes `561860e`, `c6f4709`, `b6e64b9`)
+- [x] Reviewer agent checks specs for consistency (API ↔ DB ↔ flags ↔ protocol types ↔ threat model). (review 2026-12-19; fixes `dc2ad63`, `11a8d8d`, `baad104`)
 - [x] Present to the user a one-page summary: the endpoints, the tables, the flags, the chosen test models and measured speed, and the open questions. **The user approves before Phase 1 starts.**
 
 ---

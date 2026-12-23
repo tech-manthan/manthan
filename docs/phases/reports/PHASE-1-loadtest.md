@@ -1,6 +1,6 @@
 # Phase 1 load test (1.J)
 
-Measured 2026-12-23 on branch `ws/p1-j-e2e` (based on `main` 5fa985e), release build of
+Measured 2026-12-23 on branch `ws/p1-j-e2e` (based on `main` 0679064), release build of
 `manthan-server`. Raw results: `loadtest/results/{concurrency,mixed,disconnect,overflow}.json`.
 Driver: `loadtest/loadtest.py` (Python standard library, one thread per stream, raw SSE over
 `http.client`) plus `oha` for the overflow burst.
