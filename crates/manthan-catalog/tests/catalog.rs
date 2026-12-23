@@ -753,9 +753,15 @@ async fn split_shards_are_downloaded_together() {
             .join("hf/o/r/s-Q4_0-00002-of-00002.gguf")
             .exists()
     );
+    let calls = w.registrar.calls.lock().unwrap();
+    assert_eq!(calls[0].body["path"], "hf/o/r/s-Q4_0-00001-of-00002.gguf");
+    // Review L10: every shard's SHA-256 is recorded, first shard first.
     assert_eq!(
-        w.registrar.calls.lock().unwrap()[0].body["path"],
-        "hf/o/r/s-Q4_0-00001-of-00002.gguf"
+        calls[0].body["settings"]["shards"],
+        json!([
+            {"path": "hf/o/r/s-Q4_0-00001-of-00002.gguf", "sha256": sha(&gguf(2000, 1))},
+            {"path": "hf/o/r/s-Q4_0-00002-of-00002.gguf", "sha256": sha(&gguf(2000, 2))},
+        ])
     );
 }
 

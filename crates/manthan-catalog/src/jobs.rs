@@ -646,6 +646,16 @@ fn register_body(row: &DownloadRow) -> RegisterModel {
     if let Some(m) = mmproj {
         settings["mmproj_sha256"] = json!(m.sha256);
     }
+    // Every shard's hash, not only the first one's (review L10).
+    let shards: Vec<_> = row
+        .files
+        .iter()
+        .filter(|f| f.kind == "model")
+        .map(|f| json!({"path": f.target, "sha256": f.sha256}))
+        .collect();
+    if shards.len() > 1 {
+        settings["shards"] = json!(shards);
+    }
     let body = json!({
         "name": row.model_name,
         "display_name": req["display_name"].as_str().unwrap_or(&row.model_name),

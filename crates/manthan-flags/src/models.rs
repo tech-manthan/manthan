@@ -112,6 +112,7 @@ fn new_model(m: &ModelConfig, file_bytes: u64, now: UnixMillis) -> NewModel {
             extra_args: m.extra_args.clone(),
             api_key_env: m.api_key_env.clone(),
             origin: None,
+            shards: Vec::new(),
         },
         ctx_size: m.ctx_size,
         max_context: max_context(m),

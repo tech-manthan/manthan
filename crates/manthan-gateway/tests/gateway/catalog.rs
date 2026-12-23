@@ -165,7 +165,10 @@ async fn a_finished_job_is_registered_like_post_admin_models() {
         json!({
             "name": "fresh", "backend": "llama_server", "capabilities": ["chat"], "path": path,
             "sha256": "b".repeat(64), "ctx_size": 2048, "max_output_tokens": 512,
-            "settings": {"memory_estimate_mb": 3}
+            "settings": {"memory_estimate_mb": 3, "shards": [
+            {"path": path, "sha256": "b".repeat(64)},
+            {"path": "hf/o/r/m-2.gguf", "sha256": "c".repeat(64)}
+        ]}
         })
     };
     let model = |path: &str| RegisterModel {
@@ -188,6 +191,12 @@ async fn a_finished_job_is_registered_like_post_admin_models() {
         "apache-2.0"
     );
     assert_eq!(row.path.as_deref(), Some("hf/o/r/m.gguf"));
+    assert_eq!(
+        row.settings.shards.len(),
+        2,
+        "every shard's hash is kept (L10)"
+    );
+    assert_eq!(row.settings.shards[1].sha256, "c".repeat(64));
     let event = app
         .audit
         .events()

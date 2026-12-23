@@ -464,6 +464,20 @@ pub struct ModelSettings {
     /// license_accepted_at, download_id}`. Absent for other models.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub origin: Option<serde_json::Value>,
+    /// Every file of a split model with its SHA-256, first shard first (1.K). `path` and
+    /// `sha256` of the model name the first shard only. Empty for single-file models.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub shards: Vec<ModelShard>,
+}
+
+/// One file of a split model (`ModelSettings::shards`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModelShard {
+    /// Relative to `backends.models_dir`.
+    pub path: String,
+    /// Lowercase hex.
+    pub sha256: String,
 }
 
 impl Default for ModelSettings {
@@ -478,6 +492,7 @@ impl Default for ModelSettings {
             extra_args: Vec::new(),
             api_key_env: None,
             origin: None,
+            shards: Vec::new(),
         }
     }
 }
