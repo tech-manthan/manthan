@@ -3,7 +3,7 @@
      Ollama store; follow and cancel the download jobs (api.md § Model catalog, rows 80–88).
      Each half is behind its own flag; when one is off the page names it instead of an error. -->
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { ApiError } from '../../lib/api/client';
   import { ep, validRepo } from '../../lib/api/endpoints';
   import type {
@@ -206,12 +206,22 @@
     }
     fCtx = repo.ctx_size;
     install = { kind: 'hf', repo, variant };
+    void focusForm();
+  }
+
+  /** The form opens above the lists: bring it into view and focus its first field. */
+  async function focusForm(): Promise<void> {
+    await tick();
+    const input = document.getElementById('in-name');
+    input?.scrollIntoView?.({ block: 'center' });
+    input?.focus();
   }
 
   function startOllama(m: OllamaModel): void {
     resetForm(suggestName(`${m.ollama_name}-${m.tag}`));
     fCtx = 8192;
     install = { kind: 'ollama', model: m };
+    void focusForm();
   }
 
   const licence = $derived(
