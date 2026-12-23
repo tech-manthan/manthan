@@ -115,11 +115,11 @@ All workstreams after 1.0 start at the same time against the traits from `docs/s
 - [x] `docs/ops/mac-hosting.md`: step-by-step for the user, including keep-awake settings (§9.4). Written as `docs/ops/hosting.md` + `macos.md`, `linux.md`, `windows.md` (deployment is OS-independent; request 80). (`47d7fa5`, `2c67f3e`, `1a3df2d`)
 
 ### 1.J Test suites + load test — owns `tests/` (workspace-level), `loadtest/`
-- [ ] End-to-end tests (spawn server with MockBackend): sign-up modes, invite redemption, login/refresh/logout, API key auth, device flow, limits → 429, flag override changes behaviour live, admin authz (member can't call admin routes).
-- [ ] **OpenAI SDK compatibility**: Python `openai` and Node `openai` packages, streaming and non-streaming, tool calls, against the real server + tiny model.
-- [ ] Threat-model tests from `docs/specs/threat-model.md`.
-- [ ] Load test (`oha` or `k6`) with scenarios: 1 → 8 → 16 concurrent streams on the main model; mixed two models with on-demand loading; client disconnects mid-stream; queue overflow.
-- [ ] Results in `docs/phases/reports/PHASE-1-loadtest.md` (TTFT p50/p95, tokens/s per stream, total tokens/s, memory, 429 counts).
+- [x] End-to-end tests (spawn server with MockBackend): sign-up modes, invite redemption, login/refresh/logout, API key auth, device flow, limits → 429, flag override changes behaviour live, admin authz (member can't call admin routes). (`9264391`: crate `tests/e2e`, 31 tests; admin authz iterates the OpenAPI route table checked against api.md; request row 87)
+- [x] **OpenAI SDK compatibility**: Python `openai` and Node `openai` packages, streaming and non-streaming, tool calls, against the real server + tiny model. (`5feb884`: `just sdk-setup`, `just sdk-test`; Python openai 3.76.1 9/9, Node openai 7.82.1 7/7, embeddings included)
+- [x] Threat-model tests from `docs/specs/threat-model.md`. (`9264391`: the 1.J tests named there, plus `every_threat_model_test_exists`; seven 1.I doctor tests still missing, request row 88)
+- [x] Load test (`oha` or `k6`) with scenarios: 1 → 8 → 16 concurrent streams on the main model; mixed two models with on-demand loading; client disconnects mid-stream; queue overflow. (`5feb884`: `loadtest/loadtest.py` + `oha`, `just loadtest <scenario>`)
+- [x] Results in `docs/phases/reports/PHASE-1-loadtest.md` (TTFT p50/p95, tokens/s per stream, total tokens/s, memory, 429 counts). (`74916f8`)
 
 ### 1.K Model catalog — owns `crates/manthan-catalog`; extends `manthan-gateway` (catalog routes), `manthan-server` (CLI), `manthan-db` (migration 0003, `DownloadRepo`), `manthan-config` (`[catalog]`), `manthan-flags` (4 flags)
 User decision 2026-12-23: browse and search Hugging Face GGUF models and install one in one step, plus import from the local Ollama store. Engine stays `llama-server`; Ollama's registry is never used.
