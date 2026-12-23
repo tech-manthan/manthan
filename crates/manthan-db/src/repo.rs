@@ -409,4 +409,30 @@ pub trait DownloadRepo: Send + Sync + 'static {
         model_id: Option<Uuid>,
         now: UnixMillis,
     ) -> Result<DownloadRow, RepoError>;
+    /// Cancels a job that is `queued`, `running` or `verifying`, in one conditional update.
+    /// `Conflict("registering")` once registration has started, `Conflict("finished")` after.
+    async fn cancel(
+        &self,
+        id: Uuid,
+        error: (String, String),
+        now: UnixMillis,
+    ) -> Result<DownloadRow, RepoError>;
+    /// Takes the job for `runner` until `lease_until` when it is unfinished and its lease is
+    /// free, expired or already `runner`'s. False when another runner holds it.
+    async fn claim(
+        &self,
+        id: Uuid,
+        runner: &str,
+        lease_until: UnixMillis,
+        now: UnixMillis,
+    ) -> Result<bool, RepoError>;
+    /// Extends `runner`'s lease. False when the job finished or another runner took it.
+    async fn renew(
+        &self,
+        id: Uuid,
+        runner: &str,
+        lease_until: UnixMillis,
+    ) -> Result<bool, RepoError>;
+    /// Records the model a job registered, whatever its status.
+    async fn set_model_id(&self, id: Uuid, model_id: Uuid) -> Result<(), RepoError>;
 }

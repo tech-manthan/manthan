@@ -182,8 +182,10 @@ Catalog download and Ollama import jobs (api.md § Model catalog), kept so a res
 | `created_by` | TEXT NULL | REFERENCES `users (id)` ON DELETE SET NULL; NULL for CLI jobs |
 | `created_at`, `updated_at` | BIGINT | |
 | `finished_at` | BIGINT NULL | |
+| `runner_id` | TEXT NULL | the process running the job: a random id per server or `models` CLI process |
+| `lease_until` | BIGINT NULL | the runner holds the job until then (`catalog.job_lease`); it renews every third of the lease |
 
-Index `(status)`. `DownloadRepo` (interfaces.md) writes progress at most once a second per job. Rows are never deleted by the server.
+Index `(status)`. Partial unique index `model_downloads_live_name` on `(model_name)` where `status` is `queued`, `running`, `verifying` or `registering`: one live job per model name. A runner takes a job with a conditional `UPDATE` (`claim`: unfinished, and no runner, the same runner or an expired lease) and keeps it with `renew`; cancelling is a conditional `UPDATE` that matches only `queued`, `running` and `verifying`. `DownloadRepo` (interfaces.md) writes progress at most once a second per job. Rows are never deleted by the server.
 
 ## Migration policy
 - Files are named `NNNN_name.sql`, are forward-only, and are applied by `sqlx migrate run` or `manthan-server migrate` (embedded with `sqlx::migrate!`).

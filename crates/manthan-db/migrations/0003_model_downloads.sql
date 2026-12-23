@@ -22,6 +22,9 @@ CREATE TABLE model_downloads (
     created_at          BIGINT  NOT NULL,
     updated_at          BIGINT  NOT NULL,
     finished_at         BIGINT,
+    -- The process running the job (server or `models` CLI) and until when it holds it.
+    runner_id           TEXT,
+    lease_until         BIGINT,
     CHECK (id <> '' AND repo <> '' AND revision <> '' AND model_name <> ''),
     CHECK (substr(files, 1, 1) = '[' AND substr(files, length(files), 1) = ']'),
     CHECK (substr(request, 1, 1) = '{' AND substr(request, length(request), 1) = '}'),
@@ -30,7 +33,12 @@ CREATE TABLE model_downloads (
     CHECK (license_accepted = TRUE),
     CHECK (created_at BETWEEN 0 AND 253402300799999),
     CHECK (updated_at BETWEEN 0 AND 253402300799999),
-    CHECK (finished_at IS NULL OR finished_at BETWEEN 0 AND 253402300799999)
+    CHECK (finished_at IS NULL OR finished_at BETWEEN 0 AND 253402300799999),
+    CHECK (lease_until IS NULL OR lease_until BETWEEN 0 AND 253402300799999)
 );
 
 CREATE INDEX model_downloads_status ON model_downloads (status);
+
+-- At most one live job per model name (the API checks first; this closes the race).
+CREATE UNIQUE INDEX model_downloads_live_name ON model_downloads (model_name)
+    WHERE status IN ('queued', 'running', 'verifying', 'registering');

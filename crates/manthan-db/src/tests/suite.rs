@@ -1754,4 +1754,70 @@ pub async fn downloads_move_once_to_a_finished_state(r: Repos) {
         r.downloads.get(Uuid::now_v7()).await,
         Err(RepoError::NotFound)
     );
+
+    // One live job per model name (L4); a finished one frees the name.
+    assert_eq!(
+        r.downloads.create(new("b")).await,
+        Err(RepoError::Conflict("model_name"))
+    );
+    r.downloads.create(new("a")).await.unwrap();
+
+    // Leases (M3): one runner at a time; another takes over only after expiry.
+    assert!(
+        r.downloads
+            .claim(b.id, "server", at(100), at(10))
+            .await
+            .unwrap()
+    );
+    assert!(
+        !r.downloads
+            .claim(b.id, "cli", at(100), at(50))
+            .await
+            .unwrap()
+    );
+    assert!(r.downloads.renew(b.id, "server", at(200)).await.unwrap());
+    assert!(!r.downloads.renew(b.id, "cli", at(300)).await.unwrap());
+    assert!(
+        !r.downloads
+            .claim(b.id, "cli", at(300), at(150))
+            .await
+            .unwrap()
+    );
+    assert!(
+        r.downloads
+            .claim(b.id, "cli", at(400), at(201))
+            .await
+            .unwrap()
+    );
+    assert!(!r.downloads.renew(b.id, "server", at(500)).await.unwrap());
+    let held = r.downloads.get(b.id).await.unwrap();
+    assert_eq!(
+        (held.runner_id.as_deref(), held.lease_until),
+        (Some("cli"), Some(at(400)))
+    );
+
+    // Cancel is refused once registration started (M2), and after the end.
+    r.downloads
+        .set_status(b.id, DownloadStatus::Registering, None, None, at(11))
+        .await
+        .unwrap();
+    let why = ("cancelled".to_owned(), "by an admin".to_owned());
+    assert_eq!(
+        r.downloads.cancel(b.id, why.clone(), at(12)).await,
+        Err(RepoError::Conflict("registering"))
+    );
+    let model = r.models.create(new_model("dl-made")).await.unwrap().id;
+    r.downloads.set_model_id(b.id, model).await.unwrap();
+    assert_eq!(r.downloads.get(b.id).await.unwrap().model_id, Some(model));
+    assert_eq!(
+        r.downloads.cancel(a.id, why.clone(), at(12)).await,
+        Err(RepoError::Conflict("finished"))
+    );
+    assert!(!r.downloads.renew(a.id, "server", at(500)).await.unwrap());
+    let c = r.downloads.create(new("c")).await.unwrap();
+    let cancelled = r.downloads.cancel(c.id, why, at(13)).await.unwrap();
+    assert_eq!(
+        (cancelled.status, cancelled.finished_at),
+        (DownloadStatus::Cancelled, Some(at(13)))
+    );
 }

@@ -849,6 +849,9 @@ pub struct DownloadRow {
     pub created_at: UnixMillis,
     pub updated_at: UnixMillis,
     pub finished_at: Option<UnixMillis>,
+    /// The runner holding the job, and until when (catalog.job_lease).
+    pub runner_id: Option<String>,
+    pub lease_until: Option<UnixMillis>,
 }
 
 /// Insert for `model_downloads` (status `queued`).

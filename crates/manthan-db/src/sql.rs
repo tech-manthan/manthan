@@ -476,6 +476,11 @@ const CONFLICTS: &[(&str, &str, &str)] = &[
     ("models_name_uq", "models.name", "name"),
     ("model_aliases_alias_uq", "model_aliases.alias", "alias"),
     (
+        "model_downloads_live_name",
+        "model_downloads.model_name",
+        "model_name",
+    ),
+    (
         "email_tokens_hash_uq",
         "email_tokens.token_hash",
         "token_hash",

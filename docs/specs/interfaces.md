@@ -789,6 +789,13 @@ pub trait DownloadRepo: Send + Sync + 'static {   // crate manthan-db, in `Repos
     /// Moves to `status`; `done`/`failed`/`cancelled` also set `finished_at`. A finished row is never moved again: Conflict("finished").
     async fn set_status(&self, id: Uuid, status: DownloadStatus, error: Option<(String, String)>,
                         model_id: Option<Uuid>, now: UnixMillis) -> Result<DownloadRow, RepoError>;
+    /// Cancels a queued/running/verifying job in one conditional update: Conflict("registering") or Conflict("finished") otherwise.
+    async fn cancel(&self, id: Uuid, error: (String, String), now: UnixMillis) -> Result<DownloadRow, RepoError>;
+    /// Takes an unfinished job whose lease is free, expired or the runner's own; false when another runner holds it.
+    async fn claim(&self, id: Uuid, runner: &str, lease_until: UnixMillis, now: UnixMillis) -> Result<bool, RepoError>;
+    /// Extends the runner's lease; false when the job finished or another runner took it.
+    async fn renew(&self, id: Uuid, runner: &str, lease_until: UnixMillis) -> Result<bool, RepoError>;
+    async fn set_model_id(&self, id: Uuid, model_id: Uuid) -> Result<(), RepoError>;
 }
 ```
 `CatalogError` maps to api.md codes (`feature_disabled`, `invalid_body`, `license_not_accepted`, `download_too_large`, `insufficient_storage`, `upstream_error`, `backend_timeout`, `not_found`, `already_exists`, `download_finished`, `incompatible_model_file`). `manthan-flags` exports `estimate_memory_mb(file_bytes, ctx_size)` so the catalog's `fits` uses the same formula as `[[models]]`. `AppState` gains `catalog: Arc<Catalog>`.

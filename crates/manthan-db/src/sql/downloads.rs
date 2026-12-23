@@ -30,6 +30,8 @@ impl FromRow for DownloadRow {
             created_at: r.get("created_at")?,
             updated_at: r.get("updated_at")?,
             finished_at: r.get("finished_at")?,
+            runner_id: r.get("runner_id")?,
+            lease_until: r.get("lease_until")?,
         })
     }
 }
@@ -115,5 +117,56 @@ impl DownloadRepo for SqlRepos {
             return Err(RepoError::Conflict("finished"));
         }
         DownloadRepo::get(self, id).await
+    }
+
+    async fn cancel(
+        &self,
+        id: Uuid,
+        error: (String, String),
+        now: UnixMillis,
+    ) -> Result<DownloadRow> {
+        let sql = "UPDATE model_downloads SET status = 'cancelled', error_code = $2,
+                error_message = $3, updated_at = $4, finished_at = $4
+            WHERE id = $1 AND status IN ('queued', 'running', 'verifying')";
+        if self.execute(sql, args![id, error.0, error.1, now]).await? == 0 {
+            let row = DownloadRepo::get(self, id).await?;
+            return Err(RepoError::Conflict(
+                if row.status == DownloadStatus::Registering {
+                    "registering"
+                } else {
+                    "finished"
+                },
+            ));
+        }
+        DownloadRepo::get(self, id).await
+    }
+
+    async fn claim(
+        &self,
+        id: Uuid,
+        runner: &str,
+        lease_until: UnixMillis,
+        now: UnixMillis,
+    ) -> Result<bool> {
+        let sql = "UPDATE model_downloads SET runner_id = $2, lease_until = $3
+            WHERE id = $1 AND status IN ('queued', 'running', 'verifying', 'registering')
+              AND (runner_id IS NULL OR runner_id = $2 OR lease_until IS NULL OR lease_until < $4)";
+        Ok(self
+            .execute(sql, args![id, runner, lease_until, now])
+            .await?
+            == 1)
+    }
+
+    async fn renew(&self, id: Uuid, runner: &str, lease_until: UnixMillis) -> Result<bool> {
+        let sql = "UPDATE model_downloads SET lease_until = $3
+            WHERE id = $1 AND runner_id = $2
+              AND status IN ('queued', 'running', 'verifying', 'registering')";
+        Ok(self.execute(sql, args![id, runner, lease_until]).await? == 1)
+    }
+
+    async fn set_model_id(&self, id: Uuid, model_id: Uuid) -> Result<()> {
+        let sql = "UPDATE model_downloads SET model_id = $2 WHERE id = $1";
+        self.execute(sql, args![id, model_id]).await?;
+        Ok(())
     }
 }
