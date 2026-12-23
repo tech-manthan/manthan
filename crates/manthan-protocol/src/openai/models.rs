@@ -6,6 +6,7 @@ use crate::ExtraFields;
 
 /// List of models.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct ModelList {
     /// `list`.
     pub object: String,
@@ -15,6 +16,7 @@ pub struct ModelList {
 
 /// A model entry.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct Model {
     /// Model name or alias (what clients send as `model`).
     pub id: String,
@@ -29,11 +31,13 @@ pub struct Model {
     pub manthan: Option<ModelExtension>,
     /// Unknown fields (e.g. OpenAI `shutdown_date`).
     #[serde(flatten)]
+    #[cfg_attr(feature = "openapi", schema(ignore))]
     pub extra: ExtraFields,
 }
 
 /// `manthan` extension object on a model entry.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct ModelExtension {
     /// Set when this entry is an alias.
     #[serde(default, skip_serializing_if = "Option::is_none")]

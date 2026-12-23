@@ -10,6 +10,7 @@ use crate::ids::{RuleId, UserId};
 
 /// `GET /v1/flags`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct ClientFlags {
     /// `flags`.
     pub object: String,
@@ -21,6 +22,7 @@ pub struct ClientFlags {
 
 /// Evaluation layer that decided a value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum FlagLayer {
     /// Built-in default (or model definition for templated flags).
@@ -37,6 +39,7 @@ pub enum FlagLayer {
 
 /// Flag value type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum FlagType {
     /// `true`/`false`.
@@ -57,6 +60,7 @@ pub enum FlagType {
 
 /// Scope a targeting rule may use.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum FlagScope {
     /// Overrides only.
@@ -73,6 +77,7 @@ pub enum FlagScope {
 
 /// The current DB override of a flag.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct FlagOverride {
     /// Value.
     pub value: Value,
@@ -87,6 +92,7 @@ pub struct FlagOverride {
 
 /// One flag in the admin API.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[allow(clippy::struct_excessive_bools)]
 pub struct FlagView {
     /// Dotted key.
@@ -123,6 +129,7 @@ pub struct FlagView {
 
 /// `PUT /admin/flags/{key}/override`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct SetOverrideRequest {
     /// New value.
     pub value: Value,
@@ -135,6 +142,7 @@ pub struct SetOverrideRequest {
 ///
 /// Unknown fields are refused: ignoring a mistyped condition would widen the rule.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(deny_unknown_fields)]
 pub struct RuleMatch {
     /// User ids.
@@ -193,6 +201,7 @@ impl std::fmt::Display for RuleRef {
 
 /// A targeting rule. `id` is `rul_…` or `rul_file_<n>` for file rules (parse with [`RuleRef`]).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct FlagRule {
     /// Rule id.
     pub id: String,
@@ -222,6 +231,7 @@ pub struct FlagRule {
 
 /// `POST /admin/flags/{key}/rules` and PATCH body.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct RuleRequest {
     /// Condition.
     #[serde(rename = "match", default, skip_serializing_if = "Option::is_none")]
@@ -242,6 +252,7 @@ pub struct RuleRequest {
 
 /// `GET /admin/flags/{key}/explain`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct FlagExplanation {
     /// Flag key.
     pub key: String,
@@ -258,6 +269,7 @@ pub struct FlagExplanation {
 
 /// One layer's value in an explanation.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct LayerValue {
     /// Layer.
     pub source: FlagLayer,

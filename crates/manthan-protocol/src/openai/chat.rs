@@ -14,6 +14,7 @@ use crate::{ExtraFields, bounded};
 
 /// Chat completion request.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(remote = "Self")]
 pub struct ChatCompletionRequest {
     /// Model name or alias.
@@ -92,6 +93,7 @@ pub struct ChatCompletionRequest {
     /// Unknown fields. **Never serialized** (R1-2): the only way to the backend is
     /// `backend_params()`, which applies the allow-list and checks values.
     #[serde(skip)]
+    #[cfg_attr(feature = "openapi", schema(ignore))]
     pub extra: ExtraFields,
 }
 
@@ -113,6 +115,7 @@ impl ChatCompletionRequest {
 
 /// One message, tagged by `role`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(tag = "role", rename_all = "snake_case", try_from = "RawMessage")]
 pub enum ChatMessage {
     /// System instructions.
@@ -183,6 +186,7 @@ impl TryFrom<RawMessage> for ChatMessage {
 
 /// System or developer message.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct InstructionMessage {
     /// Text or parts.
     pub content: MessageContent,
@@ -193,6 +197,7 @@ pub struct InstructionMessage {
 
 /// User message.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct UserMessage {
     /// Text or parts (text, images, ...).
     pub content: MessageContent,
@@ -203,6 +208,7 @@ pub struct UserMessage {
 
 /// Assistant message in a request. `content` is always serialized (`null` with tool calls).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct AssistantMessage {
     /// Text, parts, or `null`.
     #[serde(default)]
@@ -227,6 +233,7 @@ pub struct AssistantMessage {
 
 /// Tool result message.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct ToolMessage {
     /// Result text or parts.
     pub content: MessageContent,
@@ -236,6 +243,7 @@ pub struct ToolMessage {
 
 /// Message content: a string or a list of parts.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(untagged)]
 pub enum MessageContent {
     /// Plain text.
@@ -269,6 +277,7 @@ impl<'de> Deserialize<'de> for MessageContent {
 /// A content part. A part of any other type keeps only its type name, so the gateway can answer
 /// `unsupported_content_part` without holding on to its data.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(try_from = "RawPart", untagged)]
 pub enum ContentPart {
     /// A part type Manthan accepts.
@@ -283,6 +292,7 @@ pub enum ContentPart {
 
 /// Content part types known to Manthan.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum KnownContentPart {
     /// Text.
@@ -340,6 +350,7 @@ impl TryFrom<RawPart> for ContentPart {
 
 /// `image_url` object.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct ImageUrl {
     /// `data:` URL (or http(s), which Manthan rejects).
     pub url: String,
@@ -350,6 +361,7 @@ pub struct ImageUrl {
 
 /// Tool definition.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct Tool {
     /// `function` (other types are rejected with `invalid_tools`).
     #[serde(rename = "type")]
@@ -361,6 +373,7 @@ pub struct Tool {
 
 /// Function tool definition.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct FunctionDefinition {
     /// `^[a-zA-Z0-9_-]{1,64}$`.
     pub name: String,
@@ -381,6 +394,7 @@ pub struct FunctionDefinition {
 
 /// `tool_choice`: a mode string or a named function.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(untagged)]
 pub enum ToolChoice {
     /// `none` | `auto` | `required`.
@@ -422,6 +436,7 @@ open_enum! {
 
 /// `{"type":"function","function":{"name":...}}`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct NamedToolChoice {
     /// `function`.
     #[serde(rename = "type")]
@@ -432,6 +447,7 @@ pub struct NamedToolChoice {
 
 /// Function name reference.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct NamedFunction {
     /// Function name.
     pub name: String,
@@ -439,6 +455,7 @@ pub struct NamedFunction {
 
 /// `response_format`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(
     tag = "type",
     rename_all = "snake_case",
@@ -481,6 +498,7 @@ impl TryFrom<RawResponseFormat> for ResponseFormat {
 
 /// `response_format.json_schema`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct JsonSchemaFormat {
     /// Schema name.
     pub name: String,
@@ -501,6 +519,7 @@ pub struct JsonSchemaFormat {
 
 /// A complete tool call (response message or request history).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct ToolCall {
     /// Call id, e.g. `call_abc123`.
     pub id: String,
@@ -513,6 +532,7 @@ pub struct ToolCall {
 
 /// Function name + arguments (a JSON string).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct FunctionCall {
     /// Function name.
     pub name: String,
@@ -522,6 +542,7 @@ pub struct FunctionCall {
 
 /// Non-streaming response.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct ChatCompletion {
     /// `chatcmpl-…`.
     pub id: String,
@@ -544,11 +565,13 @@ pub struct ChatCompletion {
     pub service_tier: Option<String>,
     /// Unknown fields (e.g. llama-server `timings`).
     #[serde(flatten)]
+    #[cfg_attr(feature = "openapi", schema(ignore))]
     pub extra: ExtraFields,
 }
 
 /// One choice of a non-streaming response.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct ChatChoice {
     /// Choice index.
     pub index: u32,
@@ -562,11 +585,13 @@ pub struct ChatChoice {
     pub finish_reason: Option<FinishReason>,
     /// Unknown fields.
     #[serde(flatten)]
+    #[cfg_attr(feature = "openapi", schema(ignore))]
     pub extra: ExtraFields,
 }
 
 /// Assistant message in a response. `content` is always serialized.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct ResponseMessage {
     /// `assistant`.
     pub role: String,
@@ -584,11 +609,13 @@ pub struct ResponseMessage {
     pub reasoning_content: Option<String>,
     /// Unknown fields (e.g. `annotations`).
     #[serde(flatten)]
+    #[cfg_attr(feature = "openapi", schema(ignore))]
     pub extra: ExtraFields,
 }
 
 /// `choices[].logprobs`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct ChoiceLogprobs {
     /// Per content token.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -598,11 +625,13 @@ pub struct ChoiceLogprobs {
     pub refusal: Option<Vec<TokenLogprob>>,
     /// Unknown fields.
     #[serde(flatten)]
+    #[cfg_attr(feature = "openapi", schema(ignore))]
     pub extra: ExtraFields,
 }
 
 /// Log probability of one token.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct TokenLogprob {
     /// Token text.
     pub token: String,
@@ -618,6 +647,7 @@ pub struct TokenLogprob {
 
 /// An alternative token.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct TopLogprob {
     /// Token text.
     pub token: String,
@@ -630,6 +660,7 @@ pub struct TopLogprob {
 
 /// Streaming chunk (`chat.completion.chunk`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct ChatCompletionChunk {
     /// Same id for all chunks of a response.
     pub id: String,
@@ -654,11 +685,13 @@ pub struct ChatCompletionChunk {
     pub usage: Option<Option<Usage>>,
     /// Unknown fields.
     #[serde(flatten)]
+    #[cfg_attr(feature = "openapi", schema(ignore))]
     pub extra: ExtraFields,
 }
 
 /// One choice of a chunk.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct ChunkChoice {
     /// Choice index.
     pub index: u32,
@@ -672,11 +705,13 @@ pub struct ChunkChoice {
     pub finish_reason: Option<FinishReason>,
     /// Unknown fields.
     #[serde(flatten)]
+    #[cfg_attr(feature = "openapi", schema(ignore))]
     pub extra: ExtraFields,
 }
 
 /// Incremental assistant message.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct ChatDelta {
     /// `assistant` in the first chunk.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -695,11 +730,13 @@ pub struct ChatDelta {
     pub tool_calls: Option<Vec<ToolCallDelta>>,
     /// Unknown fields.
     #[serde(flatten)]
+    #[cfg_attr(feature = "openapi", schema(ignore))]
     pub extra: ExtraFields,
 }
 
 /// Tool-call fragment; concatenate `arguments` per `index`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct ToolCallDelta {
     /// Which tool call this fragment belongs to.
     pub index: u32,
@@ -716,6 +753,7 @@ pub struct ToolCallDelta {
 
 /// Function name/arguments piece.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct FunctionCallDelta {
     /// Function name (first fragment only).
     #[serde(default, skip_serializing_if = "Option::is_none")]

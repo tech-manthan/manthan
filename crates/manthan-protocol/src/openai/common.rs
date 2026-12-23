@@ -27,6 +27,7 @@ open_enum! {
 
 /// `stop`: one string or a list.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(untagged)]
 pub enum Stop {
     /// A single stop sequence.
@@ -87,6 +88,7 @@ where
 
 /// `stream_options`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct StreamOptions {
     /// Send a final chunk with `usage`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -95,6 +97,7 @@ pub struct StreamOptions {
 
 /// Token usage of a completion.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct Usage {
     /// Tokens in the prompt.
     pub prompt_tokens: u64,
@@ -111,11 +114,13 @@ pub struct Usage {
     pub completion_tokens_details: Option<CompletionTokensDetails>,
     /// Unknown fields.
     #[serde(flatten)]
+    #[cfg_attr(feature = "openapi", schema(ignore))]
     pub extra: ExtraFields,
 }
 
 /// `usage.prompt_tokens_details`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct PromptTokensDetails {
     /// Prompt tokens served from the prefix cache.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -125,11 +130,13 @@ pub struct PromptTokensDetails {
     pub audio_tokens: Option<u64>,
     /// Unknown fields.
     #[serde(flatten)]
+    #[cfg_attr(feature = "openapi", schema(ignore))]
     pub extra: ExtraFields,
 }
 
 /// `usage.completion_tokens_details`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct CompletionTokensDetails {
     /// Tokens spent on reasoning.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -145,11 +152,13 @@ pub struct CompletionTokensDetails {
     pub rejected_prediction_tokens: Option<u64>,
     /// Unknown fields.
     #[serde(flatten)]
+    #[cfg_attr(feature = "openapi", schema(ignore))]
     pub extra: ExtraFields,
 }
 
 /// Text or tokens input (`prompt` for completions, `input` for embeddings).
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(untagged)]
 pub enum TextOrTokens {
     /// One string.

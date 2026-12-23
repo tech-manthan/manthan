@@ -7,6 +7,7 @@ use crate::ids::{ApiKeyId, InviteId, PlanId, UserId};
 
 /// A user as seen by themselves (`GET /v1/me`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct User {
     /// `usr_…`.
     pub id: UserId,
@@ -38,6 +39,7 @@ pub struct User {
 
 /// Plan with limits. Admin routes add the optional fields.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct Plan {
     /// `pln_…`.
     pub id: PlanId,
@@ -78,6 +80,7 @@ pub struct Plan {
 
 /// API key record (never contains the secret).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct ApiKey {
     /// `key_…`.
     pub id: ApiKeyId,
@@ -106,6 +109,7 @@ pub struct ApiKey {
 
 /// `POST /v1/me/api-keys`.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct CreateApiKeyRequest {
     /// Name.
     pub name: String,
@@ -137,6 +141,7 @@ impl std::fmt::Debug for CreateApiKeyRequest {
 
 /// `201` response: the record plus the secret, shown once.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct CreatedApiKey {
     /// The record.
     #[serde(flatten)]
@@ -156,6 +161,7 @@ impl std::fmt::Debug for CreatedApiKey {
 
 /// Invite as listed (`/v1/me/invites`, `/admin/invites`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct Invite {
     /// `inv_…`.
     pub id: InviteId,
@@ -194,6 +200,7 @@ pub struct Invite {
 
 /// Derived invite status.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum InviteStatus {
     /// Usable.
@@ -208,6 +215,7 @@ pub enum InviteStatus {
 
 /// `POST /v1/me/invites` and `POST /admin/invites`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct CreateInviteRequest {
     /// Role (admin route only; members always grant `member`).
     #[serde(default)]
@@ -231,6 +239,7 @@ pub struct CreateInviteRequest {
 
 /// `201` response: the invite plus its code and link, shown once.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct CreatedInvite {
     /// The invite.
     #[serde(flatten)]

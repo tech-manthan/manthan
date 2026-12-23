@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 /// Paginated list envelope.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct ListPage<T> {
     /// `list`.
     pub object: String,
@@ -34,6 +35,7 @@ macro_rules! closed_enum {
     ($(#[$meta:meta])* pub enum $name:ident { $( $(#[$vmeta:meta])* $variant:ident, )+ }) => {
         $(#[$meta])*
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+        #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
         #[serde(rename_all = "snake_case")]
         pub enum $name { $( $(#[$vmeta])* $variant, )+ }
     };
@@ -103,6 +105,7 @@ closed_enum! {
 
 /// API key scope.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub enum ApiKeyScope {
     /// Model routes (`/v1/chat/completions`, ...).
     #[serde(rename = "inference")]
@@ -117,6 +120,7 @@ pub enum ApiKeyScope {
 
 /// Token usage totals.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct TokenTotals {
     /// Prompt tokens.
     pub prompt_tokens: u64,
@@ -128,6 +132,7 @@ pub struct TokenTotals {
 
 /// `GET /healthz` and successful `GET /readyz` body.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct HealthStatus {
     /// `ok` or `ready`.
     pub status: String,

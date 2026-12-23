@@ -221,3 +221,66 @@ async fn every_documented_endpoint_is_routed() {
         );
     }
 }
+
+/// Request 72: the /v1 and auth operations carry component schemas for their bodies, and every
+/// `$ref` in the document resolves to a schema in `components`.
+#[tokio::test]
+async fn openapi_bodies_are_component_schemas() {
+    let app = app();
+    let doc = json(send(&app.state, get("/openapi.json", Some(ADMIN))).await).await;
+    let schemas = doc["components"]["schemas"].as_object().unwrap();
+    let op = |path: &str, verb: &str| doc["paths"][path][verb].clone();
+    let request_ref = |path: &str, verb: &str| {
+        op(path, verb)["requestBody"]["content"]["application/json"]["schema"]["$ref"]
+            .as_str()
+            .map(str::to_owned)
+    };
+    for (path, schema) in [
+        ("/v1/chat/completions", "ChatCompletionRequest"),
+        ("/v1/completions", "CompletionRequest"),
+        ("/v1/embeddings", "EmbeddingRequest"),
+        ("/v1/me/api-keys", "CreateApiKeyRequest"),
+        ("/auth/signup", "SignupRequest"),
+        ("/auth/login", "LoginRequest"),
+        ("/auth/device/token", "DeviceTokenRequest"),
+        ("/admin/users", "CreateUserRequest"),
+    ] {
+        let want = format!("#/components/schemas/{schema}");
+        assert_eq!(
+            request_ref(path, "post").as_deref(),
+            Some(want.as_str()),
+            "{path}"
+        );
+    }
+    let chat = op("/v1/chat/completions", "post");
+    assert_eq!(
+        chat["responses"]["200"]["content"]["application/json"]["schema"]["$ref"],
+        "#/components/schemas/ChatCompletion"
+    );
+    assert_eq!(
+        chat["responses"]["200"]["content"]["text/event-stream"]["schema"]["$ref"],
+        "#/components/schemas/ChatCompletionChunk"
+    );
+    assert_eq!(
+        op("/v1/models", "get")["responses"]["200"]["content"]["application/json"]["schema"]["$ref"],
+        "#/components/schemas/ModelList"
+    );
+    assert_eq!(
+        op("/auth/login", "post")["responses"]["default"]["content"]["application/json"]["schema"]
+            ["$ref"],
+        "#/components/schemas/ErrorBody"
+    );
+    // Every reference resolves.
+    let text = doc.to_string();
+    for part in text.split("\"#/components/schemas/").skip(1) {
+        let name = &part[..part.find('"').unwrap()];
+        assert!(schemas.contains_key(name), "dangling $ref {name}");
+    }
+    assert!(schemas["ChatCompletionRequest"]["properties"]["messages"].is_object());
+    assert!(
+        schemas["Id_usr"]["pattern"]
+            .as_str()
+            .unwrap()
+            .starts_with("^usr_")
+    );
+}

@@ -27,6 +27,7 @@ open_enum! {
 
 /// `{ "error": { … } }`: the body of every error response.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct ErrorBody {
     /// The error object.
     pub error: ErrorObject,
@@ -34,6 +35,7 @@ pub struct ErrorBody {
 
 /// The error object. `code` and `param` are always serialized (as `null` when empty).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct ErrorObject {
     /// Human-readable message, safe to show to end users.
     pub message: String,
@@ -283,6 +285,7 @@ open_enum! {
 
 /// RFC 6749 §5.2 error body: `{"error": "...", "error_description": "..."}`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct DeviceTokenError {
     /// Error code.
     pub error: DeviceTokenErrorCode,
