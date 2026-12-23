@@ -3,17 +3,15 @@
 
 use std::collections::BTreeMap;
 use std::io::Write;
-use std::os::unix::fs::PermissionsExt as _;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use manthan_auth::{Accounts as _, Caller, RequestMeta};
-use manthan_config::{BindAddr, Loaded, MailerKind};
+use manthan_config::{Loaded, MailerKind};
 use manthan_db::{Actor, Database, Outcome};
 use manthan_gateway::ApiError;
 use manthan_gateway::admin_flags::FlagStore;
 use manthan_protocol::ids::{RequestId, UserId};
 use manthan_protocol::manthan::Role;
-use manthan_protocol::manthan::admin::BackendKind;
 use manthan_protocol::manthan::admin::CreateUserRequest;
 use manthan_protocol::manthan::me::CreateInviteRequest;
 use manthan_telemetry::{AuditEvent, AuditSink as _};
@@ -288,201 +286,6 @@ pub fn config_show(loaded: &Loaded, out: &mut dyn Write) -> Result<(), Error> {
         writeln!(out, "{} = {}  # {}", entry.key, entry.value, entry.source)?;
     }
     Ok(())
-}
-
-/// One doctor line.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Level {
-    Ok,
-    Warn,
-    Fail,
-}
-
-struct Report<'a> {
-    out: &'a mut dyn Write,
-    failed: bool,
-}
-
-impl Report<'_> {
-    fn line(&mut self, level: Level, what: &str, detail: impl std::fmt::Display) {
-        self.failed |= level == Level::Fail;
-        let tag = match level {
-            Level::Ok => "ok  ",
-            Level::Warn => "warn",
-            Level::Fail => "FAIL",
-        };
-        let _ = writeln!(self.out, "[{tag}] {what}: {detail}");
-    }
-}
-
-fn mode(path: &Path) -> Option<u32> {
-    std::fs::metadata(path)
-        .ok()
-        .map(|m| m.permissions().mode() & 0o777)
-}
-
-/// `doctor`: the checks of 1.F (config, data directory and file modes, database and migrations,
-/// `llama-server`, model files, the listener address). Workstream 1.I extends it.
-///
-/// # Errors
-/// Some check failed.
-pub async fn doctor(loaded: &Loaded, out: &mut dyn Write) -> Result<(), Error> {
-    let config = &loaded.config;
-    let mut report = Report { out, failed: false };
-    report.line(Level::Ok, "config", loaded.file.display());
-    for warning in &loaded.warnings {
-        report.line(Level::Warn, "config", warning);
-    }
-    if config.exposure.public_url.is_empty() && config.exposure.provider.is_tunnel() {
-        report.line(
-            Level::Fail,
-            "exposure.public_url",
-            "empty with a tunnel provider",
-        );
-    }
-    if config.exposure.provider.is_tunnel() && matches!(config.email.mailer, MailerKind::Log) {
-        report.line(
-            Level::Warn,
-            "email.mailer",
-            "log with a tunnel provider: nobody gets mail",
-        );
-    }
-
-    files(&mut report, config);
-    database(&mut report, config).await;
-    models(&mut report, config);
-
-    match &config.server.bind {
-        BindAddr::Tcp(addr) => match std::net::TcpListener::bind(addr) {
-            Ok(_) => report.line(Level::Ok, "server.bind", format!("{addr} is free")),
-            Err(e) => report.line(
-                Level::Warn,
-                "server.bind",
-                format!("{addr}: {e} (is the server running?)"),
-            ),
-        },
-        BindAddr::Unix(path) => {
-            report.line(Level::Ok, "server.bind", format!("unix:{}", path.display()));
-        }
-    }
-    if report.failed {
-        return Err(fail("doctor found problems"));
-    }
-    Ok(())
-}
-
-/// `data.dir` 0700; the database, JWT key and `mail.log` 0600 (GAP-17).
-fn files(report: &mut Report<'_>, config: &manthan_config::Config) {
-    let dir = &config.data.dir;
-    match mode(dir) {
-        None => report.line(
-            Level::Warn,
-            "data.dir",
-            format!("{} is missing (serve creates it)", dir.display()),
-        ),
-        Some(0o700) => report.line(Level::Ok, "data.dir", dir.display()),
-        Some(m) => report.line(
-            Level::Fail,
-            "data.dir",
-            format!("{} has mode {m:o}, expected 700", dir.display()),
-        ),
-    }
-    let mut private: Vec<PathBuf> = vec![config.jwt_key_file(), dir.join("mail.log")];
-    if let Ok(entries) = std::fs::read_dir(dir) {
-        private.extend(entries.flatten().map(|e| e.path()).filter(|p| {
-            p.file_name()
-                .and_then(|n| n.to_str())
-                .is_some_and(|n| n.contains(".db") || n.contains(".sqlite"))
-        }));
-    }
-    for file in private {
-        match mode(&file) {
-            None => {}
-            Some(m) if m.trailing_zeros() >= 6 => {
-                report.line(Level::Ok, "file mode", file.display());
-            }
-            Some(m) => report.line(
-                Level::Fail,
-                "file mode",
-                format!("{} has mode {m:o}, expected 600", file.display()),
-            ),
-        }
-    }
-}
-
-async fn database(report: &mut Report<'_>, config: &manthan_config::Config) {
-    match Database::connect(&config.database).await {
-        Err(e) => report.line(Level::Fail, "database", e),
-        Ok(db) => {
-            match db.pending_migrations().await {
-                Ok(p) if p.is_empty() => {
-                    report.line(Level::Ok, "database", "reachable, migrations applied");
-                }
-                Ok(p) => report.line(
-                    Level::Fail,
-                    "database",
-                    format!(
-                        "{} pending migration(s): run `manthan-server migrate`",
-                        p.len()
-                    ),
-                ),
-                Err(e) => report.line(Level::Fail, "database", e),
-            }
-            db.close().await;
-        }
-    }
-}
-
-/// `llama-server` and the model files of `llama_server` models.
-fn models(report: &mut Report<'_>, config: &manthan_config::Config) {
-    let llama: Vec<_> = config
-        .models
-        .iter()
-        .filter(|m| m.backend == BackendKind::LlamaServer)
-        .collect();
-    if !llama.is_empty() {
-        match which(&config.backends.llama_server.binary) {
-            Some(path) => report.line(Level::Ok, "llama-server", path.display()),
-            None => report.line(
-                Level::Fail,
-                "llama-server",
-                format!(
-                    "{} not found",
-                    config.backends.llama_server.binary.display()
-                ),
-            ),
-        }
-    }
-    for model in llama {
-        for file in [&model.path, &model.mmproj_path].into_iter().flatten() {
-            let path = config.backends.models_dir.join(file);
-            if path.is_file() {
-                report.line(
-                    Level::Ok,
-                    "model file",
-                    format!("{}: {}", model.name, path.display()),
-                );
-            } else {
-                report.line(
-                    Level::Fail,
-                    "model file",
-                    format!("{}: {} is missing", model.name, path.display()),
-                );
-            }
-        }
-    }
-}
-
-/// Resolves a binary name through `PATH`, as the sidecar manager does.
-fn which(binary: &Path) -> Option<PathBuf> {
-    if binary.components().count() > 1 {
-        return binary.is_file().then(|| binary.to_path_buf());
-    }
-    std::env::var_os("PATH").and_then(|paths| {
-        std::env::split_paths(&paths)
-            .map(|dir| dir.join(binary))
-            .find(|p| p.is_file())
-    })
 }
 
 /// `version`.

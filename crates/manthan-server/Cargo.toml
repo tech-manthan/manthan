@@ -30,6 +30,13 @@ tokio = { workspace = true }
 tokio-util = { workspace = true }
 clap = { workspace = true }
 url = { workspace = true }
+# doctor (1.I): TLS and SSE through the public URL, model checksums.
+reqwest = { workspace = true }
+sha2 = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+# doctor (1.I): free space under backends.models_dir (statvfs without unsafe).
+rustix = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }
