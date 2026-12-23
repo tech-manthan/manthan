@@ -953,6 +953,30 @@ async fn a_retry_after_registration_marks_the_job_done() {
     );
 }
 
+/// Review L4: two jobs racing for one model name: the database keeps one, the other is a 409.
+#[tokio::test]
+async fn concurrent_jobs_for_one_name_leave_one() {
+    let w = World::new().await;
+    w.add("m.gguf", gguf(3000, 9));
+    w.hub.lock().unwrap().slow = Some(Duration::from_millis(2));
+    let c = w.catalog();
+    let (a, b) = tokio::join!(
+        c.start_download(request(&["m.gguf"]), None),
+        c.start_download(request(&["m.gguf"]), None)
+    );
+    let errors: Vec<_> = [&a, &b]
+        .into_iter()
+        .filter_map(|r| r.as_ref().err())
+        .collect();
+    assert_eq!(errors.len(), 1, "{a:?} {b:?}");
+    assert_eq!(
+        errors[0].code(),
+        manthan_protocol::error::ErrorCode::AlreadyExists
+    );
+    let ok = a.or(b).unwrap();
+    assert_eq!(finish(&c, ok.id).await.status, DownloadStatus::Done);
+}
+
 fn job(status_bytes: &[u8]) -> NewDownload {
     NewDownload {
         id: Uuid::now_v7(),

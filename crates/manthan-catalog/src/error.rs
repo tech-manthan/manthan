@@ -104,6 +104,10 @@ impl From<manthan_db::RepoError> for CatalogError {
     fn from(error: manthan_db::RepoError) -> Self {
         match error {
             manthan_db::RepoError::NotFound => Self::NotFound,
+            // The partial unique index on live jobs (a race the name check did not see).
+            manthan_db::RepoError::Conflict("model_name") => {
+                Self::AlreadyExists("a running download is already called that".to_owned())
+            }
             other => Self::Internal(format!("database: {other}")),
         }
     }
