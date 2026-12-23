@@ -14,7 +14,7 @@ use crate::redact::{self, Prompts};
 use crate::{AuditEvent, AuditSink, Metrics};
 
 /// Every audited action, as in api.md § Audit actions.
-pub const AUDIT_ACTIONS: [&str; 42] = [
+pub const AUDIT_ACTIONS: [&str; 43] = [
     "auth.login.success",
     "auth.login.failure",
     "auth.logout",
@@ -24,6 +24,7 @@ pub const AUDIT_ACTIONS: [&str; 42] = [
     "user.admin_created",
     "user.update",
     "user.delete",
+    "user.anonymise",
     "user.email_verified",
     "user.password_reset",
     "user.password_changed",
