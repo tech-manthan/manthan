@@ -1,5 +1,7 @@
 # CI for the Manthan Cargo workspace. What it runs (see also .github/README.md):
-#   check    macOS arm64, Linux x86_64, Windows x86_64: fmt, clippy -D warnings, test, release build
+#   check    macOS arm64, Linux x86_64, Windows x86_64: fmt, clippy -D warnings, test, release build,
+#            and the tooling checks (scripts/test-tooling.sh on macOS and Linux, where Linux also has
+#            shellcheck, systemd-analyze and pwsh; scripts/test-tooling.ps1 on Windows)
 #   deny     Linux only: cargo deny check (licences, advisories, bans, sources; config in deny.toml)
 #   web      the admin SPA (web/admin): source lint, svelte-check, vitest, build + bundle check, licences
 #   actionlint  lints the workflow files themselves
@@ -72,6 +74,18 @@ jobs:
 
       - name: build (release)
         run: cargo build --workspace --release --locked
+
+      # The admin UI is not built here: rust-embed has `allow_missing`, so without web/admin/dist
+      # the gateway serves a placeholder page (the `web` job builds and checks the SPA).
+      - name: tooling (bash)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: scripts/test-tooling.sh
+
+      - name: tooling (PowerShell)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/test-tooling.ps1
 
   postgres:
     name: manthan-db on Postgres

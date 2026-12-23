@@ -137,10 +137,17 @@ mod imp {
         let scm = Scm(service_control_handler::register(&args.name, handler)?);
         // Migrations and models may take a while before the server listens.
         scm.set(ServiceState::StartPending, Duration::from_secs(120), 0);
-        let served = tokio::runtime::Builder::new_multi_thread()
-            .enable_all()
-            .build()
-            .map_err(Error::from)
+        let moved = args.work_dir.as_ref().map_or(Ok(()), |dir| {
+            std::env::set_current_dir(dir)
+                .map_err(|e| fail(format!("--work-dir {}: {e}", dir.display())))
+        });
+        let served = moved
+            .and_then(|()| {
+                tokio::runtime::Builder::new_multi_thread()
+                    .enable_all()
+                    .build()
+                    .map_err(Error::from)
+            })
             .and_then(|runtime| {
                 runtime.block_on(Box::pin(serve_until(
                     config,

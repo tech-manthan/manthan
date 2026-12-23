@@ -79,6 +79,10 @@ pub struct ServiceRunArgs {
     /// Append the log here (a service has no console). Default: `{data.dir}/manthan-server.log`.
     #[arg(long, value_name = "PATH")]
     pub log_file: Option<PathBuf>,
+    /// Change to this directory first: services start in `System32`, and relative paths in the
+    /// config (`data`, `models`) resolve against the working directory.
+    #[arg(long, value_name = "DIR")]
+    pub work_dir: Option<PathBuf>,
     /// The same flags as `serve`.
     #[command(flatten)]
     pub serve: ServeArgs,
