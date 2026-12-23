@@ -73,6 +73,8 @@ struct Hub {
     slow: Option<Duration>,
     /// Answer the first ranged request with this (wrong) start in Content-Range.
     lie_range_start: Option<usize>,
+    /// Answer search with 40 MiB: streamed (no Content-Length) or in one body.
+    huge_search: Option<bool>,
     seen: Vec<Seen>,
 }
 
@@ -94,6 +96,16 @@ fn record(hub: &Shared, path: &str, headers: &HeaderMap) {
 
 async fn search(State(hub): State<Shared>, headers: HeaderMap) -> Response {
     record(&hub, "/api/models", &headers);
+    let huge = hub.lock().unwrap().huge_search;
+    match huge {
+        Some(true) => {
+            let chunk = bytes::Bytes::from(vec![b' '; 1 << 20]);
+            let chunks = (0..40).map(move |_| Ok::<_, std::io::Error>(chunk.clone()));
+            return Body::from_stream(futures::stream::iter(chunks)).into_response();
+        }
+        Some(false) => return vec![b' '; 40 << 20].into_response(),
+        None => {}
+    }
     axum::Json(json!([
         {"id": "o/r", "downloads": 10, "likes": 2, "tags": ["gguf", "license:apache-2.0"], "lastModified": "2026-01-01"},
         {"id": "../evil", "downloads": 1},
@@ -1015,6 +1027,22 @@ async fn concurrent_jobs_for_one_name_leave_one() {
     );
     let ok = a.or(b).unwrap();
     assert_eq!(finish(&c, ok.id).await.status, DownloadStatus::Done);
+}
+
+/// Review L6: a metadata answer over 32 MiB is refused, by Content-Length or while streaming.
+#[tokio::test]
+async fn huge_metadata_answers_are_refused() {
+    let w = World::new().await;
+    let c = w.catalog();
+    for streamed in [true, false] {
+        w.hub.lock().unwrap().huge_search = Some(streamed);
+        let err = c.search("x", None).await.unwrap_err();
+        assert_eq!(
+            err,
+            CatalogError::Upstream("answer too large".to_owned()),
+            "streamed: {streamed}"
+        );
+    }
 }
 
 fn job(status_bytes: &[u8]) -> NewDownload {

@@ -192,16 +192,7 @@ impl HfClient {
             .get(reqwest::header::LINK)
             .and_then(|v| v.to_str().ok())
             .and_then(next_link);
-        let bytes = resp.bytes().await.map_err(|e| {
-            if e.is_timeout() {
-                CatalogError::Timeout
-            } else {
-                CatalogError::Upstream("reading the answer failed".to_owned())
-            }
-        })?;
-        if bytes.len() > 32 << 20 {
-            return Err(CatalogError::Upstream("answer too large".to_owned()));
-        }
+        let bytes = read_capped(resp, MAX_METADATA).await?;
         let value = serde_json::from_slice(&bytes)
             .map_err(|_| CatalogError::Upstream("Hugging Face sent malformed JSON".to_owned()))?;
         Ok((value, next))
@@ -350,4 +341,35 @@ fn next_link(header: &str) -> Option<String> {
                 .to_owned()
         })
     })
+}
+
+/// The largest metadata answer read (a tree page, a search result).
+pub(crate) const MAX_METADATA: usize = 32 << 20;
+
+/// Reads a body of at most `max` bytes: refused up front by `Content-Length`, and while
+/// streaming otherwise, so an endless or huge answer is never buffered (review L6).
+pub(crate) async fn read_capped(
+    resp: reqwest::Response,
+    max: usize,
+) -> Result<Vec<u8>, CatalogError> {
+    let too_large = || CatalogError::Upstream("answer too large".to_owned());
+    if resp.content_length().is_some_and(|n| n > max as u64) {
+        return Err(too_large());
+    }
+    let mut out = Vec::new();
+    let mut stream = resp.bytes_stream();
+    while let Some(chunk) = futures::StreamExt::next(&mut stream).await {
+        let chunk = chunk.map_err(|e| {
+            if e.is_timeout() {
+                CatalogError::Timeout
+            } else {
+                CatalogError::Upstream("reading the answer failed".to_owned())
+            }
+        })?;
+        if out.len() + chunk.len() > max {
+            return Err(too_large());
+        }
+        out.extend_from_slice(&chunk);
+    }
+    Ok(out)
 }
