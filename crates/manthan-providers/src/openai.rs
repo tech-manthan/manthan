@@ -307,7 +307,7 @@ fn user_messages(message: &crate::Message, out: &mut Vec<ChatMessage>) {
                 }),
                 tool_call_id: id.0.clone(),
             })),
-            ContentBlock::Text { text: t } => text.push(t.as_str()),
+            ContentBlock::Text { text: t } if !t.is_empty() => text.push(t.as_str()),
             _ => {}
         }
     }

@@ -54,6 +54,17 @@ impl SseDecoder {
         Ok(events)
     }
 
+    /// The body ended: a last event without its closing blank line is still delivered (the
+    /// standard would drop it; providers always send the blank line, recorded copies may not).
+    pub fn finish(&mut self) -> Result<Vec<SseData>, SseError> {
+        let mut events = Vec::new();
+        if !self.line.is_empty() {
+            events.extend(self.end_line()?);
+        }
+        events.extend(self.end_line()?);
+        Ok(events)
+    }
+
     fn end_line(&mut self) -> Result<Option<SseData>, SseError> {
         let line = std::mem::take(&mut self.line);
         let mut line = line.as_slice();
@@ -125,6 +136,20 @@ mod tests {
         line.push(b'\n');
         assert_eq!(decoder.push(&line), Ok(vec![]));
         assert_eq!(decoder.push(&line), Err(SseError::TooLong));
+    }
+
+    #[test]
+    fn an_unterminated_last_event_is_delivered_at_the_end() {
+        let mut decoder = SseDecoder::default();
+        assert_eq!(
+            decoder.push(b"data: {}\n\ndata: [DONE]").unwrap(),
+            vec![json("{}")]
+        );
+        assert_eq!(decoder.finish().unwrap(), vec![SseData::Done]);
+        let mut decoder = SseDecoder::default();
+        assert_eq!(decoder.push(b"data: x\n").unwrap(), vec![]);
+        assert_eq!(decoder.finish().unwrap(), vec![json("x")]);
+        assert_eq!(SseDecoder::default().finish().unwrap(), vec![]);
     }
 
     #[test]

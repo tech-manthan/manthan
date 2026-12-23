@@ -527,8 +527,12 @@ impl<D: EventDecoder> StreamState<D> {
         }
     }
 
-    fn feed(&mut self, bytes: &[u8]) {
-        let frames = match self.sse.push(bytes) {
+    fn feed(&mut self, bytes: Option<&[u8]>) {
+        let frames = match bytes {
+            Some(bytes) => self.sse.push(bytes),
+            None => self.sse.finish(),
+        };
+        let frames = match frames {
             Ok(frames) => frames,
             Err(e) => {
                 let why = match e {
@@ -574,7 +578,7 @@ pub(crate) fn event_stream<D: EventDecoder>(
                 return None;
             }
             match state.body.next().await {
-                Some(Ok(bytes)) => state.feed(&bytes),
+                Some(Ok(bytes)) => state.feed(Some(&bytes)),
                 Some(Err(e)) => {
                     let why = if e.is_timeout() {
                         "the stream stalled (read timeout)".to_owned()
@@ -584,6 +588,10 @@ pub(crate) fn event_stream<D: EventDecoder>(
                     state.absorb(Err(ProviderError::Unavailable(why)));
                 }
                 None => {
+                    state.feed(None);
+                    if state.ended {
+                        continue;
+                    }
                     let mut out = Vec::new();
                     let result = state.decoder.eof(&mut out).map(|()| out);
                     state.absorb(result);
