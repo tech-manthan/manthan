@@ -314,6 +314,8 @@ async fn an_import_is_audited_before_it_runs() {
     app.state.audit = sink.clone();
     registrar.bind(app.state.clone());
     app.flags.set("models.ollama.import_enabled", json!(true));
+    // The import must not depend on the free space of the machine that runs the test.
+    app.flags.set("models.catalog.min_free_disk_mb", json!(0));
 
     let body = json!({"ollama_name": "qwen3", "name": "q", "accept_license": true});
     let response = send(
