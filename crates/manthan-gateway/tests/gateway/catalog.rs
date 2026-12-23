@@ -238,3 +238,103 @@ async fn catalog_flags_are_checked_before_the_body_is_parsed() {
         "invalid_json"
     );
 }
+
+/// Records, for each catalog audit entry, the job's state at the moment it is written.
+struct OrderAudit {
+    repos: manthan_db::Repos,
+    seen: std::sync::Mutex<Vec<(manthan_db::DownloadStatus, Option<String>)>>,
+}
+
+#[async_trait::async_trait]
+impl manthan_telemetry::AuditSink for OrderAudit {
+    async fn record(
+        &self,
+        event: manthan_telemetry::AuditEvent,
+    ) -> Result<(), manthan_db::RepoError> {
+        if event.action == "catalog.ollama.import" {
+            let id: manthan_protocol::ids::DownloadId = event.target_id.parse().unwrap();
+            let job = self.repos.downloads.get(id.uuid()).await?;
+            self.seen.lock().unwrap().push((job.status, job.runner_id));
+        }
+        Ok(())
+    }
+}
+
+/// Review L9: the audit entry of an import is written before the job runs (it is still queued
+/// and unclaimed), then the job runs.
+#[tokio::test]
+async fn an_import_is_audited_before_it_runs() {
+    use sha2::{Digest, Sha256};
+    let mut app = app();
+    let dir = tempfile::tempdir().unwrap();
+    let store = dir.path().join("ollama");
+    let models = dir.path().join("models");
+    let mut blob = b"GGUF".to_vec();
+    blob.extend(3u32.to_le_bytes());
+    blob.resize(4096, 0);
+    let digest = Sha256::digest(&blob)
+        .iter()
+        .fold(String::new(), |mut s, b| {
+            use std::fmt::Write as _;
+            let _ = write!(s, "{b:02x}");
+            s
+        });
+    std::fs::create_dir_all(store.join("blobs")).unwrap();
+    std::fs::write(store.join(format!("blobs/sha256-{digest}")), &blob).unwrap();
+    let manifests = store.join("manifests/registry.ollama.ai/library/qwen3");
+    std::fs::create_dir_all(&manifests).unwrap();
+    let manifest = json!({"schemaVersion": 2, "layers": [{"mediaType": "application/vnd.ollama.image.model", "digest": format!("sha256:{digest}"), "size": blob.len()}]});
+    std::fs::write(manifests.join("latest"), manifest.to_string()).unwrap();
+
+    let mut config = (*app.state.config).clone();
+    config.catalog.ollama.dir = store;
+    config.backends.models_dir = models.clone();
+    let registrar = GatewayRegistrar::new();
+    app.state.catalog = manthan_catalog::Catalog::new(
+        &config,
+        app.state.flags.clone(),
+        app.state.repos.clone(),
+        registrar.clone(),
+        app.state.clock.clone(),
+    )
+    .unwrap();
+    let sink = std::sync::Arc::new(OrderAudit {
+        repos: app.state.repos.clone(),
+        seen: std::sync::Mutex::default(),
+    });
+    app.state.audit = sink.clone();
+    registrar.bind(app.state.clone());
+    app.flags.set("models.ollama.import_enabled", json!(true));
+
+    let body = json!({"ollama_name": "qwen3", "name": "q", "accept_license": true});
+    let response = send(
+        &app.state,
+        json_req("POST", "/admin/catalog/ollama/import", Some(ADMIN), &body),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::ACCEPTED);
+    let id = json(response).await["id"].as_str().unwrap().to_owned();
+    assert_eq!(
+        sink.seen.lock().unwrap().clone(),
+        [(manthan_db::DownloadStatus::Queued, None)]
+    );
+    let id: manthan_protocol::ids::DownloadId = id.parse().unwrap();
+    let done = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        app.state.catalog.wait(id.uuid(), |_| {}),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(
+        done.status,
+        manthan_db::DownloadStatus::Done,
+        "{:?}",
+        done.error_message
+    );
+    assert!(
+        models
+            .join("ollama/library/qwen3/latest/model.gguf")
+            .exists()
+    );
+}

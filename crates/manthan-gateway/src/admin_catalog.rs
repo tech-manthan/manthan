@@ -176,22 +176,38 @@ pub async fn start(
     ApiJson(req): ApiJson<DownloadRequest>,
 ) -> Result<(StatusCode, Json<DownloadView>), ApiError> {
     let by = Some(caller.principal.user.id);
-    let row = state.catalog.start_download(req, by).await.map_err(api)?;
+    let row = state.catalog.prepare_download(req, by).await.map_err(api)?;
     let details = json!({
         "repo": row.repo, "sha": row.revision, "name": row.model_name, "license": row.license,
         "license_accepted": true, "files": row.files.iter().map(|f| f.path.clone()).collect::<Vec<_>>(),
     });
     let id = DownloadId::from_uuid(row.id).to_string();
-    audit(
+    audited_start(
         &state,
         &caller,
         "catalog.download.start",
-        "model_download",
+        row.id,
         id,
         details,
     )
     .await?;
     Ok((StatusCode::ACCEPTED, Json(state.catalog.view(&row))))
+}
+
+/// Writes the audit entry of a prepared job, then runs it, so the entry always comes before
+/// any download (review L9). `audit` retries and logs a failed write without failing the
+/// request (request 83), so the job is never left prepared but not run.
+async fn audited_start(
+    state: &AppState,
+    caller: &crate::authz::Caller,
+    action: &'static str,
+    job: uuid::Uuid,
+    id: String,
+    details: serde_json::Value,
+) -> Result<(), ApiError> {
+    audit(state, caller, action, "model_download", id, details).await?;
+    state.catalog.start(job);
+    Ok(())
 }
 
 /// `?status=&limit=&after=`.
@@ -294,7 +310,7 @@ pub async fn ollama_import(
     let by = Some(caller.principal.user.id);
     let row = state
         .catalog
-        .start_ollama_import(req, by)
+        .prepare_ollama_import(req, by)
         .await
         .map_err(api)?;
     let details = json!({
@@ -302,11 +318,11 @@ pub async fn ollama_import(
         "license": row.license, "license_accepted": true,
     });
     let id = DownloadId::from_uuid(row.id).to_string();
-    audit(
+    audited_start(
         &state,
         &caller,
         "catalog.ollama.import",
-        "model_download",
+        row.id,
         id,
         details,
     )

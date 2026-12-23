@@ -123,6 +123,30 @@ async fn follow(catalog: &Catalog, row: DownloadRow, out: &mut dyn Write) -> Res
     }
 }
 
+/// Writes the audit entry of a prepared job, then runs it; without the entry the job is
+/// dropped (review L9).
+async fn audited_start(
+    core: &Core,
+    catalog: &Arc<Catalog>,
+    action: &'static str,
+    job: uuid::Uuid,
+    id: String,
+    details: Value,
+) -> Result<(), Error> {
+    if let Err(e) = core
+        .audit
+        .record(event(action, "model_download", id, details))
+        .await
+    {
+        catalog
+            .abandon(job, "The audit entry could not be written.")
+            .await;
+        return Err(e.into());
+    }
+    catalog.start(job);
+    Ok(())
+}
+
 /// `models …`.
 ///
 /// # Errors
@@ -215,19 +239,20 @@ pub async fn run(core: &Core, command: ModelsCommand, out: &mut dyn Write) -> Re
             body["mmproj"] = json!(args.mmproj);
             let req: DownloadRequest = serde_json::from_value(body)?;
             let row = catalog
-                .start_download(req, None)
+                .prepare_download(req, None)
                 .await
                 .map_err(catalog_error)?;
             let details = json!({"repo": row.repo, "sha": row.revision, "name": row.model_name, "license": row.license, "license_accepted": true});
             let id = DownloadId::from_uuid(row.id).to_string();
-            core.audit
-                .record(event(
-                    "catalog.download.start",
-                    "model_download",
-                    id,
-                    details,
-                ))
-                .await?;
+            audited_start(
+                core,
+                &catalog,
+                "catalog.download.start",
+                row.id,
+                id,
+                details,
+            )
+            .await?;
             follow(&catalog, row, out).await?;
         }
         ModelsCommand::Downloads { status } => {
@@ -281,19 +306,12 @@ pub async fn run(core: &Core, command: ModelsCommand, out: &mut dyn Write) -> Re
             body["ollama_name"] = json!(args.ollama_name);
             let req: OllamaImportRequest = serde_json::from_value(body)?;
             let row = catalog
-                .start_ollama_import(req, None)
+                .prepare_ollama_import(req, None)
                 .await
                 .map_err(catalog_error)?;
             let details = json!({"ollama": row.repo, "digest": row.revision, "name": row.model_name, "license": row.license, "license_accepted": true});
             let id = DownloadId::from_uuid(row.id).to_string();
-            core.audit
-                .record(event(
-                    "catalog.ollama.import",
-                    "model_download",
-                    id,
-                    details,
-                ))
-                .await?;
+            audited_start(core, &catalog, "catalog.ollama.import", row.id, id, details).await?;
             follow(&catalog, row, out).await?;
         }
     }

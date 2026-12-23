@@ -492,9 +492,21 @@ impl Catalog {
         Ok(())
     }
 
-    /// `POST /admin/catalog/downloads`: checks, pins the revision, creates the job, starts it.
-    #[allow(clippy::too_many_lines)] // One linear sequence of checks.
+    /// `POST /admin/catalog/downloads`: [`Self::prepare_download`], then [`Self::start`].
     pub async fn start_download(
+        self: &Arc<Self>,
+        req: DownloadRequest,
+        by: Option<Uuid>,
+    ) -> Result<DownloadRow, CatalogError> {
+        let row = self.prepare_download(req, by).await?;
+        self.start(row.id);
+        Ok(row)
+    }
+
+    /// Checks, pins the revision and creates the job as `queued`, without running it: the
+    /// caller writes its audit entry first, then calls [`Self::start`] (review L9).
+    #[allow(clippy::too_many_lines)] // One linear sequence of checks.
+    pub async fn prepare_download(
         self: &Arc<Self>,
         req: DownloadRequest,
         by: Option<Uuid>,
@@ -595,9 +607,7 @@ impl Catalog {
             created_by: by,
             created_at: self.clock.now(),
         };
-        let row = self.repos.downloads.create(new).await?;
-        self.spawn(row.id);
-        Ok(row)
+        Ok(self.repos.downloads.create(new).await?)
     }
 
     /// `GET /admin/catalog/ollama`.
@@ -611,8 +621,19 @@ impl Catalog {
         })
     }
 
-    /// `POST /admin/catalog/ollama/import`.
+    /// `POST /admin/catalog/ollama/import`: [`Self::prepare_ollama_import`], then [`Self::start`].
     pub async fn start_ollama_import(
+        self: &Arc<Self>,
+        req: OllamaImportRequest,
+        by: Option<Uuid>,
+    ) -> Result<DownloadRow, CatalogError> {
+        let row = self.prepare_ollama_import(req, by).await?;
+        self.start(row.id);
+        Ok(row)
+    }
+
+    /// As [`Self::prepare_download`], for an Ollama import.
+    pub async fn prepare_ollama_import(
         self: &Arc<Self>,
         req: OllamaImportRequest,
         by: Option<Uuid>,
@@ -684,9 +705,25 @@ impl Catalog {
             created_by: by,
             created_at: self.clock.now(),
         };
-        let row = self.repos.downloads.create(new).await?;
-        self.spawn(row.id);
-        Ok(row)
+        Ok(self.repos.downloads.create(new).await?)
+    }
+
+    /// Runs a prepared job.
+    pub fn start(self: &Arc<Self>, id: Uuid) {
+        self.spawn(id);
+    }
+
+    /// Drops a prepared job that must not run (its audit entry could not be written).
+    pub async fn abandon(&self, id: Uuid, why: &str) {
+        let error = ("io_error".to_owned(), why.to_owned());
+        if let Err(e) = self
+            .repos
+            .downloads
+            .cancel(id, error, self.clock.now())
+            .await
+        {
+            tracing::error!(download = %id, error = %e, "could not drop a prepared catalog job");
+        }
     }
 
     /// `GET /admin/catalog/downloads/{id}`.
