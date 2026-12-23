@@ -17,6 +17,7 @@
   import Invites from './pages/admin/Invites.svelte';
   import Waitlist from './pages/admin/Waitlist.svelte';
   import Models from './pages/admin/Models.svelte';
+  import Catalog from './pages/admin/Catalog.svelte';
   import Flags from './pages/admin/Flags.svelte';
   import FlagDetail from './pages/admin/FlagDetail.svelte';
   import Audit from './pages/admin/Audit.svelte';
@@ -30,6 +31,7 @@
   const ADMIN_NAV: [string, string, IconName][] = [
     ['/admin', 'Dashboard', 'dashboard'],
     ['/admin/models', 'Models', 'models'],
+    ['/admin/catalog', 'Model catalog', 'catalog'],
     ['/admin/users', 'Users', 'users'],
     ['/admin/invites', 'Invites', 'invites'],
     ['/admin/waitlist', 'Waitlist', 'waitlist'],
@@ -257,6 +259,8 @@
           <Waitlist />
         {:else if route === '/admin/models'}
           <Models />
+        {:else if route === '/admin/catalog'}
+          <Catalog />
         {:else if route === '/admin/plans'}
           <Plans />
         {:else if route === '/admin/usage'}

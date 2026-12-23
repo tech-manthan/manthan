@@ -3,7 +3,7 @@
 <script lang="ts" module>
   export type IconName =
     | 'dashboard' | 'models' | 'users' | 'invites' | 'waitlist' | 'plans' | 'flags' | 'usage' | 'audit'
-    | 'account' | 'menu' | 'close' | 'chevron' | 'signout' | 'device';
+    | 'catalog' | 'account' | 'menu' | 'close' | 'chevron' | 'signout' | 'device';
 </script>
 
 <script lang="ts">
@@ -15,6 +15,8 @@
     <path d="M3.5 13.5a6.5 6.5 0 1 1 13 0" /><path d="M10 13.5l3.2-4" /><path d="M3 16.5h14" />
   {:else if name === 'models'}
     <rect x="3.5" y="3.5" width="13" height="4" rx="1" /><rect x="3.5" y="12.5" width="13" height="4" rx="1" /><path d="M6.5 5.5h.01M6.5 14.5h.01M10 7.5v5" />
+  {:else if name === 'catalog'}
+    <path d="M10 3v9" /><path d="M6.5 8.5L10 12l3.5-3.5" /><path d="M3.5 13v2.5a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V13" />
   {:else if name === 'users'}
     <circle cx="7.5" cy="7" r="2.75" /><path d="M2.5 16c.6-2.6 2.6-4 5-4s4.4 1.4 5 4" /><path d="M13 4.6a2.6 2.6 0 0 1 0 4.8M14.5 12.4c1.5.5 2.6 1.7 3 3.6" />
   {:else if name === 'invites'}

@@ -385,3 +385,150 @@ export interface UsageEvent {
   duration_ms: number;
   created_at: Unix;
 }
+
+// Model catalog (api.md § Model catalog, rows 80–88).
+
+/** `false`, `"auto"` or `"manual"`, as Hugging Face reports it. */
+export type Gated = false | 'auto' | 'manual';
+
+export interface CatalogModel {
+  id: string;
+  object: 'catalog_model';
+  author: string | null;
+  downloads: number;
+  likes: number;
+  gated: Gated;
+  license: string | null;
+  tags: string[];
+  last_modified: string | null;
+}
+
+export interface CuratedModel {
+  object: 'curated_model';
+  repo: string;
+  file: string;
+  name: string;
+  display_name: string;
+  description: string;
+  capabilities: string[];
+  license: string | null;
+  size_mb: number;
+}
+
+export interface CatalogVariant {
+  id: string;
+  files: string[];
+  quantization: string | null;
+  size: number;
+  sha256: string[];
+  shards: number;
+  memory_estimate_mb: number;
+  fits: boolean;
+  complete: boolean;
+}
+
+export interface CatalogProjector {
+  path: string;
+  size: number;
+  sha256: string;
+  quantization: string | null;
+}
+
+export interface CatalogRepo {
+  object: 'catalog_repo';
+  repo: string;
+  revision: string;
+  sha: string;
+  gated: Gated;
+  license: string | null;
+  license_name: string | null;
+  license_link: string | null;
+  memory_budget_mb: number;
+  ctx_size: number;
+  variants: CatalogVariant[];
+  mmproj: CatalogProjector[];
+  other_files: number;
+}
+
+export type DownloadStatus = 'queued' | 'running' | 'verifying' | 'registering' | 'done' | 'failed' | 'cancelled';
+
+export interface DownloadFile {
+  path: string;
+  size: number;
+  sha256: string;
+  target: string;
+  kind: 'model' | 'mmproj';
+}
+
+export interface Download {
+  id: string;
+  object: 'model_download';
+  source: 'huggingface' | 'ollama';
+  repo: string;
+  revision: string;
+  files: DownloadFile[];
+  model_name: string;
+  status: DownloadStatus;
+  bytes_total: number;
+  bytes_done: number;
+  error: { code: string; message: string } | null;
+  license: string | null;
+  license_accepted: boolean;
+  load: boolean;
+  model_id: string | null;
+  created_by: string | null;
+  created_at: Unix;
+  updated_at: Unix;
+  finished_at: Unix | null;
+}
+
+/** The registration fields shared by rows 83 and 88. */
+export interface InstallFields {
+  name: string;
+  display_name?: string;
+  capabilities?: string[];
+  ctx_size?: number;
+  parallel?: number;
+  max_output_tokens?: number;
+  accept_license: boolean;
+  load?: boolean;
+}
+
+export interface DownloadRequest extends InstallFields {
+  repo: string;
+  revision?: string;
+  files: string[];
+  mmproj?: string;
+}
+
+export interface OllamaImportRequest extends InstallFields {
+  ollama_name: string;
+  tag?: string;
+}
+
+export interface OllamaLayer {
+  size: number;
+  digest: string;
+}
+
+export interface OllamaModel {
+  object: 'ollama_model';
+  ollama_name: string;
+  tag: string;
+  namespace: string;
+  size: number;
+  digest: string | null;
+  projector: OllamaLayer | null;
+  license: string | null;
+  format: string | null;
+  gguf_version: number | null;
+  architecture: string | null;
+  compatible: boolean;
+  note: string | null;
+}
+
+export interface OllamaListing {
+  object: 'list';
+  dir_found: boolean;
+  data: OllamaModel[];
+}

@@ -32,7 +32,7 @@ describe('App shell', () => {
     await settle();
     const nav = view.target.querySelector('nav[aria-label="Main"]');
     const labels = [...(nav?.querySelectorAll('a') ?? [])].map((a) => a.textContent?.trim());
-    expect(labels).toEqual(['Manthan', 'Dashboard', 'Models', 'Users', 'Invites', 'Waitlist', 'Plans', 'Flags', 'Usage', 'Audit log', 'Account']);
+    expect(labels).toEqual(['Manthan', 'Dashboard', 'Models', 'Model catalog', 'Users', 'Invites', 'Waitlist', 'Plans', 'Flags', 'Usage', 'Audit log', 'Account']);
     expect(nav?.querySelector('a[aria-current="page"]')?.textContent?.trim()).toBe('Flags');
     expect(view.target.querySelector('a.skip')?.getAttribute('href')).toBe('#main');
     expect(view.target.querySelector('main#main')).not.toBeNull();

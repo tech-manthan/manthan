@@ -2,7 +2,8 @@
 // Paths are copied from the spec's endpoint index (numbers in comments).
 import { api, type ApiClient, type Query } from './client';
 import type {
-  AdminModel, AdminStats, AdminUser, ApiKey, AuditEntry, AuthConfig, CreateApiKeyRequest,
+  AdminModel, AdminStats, CatalogModel, CatalogRepo, CuratedModel, Download, DownloadRequest, DownloadStatus,
+  OllamaImportRequest, OllamaListing, AdminUser, ApiKey, AuditEntry, AuthConfig, CreateApiKeyRequest,
   CreatedApiKey, CreatedInvite, CreateModelRequest, CreatePlanRequest, CreateUserRequest, ModelAlias, PlanFields,
   UsageBucket, UsageEvent, UsageGroupBy, CreateInviteRequest, DeviceLookup, FlagExplanation, FlagRule,
   FlagView, Invite, Json, ListPage, Plan, Role, RuleRequest, TokenResponse, User, UserStatus,
@@ -31,6 +32,19 @@ export function validFlagKey(key: string): boolean {
 export function flagPath(key: string, rest = ''): string {
   if (!validFlagKey(key)) throw new Error('This is not a valid flag key.');
   return `/admin/flags/${enc(key)}${rest}`;
+}
+
+/** Hugging Face repo ids: `owner/name`, each part as api.md § Model catalog (Names). */
+export function validRepo(repo: string): boolean {
+  const parts = repo.split('/');
+  return parts.length === 2 && parts.every((p) => /^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$/.test(p) && !p.includes('..'));
+}
+
+/** `/admin/catalog/repos/{owner}/{repo}/files`, after checking the repo id. */
+export function repoPath(repo: string): string {
+  if (!validRepo(repo)) throw new Error('A repo is owner/name, for example ggml-org/Qwen3-0.6B-GGUF.');
+  const [owner = '', name = ''] = repo.split('/');
+  return `/admin/catalog/repos/${enc(owner)}/${enc(name)}/files`;
 }
 
 export type Page = {
@@ -98,6 +112,18 @@ export function endpoints(c: ApiClient = api) {
     approveWaitlist: (id: string, body: { plan?: string; role?: Role; note?: string; expires_in?: string }) =>
       post<WaitlistEntry>(`/admin/waitlist/${enc(id)}/approve`, body),
     denyWaitlist: (id: string, note: string) => post<WaitlistEntry>(`/admin/waitlist/${enc(id)}/deny`, { note }),
+
+    // Admin: model catalog (80–88)
+    catalogCurated: () => get<ListPage<CuratedModel>>('/admin/catalog/curated'),
+    catalogSearch: (q: string, limit?: number) => get<ListPage<CatalogModel>>('/admin/catalog/search', { q, limit }),
+    catalogFiles: (repo: string, query: { revision?: string; ctx_size?: number } = {}) =>
+      get<CatalogRepo>(repoPath(repo), { ...query }),
+    startDownload: (body: DownloadRequest) => post<Download>('/admin/catalog/downloads', body),
+    downloads: (p: Page & { status?: DownloadStatus } = {}) => get<ListPage<Download>>('/admin/catalog/downloads', { ...p }),
+    download: (id: string) => get<Download>(`/admin/catalog/downloads/${enc(id)}`),
+    cancelDownload: (id: string) => c.request<Download>('DELETE', `/admin/catalog/downloads/${enc(id)}`),
+    ollamaModels: () => get<OllamaListing>('/admin/catalog/ollama'),
+    importOllama: (body: OllamaImportRequest) => post<Download>('/admin/catalog/ollama/import', body),
 
     // Admin: models (51–57)
     models: () => get<ListPage<AdminModel>>('/admin/models'),
