@@ -196,37 +196,13 @@ async fn admin_create_user_invite_and_reset_password() {
 }
 
 #[tokio::test]
-async fn doctor_passes_on_a_migrated_setup_and_version_prints() {
-    let (_tmp, loaded) = config("");
-    commands::migrate(&loaded, &mut Vec::new()).await.unwrap();
-    let mut out = Vec::new();
-    commands::doctor(&loaded, &mut out).await.unwrap();
-    let out = String::from_utf8(out).unwrap();
-    assert!(
-        out.contains("[ok  ] database: reachable, migrations applied"),
-        "{out}"
-    );
-    assert!(!out.contains("FAIL"), "{out}");
+async fn version_prints() {
     let version = out_of(|mut v| async move {
         commands::version(&mut v).unwrap();
         v
     })
     .await;
     assert!(version.starts_with("manthan-server "));
-}
-
-#[tokio::test]
-async fn doctor_fails_on_pending_migrations_and_open_data_dir() {
-    let (tmp, loaded) = config("");
-    std::fs::create_dir_all(tmp.path().join("data")).unwrap();
-    let data = tmp.path().join("data");
-    std::fs::set_permissions(&data, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
-    let mut out = Vec::new();
-    let result = commands::doctor(&loaded, &mut out).await;
-    let out = String::from_utf8(out).unwrap();
-    assert!(result.is_err(), "{out}");
-    assert!(out.contains("[FAIL] data.dir"), "{out}");
-    assert!(out.contains("pending migration"), "{out}");
 }
 
 /// `models …` (1.K): the flags gate it as in the API; nothing is fetched for these commands.

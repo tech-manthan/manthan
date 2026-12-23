@@ -32,8 +32,9 @@ pub enum Command {
     /// Model catalog: Hugging Face GGUF search and install, Ollama import (1.K).
     #[command(subcommand)]
     Models(ModelsCommand),
-    /// Check the configuration, database, files and models.
-    Doctor(DbArgs),
+    /// Check the setup read-only: config, database, files, models, memory, disk, listener, the
+    /// public URL with TLS, an SSE stream through it, and the exposure provider.
+    Doctor(DoctorArgs),
     /// Print the merged configuration with the source of each value.
     #[command(subcommand)]
     Config(ConfigCommand),
@@ -56,6 +57,39 @@ pub struct ServeArgs {
     /// `telemetry.log_format`.
     #[arg(long, value_enum)]
     pub log_format: Option<LogFormatArg>,
+}
+
+/// `doctor` flags. Nothing here writes, starts or stops anything.
+#[derive(Debug, Args, Default)]
+pub struct DoctorArgs {
+    /// `database.url`.
+    #[command(flatten)]
+    pub db: DbArgs,
+    /// One JSON object instead of text lines.
+    #[arg(long)]
+    pub json: bool,
+    /// Skip the checks that use the network (public URL, SSE).
+    #[arg(long)]
+    pub offline: bool,
+    /// Skip a check by name; repeatable.
+    #[arg(long, value_name = "CHECK", value_parser = clap::builder::PossibleValuesParser::new(crate::doctor::CHECKS))]
+    pub skip: Vec<String>,
+    /// Read the API key for the SSE check from this file (first line). Never pass a key as an
+    /// argument.
+    #[arg(long, value_name = "PATH")]
+    pub api_key_file: Option<PathBuf>,
+    /// Read the API key for the SSE check from this environment variable.
+    #[arg(long, value_name = "NAME", default_value = crate::doctor::API_KEY_ENV)]
+    pub api_key_env: String,
+    /// Model for the SSE check (default: the first enabled chat model).
+    #[arg(long, value_name = "NAME")]
+    pub model: Option<String>,
+    /// Seconds to wait for each network probe and helper program.
+    #[arg(long, value_name = "SECS", default_value_t = 10)]
+    pub timeout: u64,
+    /// Seconds to wait for the whole SSE stream (a model may have to load first).
+    #[arg(long, value_name = "SECS", default_value_t = 120)]
+    pub sse_timeout: u64,
 }
 
 /// `--database-url`.

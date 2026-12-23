@@ -94,12 +94,44 @@ Keep the file readable only by you and the service account.
 ```bash
 manthan-server --config <config> migrate
 manthan-server --config <config> admin create-user --email <you@example.org> --admin --password-stdin
-manthan-server --config <config> doctor          # every line should be [ok  ]
+manthan-server --config <config> doctor          # no [FAIL] lines
 manthan-server --config <config> serve           # Ctrl-C to stop
 ```
 
 `manthan-server --config <config> config show` prints the merged configuration and where each
 value came from. Fix everything `doctor` reports before going further.
+
+### What `doctor` checks
+
+`doctor` is read-only: it opens the database read-only (SQLite `mode=ro`), runs no migration,
+and starts, stops or changes nothing. It runs only `llama-server --version` and the tunnel
+client's status command. Each line is `[ok  ]`, `[warn]`, `[FAIL]` or `[skip]`, with a
+`(fix: ...)` hint when something is wrong. The exit code is non-zero if any check fails.
+
+| Check | What it looks at |
+|---|---|
+| `config` | the file loaded, loader warnings, flags valid, settings that clash (tunnel without `public_url`, log mailer with a tunnel) |
+| `files` | `data.dir` is 0700, the database, JWT key and `mail.log` are 0600 (Unix only) |
+| `database` | reachable read-only, migrations current |
+| `llama-server` | the binary is found, and its version |
+| `models` | every file of every model (all shards, the projector) is inside `backends.models_dir` |
+| `checksums` | every file with a `sha256` hashes to it (slow for large models: `--skip checksums`) |
+| `memory` | always-loaded models plus each on-demand model fit `models.memory_budget_mb`, and the budget leaves a quarter of RAM free |
+| `disk` | free space under `backends.models_dir` (against `models.catalog.min_free_disk_mb`) and `data.dir` (Unix only) |
+| `listener` | `server.bind` is free, or a Manthan server answers `/healthz` on it |
+| `exposure` | the provider's state, read only: Funnel handler and target for Tailscale, `~/.cloudflared/manthan.yml` for Cloudflare |
+| `public-url` | `public_url` resolves, its TLS certificate is valid, `/healthz` answers through it |
+| `sse` | one 8-token streaming chat completion through `public_url` reaches `[DONE]` |
+
+Options: `--json` (one JSON object), `--offline` (skips `public-url` and `sse`),
+`--skip <check>` (repeatable), `--timeout <secs>` (each probe, default 10) and
+`--sse-timeout <secs>` (default 120; a model may load first). The `sse` check needs an API key
+and is skipped without one. It reads the key from the `DOCTOR_MANTHAN_API_KEY` environment
+variable, another variable named with `--api-key-env NAME`, or the first line of
+`--api-key-file PATH`. There is no option that takes the key itself, and the key is never
+printed. `--model <name>` picks the model (default: the first enabled chat model). Relative
+paths in the config are relative to the working directory, so run `doctor` from the same
+directory as the service.
 
 ## 4. Run it as a service
 

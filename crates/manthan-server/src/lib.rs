@@ -6,6 +6,7 @@
 pub mod boot;
 pub mod cli;
 pub mod commands;
+pub mod doctor;
 pub mod models;
 pub mod serve;
 

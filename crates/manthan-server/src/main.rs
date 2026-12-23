@@ -65,9 +65,11 @@ async fn run(cli: Cli) -> Result<(), Error> {
             let (loaded, _) = load(path, overrides(None, None, db.database_url, None))?;
             commands::migrate(&loaded, &mut out).await
         }
-        Command::Doctor(db) => {
-            let (loaded, _) = load(path, overrides(None, None, db.database_url, None))?;
-            commands::doctor(&loaded, &mut out).await
+        Command::Doctor(args) => {
+            let database_url = args.db.database_url.clone();
+            let (loaded, env) = load(path, overrides(None, None, database_url, None))?;
+            let options = manthan_server::doctor::DoctorOptions::from_args(&args, &env)?;
+            manthan_server::doctor::doctor(&loaded, &env, &options, &mut out).await
         }
         Command::Config(ConfigCommand::Show) => {
             let (loaded, _) = load(path, overrides(None, None, None, None))?;
