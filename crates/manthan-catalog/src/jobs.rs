@@ -129,8 +129,11 @@ fn content_range(value: Option<&str>) -> Option<(u64, u64)> {
 /// Opens a partial file for writing under an exclusive lock, so two runners can never write
 /// the same file (review M3). Truncates only after the lock is held.
 fn open_locked(path: &Path, append: bool) -> Result<tokio::fs::File, Fail> {
+    // `read`: Windows locks (`LockFileEx`) need read or full write access, which an append-only
+    // handle lacks.
     let file = std::fs::OpenOptions::new()
         .create(true)
+        .read(true)
         .write(true)
         .append(append)
         .truncate(false)

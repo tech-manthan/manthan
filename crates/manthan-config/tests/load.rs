@@ -575,13 +575,20 @@ fn the_spec_example_loads() {
     let spec = include_str!("../../../docs/specs/config.md");
     let example = spec.split("## Example (Mac test setup)").nth(1).unwrap();
     let toml = example.split("```toml").nth(1).unwrap();
-    let l = Setup::new(toml.split("```").next().unwrap())
-        .load()
-        .unwrap();
-    assert_eq!(
-        l.config.server.bind,
-        BindAddr::Unix("data/run/manthan.sock".into())
-    );
+    let setup = Setup::new(toml.split("```").next().unwrap());
+    // The example is the Mac setup, on a Unix socket; elsewhere use a TCP bind.
+    let setup = if cfg!(unix) {
+        setup
+    } else {
+        setup.env("MANTHAN_SERVER__BIND", "127.0.0.1:8080")
+    };
+    let l = setup.load().unwrap();
+    if cfg!(unix) {
+        assert_eq!(
+            l.config.server.bind,
+            BindAddr::Unix("data/run/manthan.sock".into())
+        );
+    }
     assert_eq!(
         l.config.flags["auth"]["signup"]["mode"],
         json!("invite_only")
