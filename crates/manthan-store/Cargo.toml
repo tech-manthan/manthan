@@ -13,6 +13,8 @@ test-util = []
 
 [dependencies]
 manthan-agent-protocol = { workspace = true }
+# Owner-only files and directories (sessions.db, transcripts), as the server does for its data.
+manthan-os = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

@@ -83,7 +83,7 @@ pub struct SessionFilter {
     pub project: Option<ProjectKey>,
     /// Only sessions updated before this time (paging).
     pub updated_before: Option<UnixMillis>,
-    /// Most rows to return.
+    /// Most rows to return (0: no limit).
     pub limit: u32,
 }
 
