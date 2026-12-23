@@ -1000,7 +1000,7 @@ pub static FIXED: &[FlagDef] = &[
         scopes: &[FlagScope::Global],
         client_visible: false,
         restart_required: false,
-        description: "Weighted round robin across users inside a priority class; off = FIFO",
+        description: "Round robin across users inside a priority class, every user with weight 1; a lower class is served after 8 grants in a row to higher ones (interfaces.md § Router). Off = FIFO",
     },
     FlagDef {
         key: "ops.queue.reject_priority_overreach",
