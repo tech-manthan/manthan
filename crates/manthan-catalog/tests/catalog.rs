@@ -724,6 +724,72 @@ async fn cancel_is_refused_once_registration_started() {
     assert!(w.models().join("hf/o/r/m.gguf").exists());
 }
 
+/// Review M3: a job belongs to one runner. A second process (here a second `Catalog` on the
+/// same database, as `serve` next to a `models` CLI) neither resumes it nor writes its file,
+/// and a cancel from the other process stops the runner through its heartbeat.
+#[tokio::test]
+async fn a_job_has_one_runner_at_a_time() {
+    let mut w = World::new().await;
+    w.config.catalog.job_lease = Duration::from_millis(300);
+    w.add("m.gguf", gguf(200_000, 1));
+    w.hub.lock().unwrap().slow = Some(Duration::from_millis(5));
+    let cli = w.catalog();
+    let row = cli
+        .start_download(request(&["m.gguf"]), None)
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    let held = w.repos.downloads.get(row.id).await.unwrap();
+    assert_eq!(held.status, DownloadStatus::Running);
+    assert!(held.runner_id.is_some());
+    // The server starts while the CLI is downloading: the live lease is left alone.
+    let server = w.catalog();
+    assert_eq!(server.recover().await.unwrap(), 0);
+    let requests = w.seen().len();
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(
+        w.repos.downloads.get(row.id).await.unwrap().runner_id,
+        held.runner_id,
+        "lease renewed"
+    );
+    // The server cancels it; the CLI's heartbeat notices and stops writing.
+    let cancelled = server.cancel(row.id).await.unwrap();
+    assert_eq!(cancelled.status, DownloadStatus::Cancelled);
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    let partial = w.models().join(".partial").join(row.id.to_string());
+    assert!(
+        !partial.exists(),
+        "the partial file is gone and not recreated"
+    );
+    assert!(!w.models().join("hf/o/r/m.gguf").exists());
+    assert_eq!(
+        w.seen().len(),
+        requests,
+        "the server never fetched the file"
+    );
+    assert_eq!(w.registrar.calls.lock().unwrap().len(), 0);
+}
+
+/// Review M3: an expired lease (the runner died) is taken over at start.
+#[tokio::test]
+async fn an_expired_lease_is_taken_over() {
+    let w = World::new().await;
+    let bytes = gguf(4000, 2);
+    w.add("m.gguf", bytes.clone());
+    let row = w.repos.downloads.create(job(&bytes)).await.unwrap();
+    let past = manthan_protocol::time::UnixMillis(SystemClock.now().0 - 1);
+    assert!(
+        w.repos
+            .downloads
+            .claim(row.id, "dead-cli", past, past)
+            .await
+            .unwrap()
+    );
+    let c = w.catalog();
+    assert_eq!(c.recover().await.unwrap(), 1);
+    assert_eq!(finish(&c, row.id).await.status, DownloadStatus::Done);
+}
+
 fn job(status_bytes: &[u8]) -> NewDownload {
     NewDownload {
         id: Uuid::now_v7(),

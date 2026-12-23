@@ -87,6 +87,33 @@ fn hash_file(path: &Path, cancel: &CancellationToken) -> Result<(String, [u8; 4]
     Ok((hex(&hasher.finalize()), head))
 }
 
+/// Opens a partial file for writing under an exclusive lock, so two runners can never write
+/// the same file (review M3). Truncates only after the lock is held.
+fn open_locked(path: &Path, append: bool) -> Result<tokio::fs::File, Fail> {
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .append(append)
+        .truncate(false)
+        .open(path)
+        .map_err(|_| Fail::io("opening the partial file"))?;
+    match file.try_lock() {
+        Ok(()) => {}
+        Err(std::fs::TryLockError::WouldBlock) => {
+            return Err(Fail(
+                "io_error",
+                "Another process is writing this download.".to_owned(),
+            ));
+        }
+        Err(std::fs::TryLockError::Error(_)) => return Err(Fail::io("locking the partial file")),
+    }
+    if !append {
+        file.set_len(0)
+            .map_err(|_| Fail::io("truncating the partial file"))?;
+    }
+    Ok(tokio::fs::File::from_std(file))
+}
+
 fn is_regular(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_file())
 }
@@ -106,7 +133,21 @@ impl Catalog {
             () = token.cancelled() => None,
         };
         let result = match permit {
-            Some(_permit) => self.process(id, &token).await,
+            Some(_permit) => match self.claim(id).await {
+                Ok(true) => {
+                    let beat = self.heartbeat(id, token.clone());
+                    let result = self.process(id, &token).await;
+                    beat.abort();
+                    result
+                }
+                // Another runner holds the job; it reports progress through the same row.
+                Ok(false) => {
+                    tracing::info!(download = %id, "catalog job held by another runner");
+                    lock(&self.jobs).remove(&id);
+                    return;
+                }
+                Err(e) => Err(e),
+            },
             None => Ok(()),
         };
         lock(&self.jobs).remove(&id);
@@ -124,6 +165,50 @@ impl Catalog {
                 .await;
             self.remove_partial(id).await;
         }
+    }
+
+    fn lease_until(&self) -> manthan_protocol::time::UnixMillis {
+        let ms = i64::try_from(self.lease.as_millis()).unwrap_or(i64::MAX);
+        manthan_protocol::time::UnixMillis(self.clock.now().0.saturating_add(ms))
+    }
+
+    async fn claim(&self, id: Uuid) -> Result<bool, Fail> {
+        let until = self.lease_until();
+        Ok(self
+            .repos
+            .downloads
+            .claim(id, &self.runner, until, self.clock.now())
+            .await?)
+    }
+
+    /// Renews the lease every third of it. When the job finished elsewhere (cancelled by the
+    /// server while a CLI runs it) or another runner took it, cancels the local work.
+    fn heartbeat(
+        self: &Arc<Self>,
+        id: Uuid,
+        token: CancellationToken,
+    ) -> tokio::task::JoinHandle<()> {
+        let this = self.clone();
+        tokio::spawn(async move {
+            let every = (this.lease / 3).max(Duration::from_millis(100));
+            loop {
+                tokio::time::sleep(every).await;
+                match this
+                    .repos
+                    .downloads
+                    .renew(id, &this.runner, this.lease_until())
+                    .await
+                {
+                    Ok(true) => {}
+                    Ok(false) => {
+                        tracing::info!(download = %id, "catalog job lease lost; stopping");
+                        token.cancel();
+                        return;
+                    }
+                    Err(error) => tracing::warn!(download = %id, %error, "lease renewal failed"),
+                }
+            }
+        })
     }
 
     async fn status(&self, id: Uuid, status: DownloadStatus) -> Result<(), Fail> {
@@ -311,14 +396,7 @@ impl Catalog {
                     continue;
                 }
             };
-            let mut out = tokio::fs::OpenOptions::new()
-                .create(true)
-                .write(true)
-                .append(append)
-                .truncate(!append)
-                .open(part)
-                .await
-                .map_err(|_| Fail::io("opening the partial file"))?;
+            let mut out = open_locked(part, append)?;
             let mut written = if append { have } else { 0 };
             let mut stream = resp.bytes_stream();
             let mut last = Instant::now();
@@ -394,9 +472,7 @@ impl Catalog {
         let mut src = tokio::fs::File::open(&blob)
             .await
             .map_err(|_| Fail::io("opening the Ollama blob"))?;
-        let mut out = tokio::fs::File::create(part)
-            .await
-            .map_err(|_| Fail::io("creating the copy"))?;
+        let mut out = open_locked(part, false)?;
         let mut buf = vec![0; 1 << 20];
         let mut written = 0u64;
         loop {
@@ -463,5 +539,30 @@ fn register_body(row: &DownloadRow) -> RegisterModel {
         body,
         origin,
         load: req["load"].as_bool().unwrap_or(false),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Review M3: a second writer cannot open a partial file another one holds, and does not
+    /// truncate it while trying.
+    #[test]
+    fn partial_files_have_one_writer() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("0.part");
+        std::fs::write(&path, b"GGUF1234").unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        rt.block_on(async {
+            let first = open_locked(&path, true).unwrap();
+            let second = open_locked(&path, false).unwrap_err();
+            assert_eq!(second.0, "io_error");
+            assert_eq!(std::fs::read(&path).unwrap(), b"GGUF1234");
+            drop(first);
+            assert!(open_locked(&path, false).is_ok());
+        });
     }
 }

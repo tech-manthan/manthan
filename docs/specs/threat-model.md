@@ -94,6 +94,7 @@ Severity = likelihood × impact for a Mac on a public `*.ts.net` URL with 2–4 
 | T-CAT-05 | Disk exhaustion through downloads | Med | 16 GB Mac with little disk | `models.catalog.max_download_bytes`, `models.catalog.min_free_disk_mb`, `catalog.max_concurrent_downloads` | `catalog_refuses_download_over_size_or_disk_margin` |
 | T-CAT-06 | Ollama store misuse (escape, tampering, writes) | Med | Store is another app's data | read only, validated names, symlinks refused, digest verified, hard link or copy into `models_dir` | `ollama_import_verifies_digest_and_never_writes_store` |
 | T-CAT-07 | Licence acceptance repudiated | Low | Model licences differ | `accept_license` required; licence and acceptor in audit and `settings.origin` | `catalog_download_requires_license_acceptance` |
+| T-CAT-08 | Two runners on one job (server and CLI) | Med | `serve` and `models install` share the database and `models_dir` | runner lease claimed by conditional update and renewed; resume only after expiry; exclusive lock on partial files; cancel refused once registering | `a_job_has_one_runner_at_a_time`, `an_expired_lease_is_taken_over`, `partial_files_have_one_writer`, `cancel_is_refused_once_registration_started` |
 | T-DATA-01 | Weak file permissions on DB and secrets | Med | Other local users can read the DB | `data.dir` 0700, key 0600 (config.md); GAP-17 | `data_dir_and_db_files_are_owner_only` |
 | T-DATA-02 | DB theft yields credentials | Med | Backups and Time Machine copy the DB | only hashes stored (db-schema.md § Secrets) | `db_contains_no_plaintext_secrets` |
 | T-DATA-03 | Secrets in config, env dumps or git | Med | TOML gets committed and pasted | secrets env/file only, `Secret<String>` (config.md) | `config_rejects_secret_in_toml` |
@@ -803,6 +804,12 @@ Format: **STRIDE** letters · **Attacker** · **Severity**, then the threat, the
 - **STRIDE** R · **Attacker** — (compliance) · **Sev** Low
 - **Mitigation:** `accept_license: true` is required; the licence id at the pinned revision and the accepting admin are in the `catalog.download.start` audit entry and in the model's `settings.origin`.
 - **Test:** `catalog_download_requires_license_acceptance` (1.K).
+
+#### T-CAT-08 Two runners on one job
+- **STRIDE** T, D · **Attacker** — (a race between a running server and a `models` CLI, or two servers on one database) · **Sev** Med
+- **Risk:** both write one partial file (a corrupt file that may still pass a check written for the other writer), register the model twice, or a model is registered for a job that reads `cancelled`.
+- **Mitigation:** each process has a runner id; a job is taken with a conditional `UPDATE` (`claim`) and kept by renewing a lease (`catalog.job_lease`); `serve` resumes only jobs whose lease expired; a runner whose renewal fails stops without touching the row or files; partial files are written under an exclusive file lock and truncated only once it is held; cancelling is a conditional update that refuses `registering`; a late final update still records `model_id`.
+- **Tests:** `a_job_has_one_runner_at_a_time`, `an_expired_lease_is_taken_over`, `partial_files_have_one_writer`, `cancel_is_refused_once_registration_started` (1.K review).
 
 ### TB4 / disk and database
 

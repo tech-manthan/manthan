@@ -98,6 +98,10 @@ pub struct Catalog {
     progress: Mutex<HashMap<Uuid, u64>>,
     free_space: FreeSpace,
     no_hard_links: bool,
+    /// This process's runner id (review M3): one per `Catalog`, so per server or CLI process.
+    runner: String,
+    /// `catalog.job_lease`.
+    lease: std::time::Duration,
 }
 
 /// Body of `POST /admin/catalog/downloads`.
@@ -333,6 +337,8 @@ impl Catalog {
                 .free_space
                 .unwrap_or_else(|| Arc::new(disk::free_bytes)),
             no_hard_links: options.no_hard_links,
+            runner: Uuid::now_v7().to_string(),
+            lease: cat.job_lease,
         }))
     }
 
@@ -692,6 +698,14 @@ impl Catalog {
     pub async fn recover(self: &Arc<Self>) -> Result<usize, CatalogError> {
         let mut resumed = 0;
         for row in self.repos.downloads.unfinished().await? {
+            // A live lease means another process (a `models` CLI, or a second server) is
+            // running the job: leave it alone (review M3).
+            let now = self.clock.now();
+            if row.runner_id.as_deref().is_some_and(|r| r != self.runner)
+                && row.lease_until.is_some_and(|l| l >= now)
+            {
+                continue;
+            }
             let flag = match row.source {
                 DownloadSource::HuggingFace => FLAG_CATALOG,
                 DownloadSource::Ollama => FLAG_OLLAMA,
