@@ -132,7 +132,8 @@ User decision 2026-12-23: browse and search Hugging Face GGUF models and install
 - [x] Admin routes 80–88 and CLI `manthan-server models search|files|install|downloads|import-ollama|ollama-list` (plus `curated`). (6c6686c, 3d42769)
 - [x] Tests with a local mock Hugging Face server; threat tests T-CAT-01…07. (23e2076, 6c6686c)
 - [x] One real tiny download (≤ 100 MB) into a scratch `models_dir`: `ggml-org/tiny-llamas` `stories15M-q4_0.gguf` (19,077,344 bytes, sha256 `6151b192…1a04` at `99dd1a73`) downloaded in 33 s, verified, registered, loaded by llama-server and answered a completion; files deleted afterwards.
-- [ ] UI page (after 1.H2; not in this step).
+- [x] UI page `/admin/catalog`: curated list, search, repo variants (licence, gated, memory estimate, fits), install with explicit licence acceptance, downloads with progress (polled only while active and visible) and cancel, Ollama list and import; flags that are off are named. (1f0364d, 211d7dd)
+- [x] Review fixes H1, M1–M4, L1–L10 (9587f09 … 4731fb7; request rows 85, 86).
 
 ### 1.V Verification — verifier agent
 Runs the exit criteria below from a clean checkout and writes `docs/phases/reports/PHASE-1-report.md`.
