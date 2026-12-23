@@ -617,6 +617,9 @@ pub struct CatalogConfig {
     pub read_timeout: Duration,
     pub max_redirects: u32,
     pub max_concurrent_downloads: u32,
+    /// How long a job's runner (server or CLI) holds it without a heartbeat.
+    #[serde(with = "crate::duration")]
+    pub job_lease: Duration,
     pub ollama: OllamaConfig,
 }
 
@@ -630,6 +633,7 @@ impl Default for CatalogConfig {
             read_timeout: Duration::from_secs(60),
             max_redirects: 5,
             max_concurrent_downloads: 1,
+            job_lease: Duration::from_secs(30),
             ollama: OllamaConfig::default(),
         }
     }
@@ -664,4 +668,6 @@ impl Default for HfConfig {
 pub struct OllamaConfig {
     /// Empty = `$OLLAMA_MODELS`, else `~/.ollama/models`.
     pub dir: PathBuf,
+    /// Hard-link blobs instead of copying them (saves disk; see threat-model.md T-CAT-06).
+    pub hard_link: bool,
 }

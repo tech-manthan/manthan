@@ -607,10 +607,14 @@ fn check_catalog(c: &Config, f: &mut Findings) {
     if !(1..=4).contains(&cat.max_concurrent_downloads) {
         f.error("catalog.max_concurrent_downloads", "must be 1 to 4");
     }
+    if cat.job_lease < Duration::from_secs(3) {
+        f.error("catalog.job_lease", "must be at least 3s");
+    }
     for (key, value) in [
         ("catalog.api_timeout", cat.api_timeout),
         ("catalog.connect_timeout", cat.connect_timeout),
         ("catalog.read_timeout", cat.read_timeout),
+        ("catalog.job_lease", cat.job_lease),
     ] {
         if value.is_zero() || value > Duration::from_hours(1) {
             f.error(key, "must be between 1ms and 1h");

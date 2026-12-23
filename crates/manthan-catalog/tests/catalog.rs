@@ -230,11 +230,14 @@ async fn start(hub: Shared, host: &str) -> SocketAddr {
 #[derive(Default)]
 struct FakeRegistrar {
     calls: Mutex<Vec<RegisterModel>>,
+    /// Held by a test to keep a job in `registering`.
+    hold: tokio::sync::Mutex<()>,
 }
 
 #[async_trait]
 impl Registrar for FakeRegistrar {
     async fn register(&self, _job: &DownloadRow, model: RegisterModel) -> Result<Uuid, String> {
+        let _held = self.hold.lock().await;
         self.calls.lock().unwrap().push(model);
         Ok(Uuid::now_v7())
     }
@@ -692,6 +695,33 @@ async fn cancel_stops_the_job_and_deletes_the_partial_file() {
         c.get(row.id).await.unwrap().status,
         DownloadStatus::Cancelled
     );
+}
+
+/// Review M2: once registration starts the job cannot be cancelled, so a registered model never
+/// belongs to a job that reads `cancelled`.
+#[tokio::test]
+async fn cancel_is_refused_once_registration_started() {
+    let w = World::new().await;
+    w.add("m.gguf", gguf(5000, 1));
+    let c = w.catalog();
+    let held = w.registrar.hold.lock().await;
+    let row = c.start_download(request(&["m.gguf"]), None).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while c.get(row.id).await.unwrap().status != DownloadStatus::Registering {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the job reached registering");
+    assert_eq!(
+        c.cancel(row.id).await.unwrap_err(),
+        CatalogError::Registering
+    );
+    drop(held);
+    let done = finish(&c, row.id).await;
+    assert_eq!(done.status, DownloadStatus::Done);
+    assert!(done.model_id.is_some());
+    assert!(w.models().join("hf/o/r/m.gguf").exists());
 }
 
 fn job(status_bytes: &[u8]) -> NewDownload {

@@ -50,6 +50,9 @@ pub enum CatalogError {
     /// The job already finished.
     #[error("the download already finished")]
     Finished,
+    /// The files are in place and the model is being registered: too late to cancel.
+    #[error("the model is already being registered; delete it on the Models page instead")]
+    Registering,
     /// The file is not a GGUF llama.cpp can read.
     #[error("{0}")]
     Incompatible(String),
@@ -79,7 +82,7 @@ impl CatalogError {
             Self::Timeout => ErrorCode::BackendTimeout,
             Self::NotFound => ErrorCode::NotFound,
             Self::AlreadyExists(_) => ErrorCode::AlreadyExists,
-            Self::Finished => ErrorCode::DownloadFinished,
+            Self::Finished | Self::Registering => ErrorCode::DownloadFinished,
             Self::Incompatible(_) => ErrorCode::IncompatibleModelFile,
             Self::Internal(_) => ErrorCode::InternalError,
         }

@@ -234,7 +234,12 @@ impl Catalog {
             )
             .await
         {
-            Ok(_) | Err(RepoError::Conflict(_)) => Ok(()),
+            Ok(_) => Ok(()),
+            // Finished meanwhile (another runner, or a bug): the model exists, so say which.
+            Err(RepoError::Conflict(_)) => {
+                self.repos.downloads.set_model_id(id, model_id).await?;
+                Ok(())
+            }
             Err(e) => Err(e.into()),
         }
     }

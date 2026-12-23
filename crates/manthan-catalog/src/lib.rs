@@ -668,23 +668,22 @@ impl Catalog {
 
     /// `DELETE /admin/catalog/downloads/{id}`.
     pub async fn cancel(&self, id: Uuid) -> Result<DownloadRow, CatalogError> {
-        let row = self.repos.downloads.get(id).await?;
-        if row.status.is_finished() {
-            return Err(CatalogError::Finished);
-        }
-        if let Some(token) = lock(&self.jobs).get(&id) {
-            token.cancel();
-        }
-        let err = Some(("cancelled".to_owned(), "Cancelled by an admin.".to_owned()));
+        // One conditional update decides: a job that reached `registering` is not cancelled,
+        // so a model is never registered for a job that reads `cancelled` (review M2).
+        let why = ("cancelled".to_owned(), "Cancelled by an admin.".to_owned());
         let row = self
             .repos
             .downloads
-            .set_status(id, DownloadStatus::Cancelled, err, None, self.clock.now())
+            .cancel(id, why, self.clock.now())
             .await
             .map_err(|e| match e {
+                manthan_db::RepoError::Conflict("registering") => CatalogError::Registering,
                 manthan_db::RepoError::Conflict(_) => CatalogError::Finished,
                 other => other.into(),
             })?;
+        if let Some(token) = lock(&self.jobs).get(&id) {
+            token.cancel();
+        }
         self.remove_partial(id).await;
         Ok(row)
     }

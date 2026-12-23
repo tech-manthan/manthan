@@ -250,7 +250,9 @@ Config only: the outbound endpoints and the token are operator choices, never fl
 | `catalog.read_timeout` | duration | `"60s"` | `MANTHAN_CATALOG__READ_TIMEOUT` | A download that receives no bytes for this long fails the attempt (resumed up to 3 times) |
 | `catalog.max_redirects` | int (0–10) | `5` | `MANTHAN_CATALOG__MAX_REDIRECTS` | |
 | `catalog.max_concurrent_downloads` | int (1–4) | `1` | `MANTHAN_CATALOG__MAX_CONCURRENT_DOWNLOADS` | Jobs beyond this wait as `queued` |
+| `catalog.job_lease` | duration (3s–1h) | `"30s"` | `MANTHAN_CATALOG__JOB_LEASE` | A job belongs to one runner (the server or a `models` CLI process) while its lease is fresh; the runner renews it every third of this. `serve` resumes only jobs whose lease has expired |
 | `catalog.ollama.dir` | path | `""` | `MANTHAN_CATALOG__OLLAMA__DIR` | Ollama store. Empty = `$OLLAMA_MODELS`, else `~/.ollama/models`. Read only |
+| `catalog.ollama.hard_link` | bool | `false` | `MANTHAN_CATALOG__OLLAMA__HARD_LINK` | Hard-link Ollama blobs into `models_dir` instead of copying them. Saves disk, but the store and the model then share one inode: a later change to the blob changes the model (threat-model.md T-CAT-06) |
 
 ### `[telemetry]`
 
