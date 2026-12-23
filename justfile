@@ -67,3 +67,15 @@ models *NAMES:
 # Benchmark llama-server with a GGUF model, e.g. `just bench models/x.gguf --parallel 4`.
 bench MODEL *ARGS:
     python3 scripts/bench_llama_server.py --model "$@"
+
+# Install the OpenAI SDKs (Python venv, Node modules) for `sdk-test`, project-local in tests/sdk (git-ignored).
+sdk-setup:
+    python3 tests/sdk/run.py --setup
+
+# OpenAI Python + Node SDK suites against a scratch server with the tiny model. Skips without models/SDKs.
+sdk-test *ARGS:
+    python3 tests/sdk/run.py "$@"
+
+# One load-test scenario (concurrency|mixed|disconnect|overflow) on a scratch server; results in loadtest/results/.
+loadtest SCENARIO *ARGS:
+    python3 loadtest/loadtest.py "$@"

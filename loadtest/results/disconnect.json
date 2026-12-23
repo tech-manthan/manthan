@@ -1,0 +1,97 @@
+{
+  "scenario": "disconnect",
+  "machine": "macOS-26.7.4-arm64-arm-64bit-Mach-O",
+  "started": "2026-12-23T20:31:14+0530",
+  "args": {
+    "scenario": "disconnect",
+    "models_dir": "~/manthan-apps/models",
+    "main": "unsloth__Qwen3-4B-Instruct-2507-GGUF__Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+    "second": "unsloth__Qwen3.5-0.8B-GGUF__Qwen3.5-0.8B-Q4_K_M.gguf",
+    "port": 18180,
+    "metrics_port": 18181,
+    "workdir": "/tmp/manthan/lt-disc",
+    "out": "loadtest/results/disconnect.json",
+    "parallel": 4,
+    "ctx_size": 8192,
+    "max_tokens": 128,
+    "levels": [
+      1,
+      8,
+      16
+    ],
+    "mixed_streams": 8,
+    "idle_unload": 30,
+    "disconnect_streams": 4,
+    "disconnect_after": 10,
+    "queue_depth": 2,
+    "overflow_streams": 16,
+    "oha_requests": 24
+  },
+  "startup_s": 3.1,
+  "rss_idle_mb": {
+    "manthan-server:62513": 36.8,
+    "llama-server:62532": 3597.0
+  },
+  "result": {
+    "streams": 4,
+    "disconnect_after_chunks": 10,
+    "slots_free_after_s": 0.215,
+    "billing": [
+      {
+        "received_chunks": 10,
+        "billed_completion_tokens": 10,
+        "status": "cancelled",
+        "duration_ms": 2704
+      },
+      {
+        "received_chunks": 10,
+        "billed_completion_tokens": 10,
+        "status": "cancelled",
+        "duration_ms": 2857
+      },
+      {
+        "received_chunks": 10,
+        "billed_completion_tokens": 10,
+        "status": "cancelled",
+        "duration_ms": 2851
+      },
+      {
+        "received_chunks": 10,
+        "billed_completion_tokens": 10,
+        "status": "cancelled",
+        "duration_ms": 2692
+      }
+    ],
+    "cancel_metric_lines": [
+      "manthan_requests_total{model=\"main\",endpoint=\"chat\",status=\"cancelled\"} 4",
+      "manthan_cancel_seconds_bucket{model=\"main\",le=\"0.005\"} 0",
+      "manthan_cancel_seconds_bucket{model=\"main\",le=\"0.01\"} 0",
+      "manthan_cancel_seconds_bucket{model=\"main\",le=\"0.025\"} 0",
+      "manthan_cancel_seconds_bucket{model=\"main\",le=\"0.05\"} 0",
+      "manthan_cancel_seconds_bucket{model=\"main\",le=\"0.1\"} 0",
+      "manthan_cancel_seconds_bucket{model=\"main\",le=\"0.25\"} 2",
+      "manthan_cancel_seconds_bucket{model=\"main\",le=\"0.5\"} 4",
+      "manthan_cancel_seconds_bucket{model=\"main\",le=\"1\"} 4",
+      "manthan_cancel_seconds_bucket{model=\"main\",le=\"2.5\"} 4",
+      "manthan_cancel_seconds_bucket{model=\"main\",le=\"5\"} 4",
+      "manthan_cancel_seconds_bucket{model=\"main\",le=\"10\"} 4"
+    ],
+    "metric_lines_before": [],
+    "after": {
+      "model": "main",
+      "status": 200,
+      "ttft": 0.086,
+      "chunks": 16,
+      "completion_tokens": 16,
+      "duration": 0.784,
+      "retry_after": null,
+      "request_id": "req_01mahpqnmne6ctxp3n1wdma7m6",
+      "disconnected": false,
+      "tokens_per_s": 21.49
+    }
+  },
+  "rss_end_mb": {
+    "manthan-server:62513": 19.7,
+    "llama-server:62532": 3619.5
+  }
+}
