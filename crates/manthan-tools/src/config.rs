@@ -30,6 +30,8 @@ pub struct ToolsConfig {
     pub web_fetch_timeout_secs: u64,
     /// Most matches `grep` and `glob` return.
     pub max_results: u64,
+    /// `edit` and `write` refuse a file that changed on disk since this thread last read it.
+    pub check_file_changed: bool,
 }
 
 impl Default for ToolsConfig {
@@ -46,6 +48,7 @@ impl Default for ToolsConfig {
             web_fetch_max_bytes: 5 * 1024 * 1024,
             web_fetch_timeout_secs: 30,
             max_results: 500,
+            check_file_changed: true,
         }
     }
 }

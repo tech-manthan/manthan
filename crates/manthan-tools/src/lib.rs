@@ -7,9 +7,21 @@
 //!
 //! Contract: `docs/specs/agent-interfaces.md` § Tools.
 
+pub mod bash;
 pub mod config;
+pub mod edit;
+pub mod glob;
+pub mod grep;
+mod input;
+pub mod output;
+pub mod paths;
+pub mod read;
+pub mod state;
 #[cfg(any(test, feature = "test-util"))]
 pub mod testing;
+pub mod todo;
+pub mod web_fetch;
+pub mod write;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -118,20 +130,25 @@ pub trait Tool: Send + Sync + 'static {
     }
 }
 
-/// Pre-approved dependencies this crate's workstream will use
-/// (`docs/specs/agent-interfaces.md` § Dependencies). Referenced so `Cargo.lock` already holds
-/// them; delete a line once the crate uses that dependency for real.
-mod reserved_deps {
-    use globset as _;
-    use grep_matcher as _;
-    use grep_regex as _;
-    use grep_searcher as _;
-    use htmd as _;
-    use ignore as _;
-    use portable_pty as _;
-    use reqwest as _;
-    use schemars as _;
-    use similar as _;
-    use strip_ansi_escapes as _;
-    use url as _;
+/// The built-in tools: `read`, `write`, `edit`, `glob`, `grep`, `bash`, `web_fetch`, `todo`.
+/// `read`, `write` and `edit` share one [`state::FileState`]. No tool needs settings when it
+/// is built: every call reads the [`ToolContext::config`] it is given, so `config` is unused
+/// today. `web_fetch` is left out only if its HTTP client cannot be built (the TLS backend
+/// failed to initialise).
+pub fn builtin(config: Arc<ToolsConfig>) -> Vec<Arc<dyn Tool>> {
+    drop(config);
+    let files = Arc::new(state::FileState::default());
+    let mut tools: Vec<Arc<dyn Tool>> = vec![
+        Arc::new(read::ReadTool::new(Arc::clone(&files))),
+        Arc::new(write::WriteTool::new(Arc::clone(&files))),
+        Arc::new(edit::EditTool::new(files)),
+        Arc::new(glob::GlobTool),
+        Arc::new(grep::GrepTool),
+        Arc::new(bash::BashTool::new()),
+    ];
+    if let Ok(fetch) = web_fetch::WebFetchTool::new() {
+        tools.push(Arc::new(fetch));
+    }
+    tools.push(Arc::new(todo::TodoTool));
+    tools
 }
