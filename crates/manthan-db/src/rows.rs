@@ -791,3 +791,78 @@ pub struct DeviceCodeRow {
     /// The session family that approved the code; `None` unless approved (migration 0002).
     pub approved_family_id: Option<Uuid>,
 }
+
+// --- model_downloads (1.K) ------------------------------------------------------------------------
+
+text_enum! {
+    /// `model_downloads.source`.
+    DownloadSource { HuggingFace => "huggingface", Ollama => "ollama" }
+}
+text_enum! {
+    /// `model_downloads.status`.
+    DownloadStatus {
+        Queued => "queued", Running => "running", Verifying => "verifying",
+        Registering => "registering", Done => "done", Failed => "failed", Cancelled => "cancelled",
+    }
+}
+
+impl DownloadStatus {
+    /// `done`, `failed` or `cancelled`: never moved again.
+    pub const fn is_finished(self) -> bool {
+        matches!(self, Self::Done | Self::Failed | Self::Cancelled)
+    }
+}
+
+/// One file of a download job (`model_downloads.files`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DownloadFile {
+    /// Path in the repo (Hugging Face) or the blob name (Ollama).
+    pub path: String,
+    pub size: u64,
+    /// Expected SHA-256, lowercase hex.
+    pub sha256: String,
+    /// Path relative to `backends.models_dir`.
+    pub target: String,
+    /// `model` or `mmproj`.
+    pub kind: String,
+}
+
+/// A `model_downloads` row.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DownloadRow {
+    pub id: Uuid,
+    pub source: DownloadSource,
+    pub repo: String,
+    pub revision: String,
+    pub files: Vec<DownloadFile>,
+    pub model_name: String,
+    pub request: serde_json::Value,
+    pub status: DownloadStatus,
+    pub bytes_total: u64,
+    pub bytes_done: u64,
+    pub error_code: Option<String>,
+    pub error_message: Option<String>,
+    pub license: Option<String>,
+    pub license_accepted: bool,
+    pub model_id: Option<Uuid>,
+    pub created_by: Option<Uuid>,
+    pub created_at: UnixMillis,
+    pub updated_at: UnixMillis,
+    pub finished_at: Option<UnixMillis>,
+}
+
+/// Insert for `model_downloads` (status `queued`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct NewDownload {
+    pub id: Uuid,
+    pub source: DownloadSource,
+    pub repo: String,
+    pub revision: String,
+    pub files: Vec<DownloadFile>,
+    pub model_name: String,
+    pub request: serde_json::Value,
+    pub bytes_total: u64,
+    pub license: Option<String>,
+    pub created_by: Option<Uuid>,
+    pub created_at: UnixMillis,
+}

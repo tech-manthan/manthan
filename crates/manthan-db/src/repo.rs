@@ -381,4 +381,32 @@ pub struct Repos {
     pub email_tokens: Arc<dyn EmailTokenRepo>,
     pub device_codes: Arc<dyn DeviceCodeRepo>,
     pub health: Arc<dyn HealthRepo>,
+    /// Catalog jobs (1.K).
+    pub downloads: Arc<dyn DownloadRepo>,
+}
+
+/// `model_downloads` (1.K): catalog download and import jobs.
+#[async_trait]
+pub trait DownloadRepo: Send + Sync + 'static {
+    async fn create(&self, new: NewDownload) -> Result<DownloadRow, RepoError>;
+    async fn get(&self, id: Uuid) -> Result<DownloadRow, RepoError>;
+    /// Newest first.
+    async fn list(
+        &self,
+        status: Option<DownloadStatus>,
+        page: PageReq,
+    ) -> Result<Page<DownloadRow>, RepoError>;
+    /// Jobs a restart interrupted: not finished, oldest first.
+    async fn unfinished(&self) -> Result<Vec<DownloadRow>, RepoError>;
+    async fn progress(&self, id: Uuid, bytes_done: u64, now: UnixMillis) -> Result<(), RepoError>;
+    /// Moves to `status`; a finished status also sets `finished_at`. A finished row is never
+    /// moved again: `Conflict("finished")`.
+    async fn set_status(
+        &self,
+        id: Uuid,
+        status: DownloadStatus,
+        error: Option<(String, String)>,
+        model_id: Option<Uuid>,
+        now: UnixMillis,
+    ) -> Result<DownloadRow, RepoError>;
 }

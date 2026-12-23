@@ -22,7 +22,11 @@ async fn migrations_are_pending_once_and_the_check_writes_nothing() {
     let db = Database::connect(&file_config(&dir.path().join("m.db")))
         .await
         .unwrap();
-    let all = ["0001_init", "0002_device_approving_family"];
+    let all = [
+        "0001_init",
+        "0002_device_approving_family",
+        "0003_model_downloads",
+    ];
     assert_eq!(db.pending_migrations().await.unwrap(), all);
     assert_eq!(db.pending_migrations().await.unwrap(), all);
     assert_eq!(db.migrate().await.unwrap(), all);

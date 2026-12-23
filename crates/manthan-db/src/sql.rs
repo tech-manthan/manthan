@@ -31,6 +31,7 @@ use crate::rows::{Page, PageReq};
 
 mod access;
 mod admin;
+mod downloads;
 mod models;
 mod usage;
 mod users;
@@ -58,7 +59,8 @@ impl Database {
             audit: db.clone(),
             email_tokens: db.clone(),
             device_codes: db.clone(),
-            health: db,
+            health: db.clone(),
+            downloads: db,
         }
     }
 }
