@@ -312,7 +312,17 @@ impl Server {
         );
         let global = EvalContext::default();
         let parses = core.flags.limits_max_concurrent_parses(&global).max(1);
+        let registrar = manthan_gateway::admin_catalog::GatewayRegistrar::new();
+        let catalog = manthan_catalog::Catalog::new(
+            &config,
+            core.flags.clone(),
+            core.repos.clone(),
+            registrar.clone(),
+            core.clock.clone(),
+        )
+        .map_err(|e| fail(format!("model catalog: {e}")))?;
         let state = AppState {
+            catalog: catalog.clone(),
             public_url: Arc::new(core.public_url.clone()),
             repos: core.repos.clone(),
             flags: core.flags.clone(),
@@ -336,6 +346,13 @@ impl Server {
             config,
         };
         manthan_gateway::body::watch_parse_limit(&state);
+        registrar.bind(state.clone());
+        // Jobs a restart interrupted (api.md § Model catalog).
+        match catalog.recover().await {
+            Ok(0) => {}
+            Ok(n) => tracing::info!(resumed = n, "catalog downloads resumed"),
+            Err(error) => tracing::warn!(%error, "catalog recovery failed"),
+        }
         Ok(Self {
             core,
             sidecars,

@@ -252,6 +252,26 @@ pub async fn create(
     Admin(caller): Admin,
     ApiJson(req): ApiJson<CreateModelRequest>,
 ) -> Result<(StatusCode, Json<AdminModel>), ApiError> {
+    let new = new_model(&state, req)?;
+    let row = insert(&state, new).await?;
+    let id = ModelId::from_uuid(row.id).to_string();
+    audit(
+        &state,
+        &caller,
+        "model.create",
+        "model",
+        id,
+        json!({"name": row.name}),
+    )
+    .await?;
+    Ok((StatusCode::CREATED, Json(one(&state, &row).await?)))
+}
+
+/// The checks of `POST /admin/models`, shared with catalog registration (1.K).
+///
+/// # Errors
+/// 400 `invalid_body`, `invalid_model_path`.
+pub(crate) fn new_model(state: &AppState, req: CreateModelRequest) -> Result<NewModel, ApiError> {
     let extra = settings_input(req.settings.as_ref())?;
     match req.backend {
         BackendKind::LlamaServer | BackendKind::Mock => {}
@@ -320,22 +340,17 @@ pub async fn create(
         owned_by: extra.owned_by.unwrap_or_else(|| "manthan".to_owned()),
         created_at: state.clock.now(),
     };
+    Ok(new)
+}
+
+/// Inserts and reloads the registry.
+pub(crate) async fn insert(state: &AppState, new: NewModel) -> Result<ModelRow, ApiError> {
     let row = state.repos.models.create(new).await.map_err(|e| match e {
         RepoError::Conflict(_) => ApiError::new(ErrorCode::AlreadyExists).param("name"),
         other => other.into(),
     })?;
-    changed(&state).await?;
-    let id = ModelId::from_uuid(row.id).to_string();
-    audit(
-        &state,
-        &caller,
-        "model.create",
-        "model",
-        id,
-        json!({"name": row.name}),
-    )
-    .await?;
-    Ok((StatusCode::CREATED, Json(one(&state, &row).await?)))
+    changed(state).await?;
+    Ok(row)
 }
 
 async fn row_of(state: &AppState, id: &str) -> Result<ModelRow, ApiError> {

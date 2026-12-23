@@ -2,6 +2,7 @@
 
 mod admin;
 mod auth;
+mod catalog;
 mod common;
 mod edge;
 mod server;
