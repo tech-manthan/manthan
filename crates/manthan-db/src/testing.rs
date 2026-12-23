@@ -6,7 +6,7 @@
 //! caller could cause are [`RepoError::Constraint`] and [`RepoError::ForeignKey`], as from a real
 //! engine.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use async_trait::async_trait;
@@ -832,7 +832,14 @@ impl SessionRepo for MemoryDb {
     ) -> Result<u64> {
         self.write(|s| {
             let which = |r: &SessionRow| r.user_id == user_id && Some(r.family_id) != except_family;
-            Ok(s.revoke_sessions(which, reason, now))
+            let families: BTreeSet<Uuid> = s
+                .sessions
+                .iter()
+                .filter(|r| r.revoked_at.is_none() && which(r))
+                .map(|r| r.family_id)
+                .collect();
+            s.revoke_sessions(which, reason, now);
+            Ok(families.len() as u64)
         })
     }
 

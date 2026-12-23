@@ -140,6 +140,8 @@ pub trait SessionRepo: Send + Sync + 'static {
         reason: RevokeReason,
         now: UnixMillis,
     ) -> Result<u64, RepoError>;
+    /// Revokes every live token of the user (but `except_family`'s) and returns the number of
+    /// sessions, i.e. families: the rotated tokens of one session count once (request 43).
     async fn revoke_all_for_user(
         &self,
         user_id: Uuid,

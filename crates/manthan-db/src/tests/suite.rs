@@ -1950,3 +1950,36 @@ pub async fn unit_of_work_without_commit_changes_nothing(r: Repos) {
     drop(work);
     assert_eq!(r.users.get(id).await.unwrap().email, "a@x");
 }
+
+/// Request 43 (b): `revoke_all_for_user` counts sessions (families); a rotated session counts once.
+pub async fn revoke_all_counts_sessions_not_rotated_tokens(r: Repos) {
+    let id = user(&r, "a@x").await;
+    let first = r.sessions.create(new_session(id, 1), None).await.unwrap();
+    let child = NewSession {
+        family_id: first.id,
+        parent_id: Some(first.id),
+        ..new_session(id, 2)
+    };
+    let child = r.sessions.rotate(first.id, child, at(1)).await.unwrap();
+    let grandchild = NewSession {
+        family_id: first.id,
+        parent_id: Some(child.id),
+        ..new_session(id, 3)
+    };
+    r.sessions
+        .rotate(child.id, grandchild, at(2))
+        .await
+        .unwrap();
+    let kept = r.sessions.create(new_session(id, 4), None).await.unwrap();
+    r.sessions.create(new_session(id, 5), None).await.unwrap();
+    let revoked = r
+        .sessions
+        .revoke_all_for_user(id, Some(kept.id), RevokeReason::Admin, at(3))
+        .await;
+    assert_eq!(revoked, Ok(2), "the rotated family and the other session");
+    let again = r
+        .sessions
+        .revoke_all_for_user(id, None, RevokeReason::Admin, at(4))
+        .await;
+    assert_eq!(again, Ok(1), "only the kept session was left");
+}

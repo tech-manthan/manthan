@@ -41,8 +41,15 @@ const REVOKE_KEYS: &str =
     "UPDATE api_keys SET revoked_at = $2 WHERE user_id = $1 AND revoked_at IS NULL";
 
 /// `$3` = a family to keep, or NULL.
-pub(super) const REVOKE_SESSIONS: &str = "UPDATE sessions SET revoked_at = $2, revoked_reason = $4
-    WHERE user_id = $1 AND revoked_at IS NULL AND ($3 IS NULL OR family_id <> $3)";
+macro_rules! revoke_sessions {
+    () => {
+        "UPDATE sessions SET revoked_at = $2, revoked_reason = $4
+    WHERE user_id = $1 AND revoked_at IS NULL AND ($3 IS NULL OR family_id <> $3)"
+    };
+}
+pub(super) const REVOKE_SESSIONS: &str = revoke_sessions!();
+/// The same, returning the rows, so the caller can count sessions (families), not tokens.
+pub(super) const REVOKE_SESSIONS_RETURNING: &str = concat!(revoke_sessions!(), " RETURNING *");
 
 /// Erasure. Each statement takes `$1` = the user, and the later ones may use `$2` = now.
 const DELETE_CREDENTIALS: [&str; 5] = [

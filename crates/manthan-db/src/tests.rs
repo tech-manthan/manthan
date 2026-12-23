@@ -150,6 +150,7 @@ suite!(
     suite::downloads_move_once_to_a_finished_state,
     suite::unit_of_work_commits_writes_with_their_audit_rows,
     suite::unit_of_work_without_commit_changes_nothing,
+    suite::revoke_all_counts_sessions_not_rotated_tokens,
 );
 
 mod concurrent {
