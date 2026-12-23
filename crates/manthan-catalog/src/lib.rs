@@ -79,6 +79,8 @@ pub struct CatalogOptions {
     pub loopback_http: bool,
     /// Replaces the statvfs probe.
     pub free_space: Option<FreeSpace>,
+    /// Always copy Ollama blobs (to test the copy path on one filesystem).
+    pub no_hard_links: bool,
 }
 
 /// The catalog service. Cheap to share as `Arc<Catalog>`.
@@ -95,6 +97,7 @@ pub struct Catalog {
     jobs: Mutex<HashMap<Uuid, CancellationToken>>,
     progress: Mutex<HashMap<Uuid, u64>>,
     free_space: FreeSpace,
+    no_hard_links: bool,
 }
 
 /// Body of `POST /admin/catalog/downloads`.
@@ -329,6 +332,7 @@ impl Catalog {
             free_space: options
                 .free_space
                 .unwrap_or_else(|| Arc::new(disk::free_bytes)),
+            no_hard_links: options.no_hard_links,
         }))
     }
 

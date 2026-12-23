@@ -382,7 +382,7 @@ impl Catalog {
             ));
         }
         let _ = std::fs::remove_file(part);
-        if std::fs::hard_link(&blob, part).is_ok() {
+        if !self.no_hard_links && std::fs::hard_link(&blob, part).is_ok() {
             tracing::info!(download = %row.id, "ollama blob hard-linked");
             return Ok(());
         }
