@@ -817,7 +817,7 @@ Format: **STRIDE** letters · **Attacker** · **Severity**, then the threat, the
 #### T-DATA-01 Weak file permissions on DB and secrets
 - **STRIDE** I, T · **Attacker** A5 (another local user) · **Sev** Med
 - **Mitigation:** `data.dir` created 0700, JWT key 0600 (config.md); `*_FILE` secrets must not be world-readable (`doctor`). **GAP-17:** also create the SQLite file and its `-wal`/`-shm` files 0600, sidecar logs 0600, and have `doctor` check `data.dir`, the DB files, the key, `*_FILE` secrets, `manthan.toml` and `models_dir` (not group/world-writable).
-- **Tests:** `data_dir_and_db_files_are_owner_only` (integration, 1.B/1.F: after `migrate` and one write, modes are 0700/0600 for dir, db, wal, shm, even with umask 022); `doctor_warns_world_readable_secret_files` (doctor, 1.I).
+- **Tests:** `data_dir_and_db_files_are_owner_only` (integration, 1.B/1.F: after `migrate` and one write, modes are 0700/0600 for dir, db, wal, shm and key; `data_dir_and_db_files_are_owner_only_under_any_umask` runs the same check in a child test process under umask 000, 002 and 022, set with `rustix::process::umask`, unix only); `doctor_warns_world_readable_secret_files` (doctor, 1.I).
 
 #### T-DATA-02 Database theft yields credentials
 - **STRIDE** I · **Attacker** A5, backup theft · **Sev** Med

@@ -1743,6 +1743,7 @@ dependencies = [
  "manthan-router",
  "manthan-telemetry",
  "reqwest",
+ "rustix",
  "serde_json",
  "tempfile",
  "tokio",

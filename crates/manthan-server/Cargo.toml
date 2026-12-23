@@ -36,5 +36,9 @@ tokio = { workspace = true, features = ["test-util"] }
 tempfile = { workspace = true }
 reqwest = { workspace = true }
 
+[target.'cfg(unix)'.dev-dependencies]
+# `umask` for the T-DATA-01 test, without `unsafe`.
+rustix = { workspace = true, features = ["process"] }
+
 [lints]
 workspace = true
