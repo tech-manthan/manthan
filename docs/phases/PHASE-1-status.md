@@ -64,7 +64,7 @@ All R4 findings, R5-1 to R5-4, R2-4, R2-9, R2-11 and the R1-1 parse semaphore ar
 | 1.J | **done**, merged 4ec99ca: 31 end-to-end tests, OpenAI SDK suites (Python 9/9, Node 7/7), threat-model coverage check, load test (`PHASE-1-loadtest.md`: ~20–25 tok/s total on qwen3-4b, TTFT p50 0.2 s at 1 stream, 429 on queue overflow, nothing billed after a disconnect). Open: request 90 (doctor tests named in the threat model) |
 | 1.H2 | **done**, merged c1c7812: sidebar shell, split public pages, live model panel, light and dark tokens; login hang fixed (headless Chrome never grants Web Locks, so refresh falls back after 3 s). Tooling test made independent of a live `manthan.toml`. Live server rebuilt and restarted 2026-12-23 |
 | 1.K | **done**, merged f29546a: Hugging Face search/files/install with resume and SHA-256 + GGUF checks, Ollama import (copy by default), `manthan-server models` CLI, `/admin/catalog` page, migration 0003. Review H1, M1–M4 and L1–L10 fixed. Open: request 85 (load-time check of shards 2..N). Live: `models.catalog.enabled = true` since 2026-12-23; Ollama import off (no Ollama on this Mac) |
-| 1.L | fixes, in progress since 2026-12-23 on `ws/p1-l-fixes`: open request rows 41–45, 52, 60, 62, 71–74, 80–83, 85. Portability (78, 79) follows after it |
+| 1.L | **done**, merged 152bb71: request rows 41, 43–45, 52, 60, 62, 71–74, 80–83, 85, 87, 90 closed (atomic admin writes + audit, every shard checked at load, OpenAPI schemas, member invite cap flag, OTLP gRPC TLS, doctor threat tests). 775 tests; pg-tests 232 passed. Next: portability (78, 79) |
 
 ## Notes for the next coordinator session
 - Agents' "CONTEXT WARNING" hook measures the parent session, not the agent; tell each agent to ignore it.
