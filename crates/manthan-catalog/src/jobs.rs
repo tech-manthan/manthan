@@ -364,15 +364,40 @@ impl Catalog {
         self.register(&row).await
     }
 
+    /// The live model this job registered earlier: same name, `settings.origin.download_id` =
+    /// this job.
+    async fn registered_by(&self, row: &DownloadRow) -> Result<Option<Uuid>, Fail> {
+        let job = manthan_protocol::ids::DownloadId::from_uuid(row.id).to_string();
+        Ok(self
+            .repos
+            .models
+            .list(false)
+            .await?
+            .into_iter()
+            .find(|m| {
+                m.name == row.model_name
+                    && m.settings
+                        .origin
+                        .as_ref()
+                        .and_then(|o| o["download_id"].as_str())
+                        == Some(job.as_str())
+            })
+            .map(|m| m.id))
+    }
+
     /// Registers the model of a job whose files are in place, and marks the job done.
     async fn register(&self, row: &DownloadRow) -> Result<(), Fail> {
         let id = row.id;
-        let model = register_body(row);
-        let model_id = self
-            .registrar
-            .register(row, model)
-            .await
-            .map_err(|m| Fail("register_failed", m))?;
+        let model_id = match self.registered_by(row).await? {
+            // A retry (a restart or a lease takeover) after this job already registered its
+            // model: done, not `register_failed` (review L3).
+            Some(existing) => existing,
+            None => self
+                .registrar
+                .register(row, register_body(row))
+                .await
+                .map_err(|m| Fail("register_failed", m))?,
+        };
         match self
             .repos
             .downloads

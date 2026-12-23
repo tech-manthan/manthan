@@ -882,6 +882,77 @@ async fn a_fifo_at_the_target_is_not_read() {
     assert_eq!(done.error_code.as_deref(), Some("already_exists"));
 }
 
+/// Review L3: a job that registered its model and was interrupted before it was marked done
+/// is finished on retry with that model, not failed with `register_failed`.
+#[tokio::test]
+async fn a_retry_after_registration_marks_the_job_done() {
+    use manthan_db::{ModelSettings, ModelSource, NewModel};
+    use manthan_protocol::manthan::admin::{BackendKind, LoadMode};
+    let w = World::new().await;
+    let bytes = gguf(3000, 8);
+    w.add("m.gguf", bytes.clone());
+    let row = w.repos.downloads.create(job(&bytes)).await.unwrap();
+    let target = w.models().join("hf/o/r/m.gguf");
+    std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+    std::fs::write(&target, &bytes).unwrap();
+    let download_id = manthan_protocol::ids::DownloadId::from_uuid(row.id).to_string();
+    let model = w
+        .repos
+        .models
+        .create(NewModel {
+            id: Uuid::now_v7(),
+            name: "tiny".to_owned(),
+            display_name: "tiny".to_owned(),
+            source: ModelSource::Admin,
+            backend: BackendKind::LlamaServer,
+            capabilities: vec!["chat".to_owned()],
+            path: Some("hf/o/r/m.gguf".to_owned()),
+            sha256: Some(sha(&bytes)),
+            mmproj_path: None,
+            mmproj_sha256: None,
+            url: None,
+            settings: ModelSettings {
+                origin: Some(json!({"kind": "huggingface", "download_id": download_id})),
+                ..ModelSettings::default()
+            },
+            ctx_size: 2048,
+            max_context: 2048,
+            max_output_tokens: 512,
+            load_mode: LoadMode::OnDemand,
+            idle_unload_ms: 0,
+            memory_estimate_mb: 0,
+            allowed_plans: vec!["*".to_owned()],
+            enabled: true,
+            owned_by: "manthan".to_owned(),
+            created_at: SystemClock.now(),
+        })
+        .await
+        .unwrap();
+    w.repos
+        .downloads
+        .set_status(
+            row.id,
+            DownloadStatus::Registering,
+            None,
+            None,
+            SystemClock.now(),
+        )
+        .await
+        .unwrap();
+    let c = w.catalog();
+    assert_eq!(c.recover().await.unwrap(), 1);
+    let done = finish(&c, row.id).await;
+    assert_eq!(
+        (done.status, done.model_id),
+        (DownloadStatus::Done, Some(model.id))
+    );
+    assert_eq!(
+        w.registrar.calls.lock().unwrap().len(),
+        0,
+        "not registered twice"
+    );
+}
+
 fn job(status_bytes: &[u8]) -> NewDownload {
     NewDownload {
         id: Uuid::now_v7(),
