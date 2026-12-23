@@ -792,8 +792,8 @@ Format: **STRIDE** letters · **Attacker** · **Severity**, then the threat, the
 
 #### T-CAT-05 Disk exhaustion through downloads
 - **STRIDE** D · **Attacker** A4, or a mistaken admin · **Sev** Med
-- **Mitigation:** flags `models.catalog.max_download_bytes` and `models.catalog.min_free_disk_mb` are checked before a job starts and before each file; at most `catalog.max_concurrent_downloads` run; failed and cancelled jobs delete their partial files.
-- **Test:** `catalog_refuses_download_over_size_or_disk_margin` (1.K).
+- **Mitigation:** flags `models.catalog.max_download_bytes` and `models.catalog.min_free_disk_mb` are checked before a job starts and before each file, on the filesystem of `models_dir`, reserving the bytes other live jobs still have to write and counting the whole size of an Ollama copy; at most `catalog.max_concurrent_downloads` run; failed and cancelled jobs delete their partial files.
+- **Tests:** `catalog_refuses_download_over_size_or_disk_margin` (with live jobs reserved), `free_space_is_measured_on_the_models_filesystem` (1.K).
 
 #### T-CAT-06 Ollama store misuse
 - **STRIDE** T, E · **Attacker** another local user or app that writes the store · **Sev** Med

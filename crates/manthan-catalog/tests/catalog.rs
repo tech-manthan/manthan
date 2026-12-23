@@ -515,6 +515,46 @@ async fn catalog_refuses_download_over_size_or_disk_margin() {
     );
     assert_eq!(err.code().status(), 507);
     assert!(!w.models().join("hf").exists());
+
+    // Review L5: the bytes a running job still has to write are reserved. 200 MiB free, a
+    // margin of 100 MiB: one 4 MiB job fits, but not next to a live job with 98 MiB to go.
+    let roomy = w.catalog_with(CatalogOptions {
+        free_space: Some(Arc::new(|_: &Path| Some(200 << 20))),
+        ..CatalogOptions::default()
+    });
+    let mut live = job(&gguf(10, 1));
+    live.model_name = "other".to_owned();
+    live.bytes_total = 98 << 20;
+    w.repos.downloads.create(live).await.unwrap();
+    let err = roomy
+        .start_download(request(&["m.gguf"]), None)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err, CatalogError::InsufficientStorage { .. }),
+        "{err:?}"
+    );
+}
+
+/// Review L5: free space is measured where the files will land, even before `models_dir`
+/// exists (its nearest existing ancestor), not in the working directory.
+#[tokio::test]
+async fn free_space_is_measured_on_the_models_filesystem() {
+    let mut w = World::new().await;
+    w.config.backends.models_dir = w.dir.path().join("not/yet/models");
+    w.add("m.gguf", gguf(1000, 1));
+    let probed = Arc::new(Mutex::new(Vec::new()));
+    let seen = probed.clone();
+    let c = w.catalog_with(CatalogOptions {
+        free_space: Some(Arc::new(move |p: &Path| {
+            seen.lock().unwrap().push(p.to_path_buf());
+            Some(u64::MAX)
+        })),
+        ..CatalogOptions::default()
+    });
+    let row = c.start_download(request(&["m.gguf"]), None).await.unwrap();
+    assert_eq!(probed.lock().unwrap()[0], w.dir.path());
+    c.cancel(row.id).await.ok();
 }
 
 /// Threat: T-CAT-01.

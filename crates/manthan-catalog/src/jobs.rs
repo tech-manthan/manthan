@@ -318,10 +318,12 @@ impl Catalog {
             let have = std::fs::metadata(&part).map_or(0, |m| m.len());
             let to_write = match row.source {
                 DownloadSource::HuggingFace => file.size.saturating_sub(have),
-                DownloadSource::Ollama => 0,
+                // A copy needs the whole file; only a hard link (when enabled) needs none.
+                DownloadSource::Ollama if self.links_ollama() => 0,
+                DownloadSource::Ollama => file.size,
             };
             let total = row.bytes_total;
-            self.check_space(total, to_write)?;
+            self.check_space(total, to_write, Some(id)).await?;
             match row.source {
                 DownloadSource::HuggingFace => self.fetch(&row, file, &part, done, token).await?,
                 DownloadSource::Ollama => self.bring(&row, file, &part, done, token).await?,

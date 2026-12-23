@@ -442,27 +442,52 @@ impl Catalog {
         Ok(())
     }
 
-    /// Size limit and free disk for `bytes` still to write.
-    fn check_space(&self, total: u64, to_write: u64) -> Result<(), CatalogError> {
+    /// Ollama blobs will be hard-linked: the option is on and the store shares a filesystem
+    /// with `models_dir`.
+    pub(crate) fn links_ollama(&self) -> bool {
+        self.hard_link
+            && self.ollama_dir.as_ref().is_some_and(|d| {
+                disk::same_filesystem(&d.join("blobs"), &disk::nearest_existing(&self.models_dir))
+            })
+    }
+
+    /// Size limit and free disk for `to_write` bytes, plus the bytes other live jobs still
+    /// have to write (review L5), plus the margin flag. `this` is the job asking, if any.
+    async fn check_space(
+        &self,
+        total: u64,
+        to_write: u64,
+        this: Option<Uuid>,
+    ) -> Result<(), CatalogError> {
         let ctx = EvalContext::default();
         let max = self.flags.models_catalog_max_download_bytes(&ctx);
         if total > max {
             return Err(CatalogError::TooLarge { bytes: total, max });
         }
         let margin = u64::from(self.flags.models_catalog_min_free_disk_mb(&ctx)) * MIB;
-        let probe = if self.models_dir.exists() {
-            self.models_dir.clone()
-        } else {
-            PathBuf::from(".")
+        let reserved: u64 = self
+            .repos
+            .downloads
+            .unfinished()
+            .await?
+            .iter()
+            .filter(|d| Some(d.id) != this)
+            .map(|d| d.bytes_total.saturating_sub(d.bytes_done))
+            .fold(0, u64::saturating_add);
+        let probe = disk::nearest_existing(&self.models_dir);
+        let Some(free) = (self.free_space)(&probe) else {
+            tracing::warn!(
+                dir = %probe.display(),
+                "free disk space is unknown on this platform; models.catalog.min_free_disk_mb is not enforced"
+            );
+            return Ok(());
         };
-        if let Some(free) = (self.free_space)(&probe) {
-            let needed = to_write.saturating_add(margin);
-            if free < needed {
-                return Err(CatalogError::InsufficientStorage {
-                    needed_mb: needed.div_ceil(MIB),
-                    free_mb: free / MIB,
-                });
-            }
+        let needed = to_write.saturating_add(reserved).saturating_add(margin);
+        if free < needed {
+            return Err(CatalogError::InsufficientStorage {
+                needed_mb: needed.div_ceil(MIB),
+                free_mb: free / MIB,
+            });
         }
         Ok(())
     }
@@ -556,7 +581,7 @@ impl Catalog {
                 .map_err(|_| CatalogError::invalid("files", "The target path is not allowed."))?;
         }
         let total: u64 = list.iter().map(|f| f.size).sum();
-        self.check_space(total, total)?;
+        self.check_space(total, total, None).await?;
         let new = NewDownload {
             id: Uuid::now_v7(),
             source: DownloadSource::HuggingFace,
@@ -640,10 +665,9 @@ impl Catalog {
             })?;
         }
         let total: u64 = list.iter().map(|f| f.size).sum();
-        // A hard link needs no space.
-        let linkable =
-            self.hard_link && disk::same_filesystem(&dir.join("blobs"), &self.models_dir);
-        self.check_space(total, if linkable { 0 } else { total })?;
+        // A hard link (when enabled) needs no space; a copy needs all of it.
+        let to_write = if self.links_ollama() { 0 } else { total };
+        self.check_space(total, to_write, None).await?;
         let license = found.license.as_ref().and_then(|t| {
             t.lines()
                 .find(|l| !l.trim().is_empty())
