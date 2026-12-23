@@ -5,8 +5,9 @@ use std::sync::{Arc, OnceLock};
 
 use async_trait::async_trait;
 use axum::Json;
-use axum::extract::State;
+use axum::extract::{FromRequestParts, State};
 use axum::http::StatusCode;
+use axum::http::request::Parts;
 use manthan_catalog::{
     CatalogError, CatalogRepo, CuratedModel, DownloadRequest, DownloadView, OllamaImportRequest,
     OllamaListing, RegisterModel, Registrar,
@@ -40,7 +41,8 @@ fn api(error: CatalogError) -> ApiError {
     }
 }
 
-/// The flag of a write route, checked before the body is read.
+/// Checks the flag of a write route as an extractor, so it runs before the body is read
+/// (a malformed body with the flag off still answers 403 `feature_disabled`).
 fn gate(state: &AppState, flag: &'static str) -> Result<(), ApiError> {
     let ctx = EvalContext::default();
     let on = if flag == manthan_catalog::FLAG_CATALOG {
@@ -55,18 +57,43 @@ fn gate(state: &AppState, flag: &'static str) -> Result<(), ApiError> {
     }
 }
 
-fn parse<T: serde::de::DeserializeOwned>(body: serde_json::Value) -> Result<T, ApiError> {
-    serde_json::from_value(body).map_err(|e| {
-        // serde names the field; never the value.
-        let text = e.to_string();
-        let field = text.split('`').nth(1).unwrap_or("body").to_owned();
-        ApiError::new(ErrorCode::InvalidBody)
-            .param(field)
-            .message("A field is missing, unknown or of the wrong type.")
-    })
+/// `models.catalog.enabled` is on. Put it before the body extractor.
+pub struct CatalogOn;
+
+impl FromRequestParts<AppState> for CatalogOn {
+    type Rejection = ApiError;
+
+    #[allow(clippy::unused_async_trait_impl)]
+    async fn from_request_parts(_: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
+        gate(state, manthan_catalog::FLAG_CATALOG).map(|()| Self)
+    }
 }
 
-/// Rows 84–86 serve jobs of either kind, so either flag opens them.
+/// `models.ollama.import_enabled` is on. Put it before the body extractor.
+pub struct OllamaOn;
+
+impl FromRequestParts<AppState> for OllamaOn {
+    type Rejection = ApiError;
+
+    #[allow(clippy::unused_async_trait_impl)]
+    async fn from_request_parts(_: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
+        gate(state, manthan_catalog::FLAG_OLLAMA).map(|()| Self)
+    }
+}
+
+/// Rows 84–86 serve jobs of either kind, so either flag opens them. An extractor, like
+/// [`CatalogOn`], so it runs before the path and query are parsed.
+pub struct JobsOn;
+
+impl FromRequestParts<AppState> for JobsOn {
+    type Rejection = ApiError;
+
+    #[allow(clippy::unused_async_trait_impl)]
+    async fn from_request_parts(_: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
+        jobs_gate(state).map(|()| Self)
+    }
+}
+
 fn jobs_gate(state: &AppState) -> Result<(), ApiError> {
     let ctx = EvalContext::default();
     if state.flags.models_catalog_enabled(&ctx) || state.flags.models_ollama_import_enabled(&ctx) {
@@ -83,6 +110,7 @@ fn jobs_gate(state: &AppState) -> Result<(), ApiError> {
 pub async fn curated(
     State(state): State<AppState>,
     _: Admin,
+    _: CatalogOn,
 ) -> Result<Json<ListPage<CuratedModel>>, ApiError> {
     let data = state.catalog.curated().map_err(api)?;
     Ok(Json(ListPage::new(data, false, None)))
@@ -102,6 +130,7 @@ pub struct SearchQuery {
 pub async fn search(
     State(state): State<AppState>,
     _: Admin,
+    _: CatalogOn,
     ApiQuery(q): ApiQuery<SearchQuery>,
 ) -> Result<Json<ListPage<manthan_catalog::CatalogModel>>, ApiError> {
     let text = q.q.unwrap_or_default();
@@ -123,6 +152,7 @@ pub struct FilesQuery {
 pub async fn files(
     State(state): State<AppState>,
     _: Admin,
+    _: CatalogOn,
     ApiPath((owner, repo)): ApiPath<(String, String)>,
     ApiQuery(q): ApiQuery<FilesQuery>,
 ) -> Result<Json<CatalogRepo>, ApiError> {
@@ -142,10 +172,9 @@ pub async fn files(
 pub async fn start(
     State(state): State<AppState>,
     Admin(caller): Admin,
-    ApiJson(body): ApiJson<serde_json::Value>,
+    _: CatalogOn,
+    ApiJson(req): ApiJson<DownloadRequest>,
 ) -> Result<(StatusCode, Json<DownloadView>), ApiError> {
-    gate(&state, manthan_catalog::FLAG_CATALOG)?;
-    let req: DownloadRequest = parse(body)?;
     let by = Some(caller.principal.user.id);
     let row = state.catalog.start_download(req, by).await.map_err(api)?;
     let details = json!({
@@ -180,9 +209,9 @@ pub struct DownloadsQuery {
 pub async fn list(
     State(state): State<AppState>,
     _: Admin,
+    _: JobsOn,
     ApiQuery(q): ApiQuery<DownloadsQuery>,
 ) -> Result<Json<ListPage<DownloadView>>, ApiError> {
-    jobs_gate(&state)?;
     let page = Paging {
         limit: q.limit,
         after: q.after,
@@ -210,9 +239,9 @@ fn job_id(text: &str) -> Result<uuid::Uuid, ApiError> {
 pub async fn get(
     State(state): State<AppState>,
     _: Admin,
+    _: JobsOn,
     ApiPath(id): ApiPath<String>,
 ) -> Result<Json<DownloadView>, ApiError> {
-    jobs_gate(&state)?;
     let row = state.catalog.get(job_id(&id)?).await.map_err(api)?;
     Ok(Json(state.catalog.view(&row)))
 }
@@ -224,9 +253,9 @@ pub async fn get(
 pub async fn cancel(
     State(state): State<AppState>,
     Admin(caller): Admin,
+    _: JobsOn,
     ApiPath(id): ApiPath<String>,
 ) -> Result<Json<DownloadView>, ApiError> {
-    jobs_gate(&state)?;
     let row = state.catalog.cancel(job_id(&id)?).await.map_err(api)?;
     let details = json!({"repo": row.repo, "name": row.model_name});
     audit(
@@ -259,10 +288,9 @@ pub async fn ollama(
 pub async fn ollama_import(
     State(state): State<AppState>,
     Admin(caller): Admin,
-    ApiJson(body): ApiJson<serde_json::Value>,
+    _: OllamaOn,
+    ApiJson(req): ApiJson<OllamaImportRequest>,
 ) -> Result<(StatusCode, Json<DownloadView>), ApiError> {
-    gate(&state, manthan_catalog::FLAG_OLLAMA)?;
-    let req: OllamaImportRequest = parse(body)?;
     let by = Some(caller.principal.user.id);
     let row = state
         .catalog

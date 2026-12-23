@@ -206,3 +206,35 @@ async fn a_finished_job_is_registered_like_post_admin_models() {
         .clone();
     assert_eq!(fresh["origin"]["license"], "apache-2.0");
 }
+
+/// Review M1: the flag is checked before the body, path or query is parsed.
+#[tokio::test]
+async fn catalog_flags_are_checked_before_the_body_is_parsed() {
+    let app = app();
+    for uri in ["/admin/catalog/downloads", "/admin/catalog/ollama/import"] {
+        let request = req("POST", uri)
+            .header("authorization", format!("Bearer {ADMIN}"))
+            .header("content-type", "application/json")
+            .body(axum::body::Body::from("{not json"))
+            .unwrap();
+        let body = json(send(&app.state, request).await).await;
+        assert_eq!(body["error"]["code"], "feature_disabled", "{uri}: {body}");
+    }
+    for uri in [
+        "/admin/catalog/search?limit=nope",
+        "/admin/catalog/downloads?status=bogus",
+    ] {
+        let body = json(send(&app.state, get(uri, Some(ADMIN))).await).await;
+        assert_eq!(body["error"]["code"], "feature_disabled", "{uri}: {body}");
+    }
+    app.flags.set("models.catalog.enabled", json!(true));
+    let request = req("POST", "/admin/catalog/downloads")
+        .header("authorization", format!("Bearer {ADMIN}"))
+        .header("content-type", "application/json")
+        .body(axum::body::Body::from("{not json"))
+        .unwrap();
+    assert_eq!(
+        error(send(&app.state, request).await).await.1,
+        "invalid_json"
+    );
+}
