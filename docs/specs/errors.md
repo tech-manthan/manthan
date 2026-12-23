@@ -36,7 +36,7 @@ Every error response on `/v1/*`, `/auth/*`, `/admin/*` and the health routes use
 | `not_found_error` | 404 | Unknown route, resource or model |
 | `conflict_error` | 409 | State conflict (duplicate, in use, already decided) |
 | `rate_limit_error` | 429 | Rate, quota, concurrency or queue limit hit |
-| `server_error` | 500, 502, 504 | Manthan or the backend failed |
+| `server_error` | 500, 502, 504, 507 | Manthan or the backend failed |
 | `service_unavailable_error` | 503 | Maintenance, not ready, model not available right now |
 
 `conflict_error` and `service_unavailable_error` are Manthan additions (ADR-0012 allows them where no OpenAI type fits).
@@ -67,6 +67,9 @@ Every error response on `/v1/*`, `/auth/*`, `/admin/*` and the health routes use
 | 421 | invalid_request_error | `misdirected_request` | `Host` header not in the allow-list (host of `public_url`, loopback names and addresses, hosts of `exposure.extra_origins`; GAP-05) |
 | 413 | invalid_request_error | `request_too_large` | Body larger than flag `limits.max_request_bytes` |
 | 415 | invalid_request_error | `unsupported_media_type` | `POST`/`PUT`/`PATCH` without `Content-Type: application/json` (also the first CSRF defence) |
+| 400 | invalid_request_error | `license_not_accepted` | Catalog download or Ollama import without `accept_license: true` (api.md § Model catalog) |
+| 422 | invalid_request_error | `download_too_large` | The files of a catalog download add up to more than flag `models.catalog.max_download_bytes` |
+| 422 | invalid_request_error | `incompatible_model_file` | An Ollama blob is not GGUF, or has a GGUF version llama.cpp cannot read |
 | 422 | invalid_request_error | `invalid_state_change` | Semantically invalid admin change: demoting the last admin, disabling yourself, alias equals a model name |
 
 ### Authentication (401)
@@ -114,6 +117,7 @@ Every error response on `/v1/*`, `/auth/*`, `/admin/*` and the health routes use
 | 409 | conflict_error | `plan_in_use` | Deleting a plan that users or unexpired invites reference |
 | 409 | conflict_error | `plan_builtin` | Deleting a builtin plan |
 | 409 | conflict_error | `already_decided` | Waitlist entry or device code already approved/denied |
+| 409 | conflict_error | `download_finished` | Cancelling a catalog download that is already `done`, `failed` or `cancelled` |
 | 409 | conflict_error | `read_only_resource` | Editing static fields of a `source = config` model or alias (change `manthan.toml` instead) |
 
 ### Limits (429)
@@ -133,6 +137,8 @@ All carry `Retry-After`.
 | Status | Type | Code | When |
 |---|---|---|---|
 | 500 | server_error | `internal_error` | Bug or unexpected failure; details only in logs under the request id |
+| 502 | server_error | `upstream_error` | Hugging Face (or a download host) failed, answered with something unexpected, or redirected to a host outside `catalog.hf.download_hosts` |
+| 507 | server_error | `insufficient_storage` | A catalog download would leave less than flag `models.catalog.min_free_disk_mb` free in `backends.models_dir` |
 | 502 | server_error | `backend_error` | Backend returned an error or malformed data, or the sidecar crashed mid-request |
 | 503 | service_unavailable_error | `maintenance` | `ops.maintenance.enabled = true`; `message` = `ops.maintenance.message`. Admin and health routes still work |
 | 503 | service_unavailable_error | `model_unavailable` | Model failed to load, is unloading, or the memory budget cannot fit it right now; `Retry-After` set |

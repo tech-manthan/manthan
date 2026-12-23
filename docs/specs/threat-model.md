@@ -87,6 +87,13 @@ Severity = likelihood × impact for a Mac on a public `*.ts.net` URL with 2–4 
 | T-SIDE-07 | `llama-server` binary hijack via `PATH` | Low | Needs local write access | absolute `backends.llama_server.binary` recommended | `doctor_warns_relative_llama_server_binary` |
 | T-SIDE-08 | Backend control parameters smuggled in requests | High | `n_predict: -1` + `ignore_eos` in two requests froze the sidecar | `extra` never serialized, fixed `FORWARDABLE_PARAMS`, gateway-owned fields (config.md § Backend request body) | `unknown_request_fields_never_reach_the_backend_body` |
 | T-SIDE-09 | Internal sidecar endpoints exposed | Med | `/props` shows local paths, build and template | never proxied (api.md § Never proxied) | `sidecar_internal_endpoints_are_not_proxied` |
+| T-CAT-01 | Catalog downloader as SSRF / redirect to any host | Med | Admin-triggered outbound fetches follow redirects | https-only config `catalog.hf.base_url`, manual redirects to `catalog.hf.download_hosts` only, admin only, flag off by default | `catalog_redirect_to_unlisted_host_is_refused` |
+| T-CAT-02 | Path traversal through repo, file or Ollama names | High | Names come from an admin and from Hugging Face | strict name rules, fixed `hf/…` and `ollama/…` targets, `check_model_path` | `catalog_names_cannot_escape_models_dir` |
+| T-CAT-03 | Tampered or swapped model download | Med | CDN or MITM serves other bytes | SHA-256 vs LFS oid at a pinned commit, GGUF magic, partial deleted | `catalog_checksum_mismatch_deletes_file_and_fails_job` |
+| T-CAT-04 | Hugging Face token leaks | Med | Token gives access to the operator's HF account | `Secret`, sent only to the `base_url` origin, sensitive header, never logged | `catalog_token_never_logged_or_sent_to_other_hosts` |
+| T-CAT-05 | Disk exhaustion through downloads | Med | 16 GB Mac with little disk | `models.catalog.max_download_bytes`, `models.catalog.min_free_disk_mb`, `catalog.max_concurrent_downloads` | `catalog_refuses_download_over_size_or_disk_margin` |
+| T-CAT-06 | Ollama store misuse (escape, tampering, writes) | Med | Store is another app's data | read only, validated names, symlinks refused, digest verified, hard link or copy into `models_dir` | `ollama_import_verifies_digest_and_never_writes_store` |
+| T-CAT-07 | Licence acceptance repudiated | Low | Model licences differ | `accept_license` required; licence and acceptor in audit and `settings.origin` | `catalog_download_requires_license_acceptance` |
 | T-DATA-01 | Weak file permissions on DB and secrets | Med | Other local users can read the DB | `data.dir` 0700, key 0600 (config.md); GAP-17 | `data_dir_and_db_files_are_owner_only` |
 | T-DATA-02 | DB theft yields credentials | Med | Backups and Time Machine copy the DB | only hashes stored (db-schema.md § Secrets) | `db_contains_no_plaintext_secrets` |
 | T-DATA-03 | Secrets in config, env dumps or git | Med | TOML gets committed and pasted | secrets env/file only, `Secret<String>` (config.md) | `config_rejects_secret_in_toml` |
@@ -760,6 +767,42 @@ Format: **STRIDE** letters · **Attacker** · **Severity**, then the threat, the
 - **STRIDE** I · **Attacker** A1, A2 · **Sev** Med
 - **Mitigation:** the gateway has no pass-through route; `/props`, `/slots`, `/metrics` and the raw `/v1/models` are never proxied or copied into responses (api.md § Never proxied, R5-4).
 - **Test:** `sidecar_internal_endpoints_are_not_proxied` (integration, 1.F: `/props`, `/slots`, `/v1/props`, `/v1/slots` → 404 and the backend is never called).
+
+#### T-CAT-01 Catalog downloader as SSRF
+- **STRIDE** S, I · **Attacker** A4 (a stolen admin session), a hostile Hugging Face repo or CDN · **Sev** Med
+- **Threat:** the catalog fetches URLs and follows redirects; a redirect (or a crafted repo name) could make the server request internal addresses or other hosts.
+- **Mitigation:** the base URL is config only and must be `https`; repo, file and revision names are validated before any request and placed in fixed URL templates; redirects are followed by hand, at most `catalog.max_redirects`, only to `https` hosts in `catalog.hf.download_hosts`; flag `models.catalog.enabled` off by default; admin only and audited.
+- **Tests:** `catalog_redirect_to_unlisted_host_is_refused` (1.K: the mock redirects to a host outside the list; job fails `redirect_refused`, the other host gets no request); `catalog_rejects_http_base_url` (1.K, config).
+
+#### T-CAT-02 Path traversal through catalog names
+- **STRIDE** T, E · **Attacker** A4, a hostile repo tree · **Sev** High
+- **Mitigation:** strict name rules (api.md § Model catalog); targets are `hf/<owner>/<name>/<file>` or `ollama/<name>-<tag>.gguf`, checked with `check_model_path`; partial files live in `.partial/<uuid>/<n>.part`; tree entries that fail the rules are dropped.
+- **Test:** `catalog_names_cannot_escape_models_dir` (1.K: `../x`, `a/../../b.gguf`, `/etc/x.gguf`, `%2e%2e`, NUL, backslash in repo, file and Ollama names → 400 `invalid_body`, nothing fetched or written).
+
+#### T-CAT-03 Tampered or swapped model download
+- **STRIDE** T · **Attacker** a compromised CDN or network path · **Sev** Med
+- **Mitigation:** the revision is pinned to a commit sha; each file's SHA-256 must equal the LFS `oid` of that commit's tree and its size the LFS size; the first bytes must be `GGUF`; on mismatch the partial file is deleted and the job fails; the recorded `sha256` is checked again at load (`backends.verify_checksums`).
+- **Tests:** `catalog_checksum_mismatch_deletes_file_and_fails_job`, `catalog_refuses_non_gguf_file` (1.K).
+
+#### T-CAT-04 Hugging Face token leaks
+- **STRIDE** I · **Attacker** A5 (log reader), a redirect target · **Sev** Med
+- **Mitigation:** `catalog.hf.token` is env/file only (`Secret`); it is sent as a sensitive header only to the origin of `base_url`, never to redirect targets; error messages and audit details never contain it.
+- **Test:** `catalog_token_never_logged_or_sent_to_other_hosts` (1.K: captured logs and the CDN mock's request headers never contain the token).
+
+#### T-CAT-05 Disk exhaustion through downloads
+- **STRIDE** D · **Attacker** A4, or a mistaken admin · **Sev** Med
+- **Mitigation:** flags `models.catalog.max_download_bytes` and `models.catalog.min_free_disk_mb` are checked before a job starts and before each file; at most `catalog.max_concurrent_downloads` run; failed and cancelled jobs delete their partial files.
+- **Test:** `catalog_refuses_download_over_size_or_disk_margin` (1.K).
+
+#### T-CAT-06 Ollama store misuse
+- **STRIDE** T, E · **Attacker** another local user or app that writes the store · **Sev** Med
+- **Mitigation:** the store is only read; manifest and blob paths are built from validated names and a `sha256:<64 hex>` digest; symlinks are refused; the blob is hard-linked or copied into `models_dir` (never symlinked), then hashed against the digest and checked for the GGUF magic.
+- **Tests:** `ollama_import_verifies_digest_and_never_writes_store`, `ollama_import_refuses_bad_magic` (1.K).
+
+#### T-CAT-07 Licence acceptance repudiated
+- **STRIDE** R · **Attacker** — (compliance) · **Sev** Low
+- **Mitigation:** `accept_license: true` is required; the licence id at the pinned revision and the accepting admin are in the `catalog.download.start` audit entry and in the model's `settings.origin`.
+- **Test:** `catalog_download_requires_license_acceptance` (1.K).
 
 ### TB4 / disk and database
 

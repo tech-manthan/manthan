@@ -48,6 +48,7 @@ Encoding (ADR-0006, TypeID style): the 128-bit UUID is written as 26 characters 
 | `wl_` | waitlist | `aud_` | audit_log |
 | `dev_` | device_codes | `req_` | request ids (`x-request-id`, `usage_events.request_id`) |
 | `rul_` | flag_rules | `use_` | usage_events |
+| `dl_` | model_downloads (migration 0003) | | |
 
 `rul_` and `use_` are added by this spec: flag rules need an addressable id in `/admin/flags/{key}/rules/{id}`, and usage events need one for `GET /admin/usage/events` (`id` and the `after` cursor). File rules from `manthan.toml` have no row; their ids are `rul_file_<n>` (`manthan_protocol::manthan::flags::RuleRef`).
 
@@ -141,7 +142,7 @@ Requests for access: sign-up mode `approval`, or "join the waitlist" while sign-
 ### `models` and `model_aliases`
 The model registry. Rows with `source = 'config'` are upserted from `[[models]]` in `manthan.toml` at startup, matched by `name`; a config model that disappears from the file is soft-deleted. Rows with `source = 'admin'` are created through `/admin/models`.
 The columns `enabled`, `allowed_plans`, `load_mode`, `idle_unload_ms` and `max_context` are the **default layer** for the templated flags `models.<name>.*` ([flags.md](flags.md#templated-model-flags)). The admin enable/disable switch writes a flag override, never the column.
-`settings` JSON holds backend-specific options: `parallel`, `gpu_layers`, `cache_type_k`, `cache_type_v`, `jinja`, `pooling`, `extra_args`, `api_key_env`. `ctx_size` is a column, not a setting. `path` and `mmproj_path` are relative to `backends.models_dir`; absolute paths and `..` components are rejected on write and again at load time, after canonicalisation. `name` matches `^[a-z0-9][a-z0-9._-]{0,63}$`. Aliases match `^[a-z0-9][a-z0-9._:/-]{0,127}$` (lowercase only), are globally unique, and may not equal a live model name; creating a model named like an alias is refused too. At startup the config wins: an admin-made alias that equals a config model or alias is removed with a warning, but a config alias that equals an admin-made model stops the start with an error that names it. `ModelRepo` checks both in the write transaction, and `soft_delete` of a model deletes its aliases in the same transaction. Lookups use `deleted_at IS NULL`, so an alias never resolves to a deleted model (R2-8).
+`settings` JSON holds backend-specific options: `parallel`, `gpu_layers`, `cache_type_k`, `cache_type_v`, `jinja`, `pooling`, `extra_args`, `api_key_env`, and for models installed from the catalog `origin` = `{kind: huggingface|ollama, repo, revision, files, license, license_accepted_by, license_accepted_at, download_id}` (1.K; absent otherwise, so older rows decode unchanged). `ctx_size` is a column, not a setting. `path` and `mmproj_path` are relative to `backends.models_dir`; absolute paths and `..` components are rejected on write and again at load time, after canonicalisation. `name` matches `^[a-z0-9][a-z0-9._-]{0,63}$`. Aliases match `^[a-z0-9][a-z0-9._:/-]{0,127}$` (lowercase only), are globally unique, and may not equal a live model name; creating a model named like an alias is refused too. At startup the config wins: an admin-made alias that equals a config model or alias is removed with a warning, but a config alias that equals an admin-made model stops the start with an error that names it. `ModelRepo` checks both in the write transaction, and `soft_delete` of a model deletes its aliases in the same transaction. Lookups use `deleted_at IS NULL`, so an alias never resolves to a deleted model (R2-8).
 
 ### `flag_overrides` and `flag_rules`
 Layers 4 and 5 of flag evaluation (ADR-0010). `value_json` must validate against the flag's declared type, and an unknown `flag_key` is rejected. The `match_json` schema is in [flags.md § Targeting rules](flags.md#targeting-rules). Every change is audited (`flag.override.set`, `flag.override.clear`, `flag.rule.create`, `flag.rule.update`, `flag.rule.delete`) with the old and new value.
@@ -159,6 +160,30 @@ Append-only. `action` is a dotted verb from the catalogue in [api.md § Audit ac
 
 ### `device_codes`
 RFC 8628 state. `status` moves `pending` → `approved` or `denied` (by the user on the device page) → `consumed` (tokens issued), or → `expired`. `interval_secs` grows by 5 on each `slow_down`. `user_code` is unique among `pending` rows. `(ip, status)` is indexed for the `auth.device_flow.max_pending_per_ip` check. `approved_family_id` (migration 0002, nullable TEXT, no foreign key) is the session family that approved the code; it is NULL for pending and denied codes. `consume` refuses an approved code (`Conflict("approval_revoked")`, the code stays `approved`) when that family is revoked, or when any session of the user has `revoked_at >= decided_at` (logout of the approving family, reuse detection, password reset, "sign out everywhere"). The check is in the database, so it holds for revocations by another process and across restarts.
+
+### `model_downloads` (migration `0003_model_downloads.sql`, 1.K)
+Catalog download and Ollama import jobs (api.md § Model catalog), kept so a restart can resume or report them.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | TEXT PK | UUIDv7; public id `dl_…` |
+| `source` | TEXT | CHECK `huggingface`, `ollama` |
+| `repo` | TEXT | `owner/name`, or `ns/name:tag` for Ollama |
+| `revision` | TEXT | pinned commit sha (40 hex), or the Ollama model digest |
+| `files` | TEXT (JSON array) | `[{path, size, sha256, target, kind}]` |
+| `model_name` | TEXT | the model to register |
+| `request` | TEXT (JSON object) | registration fields: `display_name`, `capabilities`, `ctx_size`, `parallel`, `max_output_tokens`, `load` |
+| `status` | TEXT | CHECK `queued`, `running`, `verifying`, `registering`, `done`, `failed`, `cancelled` |
+| `bytes_total`, `bytes_done` | BIGINT | CHECK 0..2^53 |
+| `error_code`, `error_message` | TEXT NULL | api.md error codes of a job |
+| `license` | TEXT NULL | licence id at the pinned revision |
+| `license_accepted` | BOOLEAN | always TRUE for a stored job (the API refuses otherwise) |
+| `model_id` | TEXT NULL | REFERENCES `models (id)`; set when registered |
+| `created_by` | TEXT NULL | REFERENCES `users (id)` ON DELETE SET NULL; NULL for CLI jobs |
+| `created_at`, `updated_at` | BIGINT | |
+| `finished_at` | BIGINT NULL | |
+
+Index `(status)`. `DownloadRepo` (interfaces.md) writes progress at most once a second per job. Rows are never deleted by the server.
 
 ## Migration policy
 - Files are named `NNNN_name.sql`, are forward-only, and are applied by `sqlx migrate run` or `manthan-server migrate` (embedded with `sqlx::migrate!`).

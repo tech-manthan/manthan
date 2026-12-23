@@ -151,10 +151,14 @@ Columns: **CV** = client-visible (returned by `GET /v1/flags`). **RR** = restart
 | `models.memory_budget_mb` | int (256–1048576) | `9216` | global | no | no | Total estimated memory loaded models may use (9 GiB fits the 16 GB Mac, §9.4). Loading beyond it evicts the least recently used `on_demand` model, or fails with `model_unavailable` |
 | `models.list_aliases` | bool | `true` | global | no | no | `GET /v1/models` also lists aliases as entries |
 | `models.min_resident` | duration (`0s`–1h) | `60s` | global | no | no | A model loaded less than this long ago is never evicted to make room for another. If nothing can be evicted, the new request gets 503 `model_unavailable` + `Retry-After` (stops load thrashing, GAP-20) |
+| `models.catalog.enabled` | bool | `false` | global | no | no | Model catalog routes `/admin/catalog/{curated,search,repos,downloads}` (api.md § Model catalog). Off → 403 `feature_disabled`. Default off: the catalog makes outbound requests to `catalog.hf.base_url` |
+| `models.catalog.max_download_bytes` | int (1048576–1099511627776) | `21474836480` | global | no | no | Most bytes one catalog download may fetch (all its files). Over → 422 `download_too_large` |
+| `models.catalog.min_free_disk_mb` | int (0–1048576) | `5120` | global | no | no | Free space that must remain in `backends.models_dir` after a download or import. Less → 507 `insufficient_storage` (checked at start and before each file) |
+| `models.ollama.import_enabled` | bool | `false` | global | no | no | `/admin/catalog/ollama*`: list and import models from the local Ollama store (`catalog.ollama.dir`). Off → 403 `feature_disabled` |
 
 #### Templated model flags
 
-For every registered model `<name>` there are these keys: `models.<name>.enabled` etc. Model names may contain dots, so the parser treats the **first** segment (`models`) and the **last** segment (the leaf) as fixed and everything between as the model name. These keys can be set in the file (`[flags.models."qwen3-8b"]`), as overrides and as rules, but not by env. A key naming an unknown model is rejected.
+For every registered model `<name>` there are these keys: `models.<name>.enabled` etc. Model names may contain dots, so the parser treats the **first** segment (`models`) and the **last** segment (the leaf) as fixed and everything between as the model name. These keys can be set in the file (`[flags.models."qwen3-8b"]`), as overrides and as rules, but not by env. A key naming an unknown model is rejected. The fixed keys `models.catalog.*` and `models.ollama.*` win over templates, so the model names `catalog` and `ollama` are reserved.
 
 | Key | Type | Default | Scopes | CV | RR | Description |
 |---|---|---|---|---|---|---|

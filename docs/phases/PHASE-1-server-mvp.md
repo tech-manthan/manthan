@@ -121,6 +121,19 @@ All workstreams after 1.0 start at the same time against the traits from `docs/s
 - [ ] Load test (`oha` or `k6`) with scenarios: 1 → 8 → 16 concurrent streams on the main model; mixed two models with on-demand loading; client disconnects mid-stream; queue overflow.
 - [ ] Results in `docs/phases/reports/PHASE-1-loadtest.md` (TTFT p50/p95, tokens/s per stream, total tokens/s, memory, 429 counts).
 
+### 1.K Model catalog — owns `crates/manthan-catalog`; extends `manthan-gateway` (catalog routes), `manthan-server` (CLI), `manthan-db` (migration 0003, `DownloadRepo`), `manthan-config` (`[catalog]`), `manthan-flags` (4 flags)
+User decision 2026-12-23: browse and search Hugging Face GGUF models and install one in one step, plus import from the local Ollama store. Engine stays `llama-server`; Ollama's registry is never used.
+- [ ] Spec: api.md § Model catalog (rows 80–88), config.md `[catalog]`, flags.md `models.catalog.*`/`models.ollama.import_enabled`, db-schema.md `model_downloads`, interfaces.md § Model catalog, errors.md codes, threat-model.md T-CAT-01…07.
+- [ ] Migration 0003 + `DownloadRepo` (SQLite and Postgres).
+- [ ] Hugging Face client: search, repo files (variants, shards, mmproj, licence, gated, fits), curated list.
+- [ ] Downloader: pinned sha, partial files + Range resume, SHA-256 + GGUF magic, atomic rename, redirect allow-list, token only to the base origin, size and disk checks, cancel, restart recovery.
+- [ ] Registration through the `POST /admin/models` validation, licence recorded in audit and `settings.origin`, optional load.
+- [ ] Ollama store: list, import by hard link or copy, digest and magic checks, never writes the store.
+- [ ] Admin routes 80–88 and CLI `manthan-server models search|files|install|downloads|import-ollama|ollama-list`.
+- [ ] Tests with a local mock Hugging Face server; threat tests T-CAT-01…07.
+- [ ] One real tiny download (≤ 100 MB) into a scratch `models_dir`.
+- [ ] UI page (after 1.H2; not in this step).
+
 ### 1.V Verification — verifier agent
 Runs the exit criteria below from a clean checkout and writes `docs/phases/reports/PHASE-1-report.md`.
 
