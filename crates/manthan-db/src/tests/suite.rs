@@ -1680,6 +1680,7 @@ pub async fn device_consume_refuses_a_revoked_approval(r: Repos) {
 }
 
 /// `model_downloads` (1.K): progress, status moves, `unfinished`, and no move after the end.
+#[allow(clippy::too_many_lines)] // One state machine, checked end to end.
 pub async fn downloads_move_once_to_a_finished_state(r: Repos) {
     let by = user(&r, "dl@example.com").await;
     let new = |name: &str| NewDownload {
