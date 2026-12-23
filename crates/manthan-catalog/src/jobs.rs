@@ -1,0 +1,462 @@
+//! The job runner: fetch or link each file into `.partial/<job>/`, check size, SHA-256 and the
+//! GGUF magic, rename into place, then register (T-CAT-03, T-CAT-05, T-CAT-06).
+
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use futures::StreamExt;
+use manthan_db::{DownloadFile, DownloadRow, DownloadSource, DownloadStatus, RepoError};
+use reqwest::StatusCode;
+use serde_json::json;
+use sha2::{Digest, Sha256};
+use tokio::io::AsyncWriteExt;
+use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
+
+use crate::{Catalog, CatalogError, RegisterModel, lock, ollama};
+
+const ATTEMPTS: u32 = 3;
+const PROGRESS_EVERY: Duration = Duration::from_secs(1);
+
+/// Why a job failed: an api.md job error code and a message without paths or secrets.
+#[derive(Debug)]
+struct Fail(&'static str, String);
+
+impl Fail {
+    fn io(what: &str) -> Self {
+        Self("io_error", format!("{what} failed"))
+    }
+}
+
+impl From<RepoError> for Fail {
+    fn from(e: RepoError) -> Self {
+        Self("io_error", format!("database: {e}"))
+    }
+}
+
+impl From<CatalogError> for Fail {
+    fn from(e: CatalogError) -> Self {
+        let code = match &e {
+            CatalogError::Upstream(m) if m.starts_with(crate::hf::REDIRECT_REFUSED) => {
+                "redirect_refused"
+            }
+            CatalogError::TooLarge { .. } => "too_large",
+            CatalogError::InsufficientStorage { .. } => "insufficient_storage",
+            CatalogError::Disabled(_) => "feature_disabled",
+            _ => "upstream_error",
+        };
+        Self(code, e.to_string())
+    }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    use std::fmt::Write;
+    bytes.iter().fold(String::new(), |mut s, b| {
+        let _ = write!(s, "{b:02x}");
+        s
+    })
+}
+
+/// SHA-256 and the first 4 bytes. Blocking.
+fn hash_file(path: &Path, cancel: &CancellationToken) -> Result<(String, [u8; 4]), Fail> {
+    let mut file = std::fs::File::open(path).map_err(|_| Fail::io("reading the file"))?;
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0; 1 << 20];
+    let mut head = [0; 4];
+    let mut seen = 0usize;
+    loop {
+        if cancel.is_cancelled() {
+            return Err(Fail("cancelled", "Cancelled.".to_owned()));
+        }
+        match file.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => {
+                if seen < 4 {
+                    let take = (4 - seen).min(n);
+                    head[seen..seen + take].copy_from_slice(&buf[..take]);
+                    seen += take;
+                }
+                hasher.update(&buf[..n]);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(_) => return Err(Fail::io("reading the file")),
+        }
+    }
+    Ok((hex(&hasher.finalize()), head))
+}
+
+fn is_regular(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_file())
+}
+
+impl Catalog {
+    /// Starts the runner for a job (it waits for a slot while `queued`).
+    pub(crate) fn spawn(self: &Arc<Self>, id: Uuid) {
+        let token = CancellationToken::new();
+        lock(&self.jobs).insert(id, token.clone());
+        let this = self.clone();
+        tokio::spawn(async move { this.run(id, token).await });
+    }
+
+    async fn run(self: Arc<Self>, id: Uuid, token: CancellationToken) {
+        let permit = tokio::select! {
+            p = self.slots.clone().acquire_owned() => p.ok(),
+            () = token.cancelled() => None,
+        };
+        let result = match permit {
+            Some(_permit) => self.process(id, &token).await,
+            None => Ok(()),
+        };
+        lock(&self.jobs).remove(&id);
+        lock(&self.progress).remove(&id);
+        if let Err(Fail(code, message)) = result {
+            if token.is_cancelled() {
+                return;
+            }
+            tracing::warn!(download = %id, code, "catalog download failed");
+            let err = Some((code.to_owned(), message));
+            let _ = self
+                .repos
+                .downloads
+                .set_status(id, DownloadStatus::Failed, err, None, self.clock.now())
+                .await;
+            self.remove_partial(id).await;
+        }
+    }
+
+    async fn status(&self, id: Uuid, status: DownloadStatus) -> Result<(), Fail> {
+        match self
+            .repos
+            .downloads
+            .set_status(id, status, None, None, self.clock.now())
+            .await
+        {
+            Ok(_) => Ok(()),
+            // Cancelled meanwhile.
+            Err(RepoError::Conflict(_)) => Err(Fail("cancelled", "Cancelled.".to_owned())),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    fn set_progress(&self, id: Uuid, bytes: u64) {
+        lock(&self.progress).insert(id, bytes);
+    }
+
+    async fn process(&self, id: Uuid, token: &CancellationToken) -> Result<(), Fail> {
+        let row = self.repos.downloads.get(id).await?;
+        if row.status.is_finished() {
+            return Ok(());
+        }
+        self.status(id, DownloadStatus::Running).await?;
+        let partial = self.partial_dir(id);
+        tokio::fs::create_dir_all(&partial)
+            .await
+            .map_err(|_| Fail::io("creating the partial directory"))?;
+        let mut done = 0u64;
+        for (n, file) in row.files.iter().enumerate() {
+            let target = self.models_dir.join(&file.target);
+            if std::fs::symlink_metadata(&target).is_ok() {
+                let (sha, _) = self.hash(&target, token).await?;
+                if !is_regular(&target) || sha != file.sha256 {
+                    return Err(Fail(
+                        "already_exists",
+                        format!("A different file is already at {}.", file.target),
+                    ));
+                }
+                done += file.size;
+                self.set_progress(id, done);
+                continue;
+            }
+            let part = partial.join(format!("{n}.part"));
+            let have = std::fs::metadata(&part).map_or(0, |m| m.len());
+            let to_write = match row.source {
+                DownloadSource::HuggingFace => file.size.saturating_sub(have),
+                DownloadSource::Ollama => 0,
+            };
+            let total = row.bytes_total;
+            self.check_space(total, to_write)?;
+            match row.source {
+                DownloadSource::HuggingFace => self.fetch(&row, file, &part, done, token).await?,
+                DownloadSource::Ollama => self.bring(&row, file, &part, done, token).await?,
+            }
+            self.status(id, DownloadStatus::Verifying).await?;
+            let size = std::fs::metadata(&part).map_or(0, |m| m.len());
+            let (sha, head) = self.hash(&part, token).await?;
+            if size != file.size || sha != file.sha256 {
+                let _ = std::fs::remove_file(&part);
+                return Err(Fail(
+                    "checksum_mismatch",
+                    format!(
+                        "{} does not match its SHA-256 or size; it was deleted.",
+                        file.path
+                    ),
+                ));
+            }
+            if &head != crate::gguf::MAGIC {
+                let _ = std::fs::remove_file(&part);
+                return Err(Fail(
+                    "not_gguf",
+                    format!("{} is not a GGUF file; it was deleted.", file.path),
+                ));
+            }
+            if let Some(parent) = target.parent() {
+                std::fs::create_dir_all(parent)
+                    .map_err(|_| Fail::io("creating the target directory"))?;
+            }
+            std::fs::rename(&part, &target).map_err(|_| Fail::io("moving the file into place"))?;
+            done += file.size;
+            self.set_progress(id, done);
+            self.repos
+                .downloads
+                .progress(id, done, self.clock.now())
+                .await?;
+            self.status(id, DownloadStatus::Running).await?;
+        }
+        self.remove_partial(id).await;
+        self.status(id, DownloadStatus::Registering).await?;
+        let model = register_body(&row);
+        let model_id = self
+            .registrar
+            .register(&row, model)
+            .await
+            .map_err(|m| Fail("register_failed", m))?;
+        match self
+            .repos
+            .downloads
+            .set_status(
+                id,
+                DownloadStatus::Done,
+                None,
+                Some(model_id),
+                self.clock.now(),
+            )
+            .await
+        {
+            Ok(_) | Err(RepoError::Conflict(_)) => Ok(()),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    async fn hash(
+        &self,
+        path: &Path,
+        token: &CancellationToken,
+    ) -> Result<(String, [u8; 4]), Fail> {
+        let (path, token) = (path.to_owned(), token.clone());
+        tokio::task::spawn_blocking(move || hash_file(&path, &token))
+            .await
+            .map_err(|_| Fail::io("hashing"))?
+    }
+
+    /// Hugging Face: stream into `part`, resuming with Range.
+    #[allow(clippy::too_many_lines)] // One linear sequence of checks.
+    async fn fetch(
+        &self,
+        row: &DownloadRow,
+        file: &DownloadFile,
+        part: &PathBuf,
+        before: u64,
+        token: &CancellationToken,
+    ) -> Result<(), Fail> {
+        let mut last_error = Fail("upstream_error", "The download failed.".to_owned());
+        for _ in 0..ATTEMPTS {
+            if token.is_cancelled() {
+                return Err(Fail("cancelled", "Cancelled.".to_owned()));
+            }
+            if std::fs::symlink_metadata(part).is_ok_and(|m| !m.file_type().is_file()) {
+                return Err(Fail::io("the partial file is not a regular file"));
+            }
+            let mut have = std::fs::metadata(part).map_or(0, |m| m.len());
+            if have > file.size {
+                let _ = std::fs::remove_file(part);
+                have = 0;
+            }
+            if have == file.size {
+                return Ok(());
+            }
+            let resp = match self
+                .hf
+                .file(&row.repo, &row.revision, &file.path, have)
+                .await
+            {
+                Ok(r) => r,
+                Err(e @ CatalogError::Upstream(_))
+                    if e.to_string().starts_with(crate::hf::REDIRECT_REFUSED) =>
+                {
+                    return Err(e.into());
+                }
+                Err(e) => {
+                    last_error = e.into();
+                    continue;
+                }
+            };
+            let append = match resp.status() {
+                StatusCode::PARTIAL_CONTENT if have > 0 => true,
+                StatusCode::OK => false,
+                StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {
+                    return Err(Fail("upstream_error", "Hugging Face refused the file (gated: accept its terms and set catalog.hf.token).".to_owned()));
+                }
+                s => {
+                    last_error = Fail(
+                        "upstream_error",
+                        format!("The download host answered {}.", s.as_u16()),
+                    );
+                    continue;
+                }
+            };
+            let mut out = tokio::fs::OpenOptions::new()
+                .create(true)
+                .write(true)
+                .append(append)
+                .truncate(!append)
+                .open(part)
+                .await
+                .map_err(|_| Fail::io("opening the partial file"))?;
+            let mut written = if append { have } else { 0 };
+            let mut stream = resp.bytes_stream();
+            let mut last = Instant::now();
+            let ended = loop {
+                let next = tokio::select! {
+                    n = stream.next() => n,
+                    () = token.cancelled() => return Err(Fail("cancelled", "Cancelled.".to_owned())),
+                };
+                match next {
+                    None => break true,
+                    Some(Err(_)) => break false,
+                    Some(Ok(chunk)) => {
+                        written += chunk.len() as u64;
+                        if written > file.size {
+                            let _ = std::fs::remove_file(part);
+                            return Err(Fail(
+                                "checksum_mismatch",
+                                format!("{} is larger than expected; it was deleted.", file.path),
+                            ));
+                        }
+                        out.write_all(&chunk)
+                            .await
+                            .map_err(|_| Fail::io("writing the partial file"))?;
+                        self.set_progress(row.id, before + written);
+                        if last.elapsed() >= PROGRESS_EVERY {
+                            last = Instant::now();
+                            let _ = self
+                                .repos
+                                .downloads
+                                .progress(row.id, before + written, self.clock.now())
+                                .await;
+                        }
+                    }
+                }
+            };
+            out.flush()
+                .await
+                .map_err(|_| Fail::io("writing the partial file"))?;
+            drop(out);
+            if ended && written == file.size {
+                return Ok(());
+            }
+            last_error = Fail("upstream_error", "The transfer stopped early.".to_owned());
+        }
+        Err(last_error)
+    }
+
+    /// Ollama: hard link the blob into `part`, or copy it. Never writes to the store.
+    async fn bring(
+        &self,
+        row: &DownloadRow,
+        file: &DownloadFile,
+        part: &Path,
+        before: u64,
+        token: &CancellationToken,
+    ) -> Result<(), Fail> {
+        let dir = self
+            .ollama_dir
+            .clone()
+            .ok_or_else(|| Fail::io("finding the Ollama store"))?;
+        let blob = ollama::blob_path(&dir, &file.sha256);
+        if !is_regular(&blob) {
+            return Err(Fail(
+                "io_error",
+                "The Ollama blob is missing or is not a regular file.".to_owned(),
+            ));
+        }
+        let _ = std::fs::remove_file(part);
+        if std::fs::hard_link(&blob, part).is_ok() {
+            tracing::info!(download = %row.id, "ollama blob hard-linked");
+            return Ok(());
+        }
+        let mut src = tokio::fs::File::open(&blob)
+            .await
+            .map_err(|_| Fail::io("opening the Ollama blob"))?;
+        let mut out = tokio::fs::File::create(part)
+            .await
+            .map_err(|_| Fail::io("creating the copy"))?;
+        let mut buf = vec![0; 1 << 20];
+        let mut written = 0u64;
+        loop {
+            if token.is_cancelled() {
+                return Err(Fail("cancelled", "Cancelled.".to_owned()));
+            }
+            let n = tokio::io::AsyncReadExt::read(&mut src, &mut buf)
+                .await
+                .map_err(|_| Fail::io("reading the Ollama blob"))?;
+            if n == 0 {
+                break;
+            }
+            out.write_all(&buf[..n])
+                .await
+                .map_err(|_| Fail::io("writing the copy"))?;
+            written += n as u64;
+            self.set_progress(row.id, before + written);
+        }
+        out.flush()
+            .await
+            .map_err(|_| Fail::io("writing the copy"))?;
+        tracing::info!(download = %row.id, "ollama blob copied");
+        Ok(())
+    }
+}
+
+/// The `POST /admin/models` body and `settings.origin` for a finished job.
+fn register_body(row: &DownloadRow) -> RegisterModel {
+    let req = &row.request;
+    let model = row.files.iter().find(|f| f.kind == "model");
+    let mmproj = row.files.iter().find(|f| f.kind == "mmproj");
+    let ctx = req["ctx_size"].as_u64().unwrap_or(8192);
+    let total: u64 = row.files.iter().map(|f| f.size).sum();
+    let estimate = manthan_flags::estimate_memory_mb(total, u32::try_from(ctx).unwrap_or(u32::MAX));
+    let mut settings = json!({ "memory_estimate_mb": estimate });
+    if let Some(m) = mmproj {
+        settings["mmproj_sha256"] = json!(m.sha256);
+    }
+    let body = json!({
+        "name": row.model_name,
+        "display_name": req["display_name"].as_str().unwrap_or(&row.model_name),
+        "backend": "llama_server",
+        "capabilities": if req["capabilities"].is_array() { req["capabilities"].clone() } else { json!(["chat", "completions"]) },
+        "path": model.map(|f| f.target.clone()),
+        "sha256": model.map(|f| f.sha256.clone()),
+        "mmproj_path": mmproj.map(|f| f.target.clone()),
+        "ctx_size": ctx,
+        "parallel": req["parallel"].as_u64().unwrap_or(1),
+        "max_output_tokens": req["max_output_tokens"].as_u64().unwrap_or(4096.min(ctx)),
+        "load_mode": "on_demand",
+        "settings": settings,
+    });
+    let origin = json!({
+        "kind": row.source.as_str(),
+        "repo": row.repo,
+        "revision": row.revision,
+        "files": row.files.iter().map(|f| f.path.clone()).collect::<Vec<_>>(),
+        "license": row.license,
+        "license_accepted_by": row.created_by.map(|u| manthan_protocol::ids::UserId::from_uuid(u).to_string()),
+        "license_accepted_at": row.created_at.as_secs(),
+        "download_id": manthan_protocol::ids::DownloadId::from_uuid(row.id).to_string(),
+    });
+    RegisterModel {
+        body,
+        origin,
+        load: req["load"].as_bool().unwrap_or(false),
+    }
+}

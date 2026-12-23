@@ -1559,6 +1559,37 @@ dependencies = [
 ]
 
 [[package]]
+name = "manthan-catalog"
+version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "axum",
+ "bytes",
+ "futures",
+ "manthan-backends",
+ "manthan-catalog",
+ "manthan-config",
+ "manthan-db",
+ "manthan-flags",
+ "manthan-protocol",
+ "pretty_assertions",
+ "reqwest",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tokio-util",
+ "toml",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+ "uuid",
+]
+
+[[package]]
 name = "manthan-config"
 version = "0.0.0"
 dependencies = [
