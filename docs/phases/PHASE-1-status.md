@@ -43,6 +43,7 @@ All R4 findings, R5-1 to R5-4, R2-4, R2-9, R2-11 and the R1-1 parse semaphore ar
 3. As slots free: 1.E router, 1.G telemetry, 1.F gateway.
 4. 1.H admin UI, 1.I ops/doctor, 1.J tests and load test.
 5. Reviewer on each merge; verifier for 1.V; stop at `reports/PHASE-1-report.md` for approval.
+6. 1.V: report written 2026-12-24 (`reports/PHASE-1-report.md`), waiting for the user's approval; criteria 2 and 10 need the user. The user asked for Phase 2 to start meanwhile.
 
 ## Progress
 | Step | State |
@@ -65,7 +66,7 @@ All R4 findings, R5-1 to R5-4, R2-4, R2-9, R2-11 and the R1-1 parse semaphore ar
 | 1.H2 | **done**, merged bd08072: sidebar shell, split public pages, live model panel, light and dark tokens; login hang fixed (headless Chrome never grants Web Locks, so refresh falls back after 3 s). Tooling test made independent of a live `manthan.toml`. Live server rebuilt and restarted 2026-12-23 |
 | 1.K | **done**, merged 0424cd2: Hugging Face search/files/install with resume and SHA-256 + GGUF checks, Ollama import (copy by default), `manthan-server models` CLI, `/admin/catalog` page, migration 0003. Review H1, M1–M4 and L1–L10 fixed. Open: request 85 (load-time check of shards 2..N). Live: `models.catalog.enabled = true` since 2026-12-23; Ollama import off (no Ollama on this Mac) |
 | 1.L | **done**, merged 30d53a2: request rows 41, 43–45, 52, 60, 62, 71–74, 80–83, 85, 87, 90 closed (atomic admin writes + audit, every shard checked at load, OpenAPI schemas, member invite cap flag, OTLP gRPC TLS, doctor threat tests). 775 tests; pg-tests 232 passed. Next: portability (78, 79) |
-| 1.P | portability (branch `ws/p1-p-portability`): new leaf crate `manthan-os` (ADR-0017) holds the OS glue: owner-only ACLs on Windows for what is 0700/0600 on Unix, free space, file ids, no-follow opens, Job Objects with kill-on-close for sidecars. Unix-socket listener `cfg(unix)`; `unix:` binds a config error on Windows; Windows console signals; `manthan-server service run` (row 78); installer `-Mode Service` (default) or `-Mode Task`; CI tooling checks on all three OSes (row 79). macOS behaviour unchanged. Windows-only tests ran first in CI and pass there (run on 6cdfff0: Linux, Windows, Postgres, deny, actionlint, web green; macOS green on 757e95c) |
+| 1.P | **done**, merged 186dc0d (plus 4fcb362, f0434f0: test fixes; 143956a: CI macOS on the Intel runner, arm64 runners had no capacity). Portability (branch `ws/p1-p-portability`): new leaf crate `manthan-os` (ADR-0017) holds the OS glue: owner-only ACLs on Windows for what is 0700/0600 on Unix, free space, file ids, no-follow opens, Job Objects with kill-on-close for sidecars. Unix-socket listener `cfg(unix)`; `unix:` binds a config error on Windows; Windows console signals; `manthan-server service run` (row 78); installer `-Mode Service` (default) or `-Mode Task`; CI tooling checks on all three OSes (row 79). macOS behaviour unchanged. Windows-only tests ran first in CI and pass there (run on 6cdfff0: Linux, Windows, Postgres, deny, actionlint, web green; macOS green on 757e95c) |
 
 ## Notes for the next coordinator session
 - Agents' "CONTEXT WARNING" hook measures the parent session, not the agent; tell each agent to ignore it.
