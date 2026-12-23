@@ -1315,10 +1315,8 @@ async fn ollama_import_verifies_digest_and_never_writes_store() {
             .file_type()
             .is_symlink()
     );
-    #[cfg(unix)]
     {
-        use std::os::unix::fs::MetadataExt as _;
-        let ino = |p: &std::path::Path| std::fs::metadata(p).unwrap().ino();
+        let ino = |p: &std::path::Path| manthan_os::fs::file_id(p).unwrap();
         assert_ne!(ino(&target), ino(&blob));
         // Hard-linked only when catalog.ollama.hard_link is on.
         std::fs::remove_file(&target).unwrap();

@@ -139,9 +139,15 @@ async fn admin_create_user_invite_and_reset_password() {
         async move {
             let mut out = Vec::new();
             let mut input = stdin.as_bytes();
-            commands::admin(loaded, BTreeMap::new(), command, &mut input, &mut out)
-                .await
-                .map(|()| String::from_utf8(out).unwrap())
+            Box::pin(commands::admin(
+                loaded,
+                BTreeMap::new(),
+                command,
+                &mut input,
+                &mut out,
+            ))
+            .await
+            .map(|()| String::from_utf8(out).unwrap())
         }
     };
     let created = admin(

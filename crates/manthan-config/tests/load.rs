@@ -414,8 +414,7 @@ fn config_rejects_non_loopback_bind_with_tunnel_provider() {
     }
 }
 
-/// Threat: T-LOCAL-03. Unix: the Unix-socket half needs Unix sockets.
-#[cfg(unix)]
+/// Threat: T-LOCAL-03. Without Unix sockets (Windows) only the proxy secret is left.
 #[test]
 fn config_requires_unix_socket_or_proxy_secret_with_exposure() {
     for provider in ["tailscale-funnel", "cloudflare-tunnel", "reverse-proxy"] {
@@ -423,10 +422,14 @@ fn config_requires_unix_socket_or_proxy_secret_with_exposure() {
             format!("[exposure]\nprovider = \"{provider}\"\npublic_url = \"https://a.example\"\n");
         Setup::new(&exposure).rejects("exposure.provider");
         let unix = Setup::new(&format!("{exposure}[server]\nbind = \"unix:run/m.sock\"\n"));
-        assert_ne!(
-            unix.load().unwrap().config.exposure.provider,
-            ExposureProvider::None
-        );
+        if cfg!(unix) {
+            assert_ne!(
+                unix.load().unwrap().config.exposure.provider,
+                ExposureProvider::None
+            );
+        } else {
+            unix.rejects("server.bind");
+        }
         let secret = Setup::new(&exposure);
         let path = secret.file("proxy", "shared");
         let secret = secret.env("MANTHAN_SERVER__PROXY_SECRET_FILE", &path);

@@ -45,7 +45,20 @@ impl Telemetry {
     /// Sets up logging to stderr, and trace export if it is configured, for the whole process. Call
     /// once, early. `log_level` is the flag `ops.log_level`.
     pub fn init(config: &TelemetryConfig, log_level: &str) -> Result<Self, TelemetryError> {
-        let (subscriber, telemetry) = Self::build(config, log_level, io::stderr)?;
+        Self::init_with_writer(config, log_level, io::stderr)
+    }
+
+    /// Like [`Self::init`], but the log goes to `writer`: a Windows service has no stderr, so
+    /// `manthan-server service run` writes to a file.
+    pub fn init_with_writer<W>(
+        config: &TelemetryConfig,
+        log_level: &str,
+        writer: W,
+    ) -> Result<Self, TelemetryError>
+    where
+        W: for<'a> MakeWriter<'a> + Send + Sync + 'static,
+    {
+        let (subscriber, telemetry) = Self::build(config, log_level, writer)?;
         subscriber
             .try_init()
             .map_err(|_| TelemetryError::AlreadyInstalled)?;

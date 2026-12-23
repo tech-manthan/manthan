@@ -35,6 +35,7 @@ toml = { workspace = true }
 
 
 [dev-dependencies]
+manthan-os = { workspace = true }
 manthan-catalog = { path = ".", features = ["test-util"] }
 manthan-db = { workspace = true, features = ["test-util"] }
 manthan-flags = { workspace = true, features = ["test-util"] }

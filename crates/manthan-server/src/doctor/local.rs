@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use manthan_backends::{ModelFileError, resolve_model_path};
 use manthan_config::{
-    BindAddr, ClientIpHeader, Config, DatabaseConfig, ExposureProvider, Loaded, MailerKind, Secret,
+    BindAddr, ClientIpHeader, Config, DatabaseConfig, Loaded, MailerKind, Secret,
 };
 use manthan_db::{Database, ModelRow, ModelSource, NewModel};
 use manthan_flags::{
@@ -410,7 +410,9 @@ fn service_user(report: &mut Report, config: &Config, env: &BTreeMap<String, Str
             format!("{text}: not the user that owns data.dir"),
             "run doctor as the user the server runs as",
         );
-    } else if config.exposure.provider != ExposureProvider::None && is_login_uid(uid) {
+    } else if config.exposure.provider != manthan_config::ExposureProvider::None
+        && is_login_uid(uid)
+    {
         report.warn(
             "files",
             format!("{text}: a login user, and the server is exposed"),
@@ -1085,6 +1087,7 @@ async fn unix_listener(
 }
 
 #[cfg(not(unix))]
+#[allow(clippy::unused_async)] // the same signature as on Unix
 async fn unix_listener(
     report: &mut Report,
     path: &Path,

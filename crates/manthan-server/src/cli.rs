@@ -21,6 +21,9 @@ pub struct Cli {
 pub enum Command {
     /// Run the server.
     Serve(ServeArgs),
+    /// Run as a Windows service (started by the Service Control Manager, not by hand).
+    #[command(subcommand)]
+    Service(ServiceCommand),
     /// Apply pending database migrations.
     Migrate(DbArgs),
     /// Accounts, from the command line (full rights, audited as `cli`).
@@ -57,6 +60,28 @@ pub struct ServeArgs {
     /// `telemetry.log_format`.
     #[arg(long, value_enum)]
     pub log_format: Option<LogFormatArg>,
+}
+
+/// `service` subcommands.
+#[derive(Debug, Subcommand)]
+pub enum ServiceCommand {
+    /// Serve under the Windows Service Control Manager: report running, and on stop or shutdown
+    /// drain streams and stop sidecars like Ctrl-C does for `serve`. Windows only.
+    Run(ServiceRunArgs),
+}
+
+/// `service run` flags.
+#[derive(Debug, Args)]
+pub struct ServiceRunArgs {
+    /// The service name it is registered under (`deploy/windows/install.ps1 -ServiceName`).
+    #[arg(long, value_name = "NAME", default_value = "ManthanServer")]
+    pub name: String,
+    /// Append the log here (a service has no console). Default: `{data.dir}/manthan-server.log`.
+    #[arg(long, value_name = "PATH")]
+    pub log_file: Option<PathBuf>,
+    /// The same flags as `serve`.
+    #[command(flatten)]
+    pub serve: ServeArgs,
 }
 
 /// `doctor` flags. Nothing here writes, starts or stops anything.

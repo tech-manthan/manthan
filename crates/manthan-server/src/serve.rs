@@ -198,3 +198,86 @@ pub async fn signal() -> Result<(), Error> {
     tokio::signal::ctrl_c().await?;
     Ok(())
 }
+
+/// Where `serve_until` writes the log.
+#[derive(Debug, Clone)]
+pub enum LogTo {
+    /// stderr (`serve`).
+    Stderr,
+    /// Appended to a private file, `{data.dir}/manthan-server.log` when `None`: a Windows service
+    /// has no stderr.
+    File(Option<std::path::PathBuf>),
+}
+
+/// What a supervisor (the Windows Service Control Manager) is told while `serve_until` runs.
+pub trait Lifecycle {
+    /// The server listens. `stop_within` is the longest a later shutdown can take.
+    fn ready(&self, stop_within: Duration) {
+        let _ = stop_within;
+    }
+    /// `stop` resolved; the graceful shutdown starts and takes at most `stop_within`.
+    fn stopping(&self, stop_within: Duration) {
+        let _ = stop_within;
+    }
+}
+
+/// No supervisor.
+impl Lifecycle for () {}
+
+/// The longest [`Running::shutdown`] takes: the streams' grace, the same again for the cleanup,
+/// and a margin.
+#[must_use]
+pub fn stop_within(grace: Duration) -> Duration {
+    grace.max(Duration::from_secs(1)) * 2 + Duration::from_secs(10)
+}
+
+/// `serve` from start to end: loads the config, starts telemetry and the server, waits for `stop`,
+/// then shuts down gracefully.
+///
+/// # Errors
+/// The config, the log file, startup, or `stop` failed.
+pub async fn serve_until(
+    path: Option<std::path::PathBuf>,
+    args: crate::cli::ServeArgs,
+    log: LogTo,
+    stop: impl Future<Output = Result<(), Error>>,
+    lifecycle: &dyn Lifecycle,
+) -> Result<(), Error> {
+    let cli = crate::overrides(
+        args.bind,
+        args.public_url,
+        args.db.database_url,
+        args.log_format.map(crate::cli::LogFormatArg::as_str),
+    );
+    let (loaded, env) = crate::load(path, cli)?;
+    // First of all (row 61 a); the level becomes the flag `ops.log_level` once flags load.
+    let telemetry = Arc::new(match log {
+        LogTo::Stderr => Telemetry::init(&loaded.config.telemetry, "info")?,
+        LogTo::File(file) => {
+            let file = file.unwrap_or_else(|| loaded.config.data.dir.join("manthan-server.log"));
+            if let Some(dir) = file.parent().filter(|d| !d.as_os_str().is_empty()) {
+                manthan_os::fs::create_private_dir_all(dir)
+                    .map_err(|e| fail(format!("log directory {}: {e}", dir.display())))?;
+            }
+            let mut options = std::fs::OpenOptions::new();
+            let writer = manthan_os::fs::open_private(options.append(true).create(true), &file)
+                .map_err(|e| fail(format!("log file {}: {e}", file.display())))?;
+            Telemetry::init_with_writer(&loaded.config.telemetry, "info", Arc::new(writer))?
+        }
+    });
+    let within = stop_within(loaded.config.server.shutdown_grace);
+    let running = match start(loaded, env, Some(telemetry.clone())).await {
+        Ok(running) => running,
+        Err(error) => {
+            tracing::error!(%error, "startup failed");
+            telemetry.shutdown(Duration::from_secs(2)).await;
+            return Err(error);
+        }
+    };
+    lifecycle.ready(within);
+    let stopped = stop.await;
+    lifecycle.stopping(within);
+    running.shutdown().await;
+    telemetry.shutdown(Duration::from_secs(5)).await;
+    stopped
+}

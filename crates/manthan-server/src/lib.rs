@@ -1,4 +1,4 @@
-//! The `manthan-server` binary: serve, migrate, admin, flags, doctor.
+//! The `manthan-server` binary: serve, service (Windows), migrate, admin, flags, doctor.
 //!
 //! [`boot`] wires the real services together, [`serve`] runs the listeners, and [`commands`]
 //! holds the other subcommands. `main.rs` only parses arguments and dispatches.
@@ -9,6 +9,7 @@ pub mod commands;
 pub mod doctor;
 pub mod models;
 pub mod serve;
+pub mod service;
 
 use std::collections::BTreeMap;
 
