@@ -81,7 +81,9 @@ impl FsMemoryLoader {
             project.clone(),
             self.user_home.as_deref().and_then(canonical_dir),
         ];
-        if let Some(file) = self.top_level(&user_file, MemoryScope::User, &user_roots, None, &mut seen)? {
+        if let Some(file) =
+            self.top_level(&user_file, MemoryScope::User, &user_roots, None, &mut seen)?
+        {
             out.push(file);
         }
         let Some(project) = project else {
@@ -90,9 +92,13 @@ impl FsMemoryLoader {
         let roots = [Some(project.clone())];
         for name in [AGENTS, CLAUDE] {
             let path = project_root.join(name);
-            if let Some(file) =
-                self.top_level(&path, MemoryScope::Project, &roots, Some(&project), &mut seen)?
-            {
+            if let Some(file) = self.top_level(
+                &path,
+                MemoryScope::Project,
+                &roots,
+                Some(&project),
+                &mut seen,
+            )? {
                 out.push(file);
             }
         }
@@ -138,9 +144,13 @@ impl FsMemoryLoader {
             if seen.contains(&path) {
                 continue;
             }
-            if let Some(file) =
-                self.top_level(&path, MemoryScope::Directory, &roots, Some(&root), &mut seen)?
-            {
+            if let Some(file) = self.top_level(
+                &path,
+                MemoryScope::Directory,
+                &roots,
+                Some(&root),
+                &mut seen,
+            )? {
                 out.push(file);
             }
         }
@@ -385,7 +395,11 @@ impl Expander<'_> {
         stack: &mut Vec<PathBuf>,
     ) -> Result<String, Skip> {
         let target = if let Some(rest) = import.strip_prefix("~/") {
-            self.loader.user_home.as_ref().ok_or(Skip::NoHome)?.join(rest)
+            self.loader
+                .user_home
+                .as_ref()
+                .ok_or(Skip::NoHome)?
+                .join(rest)
         } else {
             from.parent().unwrap_or(Path::new("")).join(import)
         };
@@ -445,7 +459,8 @@ fn imports_in(line: &str) -> Vec<String> {
             let end = rest
                 .find(|ch: char| ch.is_whitespace() || ch == '`')
                 .unwrap_or(rest.len());
-            let word = rest[..end].trim_end_matches(['.', ',', ';', ':', '!', '?', ')', ']', '}', '\'', '"']);
+            let word = rest[..end]
+                .trim_end_matches(['.', ',', ';', ':', '!', '?', ')', ']', '}', '\'', '"']);
             if !word.is_empty()
                 && (word.contains('/') || word.contains('.') || word.starts_with('~'))
             {
@@ -486,7 +501,10 @@ mod tests {
 
     #[test]
     fn normalises_lexically() {
-        assert_eq!(normalise(Path::new("/a/b/../c/./d")), PathBuf::from("/a/c/d"));
+        assert_eq!(
+            normalise(Path::new("/a/b/../c/./d")),
+            PathBuf::from("/a/c/d")
+        );
         assert_eq!(normalise(Path::new("/a/../../b")), PathBuf::from("/b"));
     }
 }

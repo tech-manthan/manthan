@@ -17,7 +17,9 @@ use sqlx::{QueryBuilder, Row as _, Sqlite};
 
 use crate::paths::{ManthanHome, ProjectKey};
 use crate::transcript::{JsonlTranscriptStore, TranscriptEntry, TranscriptStore};
-use crate::{NewSession, SearchHit, SessionFilter, SessionMeta, SessionPatch, SessionStore, StoreError};
+use crate::{
+    NewSession, SearchHit, SessionFilter, SessionMeta, SessionPatch, SessionStore, StoreError,
+};
 
 static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
 
@@ -271,7 +273,9 @@ pub(crate) fn fts_query(query: &str) -> Option<String> {
 
 fn push_filter(builder: &mut QueryBuilder<Sqlite>, filter: &SessionFilter) {
     if let Some(project) = &filter.project {
-        builder.push(" AND s.project = ").push_bind(project.0.clone());
+        builder
+            .push(" AND s.project = ")
+            .push_bind(project.0.clone());
     }
     if let Some(before) = filter.updated_before {
         builder.push(" AND s.updated_at < ").push_bind(before.0);
@@ -312,10 +316,10 @@ impl SessionStore for SqliteSessionStore {
         let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {COLUMNS} FROM sessions s WHERE s.id = ?"
         )))
-            .bind(id.to_string())
-            .fetch_optional(&self.pool)
-            .await
-            .map_err(db_error)?;
+        .bind(id.to_string())
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(db_error)?;
         row.as_ref().map(row_to_meta).transpose()
     }
 

@@ -177,7 +177,11 @@ impl SessionStore for MemoryStore {
                     }
                 })
             })
-            .take(if filter.limit == 0 { usize::MAX } else { filter.limit as usize })
+            .take(if filter.limit == 0 {
+                usize::MAX
+            } else {
+                filter.limit as usize
+            })
             .collect();
         Ok(hits)
     }

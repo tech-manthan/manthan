@@ -202,8 +202,14 @@ mod tests {
         assert_eq!(name, "manthan-apps");
         assert_eq!(hex.len(), 8);
         assert!(hex.chars().all(|c| c.is_ascii_hexdigit()));
-        assert_ne!(key, ProjectKey::for_absolute(Path::new("/other/manthan-apps")));
-        assert_eq!(key, ProjectKey::for_absolute(Path::new("/work/manthan-apps")));
+        assert_ne!(
+            key,
+            ProjectKey::for_absolute(Path::new("/other/manthan-apps"))
+        );
+        assert_eq!(
+            key,
+            ProjectKey::for_absolute(Path::new("/work/manthan-apps"))
+        );
     }
 
     #[test]
@@ -251,7 +257,10 @@ mod tests {
             PathBuf::from(format!("/h/projects/p-0011aabb/sessions/{id}.jsonl"))
         );
         assert_eq!(home.database_file(), PathBuf::from("/h/sessions.db"));
-        assert_eq!(home.outputs_dir(&key), PathBuf::from("/h/projects/p-0011aabb/outputs"));
+        assert_eq!(
+            home.outputs_dir(&key),
+            PathBuf::from("/h/projects/p-0011aabb/outputs")
+        );
     }
 
     #[test]
