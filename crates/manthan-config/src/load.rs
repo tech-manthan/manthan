@@ -21,6 +21,8 @@ const ENV_PREFIX: &str = "MANTHAN_";
 const FLAG_PREFIX: &str = "MANTHAN_FLAG_";
 /// Names the config file; not a key.
 const PATH_VAR: &str = "MANTHAN_CONFIG";
+/// Prefixes reserved for tools such as `doctor` (request 87); never config.
+const TOOL_PREFIXES: [&str; 2] = ["MANTHAN_DOCTOR_", "MANTHAN_CLI_"];
 const DEFAULT_PATH: &str = "manthan.toml";
 
 /// Keys whose value is always a secret: never in the TOML file, never shown.
@@ -347,7 +349,8 @@ impl Loader {
             let Some(rest) = name.strip_prefix(ENV_PREFIX) else {
                 continue;
             };
-            if name == PATH_VAR || name.starts_with(FLAG_PREFIX) {
+            let reserved = TOOL_PREFIXES.iter().any(|p| name.starts_with(p));
+            if name == PATH_VAR || name.starts_with(FLAG_PREFIX) || reserved {
                 continue;
             }
             let key = rest.to_lowercase().replace("__", ".");

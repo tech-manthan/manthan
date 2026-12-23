@@ -126,7 +126,7 @@ client's status command. Each line is `[ok  ]`, `[warn]`, `[FAIL]` or `[skip]`, 
 Options: `--json` (one JSON object), `--offline` (skips `public-url` and `sse`),
 `--skip <check>` (repeatable), `--timeout <secs>` (each probe, default 10) and
 `--sse-timeout <secs>` (default 120; a model may load first). The `sse` check needs an API key
-and is skipped without one. It reads the key from the `DOCTOR_MANTHAN_API_KEY` environment
+and is skipped without one. It reads the key from the `MANTHAN_DOCTOR_API_KEY` environment
 variable, another variable named with `--api-key-env NAME`, or the first line of
 `--api-key-file PATH`. There is no option that takes the key itself, and the key is never
 printed. `--model <name>` picks the model (default: the first enabled chat model). Relative

@@ -3,7 +3,7 @@
 Loading rules (ADR-0009): built-in defaults → `manthan.toml` → `MANTHAN_*` env → CLI flags; later wins. The file path comes from `--config <path>`, else `MANTHAN_CONFIG`, else `./manthan.toml`. A missing file is fine; an unreadable or invalid one stops startup. **Unknown keys are rejected**, and the error names the key and its source (file:line or env var). All validation errors are reported together.
 
 - **Env names:** `MANTHAN_` + the key path in uppercase, with `__` between levels: `exposure.public_url` → `MANTHAN_EXPOSURE__PUBLIC_URL`. Lists in env use TOML syntax: `MANTHAN_EXPOSURE__EXTRA_ORIGINS='["https://a.example"]'`. `[[models]]` cannot be set from env.
-- **Reserved:** `MANTHAN_FLAG_*` belongs to feature flags ([flags.md](flags.md)) and `MANTHAN_CONFIG` is the file path. The config loader ignores both.
+- **Reserved:** `MANTHAN_FLAG_*` belongs to feature flags ([flags.md](flags.md)), `MANTHAN_CONFIG` is the file path, and `MANTHAN_DOCTOR_*` and `MANTHAN_CLI_*` belong to tools (request 87; `doctor` reads its SSE key from `MANTHAN_DOCTOR_API_KEY` by default). The config loader ignores all of them, so they are never config keys and never refused as unknown.
 - **Restart:** every key in this file needs a restart, except `[flags]`, which is watched and hot-reloaded. Runtime-changeable behaviour lives in flags, never here, and a setting is never in both places.
 - **No hard-coded hosts, ports or model names in code.** The defaults below are the only place they appear, and every one can be overridden.
 - `manthan-server config show` prints the merged config with each value's source; secrets are shown as `"<redacted>"`.

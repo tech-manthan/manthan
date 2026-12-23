@@ -79,6 +79,9 @@ fn later_layers_win() {
     .env("MANTHAN_AUTH__DEVICE_FLOW__CLIENT_IDS", "[\"a\", \"b\"]")
     .env("MANTHAN_FLAG_AUTH__SIGNUP__MODE", "open")
     .env("MANTHAN_CONFIG", "/elsewhere.toml")
+    // Reserved for tools (request 87): neither a key nor an error.
+    .env("MANTHAN_DOCTOR_API_KEY", "mk_live_x")
+    .env("MANTHAN_CLI_ANYTHING", "x")
     .env("UNRELATED", "x");
     s.options.cli = CliOverrides {
         bind: Some("127.0.0.1:1003".into()),
