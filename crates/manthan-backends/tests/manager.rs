@@ -20,7 +20,7 @@ use manthan_backends::{
 };
 use manthan_config::{BackendsConfig, VerifyChecksums};
 use manthan_db::testing::MemoryDb;
-use manthan_db::{ModelRepo, ModelSettings, ModelSource, NewModel};
+use manthan_db::{ModelRepo, ModelSettings, ModelShard, ModelSource, NewModel};
 use manthan_flags::testing::StaticFlags;
 use manthan_protocol::ids::RequestId;
 use manthan_protocol::manthan::admin::{BackendKind, LoadMode, ModelState};
@@ -420,6 +420,41 @@ async fn model_load_fails_on_checksum_mismatch() {
             assert_eq!(state(&manager, name), ModelState::Error);
             assert_eq!(bench.spawns(name), [0; 0], "never spawned");
         }
+        assert!(manager.ensure_loaded("good").await.is_ok());
+        manager.shutdown().await;
+    }
+}
+
+/// Request 85: every file of a split model is verified, not only the first shard.
+#[tokio::test]
+async fn model_load_checks_every_shard() {
+    for when in [VerifyChecksums::Load, VerifyChecksums::Startup] {
+        let mut bench = Bench::new();
+        bench.config.verify_checksums = when;
+        let abc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        std::fs::write(bench.config.models_dir.join("m-2.gguf"), "abc").unwrap();
+        let shard = |path: &str, sha256: &str| ModelShard {
+            path: path.into(),
+            sha256: sha256.into(),
+        };
+        let split = |name, second: &str| {
+            with(name, |m| {
+                m.sha256 = Some(abc.into());
+                m.settings.shards = vec![shard("m.gguf", abc), shard("m-2.gguf", second)];
+            })
+        };
+        let zeros = "00".repeat(32);
+        let missing = with("missing", |m| {
+            m.sha256 = Some(abc.into());
+            m.settings.shards = vec![shard("m.gguf", abc), shard("m-3.gguf", abc)];
+        });
+        let rows = vec![split("good", abc), split("bad", &zeros), missing];
+        let manager = bench.start(rows).await;
+        assert!(error(manager.ensure_loaded("bad").await).contains("checksum"));
+        assert_eq!(state(&manager, "bad"), ModelState::Error);
+        assert_eq!(bench.spawns("bad"), [0; 0], "never spawned");
+        assert!(manager.ensure_loaded("missing").await.is_err());
+        assert_eq!(bench.spawns("missing"), [0; 0], "never spawned");
         assert!(manager.ensure_loaded("good").await.is_ok());
         manager.shutdown().await;
     }

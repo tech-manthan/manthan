@@ -138,7 +138,7 @@ If `public_url` is empty, `serve` uses `http://<server.bind>` and logs a warning
 | `backends.llama_server.restart_backoff_max` | duration | `"60s"` | `MANTHAN_BACKENDS__LLAMA_SERVER__RESTART_BACKOFF_MAX` | Crash restart backoff ceiling |
 | `backends.llama_server.extra_args` | list | `[]` | `MANTHAN_BACKENDS__LLAMA_SERVER__EXTRA_ARGS` | Appended to every sidecar's arguments. Reserved flags are rejected (see below) |
 | `backends.llama_server.env_passthrough` | list of env var names | `[]` | `MANTHAN_BACKENDS__LLAMA_SERVER__ENV_PASSTHROUGH` | Extra variables copied into the sidecar's otherwise empty environment (e.g. `CUDA_VISIBLE_DEVICES` on Linux). `LLAMA_*` and `MANTHAN_*` names are rejected (see below) |
-| `backends.verify_checksums` | enum `startup` \| `load` \| `off` | `"load"` | `MANTHAN_BACKENDS__VERIFY_CHECKSUMS` | When to check `sha256` of model files |
+| `backends.verify_checksums` | enum `startup` \| `load` \| `off` | `"load"` | `MANTHAN_BACKENDS__VERIFY_CHECKSUMS` | When to check `sha256` of model files: the model, its projector and, for a split model, every entry of `settings.shards` |
 
 #### Sidecar hardening (GAP-01, GAP-02)
 

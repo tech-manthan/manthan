@@ -13,7 +13,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use futures::stream::BoxStream;
 use manthan_config::{BackendsConfig, Secret, VerifyChecksums};
-use manthan_db::{ModelRepo, ModelRow, RepoError};
+use manthan_db::{ModelRepo, ModelRow, ModelShard, RepoError};
 use manthan_flags::{EvalContext, Flags, FlagsExt};
 use manthan_protocol::manthan::admin::{BackendKind, LoadMode, ModelRuntime, ModelState};
 use manthan_protocol::openai::{
@@ -252,6 +252,15 @@ impl Drop for SidecarManager {
         self.inner.lock().closing = true;
         self.inner.root.cancel();
     }
+}
+
+/// The shards of a split model other than the one in `path`/`sha256`, which is checked
+/// on its own. `settings.shards` lists every file, first shard first.
+fn other_shards(row: &ModelRow) -> impl Iterator<Item = &ModelShard> {
+    row.settings.shards.iter().filter(move |shard| {
+        !(Some(shard.path.as_str()) == row.path.as_deref()
+            && Some(shard.sha256.as_str()) == row.sha256.as_deref())
+    })
 }
 
 fn check_config(config: &BackendsConfig) -> Result<Option<(u16, u16)>, ManagerError> {
@@ -532,6 +541,12 @@ impl Inner {
         let model_file = self
             .check_file(path, row.sha256.as_deref(), always_check, cancel)
             .await?;
+        // A split model is loaded through its first shard; llama-server opens the rest
+        // itself, so each of them is checked here too (request 85).
+        for shard in other_shards(row) {
+            self.check_file(&shard.path, Some(&shard.sha256), always_check, cancel)
+                .await?;
+        }
         let mmproj_file = match &row.mmproj_path {
             Some(path) => {
                 let sum = row.mmproj_sha256.as_deref();
@@ -620,15 +635,15 @@ impl Inner {
             .iter()
             .filter(|r| r.backend == BackendKind::LlamaServer)
         {
+            let shards =
+                other_shards(row).map(|s| (Some(s.path.as_str()), Some(s.sha256.as_str())));
             let files = [
-                (&row.path, &row.sha256),
-                (&row.mmproj_path, &row.mmproj_sha256),
+                (row.path.as_deref(), row.sha256.as_deref()),
+                (row.mmproj_path.as_deref(), row.mmproj_sha256.as_deref()),
             ];
-            for (path, sum) in files {
+            for (path, sum) in files.into_iter().chain(shards) {
                 let Some(path) = path else { continue };
-                let result = self
-                    .check_file(path, sum.as_deref(), true, &self.root)
-                    .await;
+                let result = self.check_file(path, sum, true, &self.root).await;
                 if let Err(error) = result {
                     tracing::error!(model = row.name, %error, "model file check failed");
                     if let Some(entry) = self.lock().entries.get_mut(&row.name) {
