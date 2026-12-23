@@ -123,15 +123,15 @@ All workstreams after 1.0 start at the same time against the traits from `docs/s
 
 ### 1.K Model catalog — owns `crates/manthan-catalog`; extends `manthan-gateway` (catalog routes), `manthan-server` (CLI), `manthan-db` (migration 0003, `DownloadRepo`), `manthan-config` (`[catalog]`), `manthan-flags` (4 flags)
 User decision 2026-12-23: browse and search Hugging Face GGUF models and install one in one step, plus import from the local Ollama store. Engine stays `llama-server`; Ollama's registry is never used.
-- [ ] Spec: api.md § Model catalog (rows 80–88), config.md `[catalog]`, flags.md `models.catalog.*`/`models.ollama.import_enabled`, db-schema.md `model_downloads`, interfaces.md § Model catalog, errors.md codes, threat-model.md T-CAT-01…07.
-- [ ] Migration 0003 + `DownloadRepo` (SQLite and Postgres).
-- [ ] Hugging Face client: search, repo files (variants, shards, mmproj, licence, gated, fits), curated list.
-- [ ] Downloader: pinned sha, partial files + Range resume, SHA-256 + GGUF magic, atomic rename, redirect allow-list, token only to the base origin, size and disk checks, cancel, restart recovery.
-- [ ] Registration through the `POST /admin/models` validation, licence recorded in audit and `settings.origin`, optional load.
-- [ ] Ollama store: list, import by hard link or copy, digest and magic checks, never writes the store.
-- [ ] Admin routes 80–88 and CLI `manthan-server models search|files|install|downloads|import-ollama|ollama-list`.
-- [ ] Tests with a local mock Hugging Face server; threat tests T-CAT-01…07.
-- [ ] One real tiny download (≤ 100 MB) into a scratch `models_dir`.
+- [x] Spec: api.md § Model catalog (rows 80–88), config.md `[catalog]`, flags.md `models.catalog.*`/`models.ollama.import_enabled`, db-schema.md `model_downloads`, interfaces.md § Model catalog, errors.md codes, threat-model.md T-CAT-01…07. (56daf7f, 91e7ea5)
+- [x] Migration 0003 + `DownloadRepo` (SQLite and Postgres). (ce57dac; pg-tests green)
+- [x] Hugging Face client: search, repo files (variants, shards, mmproj, licence, gated, fits), curated list. (2ece9dc)
+- [x] Downloader: pinned sha, partial files + Range resume, SHA-256 + GGUF magic, atomic rename, redirect allow-list, token only to the base origin, size and disk checks, cancel, restart recovery. (2ece9dc, 23e2076)
+- [x] Registration through the `POST /admin/models` validation, licence recorded in audit and `settings.origin`, optional load. (6c6686c)
+- [x] Ollama store: list, import by hard link or copy, digest and magic checks, never writes the store. (2ece9dc, 23e2076)
+- [x] Admin routes 80–88 and CLI `manthan-server models search|files|install|downloads|import-ollama|ollama-list` (plus `curated`). (6c6686c, 3d42769)
+- [x] Tests with a local mock Hugging Face server; threat tests T-CAT-01…07. (23e2076, 6c6686c)
+- [x] One real tiny download (≤ 100 MB) into a scratch `models_dir`: `ggml-org/tiny-llamas` `stories15M-q4_0.gguf` (19,077,344 bytes, sha256 `6151b192…1a04` at `99dd1a73`) downloaded in 33 s, verified, registered, loaded by llama-server and answered a completion; files deleted afterwards.
 - [ ] UI page (after 1.H2; not in this step).
 
 ### 1.V Verification — verifier agent
