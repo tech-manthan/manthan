@@ -56,21 +56,28 @@ pub(crate) fn loose_dacl(user_sid: &str) -> String {
     format!("D:(A;;FA;;;{user_sid})(A;;FR;;;WD)")
 }
 
-/// The SID an ACE names, with an alias resolved. `None` for an alias this module does not know.
-fn resolve(sid: &str) -> Option<&str> {
+/// The SID an ACE names, with an alias resolved: from the table, else by `os` (Windows also knows
+/// the machine-relative ones such as `LA`, the built-in Administrator account). `None` for an
+/// alias neither knows.
+fn resolve(sid: &str, os: &dyn Fn(&str) -> Option<String>) -> Option<String> {
     if sid.starts_with("S-") {
-        return Some(sid);
+        return Some(sid.to_owned());
     }
     ALIASES
         .iter()
         .find(|(alias, _)| *alias == sid)
-        .map(|(_, s)| *s)
+        .map(|(_, s)| (*s).to_owned())
+        .or_else(|| os(sid))
 }
 
 /// The SIDs other than `user`, SYSTEM and Administrators that `dacl` (SDDL with a `D:` part)
 /// grants any access. Empty means owner-only. A missing DACL (`NO_ACCESS_CONTROL`) or text that
 /// cannot be read is reported as `everyone`/`unreadable`, never as private.
-pub(crate) fn others_with_access(dacl: &str, user_sid: &str) -> Vec<String> {
+pub(crate) fn others_with_access(
+    dacl: &str,
+    user_sid: &str,
+    os: &dyn Fn(&str) -> Option<String>,
+) -> Vec<String> {
     let Some(start) = dacl.find("D:") else {
         return vec!["unreadable DACL".to_owned()];
     };
@@ -100,11 +107,9 @@ pub(crate) fn others_with_access(dacl: &str, user_sid: &str) -> Vec<String> {
         if kind.ends_with('D') || matches!(kind, "AU" | "AL" | "ML" | "OU" | "OL") {
             continue;
         }
-        let allowed = match resolve(sid) {
+        let allowed = match resolve(sid, os).as_deref() {
             Some(resolved) => {
-                resolved == user_sid
-                    || resolved == SYSTEM
-                    || resolved == ADMINISTRATORS
+                resolved == user_sid || resolved == SYSTEM || resolved == ADMINISTRATORS
                     // CREATOR OWNER on an inherit-only entry becomes whoever creates a child:
                     // only those who may write here, and they are checked by the other entries.
                     || (resolved == "S-1-3-0" && flags.contains("IO"))
@@ -125,6 +130,12 @@ mod tests {
     const ME: &str = "S-1-5-21-1-2-3-1001";
     const NONE: [&str; 0] = [];
 
+    fn others(dacl: &str, user: &str) -> Vec<String> {
+        others_with_access(dacl, user, &|alias| {
+            (alias == "LA").then(|| format!("{ME}-500"))
+        })
+    }
+
     #[test]
     fn the_private_dacl_names_only_the_user_system_and_administrators() {
         let dir = private_dacl(ME, true);
@@ -132,50 +143,45 @@ mod tests {
             dir,
             format!("D:P(A;OICI;FA;;;{ME})(A;OICI;FA;;;S-1-5-18)(A;OICI;FA;;;S-1-5-32-544)")
         );
-        assert_eq!(others_with_access(&dir, ME), NONE);
-        assert_eq!(others_with_access(&private_dacl(ME, false), ME), NONE);
-        assert_eq!(
-            others_with_access(&private_dacl(ME, false), "S-1-5-21-9"),
-            [ME]
-        );
+        assert_eq!(others(&dir, ME), NONE);
+        assert_eq!(others(&private_dacl(ME, false), ME), NONE);
+        assert_eq!(others(&private_dacl(ME, false), "S-1-5-21-9"), [ME]);
     }
 
     #[test]
     fn windows_output_with_aliases_is_understood() {
         // What Windows prints for a profile directory, and for a service account (LS).
         let profile = format!("D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;{ME})");
-        assert_eq!(others_with_access(&profile, ME), NONE);
+        assert_eq!(others(&profile, ME), NONE);
         let service = "D:P(A;OICI;FA;;;LS)(A;OICI;FA;;;SY)";
-        assert_eq!(others_with_access(service, "S-1-5-19"), NONE);
-        assert_eq!(others_with_access(service, ME), ["LS"]);
+        assert_eq!(others(service, "S-1-5-19"), NONE);
+        assert_eq!(others(service, ME), ["LS"]);
     }
 
     #[test]
     fn other_users_groups_and_missing_dacls_are_not_private() {
         let program_data = "D:AI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICIIO;GA;;;CO)\
                             (A;OICI;0x1200a9;;;BU)(A;CI;DCLCRPCR;;;BU)";
-        assert_eq!(others_with_access(program_data, ME), ["BU"]);
-        assert_eq!(others_with_access(&loose_dacl(ME), ME), ["WD"]);
+        assert_eq!(others(program_data, ME), ["BU"]);
+        assert_eq!(others(&loose_dacl(ME), ME), ["WD"]);
+        assert_eq!(others("D:NO_ACCESS_CONTROL", ME), ["everyone (no DACL)"]);
+        assert_eq!(others("D:(A;;FA;;;DA)", ME), ["DA"], "unknown alias");
         assert_eq!(
-            others_with_access("D:NO_ACCESS_CONTROL", ME),
-            ["everyone (no DACL)"]
+            others("D:(A;;FA;;;LA)", &format!("{ME}-500")),
+            NONE,
+            "resolved by the OS"
         );
-        assert_eq!(
-            others_with_access("D:(A;;FA;;;DA)", ME),
-            ["DA"],
-            "unknown alias"
-        );
-        assert_eq!(others_with_access("O:BA", ME), ["unreadable DACL"]);
-        assert_eq!(others_with_access("D:(A;;FA", ME), ["unreadable ACE"]);
+        assert_eq!(others("O:BA", ME), ["unreadable DACL"]);
+        assert_eq!(others("D:(A;;FA", ME), ["unreadable ACE"]);
         // CREATOR OWNER on the object itself (not inherit-only) is not accepted.
-        assert_eq!(others_with_access("D:(A;;FA;;;CO)", ME), ["CO"]);
+        assert_eq!(others("D:(A;;FA;;;CO)", ME), ["CO"]);
     }
 
     #[test]
     fn deny_entries_and_empty_dacls_grant_nothing() {
-        assert_eq!(others_with_access("D:P(D;;FA;;;WD)(A;;FA;;;SY)", ME), NONE);
-        assert_eq!(others_with_access("D:P", ME), NONE);
+        assert_eq!(others("D:P(D;;FA;;;WD)(A;;FA;;;SY)", ME), NONE);
+        assert_eq!(others("D:P", ME), NONE);
         let with_sacl = format!("D:P(A;;FA;;;{ME})S:(AU;SA;FA;;;WD)");
-        assert_eq!(others_with_access(&with_sacl, ME), NONE);
+        assert_eq!(others(&with_sacl, ME), NONE);
     }
 }

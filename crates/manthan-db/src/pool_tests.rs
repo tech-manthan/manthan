@@ -164,7 +164,11 @@ async fn db_files_are_private_and_loose_ones_from_an_older_run_are_tightened() {
     let first = Database::connect(&file_config(&path)).await.unwrap();
     first.migrate().await.unwrap();
     let files = ["", "-wal", "-shm"].map(|s| PathBuf::from(format!("{}{s}", path.display())));
-    assert!(manthan_os::fs::is_private(&data).unwrap());
+    assert!(
+        manthan_os::fs::is_private(&data).unwrap(),
+        "{:?}",
+        manthan_os::fs::access(&data)
+    );
     for file in &files {
         assert!(
             manthan_os::fs::is_private(file).unwrap(),

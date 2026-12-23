@@ -466,8 +466,16 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let dir = root.path().join("data");
         let first = service(&dir, URL, &JwtConfig::default());
-        assert!(manthan_os::fs::is_private(&dir.join(KEY_FILE)).unwrap());
-        assert!(manthan_os::fs::is_private(&dir).unwrap());
+        assert!(
+            manthan_os::fs::is_private(&dir.join(KEY_FILE)).unwrap(),
+            "{:?}",
+            manthan_os::fs::access(&dir.join(KEY_FILE))
+        );
+        assert!(
+            manthan_os::fs::is_private(&dir).unwrap(),
+            "{:?}",
+            manthan_os::fs::access(&dir)
+        );
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt as _;

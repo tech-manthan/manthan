@@ -243,7 +243,8 @@ if LC_ALL=C grep -n '[^ -~]' "${ps_scripts[@]}"; then fail "PowerShell scripts m
 if command -v pwsh >/dev/null 2>&1; then
   for f in "${ps_scripts[@]}"; do
     # shellcheck disable=SC2016
-    pwsh -NoProfile -NonInteractive -Command '$e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile($args[0], [ref]$null, [ref]$e); if ($e) { $e | ForEach-Object { $_.ToString() }; exit 1 }' "$f" ||
+    # The path goes in through the environment: `-Command` does not pass extra arguments to $args.
+    MANTHAN_PS_FILE="$f" pwsh -NoProfile -NonInteractive -Command '$e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile($env:MANTHAN_PS_FILE, [ref]$null, [ref]$e); if ($e) { $e | ForEach-Object { $_.ToString() }; exit 1 }' ||
       fail "PowerShell parse errors in $f"
   done
   : >"$tmp/tailscale.log"

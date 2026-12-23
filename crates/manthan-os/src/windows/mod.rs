@@ -22,12 +22,12 @@ use std::sync::OnceLock;
 use windows_sys::Win32::Foundation::{CloseHandle, ERROR_SUCCESS, HANDLE, LocalFree};
 use windows_sys::Win32::Security::Authorization::{
     ConvertSecurityDescriptorToStringSecurityDescriptorW, ConvertSidToStringSidW,
-    ConvertStringSecurityDescriptorToSecurityDescriptorW, GetNamedSecurityInfoW, SDDL_REVISION_1,
-    SE_FILE_OBJECT, SetNamedSecurityInfoW,
+    ConvertStringSecurityDescriptorToSecurityDescriptorW, ConvertStringSidToSidW,
+    GetNamedSecurityInfoW, SDDL_REVISION_1, SE_FILE_OBJECT, SetNamedSecurityInfoW,
 };
 use windows_sys::Win32::Security::{
     ACL, DACL_SECURITY_INFORMATION, GetSecurityDescriptorDacl, GetTokenInformation,
-    OBJECT_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR,
+    OBJECT_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
     TOKEN_QUERY, TOKEN_USER, TokenUser, UNPROTECTED_DACL_SECURITY_INFORMATION,
 };
 use windows_sys::Win32::Storage::FileSystem::{
@@ -115,6 +115,23 @@ fn token_user_sid(token: HANDLE) -> io::Result<String> {
     }
     // SAFETY: allocated by ConvertSidToStringSidW, NUL-terminated, not used again.
     Ok(unsafe { take_local_string(text) })
+}
+
+/// The `S-1-...` form of an SDDL alias such as `LA` (machine-relative), or `None`.
+fn alias_sid(alias: &str) -> Option<String> {
+    let text = wide(OsStr::new(alias));
+    let mut sid: PSID = ptr::null_mut();
+    // SAFETY: `text` is NUL-terminated; `sid` receives a LocalAlloc'd SID.
+    if unsafe { ConvertStringSidToSidW(text.as_ptr(), &raw mut sid) } == 0 {
+        return None;
+    }
+    let mut out: *mut u16 = ptr::null_mut();
+    // SAFETY: `sid` is valid until freed below; `out` receives a LocalAlloc'd string.
+    let ok = unsafe { ConvertSidToStringSidW(sid, &raw mut out) };
+    // SAFETY: allocated by ConvertStringSidToSidW; freed once.
+    unsafe { LocalFree(sid.cast()) };
+    // SAFETY: allocated by ConvertSidToStringSidW, NUL-terminated, not used again.
+    (ok != 0).then(|| unsafe { take_local_string(out) })
 }
 
 /// Replaces the DACL of `path` with the one in `sddl_text`.
@@ -250,7 +267,7 @@ pub(crate) fn open_private(options: &mut OpenOptions, path: &Path) -> io::Result
 
 pub(crate) fn access(path: &Path) -> io::Result<Access> {
     let dacl = dacl_text(path)?;
-    let others = sddl::others_with_access(&dacl, &current_user_sid()?);
+    let others = sddl::others_with_access(&dacl, &current_user_sid()?, &alias_sid);
     Ok(Access {
         private: others.is_empty(),
         detail: if others.is_empty() {

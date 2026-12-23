@@ -168,7 +168,11 @@ mod tests {
         LogMailer::new(path.clone()).send(mail).await.unwrap();
         let text = fs::read_to_string(&path).unwrap();
         assert!(text.starts_with("older\n") && text.contains(link));
-        assert!(manthan_os::fs::is_private(&path).unwrap());
+        assert!(
+            manthan_os::fs::is_private(&path).unwrap(),
+            "{:?}",
+            manthan_os::fs::access(&path)
+        );
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt as _;

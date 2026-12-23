@@ -142,7 +142,11 @@ mod tests {
             (lines[2].len(), lines[3], lines.len()),
             (MAX_LINE, "last line", 4)
         );
-        assert!(manthan_os::fs::is_private(&path).unwrap());
+        assert!(
+            manthan_os::fs::is_private(&path).unwrap(),
+            "{:?}",
+            manthan_os::fs::access(&path)
+        );
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt as _;

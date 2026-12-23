@@ -134,7 +134,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().join("a/b");
         create_private_dir_all(&dir).unwrap();
-        assert!(is_private(&dir).unwrap());
+        assert!(is_private(&dir).unwrap(), "{:?}", access(&dir));
         assert!(
             is_private(&tmp.path().join("a")).unwrap(),
             "parents it made too"
@@ -149,12 +149,12 @@ mod tests {
         assert!(!loose.private, "{loose:?}");
         assert!(others_can_write(&file).is_ok());
         restrict_file(&file).unwrap();
-        assert!(is_private(&file).unwrap());
+        assert!(is_private(&file).unwrap(), "{:?}", access(&file));
 
         imp::loosen(&dir).unwrap();
         assert!(!is_private(&dir).unwrap());
         restrict_dir(&dir).unwrap();
-        assert!(is_private(&dir).unwrap());
+        assert!(is_private(&dir).unwrap(), "{:?}", access(&dir));
         assert!(fix_command(&dir, true).contains(&dir.display().to_string()));
     }
 

@@ -113,7 +113,10 @@ async fn umask_child() {
     let file = probe.path().join("probe");
     std::fs::File::create(&file).unwrap();
     let expected = 0o666 & !mask.bits();
-    assert_eq!(mode(&file), u32::from(expected), "umask {umask} is set");
+    // `mode_t` is u16 on macOS and u32 on Linux.
+    #[allow(clippy::useless_conversion)]
+    let expected = u32::from(expected);
+    assert_eq!(mode(&file), expected, "umask {umask} is set");
     Box::pin(owner_only()).await;
 }
 
