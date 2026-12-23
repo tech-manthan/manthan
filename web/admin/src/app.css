@@ -387,7 +387,9 @@ button.linklike {
 button.linklike:hover { background: none; text-decoration-thickness: 2px; }
 button:disabled, button:disabled:hover { opacity: 0.5; cursor: not-allowed; transform: none; }
 .actions { white-space: nowrap; }
-td.actions { display: flex; flex-wrap: wrap; gap: var(--s1); justify-content: flex-end; white-space: normal; min-width: 8rem; }
+td.actions { text-align: right; white-space: normal; min-width: 8rem; }
+td.actions button, td.actions select { margin: 0 0 var(--s1) var(--s1); vertical-align: middle; }
+td > strong:first-child { white-space: nowrap; }
 td.actions select { min-height: 1.875rem; padding-block: 0.125rem; font-size: var(--fs-sm); }
 div.actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
 div.actions button { margin: 0; }
