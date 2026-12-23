@@ -783,7 +783,7 @@ Format: **STRIDE** letters · **Attacker** · **Severity**, then the threat, the
 #### T-CAT-03 Tampered or swapped model download
 - **STRIDE** T · **Attacker** a compromised CDN or network path · **Sev** Med
 - **Mitigation:** the revision is pinned to a commit sha; each file's SHA-256 must equal the LFS `oid` of that commit's tree and its size the LFS size; the first bytes must be `GGUF`; on mismatch the partial file is deleted and the job fails; the recorded `sha256` is checked again at load (`backends.verify_checksums`).
-- **Tests:** `catalog_checksum_mismatch_deletes_file_and_fails_job`, `catalog_refuses_non_gguf_file` (1.K).
+- **Tests:** `catalog_checksum_mismatch_deletes_file_and_fails_job`, `catalog_refuses_non_gguf_file`, `a_resume_with_the_wrong_content_range_restarts_the_file` (1.K).
 
 #### T-CAT-04 Hugging Face token leaks
 - **STRIDE** I · **Attacker** A5 (log reader), a redirect target · **Sev** Med

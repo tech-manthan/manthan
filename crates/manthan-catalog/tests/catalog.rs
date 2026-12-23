@@ -71,6 +71,8 @@ struct Hub {
     cut_done: bool,
     /// Wait this long between 1 KiB chunks.
     slow: Option<Duration>,
+    /// Answer the first ranged request with this (wrong) start in Content-Range.
+    lie_range_start: Option<usize>,
     seen: Vec<Seen>,
 }
 
@@ -143,9 +145,28 @@ fn serve(hub: &Shared, bytes: Vec<u8>, headers: &HeaderMap) -> Response {
         .and_then(|r| r.strip_prefix("bytes="))
         .and_then(|r| r.strip_suffix('-'))
         .and_then(|n| n.parse::<usize>().ok());
-    let (status, body) = match from {
-        Some(n) if n <= bytes.len() => (StatusCode::PARTIAL_CONTENT, bytes[n..].to_vec()),
-        _ => (StatusCode::OK, bytes),
+    let total = bytes.len();
+    let lie = from.and_then(|_| hub.lock().unwrap().lie_range_start.take());
+    let (status, body, range) = match from {
+        Some(n) if n <= total => {
+            // A lying server sends the bytes from `start` but says they start at `n`.
+            let start = lie.unwrap_or(n).min(total);
+            let range = format!("bytes {n}-{}/{total}", total.saturating_sub(1));
+            (
+                StatusCode::PARTIAL_CONTENT,
+                bytes[start..].to_vec(),
+                Some(range),
+            )
+        }
+        _ => (StatusCode::OK, bytes, None),
+    };
+    let (status, range) = match lie {
+        // The wrong start is also what Content-Range reports.
+        Some(start) => (
+            status,
+            Some(format!("bytes {start}-{}/{total}", total.saturating_sub(1))),
+        ),
+        None => (status, range),
     };
     let (cut, slow) = {
         let mut h = hub.lock().unwrap();
@@ -169,7 +190,13 @@ fn serve(hub: &Shared, bytes: Vec<u8>, headers: &HeaderMap) -> Response {
         }
         c
     });
-    (status, Body::from_stream(stream)).into_response()
+    let mut response = (status, Body::from_stream(stream)).into_response();
+    if let Some(r) = range {
+        response
+            .headers_mut()
+            .insert(header::CONTENT_RANGE, r.parse().unwrap());
+    }
+    response
 }
 
 use futures::StreamExt as _;
@@ -796,6 +823,40 @@ async fn an_expired_lease_is_taken_over() {
     let c = w.catalog();
     assert_eq!(c.recover().await.unwrap(), 1);
     assert_eq!(finish(&c, row.id).await.status, DownloadStatus::Done);
+}
+
+/// Review L1: a 206 whose Content-Range does not start where the partial file ends is not
+/// appended; the file is restarted from zero.
+#[tokio::test]
+async fn a_resume_with_the_wrong_content_range_restarts_the_file() {
+    let w = World::new().await;
+    let bytes = gguf(10_000, 6);
+    w.add("m.gguf", bytes.clone());
+    {
+        let mut hub = w.hub.lock().unwrap();
+        hub.cut_first = Some(4096);
+        hub.lie_range_start = Some(1000);
+    }
+    let c = w.catalog();
+    let row = c.start_download(request(&["m.gguf"]), None).await.unwrap();
+    let done = finish(&c, row.id).await;
+    assert_eq!(
+        done.status,
+        DownloadStatus::Done,
+        "{:?}",
+        done.error_message
+    );
+    assert_eq!(
+        std::fs::read(w.models().join("hf/o/r/m.gguf")).unwrap(),
+        bytes
+    );
+    let ranges: Vec<_> = w
+        .seen()
+        .into_iter()
+        .filter(|s| s.path.contains("/resolve/"))
+        .map(|s| s.range)
+        .collect();
+    assert_eq!(ranges, [None, Some("bytes=4096-".to_owned()), None]);
 }
 
 fn job(status_bytes: &[u8]) -> NewDownload {

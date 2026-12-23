@@ -87,6 +87,19 @@ fn hash_file(path: &Path, cancel: &CancellationToken) -> Result<(String, [u8; 4]
     Ok((hex(&hasher.finalize()), head))
 }
 
+/// `bytes <start>-<end>/<total>` → `(start, total)`, with `end = total - 1`.
+fn content_range(value: Option<&str>) -> Option<(u64, u64)> {
+    let rest = value?.trim().strip_prefix("bytes ")?;
+    let (span, total) = rest.split_once('/')?;
+    let (start, end) = span.split_once('-')?;
+    let (start, end, total) = (
+        start.parse::<u64>().ok()?,
+        end.parse::<u64>().ok()?,
+        total.parse::<u64>().ok()?,
+    );
+    (start <= end && end.checked_add(1) == Some(total)).then_some((start, total))
+}
+
 /// Opens a partial file for writing under an exclusive lock, so two runners can never write
 /// the same file (review M3). Truncates only after the lock is held.
 fn open_locked(path: &Path, append: bool) -> Result<tokio::fs::File, Fail> {
@@ -425,7 +438,23 @@ impl Catalog {
                 }
             };
             let append = match resp.status() {
-                StatusCode::PARTIAL_CONTENT if have > 0 => true,
+                StatusCode::PARTIAL_CONTENT if have > 0 => {
+                    // Append only when the server sends exactly the rest of this file.
+                    let range = resp
+                        .headers()
+                        .get(reqwest::header::CONTENT_RANGE)
+                        .and_then(|v| v.to_str().ok());
+                    if content_range(range) != Some((have, file.size)) {
+                        tracing::warn!(download = %row.id, "resume answer has the wrong Content-Range; restarting the file");
+                        let _ = std::fs::remove_file(part);
+                        last_error = Fail(
+                            "upstream_error",
+                            "The download host resumed at the wrong place.".to_owned(),
+                        );
+                        continue;
+                    }
+                    true
+                }
                 StatusCode::OK => false,
                 StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {
                     return Err(Fail("upstream_error", "Hugging Face refused the file (gated: accept its terms and set catalog.hf.token).".to_owned()));
@@ -625,5 +654,21 @@ mod tests {
         assert!(!link_checked(&link, &part));
         assert!(!part.exists());
         assert!(link_checked(&real, &part));
+    }
+
+    #[test]
+    fn content_ranges_are_parsed_strictly() {
+        assert_eq!(content_range(Some("bytes 10-99/100")), Some((10, 100)));
+        for bad in [
+            "bytes 10-98/100",
+            "bytes 10-99/*",
+            "bytes */100",
+            "10-99/100",
+            "bytes 50-10/100",
+            "",
+        ] {
+            assert_eq!(content_range(Some(bad)), None, "{bad}");
+        }
+        assert_eq!(content_range(None), None);
     }
 }
