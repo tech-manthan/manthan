@@ -3,7 +3,7 @@
 Loading rules (ADR-0009): built-in defaults → `manthan.toml` → `MANTHAN_*` env → CLI flags; later wins. The file path comes from `--config <path>`, else `MANTHAN_CONFIG`, else `./manthan.toml`. A missing file is fine; an unreadable or invalid one stops startup. **Unknown keys are rejected**, and the error names the key and its source (file:line or env var). All validation errors are reported together.
 
 - **Env names:** `MANTHAN_` + the key path in uppercase, with `__` between levels: `exposure.public_url` → `MANTHAN_EXPOSURE__PUBLIC_URL`. Lists in env use TOML syntax: `MANTHAN_EXPOSURE__EXTRA_ORIGINS='["https://a.example"]'`. `[[models]]` cannot be set from env.
-- **Reserved:** `MANTHAN_FLAG_*` belongs to feature flags ([flags.md](flags.md)) and `MANTHAN_CONFIG` is the file path. The config loader ignores both.
+- **Reserved:** `MANTHAN_FLAG_*` belongs to feature flags ([flags.md](flags.md)), `MANTHAN_CONFIG` is the file path, and `MANTHAN_DOCTOR_*` and `MANTHAN_CLI_*` belong to tools (request 87; `doctor` reads its SSE key from `MANTHAN_DOCTOR_API_KEY` by default). The config loader ignores all of them, so they are never config keys and never refused as unknown.
 - **Restart:** every key in this file needs a restart, except `[flags]`, which is watched and hot-reloaded. Runtime-changeable behaviour lives in flags, never here, and a setting is never in both places.
 - **No hard-coded hosts, ports or model names in code.** The defaults below are the only place they appear, and every one can be overridden.
 - `manthan-server config show` prints the merged config with each value's source; secrets are shown as `"<redacted>"`.
@@ -75,7 +75,7 @@ If `public_url` is empty, `serve` uses `http://<server.bind>` and logs a warning
 | Key | Type | Default | Env | Description |
 |---|---|---|---|---|
 | `ui.base_path` | path | `"/ui"` | `MANTHAN_UI__BASE_PATH` | Where the SPA is mounted. Must not be `/`, `/v1`, `/auth`, `/admin`, `/healthz`, `/readyz`, `/metrics`, `/openapi.json` or under them. Admin pages are at `{base_path}/admin/…`, user pages at `{base_path}/login`, `/signup`, `/verify-email`, `/reset-password`, `/device`, `/account`. `GET /` redirects to it. Whether the SPA is served at all is the flag `features.admin_ui` |
-| `ui.dev_proxy` | URL | `""` | `MANTHAN_UI__DEV_PROXY` | Debug builds only: proxy `{base_path}` to a Vite dev server |
+| `ui.dev_proxy` | URL | `""` | `MANTHAN_UI__DEV_PROXY` | **Deferred** (request 73): accepted and checked as an `http(s)` URL, but ignored with a startup warning; the gateway always serves the SPA embedded at build time. Planned: debug builds only, proxy `{base_path}` to a Vite dev server. Why deferred: the Vite dev server needs a WebSocket for hot reload and injects scripts that the SPA CSP forbids, so a proxy in the gateway would need a weaker CSP in debug builds; the reverse already works, as `npm run dev` in `web/admin` with `MANTHAN_DEV_API` set proxies the API to the server (add the Vite origin to `exposure.extra_origins`). The embedded `dist` is read at compile time: after `just web`, rebuild the server |
 
 ### `[database]`
 
@@ -138,7 +138,7 @@ If `public_url` is empty, `serve` uses `http://<server.bind>` and logs a warning
 | `backends.llama_server.restart_backoff_max` | duration | `"60s"` | `MANTHAN_BACKENDS__LLAMA_SERVER__RESTART_BACKOFF_MAX` | Crash restart backoff ceiling |
 | `backends.llama_server.extra_args` | list | `[]` | `MANTHAN_BACKENDS__LLAMA_SERVER__EXTRA_ARGS` | Appended to every sidecar's arguments. Reserved flags are rejected (see below) |
 | `backends.llama_server.env_passthrough` | list of env var names | `[]` | `MANTHAN_BACKENDS__LLAMA_SERVER__ENV_PASSTHROUGH` | Extra variables copied into the sidecar's otherwise empty environment (e.g. `CUDA_VISIBLE_DEVICES` on Linux). `LLAMA_*` and `MANTHAN_*` names are rejected (see below) |
-| `backends.verify_checksums` | enum `startup` \| `load` \| `off` | `"load"` | `MANTHAN_BACKENDS__VERIFY_CHECKSUMS` | When to check `sha256` of model files |
+| `backends.verify_checksums` | enum `startup` \| `load` \| `off` | `"load"` | `MANTHAN_BACKENDS__VERIFY_CHECKSUMS` | When to check `sha256` of model files: the model, its projector and, for a split model, every entry of `settings.shards` |
 
 #### Sidecar hardening (GAP-01, GAP-02)
 
@@ -258,9 +258,9 @@ Config only: the outbound endpoints and the token are operator choices, never fl
 
 | Key | Type | Default | Env | Description |
 |---|---|---|---|---|
-| `telemetry.log_format` | enum `auto` \| `pretty` \| `json` | `"auto"` | `MANTHAN_TELEMETRY__LOG_FORMAT` | `auto` = pretty on a TTY, JSON otherwise. The level is the flag `ops.log_level` |
-| `telemetry.otlp.endpoint` | URL | `""` | `MANTHAN_TELEMETRY__OTLP__ENDPOINT` | Empty = tracing export off (ADR-0016) |
-| `telemetry.otlp.protocol` | enum `grpc` \| `http` | `"grpc"` | `MANTHAN_TELEMETRY__OTLP__PROTOCOL` | |
+| `telemetry.log_format` | enum `auto` \| `pretty` \| `json` | `"auto"` | `MANTHAN_TELEMETRY__LOG_FORMAT` | The log goes to stderr. `auto` = pretty on a TTY, JSON otherwise. The level is the flag `ops.log_level` |
+| `telemetry.otlp.endpoint` | URL | `""` | `MANTHAN_TELEMETRY__OTLP__ENDPOINT` | Empty = tracing export off (ADR-0016). With `protocol = "http"`, an endpoint without a path gets `/v1/traces`. Prompts are never exported, even with `privacy.log_prompts` on |
+| `telemetry.otlp.protocol` | enum `grpc` \| `http` | `"grpc"` | `MANTHAN_TELEMETRY__OTLP__PROTOCOL` | `http://` and `https://` endpoints work with both; TLS is rustls (aws-lc) with the system's root certificates for `grpc` and the workspace reqwest (rustls) for `http` |
 | `telemetry.service_name` | string | `"manthan-server"` | `MANTHAN_TELEMETRY__SERVICE_NAME` | |
 | `telemetry.metrics.bind` | socket address | `"127.0.0.1:9464"` | `MANTHAN_TELEMETRY__METRICS__BIND` | **Separate listener** for `GET /metrics`. Tunnels only forward `server.bind`, so metrics are not public. Must be loopback unless `telemetry.metrics.token` is set. Empty = only the admin-authenticated `/metrics` on the main listener |
 | `telemetry.metrics.token` | string (**secret**) | — | `MANTHAN_TELEMETRY__METRICS__TOKEN` / `…__TOKEN_FILE` | If set, the metrics listener requires `Authorization: Bearer <token>`, compared in constant time. Missing or wrong → 401 `missing_credentials` / `invalid_access_token` (GAP-24) |
@@ -290,7 +290,9 @@ Secrets come **only** from env vars or `*_file` paths and are never read from th
 
 ## CLI flags (highest layer)
 
-`manthan-server serve [--config PATH] [--bind ADDR] [--public-url URL] [--database-url URL] [--log-format auto|pretty|json]`. Each maps to the key of the same name. `manthan-server migrate [--database-url URL]`.
+`manthan-server [--config PATH] serve [--bind ADDR] [--public-url URL] [--database-url URL] [--log-format auto|pretty|json]`. Each maps to the key of the same name. `manthan-server [--config PATH] migrate [--database-url URL]`. `--config` is a **global** flag: it works before or after any subcommand, and every ops file (launchd plist, systemd unit, Windows task, `ops.sh`/`ops.ps1`) uses the form `manthan-server --config <file> <subcommand>` (request 81).
+
+`manthan-server config show` prints one line per setting, `<key> = <value>  # <source>` (for example `server.bind = "unix:data/run/manthan.sock"  # manthan.toml:3`; the source is `default`, `<file>:<line>`, the env variable or the CLI flag), with secrets as `"<redacted>"`. The ops scripts parse these lines (`server.bind` above all) and stop when the line is missing, so the format is stable: change it only together with `docs/ops/`.
 
 ## Example (Mac test setup)
 

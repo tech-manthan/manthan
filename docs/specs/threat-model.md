@@ -265,10 +265,10 @@ Format: **STRIDE** letters · **Attacker** · **Severity**, then the threat, the
 #### T-NET-01 TLS stripping, plaintext at the edge
 - **STRIDE** T, I · **Attacker** A1 on-path · **Sev** Med
 - **Threat:** a client reaches the server over plain HTTP, or a proxy sees traffic in clear. With Cloudflare Tunnel, Cloudflare terminates TLS and can read prompts (AS-07); with Funnel, TLS ends on the Mac.
-- **Mitigation:** `exposure.public_url` must be `https` for any tunnel provider (`doctor` error otherwise, config.md); `strict-transport-security` is sent when `public_url` is https (api.md § Security headers); cookies are `Secure` unless `public_url` is `http` on a loopback host (config.md; a non-loopback `http` `public_url` is refused at startup). Cloudflare plaintext visibility is an accepted, documented property of `cloudflare-tunnel` (ADR-0014); `docs/ops/mac-hosting.md` (1.I) must say so.
+- **Mitigation:** `exposure.public_url` must be `https` for any tunnel provider (`doctor` error otherwise, config.md); `strict-transport-security` is sent when `public_url` is https (api.md § Security headers); cookies are `Secure` unless `public_url` is `http` on a loopback host (config.md; a non-loopback `http` `public_url` is refused at startup). Cloudflare plaintext visibility is an accepted, documented property of `cloudflare-tunnel` (ADR-0014); `docs/ops/hosting.md` (1.I; with `macos.md`, `linux.md`, `windows.md`) says so.
 - **Tests:**
   - `security_headers_hsts_when_public_url_https` (integration, 1.F). Setup: config `public_url = "https://example.test"`. Action: `GET /healthz`. Expect: `strict-transport-security` present with `max-age` ≥ 31536000; absent when `public_url` is `http://127.0.0.1:…`.
-  - `doctor_rejects_http_public_url_with_tunnel_provider` (doctor, 1.I). Setup: `provider = "tailscale-funnel"`, `public_url = "http://…"`. Expect: doctor exits non-zero naming `exposure.public_url`.
+  - `doctor_rejects_http_public_url_with_tunnel_provider` (doctor, 1.I). Setup: `provider = "tailscale-funnel"`, `public_url = "http://…"`. Expect: `manthan-server doctor` exits non-zero naming `exposure.public_url` (the config loader refuses it before any check runs).
 
 #### T-NET-02 Bypassing the tunnel through a LAN-reachable listener
 - **STRIDE** E, S · **Attacker** A1 on the same network · **Sev** High
@@ -285,7 +285,7 @@ Format: **STRIDE** letters · **Attacker** · **Severity**, then the threat, the
   - `client_ip_uses_rightmost_untrusted_xff_entry` (unit, 1.F). Setup: peer `127.0.0.1`, `X-Forwarded-For: 6.6.6.6, 198.51.100.7`. Expect: `198.51.100.7`.
   - `client_ip_cf_connecting_ip_only_when_configured` (unit, 1.F). Setup: `client_ip_header = "x-forwarded-for"` and a request carrying `cf-connecting-ip: 6.6.6.6`. Expect: `cf-connecting-ip` ignored.
   - `trust_loopback_proxy_believes_loopback_without_the_secret` (unit, 1.F) and `tunnel_on_tcp_needs_a_proxy_secret_or_trust_loopback_proxy` (config, 1.F). Request 77: neither tunnel client can send `x-manthan-proxy-secret`, so a TCP bind with a tunnel provider refuses to start unless `server.trust_loopback_proxy = true`. With it, a loopback peer's forwarding header is believed without the secret, which re-opens A5 (**accepted risk**, single-user hosts only: any local process can set its client IP and so dodge per-IP limits or put a false IP into the audit log; it gains no credentials). Startup logs a warning; `doctor` warns too (1.I). The Unix socket stays the recommended bind; Windows and a Tailscale without `unix:` targets need the setting.
-  - `doctor_checks_forwarded_client_ip` (doctor, 1.I). Action: request through `public_url` to a doctor echo endpoint. Expect: the seen client IP is not loopback; doctor fails otherwise.
+  - `doctor_reports_who_may_set_the_client_ip` (doctor, 1.I; request 90). Expect: the `config` check prints which header carries the client IP and from whom it is believed (Unix socket, proxy secret, or any loopback peer), and warns when `server.trust_loopback_proxy` lets any local process set it. The end-to-end check through `public_url` (the client IP the server saw is not loopback) needs an endpoint that echoes it and stays open under GAP-03.
 
 #### T-NET-04 Host-header abuse and DNS rebinding against loopback listeners
 - **STRIDE** S, I · **Attacker** A5 (a web page in the Mac's browser) · **Sev** Med
@@ -440,7 +440,7 @@ Format: **STRIDE** letters · **Attacker** · **Severity**, then the threat, the
 - **Mitigation:** the key is a file, never TOML or git: `auth.jwt.key_file` (default `{data.dir}/jwt-ed25519.pem`, generated with mode 0600; `data.dir` 0700) (config.md). Rotation: new key + old one in `auth.jwt.previous_key_files`; on suspected theft, rotate **without** keeping the old key (all sessions must log in again). The runbook goes in `docs/ops/` (1.I).
 - **Tests:**
   - `jwt_key_file_generated_with_mode_0600` (integration, 1.F). Setup: empty temp `data.dir`. Action: start `serve`. Expect: key file mode `0600`, dir `0700`, one info log saying it was generated, key bytes not in the log.
-  - `doctor_warns_world_readable_secret_files` (doctor, 1.I). Setup: chmod key 0644. Expect: warning naming the file.
+  - `doctor_fails_on_world_readable_secret_files` (doctor, 1.I). Setup: chmod the key and the database 0644. Expect: a `files` failure naming each file with the `chmod 600` that fixes it.
 
 #### T-SESS-06 A stolen session mints a long-lived credential
 - **STRIDE** E, S · **Attacker** A4 · **Sev** High
@@ -817,7 +817,7 @@ Format: **STRIDE** letters · **Attacker** · **Severity**, then the threat, the
 #### T-DATA-01 Weak file permissions on DB and secrets
 - **STRIDE** I, T · **Attacker** A5 (another local user) · **Sev** Med
 - **Mitigation:** `data.dir` created 0700, JWT key 0600 (config.md); `*_FILE` secrets must not be world-readable (`doctor`). **GAP-17:** also create the SQLite file and its `-wal`/`-shm` files 0600, sidecar logs 0600, and have `doctor` check `data.dir`, the DB files, the key, `*_FILE` secrets, `manthan.toml` and `models_dir` (not group/world-writable).
-- **Tests:** `data_dir_and_db_files_are_owner_only` (integration, 1.B/1.F: after `migrate` and one write, modes are 0700/0600 for dir, db, wal, shm, even with umask 022); `doctor_warns_world_readable_secret_files` (doctor, 1.I).
+- **Tests:** `data_dir_and_db_files_are_owner_only` (integration, 1.B/1.F: after `migrate` and one write, modes are 0700/0600 for dir, db, wal, shm and key; `data_dir_and_db_files_are_owner_only_under_any_umask` runs the same check in a child test process under umask 000, 002 and 022, set with `rustix::process::umask`, unix only); `doctor_fails_on_world_readable_secret_files` (doctor, 1.I: a `files` failure naming the file).
 
 #### T-DATA-02 Database theft yields credentials
 - **STRIDE** I · **Attacker** A5, backup theft · **Sev** Med
@@ -856,12 +856,12 @@ Format: **STRIDE** letters · **Attacker** · **Severity**, then the threat, the
 - **STRIDE** I, E · **Attacker** A5 running as the same macOS user · **Sev** Med
 - **Threat:** any app or script the user runs can read `data.dir` (JWT key, DB), connect to loopback ports, and read the environment of Manthan's processes (`ps eww` shows `LLAMA_API_KEY` to the same user, R5-6).
 - **Mitigation:** accepted for Phase 1 on a personal Mac: file modes stop *other* users, not the same user. **GAP-28** (decision): run `manthan-server` under a dedicated macOS service account via launchd (1.I) so the user's everyday apps are outside the boundary.
-- **Test:** `doctor_reports_service_user_and_file_modes` (doctor, 1.I): prints the running user, warns when it is the interactive login user and exposure is on.
+- **Test:** `doctor_reports_service_user_and_file_modes` (doctor, 1.I): the `files` check prints the running user and uid, the owner of `data.dir` and the modes; it warns when `data.dir` belongs to another user, and when the uid is a login account (501 and up on macOS, 1000 and up elsewhere) while `exposure.provider` is not `none`.
 
 #### T-LOCAL-02 Local tampering with config or env flags
 - **STRIDE** T · **Attacker** A5 · **Sev** Low
 - **Mitigation:** `manthan.toml` `[flags]` is hot-reloaded, so write access to the file equals admin rights; keep it owner-writable only; `MANTHAN_FLAG_*` env is read once at start. File-layer changes are visible in `explain` as `source = file`.
-- **Test:** `doctor_warns_group_or_world_writable_config` (doctor, 1.I).
+- **Test:** `doctor_warns_group_or_world_writable_config` (doctor, 1.I): a config file with a group or other write bit is a `config` warning naming the file (unix).
 
 #### T-LOCAL-03 Another local user poses as the tunnel
 - **STRIDE** S · **Attacker** A5 (a different macOS user) · **Sev** Med

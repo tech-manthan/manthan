@@ -35,13 +35,17 @@ reqwest = { workspace = true }
 sha2 = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
-# doctor (1.I): free space under backends.models_dir (statvfs without unsafe).
-rustix = { workspace = true }
+# doctor (1.I): free space under backends.models_dir (statvfs) and the running uid, without unsafe.
+rustix = { workspace = true, features = ["process"] }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }
 tempfile = { workspace = true }
 reqwest = { workspace = true }
+
+[target.'cfg(unix)'.dev-dependencies]
+# `umask` for the T-DATA-01 test, without `unsafe`.
+rustix = { workspace = true, features = ["process"] }
 
 [lints]
 workspace = true

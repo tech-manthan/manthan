@@ -22,6 +22,11 @@ fn mode(path: &std::path::Path) -> u32 {
 /// T-DATA-01: after `migrate` and one write, the directory is 0700 and the database files 0600.
 #[tokio::test]
 async fn data_dir_and_db_files_are_owner_only() {
+    Box::pin(owner_only()).await;
+}
+
+/// The checks of [`data_dir_and_db_files_are_owner_only`].
+async fn owner_only() {
     let (tmp, loaded) = config("");
     let mut out = Vec::new();
     manthan_server::commands::migrate(&loaded, &mut out)
@@ -41,6 +46,60 @@ async fn data_dir_and_db_files_are_owner_only() {
         assert_eq!(mode(&data.join(name)), 0o600, "{name}");
     }
     running.shutdown().await;
+}
+
+/// The umask that [`umask_child`] sets, as octal digits.
+#[cfg(unix)]
+const UMASK_CHILD: &str = "MANTHAN_SERVER_TEST_UMASK";
+
+/// T-DATA-01 / GAP-17 under permissive umasks (request 74). The umask is per process and the
+/// tests share one, so each umask runs [`umask_child`] alone in a new test process.
+#[cfg(unix)]
+#[test]
+fn data_dir_and_db_files_are_owner_only_under_any_umask() {
+    for umask in ["000", "002", "022"] {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--ignored", "--exact", "serve::umask_child"])
+            .env(UMASK_CHILD, umask)
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success(), "umask {umask}: {stdout}");
+        assert!(
+            stdout.contains("1 passed"),
+            "umask {umask} ran no test: {stdout}"
+        );
+    }
+}
+
+/// Elsewhere there is no umask; the modes are checked on unix only.
+#[cfg(not(unix))]
+#[test]
+#[ignore = "umask is unix only"]
+fn data_dir_and_db_files_are_owner_only_under_any_umask() {}
+
+#[cfg(unix)]
+#[tokio::test]
+#[ignore = "run by data_dir_and_db_files_are_owner_only_under_any_umask"]
+async fn umask_child() {
+    use rustix::fs::Mode;
+    let Ok(umask) = std::env::var(UMASK_CHILD) else {
+        return;
+    };
+    let mask = match umask.as_str() {
+        "000" => Mode::empty(),
+        "002" => Mode::WOTH,
+        "022" => Mode::WGRP | Mode::WOTH,
+        other => panic!("unknown umask {other}"),
+    };
+    rustix::process::umask(mask);
+    // The umask is in force: a new file would be created with every bit the mask leaves.
+    let probe = tempfile::tempdir().unwrap();
+    let file = probe.path().join("probe");
+    std::fs::File::create(&file).unwrap();
+    let expected = 0o666 & !mask.bits();
+    assert_eq!(mode(&file), u32::from(expected), "umask {umask} is set");
+    Box::pin(owner_only()).await;
 }
 
 /// T-ADM-05 with the real accounts service: neither yourself nor the last active admin can be

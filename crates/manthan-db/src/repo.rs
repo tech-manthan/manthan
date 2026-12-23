@@ -1,6 +1,7 @@
 //! Repository traits (`docs/specs/interfaces.md` § Repositories).
 //!
-//! Operations that must be atomic are single methods, because callers never hold transactions.
+//! Operations that must be atomic are single methods. The one exception is [`UnitOfWork`]: admin
+//! writes and their audit row on one transaction (request 83), handed out by [`AtomicRepo`].
 
 // The traits are one-line CRUD operations named after the table; comments mark the exceptions.
 #![allow(missing_docs)]
@@ -139,6 +140,8 @@ pub trait SessionRepo: Send + Sync + 'static {
         reason: RevokeReason,
         now: UnixMillis,
     ) -> Result<u64, RepoError>;
+    /// Revokes every live token of the user (but `except_family`'s) and returns the number of
+    /// sessions, i.e. families: the rotated tokens of one session count once (request 43).
     async fn revoke_all_for_user(
         &self,
         user_id: Uuid,
@@ -364,6 +367,81 @@ pub trait DeviceCodeRepo: Send + Sync + 'static {
     async fn expire_before(&self, now: UnixMillis) -> Result<u64, RepoError>;
 }
 
+/// Starts units of work (request 83).
+#[async_trait]
+pub trait AtomicRepo: Send + Sync + 'static {
+    /// A write transaction. On SQLite it holds the write lock until it ends, so keep it short:
+    /// validate first, then begin, write, audit and commit.
+    async fn begin(&self) -> Result<Box<dyn UnitOfWork>, RepoError>;
+}
+
+/// Admin writes and their audit rows on one transaction: either all of them are stored or none.
+/// Each method does what the method of the same name on the repository does, with the same
+/// errors. Dropping the unit without [`Self::commit`] rolls it back. After an error, drop it:
+/// on Postgres the transaction can take no more statements.
+#[async_trait]
+pub trait UnitOfWork: Send {
+    /// [`PlanRepo::create`].
+    async fn create_plan(&mut self, new: NewPlan) -> Result<PlanRow, RepoError>;
+    /// [`PlanRepo::update`].
+    async fn update_plan(
+        &mut self,
+        id: Uuid,
+        patch: PlanPatch,
+        now: UnixMillis,
+    ) -> Result<PlanRow, RepoError>;
+    /// [`PlanRepo::soft_delete`].
+    async fn delete_plan(&mut self, id: Uuid, now: UnixMillis) -> Result<(), RepoError>;
+    /// [`ModelRepo::create`].
+    async fn create_model(&mut self, new: NewModel) -> Result<ModelRow, RepoError>;
+    /// [`ModelRepo::update`].
+    async fn update_model(
+        &mut self,
+        id: Uuid,
+        patch: ModelPatch,
+        now: UnixMillis,
+    ) -> Result<ModelRow, RepoError>;
+    /// [`ModelRepo::soft_delete`].
+    async fn delete_model(&mut self, id: Uuid, now: UnixMillis) -> Result<(), RepoError>;
+    /// [`ModelRepo::set_alias`].
+    async fn set_alias(
+        &mut self,
+        alias: &str,
+        model_id: Uuid,
+        now: UnixMillis,
+    ) -> Result<AliasRow, RepoError>;
+    /// [`ModelRepo::delete_alias`].
+    async fn delete_alias(&mut self, alias: &str) -> Result<(), RepoError>;
+    /// [`FlagRepo::set_override`].
+    async fn set_override(
+        &mut self,
+        key: &str,
+        value: &Value,
+        note: &str,
+        by: Option<Uuid>,
+        now: UnixMillis,
+    ) -> Result<Option<Value>, RepoError>;
+    /// [`FlagRepo::clear_override`].
+    async fn clear_override(&mut self, key: &str) -> Result<Option<Value>, RepoError>;
+    /// [`FlagRepo::create_rule`].
+    async fn create_rule(&mut self, new: NewFlagRule) -> Result<FlagRuleRow, RepoError>;
+    /// [`FlagRepo::update_rule`].
+    async fn update_rule(
+        &mut self,
+        id: Uuid,
+        patch: FlagRulePatch,
+        now: UnixMillis,
+    ) -> Result<(FlagRuleRow, FlagRuleRow), RepoError>;
+    /// [`FlagRepo::delete_rule`].
+    async fn delete_rule(&mut self, id: Uuid) -> Result<FlagRuleRow, RepoError>;
+    /// [`UserRepo::anonymise`].
+    async fn anonymise_user(&mut self, id: Uuid, now: UnixMillis) -> Result<(), RepoError>;
+    /// [`AuditRepo::insert`].
+    async fn audit(&mut self, row: NewAuditRow) -> Result<(), RepoError>;
+    /// Makes every write of the unit visible at once.
+    async fn commit(self: Box<Self>) -> Result<(), RepoError>;
+}
+
 /// Everything the gateway needs, so tests can plug in fakes.
 #[derive(Clone)]
 pub struct Repos {
@@ -383,6 +461,8 @@ pub struct Repos {
     pub health: Arc<dyn HealthRepo>,
     /// Catalog jobs (1.K).
     pub downloads: Arc<dyn DownloadRepo>,
+    /// Units of work: admin writes with their audit rows (request 83).
+    pub atomic: Arc<dyn AtomicRepo>,
 }
 
 /// `model_downloads` (1.K): catalog download and import jobs.

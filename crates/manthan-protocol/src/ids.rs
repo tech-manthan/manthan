@@ -56,6 +56,28 @@ impl<K: IdKind> PublicId<K> {
     }
 }
 
+/// A string `<prefix>_<26 base32 characters>` (request 72).
+#[cfg(feature = "openapi")]
+impl<K: IdKind> utoipa::PartialSchema for PublicId<K> {
+    fn schema() -> utoipa::openapi::RefOr<utoipa::openapi::schema::Schema> {
+        utoipa::openapi::ObjectBuilder::new()
+            .schema_type(utoipa::openapi::schema::Type::String)
+            .pattern(Some(format!(
+                "^{}_[0-9a-hjkmnp-tv-z]{{{ENCODED_LEN}}}$",
+                K::PREFIX
+            )))
+            .description(Some(format!("Public id with prefix `{}_`", K::PREFIX)))
+            .into()
+    }
+}
+
+#[cfg(feature = "openapi")]
+impl<K: IdKind> utoipa::ToSchema for PublicId<K> {
+    fn name() -> std::borrow::Cow<'static, str> {
+        format!("Id_{}", K::PREFIX).into()
+    }
+}
+
 // Manual impls: derives would add `K: Trait` bounds.
 impl<K: IdKind> Clone for PublicId<K> {
     fn clone(&self) -> Self {

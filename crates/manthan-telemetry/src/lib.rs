@@ -18,7 +18,7 @@ mod telemetry;
 pub mod testing;
 mod usage;
 
-pub use audit::{AUDIT_ACTIONS, DbAuditSink, FlagChange};
+pub use audit::{AUDIT_ACTIONS, DbAuditSink, FlagChange, audit_row};
 pub use logging::{log_completion, log_prompt, request_span};
 pub use metrics::{DisconnectPhase, METRICS_CONTENT_TYPE, Metrics, ModelMetrics, StreamGuard};
 pub use metrics_listener::serve_metrics;

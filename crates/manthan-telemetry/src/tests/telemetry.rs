@@ -492,6 +492,23 @@ fn otlp_is_off_without_an_endpoint() {
     ));
 }
 
+/// Request 60: an `https://` collector is accepted over both protocols (rustls with aws-lc and the
+/// system's roots for gRPC). The channel connects lazily, so no collector is needed here.
+#[tokio::test]
+async fn otlp_accepts_https_endpoints() {
+    for protocol in [OtlpProtocol::Grpc, OtlpProtocol::Http] {
+        let otlp = OtlpConfig {
+            endpoint: "https://127.0.0.1:1".to_owned(),
+            protocol,
+        };
+        let provider = otlp::provider(&otlp, "x");
+        assert!(
+            matches!(provider, Ok(Some(_))),
+            "{protocol:?}: {provider:?}"
+        );
+    }
+}
+
 /// A collector that is down costs neither the request nor a hanging shutdown.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_unreachable_collector_does_not_hang_shutdown() {

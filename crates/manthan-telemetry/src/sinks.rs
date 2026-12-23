@@ -1,8 +1,9 @@
 use std::net::IpAddr;
 
 use async_trait::async_trait;
-use manthan_db::{Actor, NewUsageEvent, Outcome, RepoError};
+use manthan_db::{Actor, NewAuditRow, NewUsageEvent, Outcome, RepoError};
 use manthan_protocol::ids::RequestId;
+use manthan_protocol::time::UnixMillis;
 use serde_json::Value;
 
 /// One audited action. The sink adds the row id and the time.
@@ -33,6 +34,13 @@ pub struct AuditEvent {
 pub trait AuditSink: Send + Sync + 'static {
     /// Durable: returns after the row is written, because admin actions must not be lost.
     async fn record(&self, event: AuditEvent) -> Result<(), RepoError>;
+
+    /// The row of `event`, for a caller that writes it in its own transaction together with the
+    /// change it describes ([`manthan_db::UnitOfWork::audit`], request 83). The default is
+    /// [`crate::audit_row`]; test sinks also remember the event.
+    fn row(&self, event: AuditEvent, now: UnixMillis) -> NewAuditRow {
+        crate::audit_row(event, now)
+    }
 }
 
 /// Collects usage events for batched writes.

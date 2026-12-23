@@ -22,7 +22,7 @@ use serde_json::{Value, json};
 
 use crate::boot::{Error, fail};
 
-pub use local::ModelInfo;
+pub use local::{ModelInfo, is_login_uid};
 
 /// Every check, in the order they run. `--skip` takes these names.
 pub const CHECKS: &[&str] = &[
@@ -40,9 +40,9 @@ pub const CHECKS: &[&str] = &[
     "sse",
 ];
 
-/// Default environment variable for the SSE check's API key. Not `MANTHAN_*`: the config loader
-/// reads every such variable as a config key and refuses unknown ones (request 87).
-pub const API_KEY_ENV: &str = "DOCTOR_MANTHAN_API_KEY";
+/// Default environment variable for the SSE check's API key. `MANTHAN_DOCTOR_*` is reserved for
+/// tools, so the config loader ignores it (request 87).
+pub const API_KEY_ENV: &str = "MANTHAN_DOCTOR_API_KEY";
 
 /// How a check came out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -288,7 +288,7 @@ pub async fn run(
         skipped(&mut report, "config");
     }
     if wants("files") {
-        local::files(&mut report, &loaded.config);
+        local::files(&mut report, &loaded.config, env);
     } else {
         skipped(&mut report, "files");
     }

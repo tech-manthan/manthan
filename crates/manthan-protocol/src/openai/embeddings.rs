@@ -17,6 +17,7 @@ open_enum! {
 
 /// Embeddings request.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(remote = "Self")]
 pub struct EmbeddingRequest {
     /// Model name or alias.
@@ -35,6 +36,7 @@ pub struct EmbeddingRequest {
     /// Unknown fields. **Never serialized** (R1-2): the only way to the backend is
     /// `backend_params()`, which applies the allow-list and checks values.
     #[serde(skip)]
+    #[cfg_attr(feature = "openapi", schema(ignore))]
     pub extra: ExtraFields,
 }
 
@@ -42,6 +44,7 @@ bounded::request_body!(EmbeddingRequest);
 
 /// Embeddings response.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct EmbeddingResponse {
     /// `list`.
     pub object: String,
@@ -53,11 +56,13 @@ pub struct EmbeddingResponse {
     pub usage: EmbeddingUsage,
     /// Unknown fields.
     #[serde(flatten)]
+    #[cfg_attr(feature = "openapi", schema(ignore))]
     pub extra: ExtraFields,
 }
 
 /// One embedding.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct Embedding {
     /// `embedding`.
     pub object: String,
@@ -67,11 +72,13 @@ pub struct Embedding {
     pub embedding: EmbeddingVector,
     /// Unknown fields.
     #[serde(flatten)]
+    #[cfg_attr(feature = "openapi", schema(ignore))]
     pub extra: ExtraFields,
 }
 
 /// Vector as floats or base64.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(untagged)]
 pub enum EmbeddingVector {
     /// `encoding_format: float`. `f64` so backend/OpenAI digits pass through unchanged
@@ -83,6 +90,7 @@ pub enum EmbeddingVector {
 
 /// Embeddings usage.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct EmbeddingUsage {
     /// Input tokens.
     pub prompt_tokens: u64,
@@ -90,5 +98,6 @@ pub struct EmbeddingUsage {
     pub total_tokens: u64,
     /// Unknown fields.
     #[serde(flatten)]
+    #[cfg_attr(feature = "openapi", schema(ignore))]
     pub extra: ExtraFields,
 }

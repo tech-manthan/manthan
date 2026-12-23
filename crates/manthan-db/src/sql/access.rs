@@ -5,7 +5,7 @@ use async_trait::async_trait;
 use manthan_protocol::time::UnixMillis;
 use uuid::Uuid;
 
-use super::users::REVOKE_SESSIONS;
+use super::users::REVOKE_SESSIONS_RETURNING;
 use super::{FromRow, Result, Row, SqlRepos, Tx, args, json, limit, page, text};
 use crate::repo::{ApiKeyRepo, DeviceCodeRepo, EmailTokenRepo, RepoError, SessionRepo};
 use crate::rows::{
@@ -201,9 +201,10 @@ impl SessionRepo for SqlRepos {
         let mut tx = self.begin().await?;
         tx.lock_user(user_id).await?;
         let args = args![user_id, now, except_family, text(&reason)];
-        let revoked = tx.execute(REVOKE_SESSIONS, args).await?;
+        let rows: Vec<SessionRow> = tx.all(REVOKE_SESSIONS_RETURNING, args).await?;
         tx.commit().await?;
-        Ok(revoked)
+        let families: std::collections::BTreeSet<Uuid> = rows.iter().map(|r| r.family_id).collect();
+        Ok(families.len() as u64)
     }
 
     async fn revoked_families_since(&self, since: UnixMillis) -> Result<Vec<Uuid>> {

@@ -18,7 +18,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::AppState;
-use crate::admin::{Admin, audit, audit_entry, free_text};
+use crate::admin::{Admin, audit_entry, begin, entry, free_text};
 use crate::body::{ApiJson, ApiPath, ApiQuery};
 use crate::error::ApiError;
 use crate::me::{Paging, list as page_list};
@@ -158,41 +158,53 @@ impl FlagStore<'_> {
         view_of(self, key, true).await
     }
 
-    /// Validates and writes an override, then refreshes the evaluator so it is live on return.
-    /// Returns the old and the new value, for the audit entry.
+    /// Checks an override before it is written: the flag exists, the value fits it, a plan it
+    /// names exists, and the note. Returns the value and note to write. Runs before the unit of
+    /// work, which on SQLite holds the write lock.
     ///
     /// # Errors
     /// `flag_not_found`, `invalid_flag_value`, `invalid_body` (note).
-    pub async fn set_override(
+    pub async fn check_override(
         &self,
         key: &str,
         value: &Value,
         note: &str,
-        by: Option<uuid::Uuid>,
-        now: manthan_protocol::time::UnixMillis,
-    ) -> Result<(Option<Value>, Value), ApiError> {
+    ) -> Result<(Value, String), ApiError> {
         definition(self, key)?;
         let value = self.flags.validate_value(key, value)?;
         check_plan(self, key, &value).await?;
-        let note = free_text(note, 500, "note")?;
-        let old = self
-            .repos
-            .flags
-            .set_override(key, &value, &note, by, now)
-            .await?;
-        self.flags.refresh().await?;
-        Ok((old, value))
+        Ok((value, free_text(note, 500, "note")?))
     }
 
-    /// Removes an override and refreshes. Returns the old value.
+    /// Checks that the flag exists, before its override is cleared.
     ///
     /// # Errors
     /// `flag_not_found`.
-    pub async fn clear_override(&self, key: &str) -> Result<Option<Value>, ApiError> {
-        definition(self, key)?;
-        let old = self.repos.flags.clear_override(key).await?;
-        self.flags.refresh().await?;
-        Ok(old)
+    pub fn check_flag(&self, key: &str) -> Result<(), ApiError> {
+        definition(self, key).map(drop)
+    }
+
+    /// Writes an override checked by [`Self::check_override`] in `work`, and returns the old
+    /// value, for the audit entry in the same unit.
+    ///
+    /// # Errors
+    /// Database errors.
+    pub async fn set_override(
+        work: &mut dyn manthan_db::UnitOfWork,
+        key: &str,
+        (value, note): &(Value, String),
+        by: Option<uuid::Uuid>,
+        now: manthan_protocol::time::UnixMillis,
+    ) -> Result<Option<Value>, ApiError> {
+        Ok(work.set_override(key, value, note, by, now).await?)
+    }
+
+    /// Makes committed changes live in the evaluator before the call returns.
+    ///
+    /// # Errors
+    /// The flags cannot be read back.
+    pub async fn refresh(&self) -> Result<(), ApiError> {
+        Ok(self.flags.refresh().await?)
     }
 
     /// How a flag resolves, globally or for one user (`usr_…` or email).
@@ -272,19 +284,21 @@ pub async fn set_override(
 ) -> Result<Json<FlagView>, ApiError> {
     let note = req.note.as_deref().unwrap_or("");
     let by = Some(caller.principal.user.id);
-    let (old, value) = store(&state)
-        .set_override(&key, &req.value, note, by, state.clock.now())
-        .await?;
-    let details = json!({"key": key, "old": old, "new": value});
-    audit(
+    let checked = store(&state).check_override(&key, &req.value, note).await?;
+    let mut work = begin(&state).await?;
+    let old = FlagStore::set_override(&mut *work, &key, &checked, by, state.clock.now()).await?;
+    let details = json!({"key": key, "old": old, "new": checked.0});
+    let row = entry(
         &state,
         &caller,
         "flag.override.set",
         "flag",
         key.clone(),
         details,
-    )
-    .await?;
+    );
+    work.audit(row).await?;
+    work.commit().await?;
+    store(&state).refresh().await?;
     Ok(Json(view_of(&store(&state), &key, false).await?))
 }
 
@@ -297,16 +311,21 @@ pub async fn clear_override(
     Admin(caller): Admin,
     ApiPath(key): ApiPath<String>,
 ) -> Result<Json<FlagView>, ApiError> {
-    let old = store(&state).clear_override(&key).await?;
-    audit(
+    store(&state).check_flag(&key)?;
+    let mut work = begin(&state).await?;
+    let old = work.clear_override(&key).await?;
+    let details = json!({"key": key, "old": old});
+    let row = entry(
         &state,
         &caller,
         "flag.override.clear",
         "flag",
         key.clone(),
-        json!({"key": key, "old": old}),
-    )
-    .await?;
+        details,
+    );
+    work.audit(row).await?;
+    work.commit().await?;
+    store(&state).refresh().await?;
     Ok(Json(view_of(&store(&state), &key, false).await?))
 }
 
@@ -378,18 +397,21 @@ pub async fn create_rule(
         created_by: Some(caller.principal.user.id),
         created_at: state.clock.now(),
     };
-    let row = state.repos.flags.create_rule(new).await?;
-    state.flags.refresh().await?;
+    let mut work = begin(&state).await?;
+    let row = work.create_rule(new).await?;
     let view = rule_view(&row);
-    audit(
+    let details = json!({"rule": view});
+    let audit = entry(
         &state,
         &caller,
         "flag.rule.create",
         "flag",
         key.clone(),
-        json!({"rule": view}),
-    )
-    .await?;
+        details,
+    );
+    work.audit(audit).await?;
+    work.commit().await?;
+    state.flags.refresh().await?;
     Ok((StatusCode::CREATED, Json(view)))
 }
 
@@ -440,27 +462,27 @@ pub async fn update_rule(
             .map(|d| free_text(d, 500, "description"))
             .transpose()?,
     };
-    let (before, after) = state
-        .repos
-        .flags
+    let mut work = begin(&state).await?;
+    let (before, after) = work
         .update_rule(old.id, patch, state.clock.now())
         .await
         .map_err(|e| match e {
             RepoError::NotFound => ApiError::new(ErrorCode::NotFound),
             other => other.into(),
         })?;
-    state.flags.refresh().await?;
     let view = rule_view(&after);
     let details = json!({"rule_id": view.id, "old": rule_view(&before), "new": view});
-    audit(
+    let audit = entry(
         &state,
         &caller,
         "flag.rule.update",
         "flag",
         key.clone(),
         details,
-    )
-    .await?;
+    );
+    work.audit(audit).await?;
+    work.commit().await?;
+    state.flags.refresh().await?;
     Ok(Json(view))
 }
 
@@ -474,18 +496,20 @@ pub async fn delete_rule(
     ApiPath((key, rule_id)): ApiPath<(String, String)>,
 ) -> Result<StatusCode, ApiError> {
     let rule = db_rule(&state, &key, &rule_id).await?;
-    let row = state.repos.flags.delete_rule(rule.id).await?;
-    state.flags.refresh().await?;
-    let view = rule_view(&row);
-    audit(
+    let mut work = begin(&state).await?;
+    let row = work.delete_rule(rule.id).await?;
+    let details = json!({"rule": rule_view(&row)});
+    let audit = entry(
         &state,
         &caller,
         "flag.rule.delete",
         "flag",
         key.clone(),
-        json!({"rule": view}),
-    )
-    .await?;
+        details,
+    );
+    work.audit(audit).await?;
+    work.commit().await?;
+    state.flags.refresh().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

@@ -7,6 +7,7 @@ use super::me::User;
 
 /// Where tokens go: browser cookie or response body.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum TokenDelivery {
     /// Refresh token in an `HttpOnly` cookie (browser).
@@ -18,6 +19,7 @@ pub enum TokenDelivery {
 
 /// `POST /auth/signup`.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct SignupRequest {
     /// Email address.
     pub email: String,
@@ -52,6 +54,7 @@ impl std::fmt::Debug for SignupRequest {
 
 /// `202` body of sign-up in approval mode and of `POST /auth/waitlist`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct WaitlistedResponse {
     /// `waitlisted`.
     pub status: String,
@@ -59,6 +62,7 @@ pub struct WaitlistedResponse {
 
 /// `POST /auth/login`.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct LoginRequest {
     /// Email address.
     pub email: String,
@@ -85,6 +89,7 @@ impl std::fmt::Debug for LoginRequest {
 
 /// `POST /auth/refresh` and `POST /auth/logout` (body mode; cookie mode sends `{}`).
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct RefreshRequest {
     /// Refresh token (body mode only).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -105,6 +110,7 @@ impl std::fmt::Debug for RefreshRequest {
 
 /// Token response (login, signup, refresh, device token).
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct TokenResponse {
     /// `Bearer`.
     pub token_type: String,
@@ -137,6 +143,7 @@ impl std::fmt::Debug for TokenResponse {
 
 /// `GET /auth/config`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[allow(clippy::struct_excessive_bools)]
 pub struct AuthConfig {
     /// Flag `auth.signup.mode`.
@@ -161,6 +168,7 @@ pub struct AuthConfig {
 
 /// CAPTCHA part of [`AuthConfig`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct CaptchaConfig {
     /// What sign-up requires (flag `auth.signup.captcha`): `off` | `turnstile` | `hcaptcha`.
     pub provider: String,
@@ -175,6 +183,7 @@ pub struct CaptchaConfig {
 
 /// `POST /auth/verify-email`.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct VerifyEmailRequest {
     /// Token from the email link.
     pub token: String,
@@ -190,6 +199,7 @@ impl std::fmt::Debug for VerifyEmailRequest {
 
 /// `POST /auth/password/forgot`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct ForgotPasswordRequest {
     /// Email address.
     pub email: String,
@@ -197,6 +207,7 @@ pub struct ForgotPasswordRequest {
 
 /// `POST /auth/password/reset`.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct ResetPasswordRequest {
     /// Token from the email link.
     pub token: String,
@@ -215,6 +226,7 @@ impl std::fmt::Debug for ResetPasswordRequest {
 
 /// `POST /auth/password/change`.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct ChangePasswordRequest {
     /// Current password.
     pub current_password: String,
@@ -241,6 +253,7 @@ const fn default_true() -> bool {
 
 /// `POST /auth/waitlist`.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct WaitlistRequest {
     /// Email address.
     pub email: String,
@@ -268,6 +281,7 @@ impl std::fmt::Debug for WaitlistRequest {
 
 /// `POST /auth/device/code` (JSON or form).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct DeviceCodeRequest {
     /// Public client id, e.g. `manthan-cli`.
     pub client_id: String,
@@ -278,6 +292,7 @@ pub struct DeviceCodeRequest {
 
 /// RFC 8628 §3.2 device authorization response.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct DeviceCodeResponse {
     /// Secret polled by the device.
     pub device_code: String,
@@ -308,6 +323,7 @@ impl std::fmt::Debug for DeviceCodeResponse {
 
 /// RFC 8628 §3.4 token request (JSON or form).
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct DeviceTokenRequest {
     /// `urn:ietf:params:oauth:grant-type:device_code`.
     pub grant_type: String,
@@ -332,6 +348,7 @@ pub const DEVICE_CODE_GRANT_TYPE: &str = "urn:ietf:params:oauth:grant-type:devic
 
 /// User decision on a device request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum DeviceDecision {
     /// Issue tokens to the device.
@@ -342,6 +359,7 @@ pub enum DeviceDecision {
 
 /// `POST /auth/device/approve`.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct DeviceApproveRequest {
     /// The user code (case-insensitive, dash optional).
     pub user_code: String,
@@ -360,6 +378,7 @@ impl std::fmt::Debug for DeviceApproveRequest {
 
 /// `GET /auth/device/lookup` response.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct DeviceLookupResponse {
     /// Normalized user code, `WDJB-MJHT`.
     pub user_code: String,
@@ -390,6 +409,7 @@ impl std::fmt::Debug for DeviceLookupResponse {
 
 /// `POST /auth/device/approve` response.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct DeviceApproveResponse {
     /// `approved` | `denied`.
     pub status: String,

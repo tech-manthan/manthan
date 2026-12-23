@@ -9,6 +9,7 @@ use crate::ids::{ApiKeyId, AuditId, InviteId, ModelId, UsageEventId, UserId, Wai
 
 /// A user in the admin API.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct AdminUser {
     /// Fields shared with `GET /v1/me`.
     #[serde(flatten)]
@@ -29,6 +30,7 @@ pub struct AdminUser {
 
 /// `POST /admin/users`.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct CreateUserRequest {
     /// Email.
     pub email: String,
@@ -67,6 +69,7 @@ impl std::fmt::Debug for CreateUserRequest {
 
 /// `PATCH /admin/users/{id}`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct UpdateUserRequest {
     /// Display name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -87,6 +90,7 @@ pub struct UpdateUserRequest {
 
 /// Waitlist entry status.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum WaitlistStatus {
     /// Waiting for a decision.
@@ -99,6 +103,7 @@ pub enum WaitlistStatus {
 
 /// A waitlist entry.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct WaitlistEntry {
     /// `wl_…`.
     pub id: WaitlistId,
@@ -129,6 +134,7 @@ pub struct WaitlistEntry {
 
 /// `POST /admin/waitlist/{id}/approve` and `/deny`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct WaitlistDecisionRequest {
     /// Plan for the invite (approve only).
     #[serde(default)]
@@ -146,6 +152,7 @@ pub struct WaitlistDecisionRequest {
 
 /// Model runtime state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum ModelState {
     /// Not loaded.
@@ -164,6 +171,7 @@ pub enum ModelState {
 
 /// Backend kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum BackendKind {
     /// Managed `llama-server` sidecar.
@@ -176,6 +184,7 @@ pub enum BackendKind {
 
 /// Load mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum LoadMode {
     /// Loaded at start, never idles out.
@@ -186,6 +195,7 @@ pub enum LoadMode {
 
 /// Flag-resolved values of a model.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct ModelEffective {
     /// `models.<name>.enabled`.
     pub enabled: bool,
@@ -201,6 +211,7 @@ pub struct ModelEffective {
 
 /// Live runtime info of a model.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct ModelRuntime {
     /// State.
     pub state: ModelState,
@@ -220,6 +231,7 @@ pub struct ModelRuntime {
 
 /// A model in the admin API.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct AdminModel {
     /// `mdl_…`.
     pub id: ModelId,
@@ -272,6 +284,7 @@ pub struct AdminModel {
 /// `PATCH /admin/models/{id}`: flag-backed fields, plus `settings` with static fields for
 /// `source = admin` models.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct UpdateModelRequest {
     /// Writes override `models.<name>.enabled`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -295,6 +308,7 @@ pub struct UpdateModelRequest {
 
 /// Model alias.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct ModelAlias {
     /// Alias.
     pub alias: String,
@@ -308,6 +322,7 @@ pub struct ModelAlias {
 
 /// One row of `GET /admin/usage`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct UsageBucket {
     /// Day (`YYYY-MM-DD`), user id, model name or key id, by `group_by`.
     pub bucket: String,
@@ -327,6 +342,7 @@ pub struct UsageBucket {
 
 /// One row of `GET /admin/usage/events`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct UsageEvent {
     /// `use_…`.
     pub id: UsageEventId,
@@ -371,6 +387,7 @@ pub struct UsageEvent {
 
 /// One audit-log entry.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct AuditEntry {
     /// `aud_…`.
     pub id: AuditId,
@@ -404,6 +421,7 @@ pub struct AuditEntry {
 
 /// `GET /admin/stats`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct AdminStats {
     /// Model counts.
     pub models: ModelCounts,
@@ -427,6 +445,7 @@ pub struct AdminStats {
 
 /// Model counts in [`AdminStats`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct ModelCounts {
     /// Ready.
     pub ready: u32,
@@ -438,6 +457,7 @@ pub struct ModelCounts {
 
 /// User counts in [`AdminStats`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct UserCounts {
     /// Non-deleted users.
     pub total: u64,

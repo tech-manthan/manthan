@@ -188,6 +188,35 @@ async fn member_invite_always_grants_member_role() {
     }
 }
 
+/// Request 45: a member invite admits at most `auth.invites.member_max_uses` people.
+#[tokio::test]
+async fn member_invite_max_uses_is_capped_by_a_flag() {
+    for w in worlds().await {
+        w.user("a@x.test", Role::Member).await;
+        w.user("root@x.test", Role::Admin).await;
+        w.flags.set("auth.invites.who_can_invite", json!("members"));
+        let who = w.session("a@x.test").await;
+        let error = w
+            .try_invite(&who, json!({"max_uses": 2}))
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, ErrorCode::InvalidBody);
+        assert_eq!(error.param, Some("max_uses"));
+        w.flags.set("auth.invites.member_max_uses", json!(3));
+        let created = w.try_invite(&who, json!({"max_uses": 3})).await.unwrap();
+        assert_eq!(created.invite.max_uses, 3);
+        let over = w
+            .try_invite(&who, json!({"max_uses": 4}))
+            .await
+            .unwrap_err();
+        assert_eq!(over.param, Some("max_uses"));
+        // Admins are not limited.
+        let admin = w.session("root@x.test").await;
+        let created = w.try_invite(&admin, json!({"max_uses": 50})).await.unwrap();
+        assert_eq!(created.invite.max_uses, 50);
+    }
+}
+
 /// T-SIGN-04
 #[tokio::test]
 async fn member_invites_disabled_by_default() {

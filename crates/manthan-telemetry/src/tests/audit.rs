@@ -205,3 +205,10 @@ fn actions_match_the_spec() {
     let names: Vec<&str> = list.split('`').skip(1).step_by(2).collect();
     assert_eq!(names, AUDIT_ACTIONS);
 }
+
+/// Erasure (`POST /admin/users/{user_id}/anonymise`) has its own action (request 82).
+#[test]
+fn anonymise_is_in_the_catalogue_after_delete() {
+    let at = |name: &str| AUDIT_ACTIONS.iter().position(|a| *a == name);
+    assert_eq!(at("user.anonymise"), at("user.delete").map(|i| i + 1));
+}

@@ -10,6 +10,7 @@ use crate::{ExtraFields, bounded};
 
 /// Text completion request.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(remote = "Self")]
 pub struct CompletionRequest {
     /// Model name or alias.
@@ -71,6 +72,7 @@ pub struct CompletionRequest {
     /// Unknown fields. **Never serialized** (R1-2): the only way to the backend is
     /// `backend_params()`, which applies the allow-list and checks values.
     #[serde(skip)]
+    #[cfg_attr(feature = "openapi", schema(ignore))]
     pub extra: ExtraFields,
 }
 
@@ -78,6 +80,7 @@ bounded::request_body!(CompletionRequest);
 
 /// Text completion response and stream chunk (`text_completion`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct TextCompletion {
     /// `cmpl-…`.
     pub id: String,
@@ -97,11 +100,13 @@ pub struct TextCompletion {
     pub usage: Option<Usage>,
     /// Unknown fields.
     #[serde(flatten)]
+    #[cfg_attr(feature = "openapi", schema(ignore))]
     pub extra: ExtraFields,
 }
 
 /// One completion choice.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct CompletionChoice {
     /// Generated text (or a piece of it when streaming).
     pub text: String,
@@ -115,5 +120,6 @@ pub struct CompletionChoice {
     pub finish_reason: Option<FinishReason>,
     /// Unknown fields.
     #[serde(flatten)]
+    #[cfg_attr(feature = "openapi", schema(ignore))]
     pub extra: ExtraFields,
 }

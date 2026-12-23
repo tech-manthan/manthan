@@ -148,6 +148,9 @@ suite!(
     suite::an_expired_device_code_is_not_consumed,
     suite::device_consume_refuses_a_revoked_approval,
     suite::downloads_move_once_to_a_finished_state,
+    suite::unit_of_work_commits_writes_with_their_audit_rows,
+    suite::unit_of_work_without_commit_changes_nothing,
+    suite::revoke_all_counts_sessions_not_rotated_tokens,
 );
 
 mod concurrent {
@@ -164,6 +167,7 @@ mod concurrent {
         concurrency::admins_removing_each_other_leave_one,
         concurrency::the_key_limit_holds_under_a_race,
         concurrency::credentials_created_during_a_revocation_do_not_survive,
+        concurrency::units_of_work_in_parallel_all_commit,
     );
     use super::{MemoryDb, Repos};
 }

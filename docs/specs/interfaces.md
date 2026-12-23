@@ -129,6 +129,19 @@ pub struct AuthError {
     pub code: ErrorCode,
     pub retry_after: Option<std::time::Duration>,  // → Retry-After for too_many_attempts
     pub param: Option<&'static str>,
+    /// Replaces the generic text of `code` where errors.md asks for a reason, e.g. why an
+    /// `invite_invalid` code no longer works (expired, used up, revoked, other email) (request 41).
+    pub message: Option<&'static str>,
+}
+
+/// Why the auth services cannot be built at startup (`serve` exits with it).
+#[derive(thiserror::Error, Debug)]
+pub enum SetupError {
+    #[error("{path}: {source}")] Io { path: PathBuf, source: std::io::Error },
+    #[error("{0}: not an Ed25519 key (PKCS#8 PEM)")] BadKey(PathBuf),
+    #[error("auth.password: {0}")] BadPasswordConfig(String),
+    /// `[email]` cannot work. Never quotes the SMTP password.
+    #[error("email: {0}")] BadEmailConfig(String),
 }
 
 /// EdDSA access JWTs (ADR-0007): iss = public_url, aud = auth.jwt.audience, 15 min.
@@ -468,6 +481,22 @@ pub enum AdmissionError {
     #[error("queue timeout")] QueueTimeout,                                          // queue_timeout
     #[error(transparent)] Backend(#[from] BackendError),
 }
+impl AdmissionError {
+    /// The errors.md code; a `Backend` error maps through its `BackendError` (request 52).
+    pub fn code(&self) -> ErrorCode;
+    /// `Retry-After` for the variants that have one.
+    pub fn retry_after(&self) -> Option<std::time::Duration>;
+}
+```
+
+**Scheduling and accounting (request 52; where the specs were silent):**
+- Fair share (`ops.queue.fair_share`) gives every user weight 1: inside a priority class, users take turns. A lower class gets the next slot after 8 grants in a row to higher classes (constant `MAX_PASSED_OVER`, no flag), so it cannot starve.
+- A request refused after the rpm check (daily tokens, concurrency, queue full) has still used one request of its rpm budget.
+- The estimate of a request in flight counts against `tokens_per_day` until it finishes; then `Lease::finish` replaces it with the real usage.
+- A request that a free slot takes at once never counts towards `ops.queue.max_depth`, also while its model loads; the time a model takes to load counts towards `ops.queue.max_wait`.
+- At startup the daily totals are seeded with one `UsageRepo::aggregate` grouped by user for the current UTC day (`totals_since` sums over all users, so it cannot seed a per-user counter).
+
+```rust
 
 /// Counter store behind the limits, so Valkey can replace memory in Phase 3.
 #[async_trait]
@@ -499,6 +528,9 @@ pub struct AuditEvent {
 pub trait AuditSink: Send + Sync + 'static {
     /// Durable: returns after the row is written (admin actions must not be lost).
     async fn record(&self, event: AuditEvent) -> Result<(), manthan_db::RepoError>;
+    /// The row of `event`, for `UnitOfWork::audit` (request 83). Default `audit_row(event, now)`,
+    /// the same cleaning and redaction as `record`.
+    fn row(&self, event: AuditEvent, now: UnixMillis) -> manthan_db::NewAuditRow { audit_row(event, now) }
 }
 
 pub trait UsageSink: Send + Sync + 'static {
@@ -510,7 +542,7 @@ pub trait UsageSink: Send + Sync + 'static {
 
 ## Repositories (crate `manthan-db`)
 
-Rows are plain structs mirroring [db-schema.md](db-schema.md), with UUIDs as `uuid::Uuid`, times as `UnixMillis`, and JSON columns already parsed. Every method is async and returns `Result<_, RepoError>`. Operations that must be atomic are single methods, because callers never hold transactions.
+Rows are plain structs mirroring [db-schema.md](db-schema.md), with UUIDs as `uuid::Uuid`, times as `UnixMillis`, and JSON columns already parsed. Every method is async and returns `Result<_, RepoError>`. Operations that must be atomic are single methods. The one exception is the unit of work (`AtomicRepo`/`UnitOfWork`, below, request 83): an admin write and its audit row on one transaction.
 
 ```rust
 #[derive(thiserror::Error, Debug)]
@@ -625,6 +657,7 @@ pub struct ApiKeyGuard { pub session_family: Option<Uuid>, pub max_active: Optio
     /// Already rotated → Conflict("reused") (caller then revokes the family). NotFound unless the user is active.
     async fn rotate(&self, old_id: Uuid, new: NewSession, now: UnixMillis) -> Result<SessionRow, RepoError>;
     async fn revoke_family(&self, family_id: Uuid, reason: RevokeReason, now: UnixMillis) -> Result<u64, RepoError>;
+    /// Returns the number of sessions (families) revoked: the rotated tokens of one session count once (request 43).
     async fn revoke_all_for_user(&self, user_id: Uuid, except_family: Option<Uuid>, reason: RevokeReason, now: UnixMillis) -> Result<u64, RepoError>;
     /// Family ids revoked since `since`, to keep the in-memory access-token revocation set fresh.
     async fn revoked_families_since(&self, since: UnixMillis) -> Result<Vec<Uuid>, RepoError>;
@@ -660,6 +693,8 @@ pub struct ApiKeyGuard { pub session_family: Option<Uuid>, pub max_active: Optio
     async fn list(&self, status: Option<WaitlistStatus>, page: PageReq) -> Result<Page<WaitlistRow>, RepoError>;
     /// Atomic: decide only if pending (else Conflict("decided")); on approve, insert the invite too.
     async fn decide(&self, id: Uuid, decision: WaitlistDecision, now: UnixMillis) -> Result<WaitlistRow, RepoError>;
+    // No `get` (request 43): manthan-auth reads one entry as a one-row `list` page whose cursor
+    // starts just above the id (ids are UUIDv7, so the order is stable).
 }
 
 #[async_trait] pub trait PlanRepo: Send + Sync + 'static {
@@ -742,8 +777,47 @@ pub struct Repos {
     pub api_keys: Arc<dyn ApiKeyRepo>, pub invites: Arc<dyn InviteRepo>, pub waitlist: Arc<dyn WaitlistRepo>,
     pub plans: Arc<dyn PlanRepo>, pub models: Arc<dyn ModelRepo>, pub flags: Arc<dyn FlagRepo>,
     pub usage: Arc<dyn UsageRepo>, pub audit: Arc<dyn AuditRepo>, pub email_tokens: Arc<dyn EmailTokenRepo>,
-    pub device_codes: Arc<dyn DeviceCodeRepo>,
+    pub device_codes: Arc<dyn DeviceCodeRepo>, pub health: Arc<dyn HealthRepo>,
+    pub downloads: Arc<dyn DownloadRepo>, pub atomic: Arc<dyn AtomicRepo>,
 }
+
+/// Units of work (request 83): admin writes and their audit rows, stored together or not at all.
+/// SQL: one transaction (`BEGIN IMMEDIATE` on SQLite, so it holds the write lock: validate and read
+/// first, then begin, write, audit, commit; never read through `Repos` while a unit is open).
+/// `MemoryDb`: the writes run on a copy and are replayed on the newest state at commit.
+#[async_trait]
+pub trait AtomicRepo: Send + Sync + 'static {
+    async fn begin(&self) -> Result<Box<dyn UnitOfWork>, RepoError>;
+}
+/// Each write does what the repository method of the same name does, with the same errors.
+/// Dropped without `commit` = rolled back. After an error, drop it (Postgres takes no more statements).
+#[async_trait]
+pub trait UnitOfWork: Send {
+    async fn create_plan(&mut self, new: NewPlan) -> Result<PlanRow, RepoError>;
+    async fn update_plan(&mut self, id: Uuid, patch: PlanPatch, now: UnixMillis) -> Result<PlanRow, RepoError>;
+    async fn delete_plan(&mut self, id: Uuid, now: UnixMillis) -> Result<(), RepoError>;
+    async fn create_model(&mut self, new: NewModel) -> Result<ModelRow, RepoError>;
+    async fn update_model(&mut self, id: Uuid, patch: ModelPatch, now: UnixMillis) -> Result<ModelRow, RepoError>;
+    async fn delete_model(&mut self, id: Uuid, now: UnixMillis) -> Result<(), RepoError>;
+    async fn set_alias(&mut self, alias: &str, model_id: Uuid, now: UnixMillis) -> Result<AliasRow, RepoError>;
+    async fn delete_alias(&mut self, alias: &str) -> Result<(), RepoError>;
+    async fn set_override(&mut self, key: &str, value: &Value, note: &str, by: Option<Uuid>, now: UnixMillis) -> Result<Option<Value>, RepoError>;
+    async fn clear_override(&mut self, key: &str) -> Result<Option<Value>, RepoError>;
+    async fn create_rule(&mut self, new: NewFlagRule) -> Result<FlagRuleRow, RepoError>;
+    async fn update_rule(&mut self, id: Uuid, patch: FlagRulePatch, now: UnixMillis) -> Result<(FlagRuleRow, FlagRuleRow), RepoError>;
+    async fn delete_rule(&mut self, id: Uuid) -> Result<FlagRuleRow, RepoError>;
+    async fn anonymise_user(&mut self, id: Uuid, now: UnixMillis) -> Result<(), RepoError>;
+    async fn audit(&mut self, row: NewAuditRow) -> Result<(), RepoError>;
+    async fn commit(self: Box<Self>) -> Result<(), RepoError>;
+}
+```
+
+Who uses which audit path:
+- **One unit of work** (write and entry together; a failure answers 500 and changes nothing): plans create/update/delete; models create (also catalog registration, by the gateway and by the CLI), PATCH (settings, every `models.<name>.*` override and each entry), delete; aliases set/delete; flag overrides set/clear and rules create/update/delete (HTTP and `manthan-server flags set|clear`); the erasure step of `POST /admin/users/{id}/anonymise`.
+- **Shared `audit()` in the gateway** (action first, entry after; one retry, then the full entry in the error log as `audit entry lost`, and the request still succeeds), for actions that are not repository writes and so cannot share a transaction: `model.load` and `model.unload` (the model manager acts), `catalog.download.start`, `catalog.ollama.import` and `catalog.download.cancel` (the catalog's job runner owns the job row; the entry is written before the job runs).
+- **`AuditSink::record` in `manthan-auth`** (accounts, sessions, keys, invites, waitlist, device flow, and the soft delete that anonymise starts with): the service writes through its own repository methods and fails the request with 500 if the entry cannot be written after the change. Moving these onto units of work is a later change.
+
+```rust
 pub struct PageReq { pub limit: u32, pub after: Option<Uuid> }
 pub struct Page<T> { pub items: Vec<T>, pub has_more: bool }
 ```

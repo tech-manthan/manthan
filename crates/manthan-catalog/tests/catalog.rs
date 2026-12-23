@@ -310,6 +310,9 @@ impl World {
         let flags = Arc::new(StaticFlags::new());
         flags.set("models.catalog.enabled", json!(true));
         flags.set("models.ollama.import_enabled", json!(true));
+        // The tests must not depend on this machine's free disk space: no margin, and a
+        // generous reading unless a test injects its own (`space_limits_are_enforced`).
+        flags.set("models.catalog.min_free_disk_mb", json!(0));
         Self {
             hub,
             cdn,
@@ -355,7 +358,9 @@ impl World {
             clock,
             CatalogOptions {
                 loopback_http: true,
-                ..options
+                free_space: options
+                    .free_space
+                    .or_else(|| Some(Arc::new(|_: &Path| Some(1 << 40)))),
             },
         )
         .unwrap()
@@ -546,6 +551,37 @@ async fn catalog_refuses_download_over_size_or_disk_margin() {
         matches!(err, CatalogError::InsufficientStorage { .. }),
         "{err:?}"
     );
+}
+
+/// The default margin (5 GiB) is enforced, against an injected reading rather than this
+/// machine's disk, so the result is the same on every machine.
+#[tokio::test]
+async fn the_default_disk_margin_is_enforced() {
+    let w = World::new().await;
+    w.add("m.gguf", gguf(1000, 1));
+    w.flags.set("models.catalog.min_free_disk_mb", json!(5120));
+    let reading = |free: u64| CatalogOptions {
+        free_space: Some(Arc::new(move |_: &Path| Some(free))),
+        ..CatalogOptions::default()
+    };
+    let err = w
+        .catalog_with(reading(5 << 30))
+        .start_download(request(&["m.gguf"]), None)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(
+            err,
+            CatalogError::InsufficientStorage {
+                needed_mb: 5121,
+                free_mb: 5120
+            }
+        ),
+        "{err:?}"
+    );
+    let c = w.catalog_with(reading(6 << 30));
+    let row = c.start_download(request(&["m.gguf"]), None).await.unwrap();
+    c.cancel(row.id).await.ok();
 }
 
 /// Review L5: free space is measured where the files will land, even before `models_dir`

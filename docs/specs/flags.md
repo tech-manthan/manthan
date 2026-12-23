@@ -87,6 +87,7 @@ Columns: **CV** = client-visible (returned by `GET /v1/flags`). **RR** = restart
 | `auth.invites.enabled` | bool | `true` | global | yes | no | Invite links can be created and redeemed. Off: redemption fails with `invites_disabled` (except in `open` mode, where the invite is ignored and normal sign-up applies) |
 | `auth.invites.who_can_invite` | enum `admins` \| `members` | `admins` | global | yes | no | Who may create invites. `members` enables `/v1/me/invites` for members (member invites always grant role `member` and plan `plans.invited`) |
 | `auth.invites.max_per_user` | int (0–1000) | `5` | role, plan, user | no | no | Max active (unexpired, unrevoked, not used up) invites a member may hold. Admins are not limited |
+| `auth.invites.member_max_uses` | int (1–1000) | `1` | role, plan, user | no | no | Largest `max_uses` of an invite a member creates; more is 400 `invalid_body`. Admins are not limited |
 | `auth.invites.default_expiry` | duration | `7d` | global | no | no | Expiry when the creator gives none |
 | `auth.invites.max_expiry` | duration | `30d` | global | no | no | Longest expiry a creator may set |
 | `auth.email_verification.required` | bool | `true` | global | yes | no | Unverified users can log in but get `email_not_verified` on model calls and key creation |
@@ -203,7 +204,7 @@ For every registered model `<name>` there are these keys: `models.<name>.enabled
 | `ops.maintenance.message` | string | `"Manthan is down for maintenance."` | global | yes | no | Message used for `maintenance` errors and shown by clients |
 | `ops.queue.max_depth` | int (0–10000) | `16` | global | no | no | Waiting requests per model before `queue_full` |
 | `ops.queue.max_wait` | duration (1s–1h) | `120s` | global | no | no | Longest time in a queue before `queue_timeout` |
-| `ops.queue.fair_share` | bool | `true` | global | no | no | Weighted round robin across users inside a priority class; off = FIFO |
+| `ops.queue.fair_share` | bool | `true` | global | no | no | Round robin across users inside a priority class, every user with weight 1; a lower class is served after 8 grants in a row to higher ones (interfaces.md § Router). Off = FIFO |
 | `ops.queue.reject_priority_overreach` | bool | `false` | global | no | no | `x-manthan-priority` above the plan's `priority_max`: true = 403 `priority_not_allowed`, false = clamp |
 | `ops.log_level` | string (tracing filter) | `"info"` | global | no | no | `tracing` env-filter directive, e.g. `info,manthan_router=debug`. Applied live via a reload handle. The dependency targets `hyper`, `h2`, `reqwest`, `rustls`, `sqlx` and `tower_http` are **clamped to `info`** whatever the directive says, because their debug output can contain headers and bodies (GAP-15) |
 | `ops.metrics.enabled` | bool | `true` | global | no | yes | Serve Prometheus metrics on the metrics listener ([config.md](config.md) `telemetry.metrics.bind`) |

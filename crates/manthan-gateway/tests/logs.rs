@@ -225,40 +225,195 @@ impl manthan_telemetry::AuditSink for FlakyAudit {
     }
 }
 
-/// L10: once the write is done, an audit failure neither fails the request (the client would
-/// repeat a change that happened) nor loses the entry silently: one retry, then the error log.
+/// L10: an action that is not a repository write (here an unload) cannot share a transaction
+/// with its entry. Once it is done, an audit failure neither fails the request (the client would
+/// repeat it) nor loses the entry silently: one retry, then the error log.
 #[tokio::test]
-async fn audit_failure_after_a_write_is_retried_then_logged() {
+async fn audit_failure_after_an_action_is_retried_then_logged() {
     let (logs, _guard) = capture();
     for (failures, rows, lost) in [(1, 1, false), (2, 0, true)] {
         let mut app = app();
+        let body = serde_json::json!({
+            "name": "added", "backend": "mock", "capabilities": ["chat"],
+            "ctx_size": 4096, "max_output_tokens": 512
+        });
+        let created = send(
+            &app.state,
+            json_req("POST", "/admin/models", Some(ADMIN), &body),
+        )
+        .await;
+        assert_eq!(created.status(), StatusCode::CREATED);
+        let id = serde_json::from_str::<serde_json::Value>(&text(created).await).unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
         let sink = Arc::new(FlakyAudit {
             failures: std::sync::atomic::AtomicU32::new(failures),
             rows: Mutex::default(),
         });
         app.state.audit = sink.clone();
-        let request = req("DELETE", "/admin/flags/auth.signup.mode/override")
-            .header("authorization", format!("Bearer {ADMIN}"))
-            .body(axum::body::Body::empty())
-            .unwrap();
+        let path = format!("/admin/models/{id}/unload");
+        let request = json_req("POST", &path, Some(ADMIN), &serde_json::json!({}));
         let response = send(&app.state, request).await;
         let status = response.status();
         let answer = text(response).await;
-        assert_eq!(
-            status,
-            StatusCode::OK,
-            "{failures}: {answer} {}",
-            logs.text()
-        );
+        assert_eq!(status, StatusCode::ACCEPTED, "{failures}: {answer}");
         assert_eq!(sink.rows.lock().unwrap().len(), rows, "{failures}");
         let text = logs.text();
         let lost_line = text.lines().find(|l| l.contains("audit entry lost"));
         assert_eq!(lost_line.is_some(), lost, "{text}");
         if let Some(line) = lost_line {
             assert!(
-                line.contains("flag.override.clear") && line.contains("auth.signup.mode"),
+                line.contains("model.unload") && line.contains(&id),
                 "{line}"
             );
         }
     }
+}
+
+/// Units of work whose audit insert fails, to show that the write goes with it (request 83).
+struct AuditDown(Arc<dyn manthan_db::AtomicRepo>);
+
+struct AuditDownWork(Box<dyn manthan_db::UnitOfWork>);
+
+#[async_trait]
+impl manthan_db::AtomicRepo for AuditDown {
+    async fn begin(&self) -> Result<Box<dyn manthan_db::UnitOfWork>, RepoError> {
+        Ok(Box::new(AuditDownWork(self.0.begin().await?)))
+    }
+}
+
+#[async_trait]
+impl manthan_db::UnitOfWork for AuditDownWork {
+    async fn create_plan(&mut self, new: NewPlan) -> Result<PlanRow, RepoError> {
+        self.0.create_plan(new).await
+    }
+
+    async fn update_plan(
+        &mut self,
+        id: Uuid,
+        patch: PlanPatch,
+        now: UnixMillis,
+    ) -> Result<PlanRow, RepoError> {
+        self.0.update_plan(id, patch, now).await
+    }
+
+    async fn delete_plan(&mut self, id: Uuid, now: UnixMillis) -> Result<(), RepoError> {
+        self.0.delete_plan(id, now).await
+    }
+
+    async fn create_model(
+        &mut self,
+        new: manthan_db::NewModel,
+    ) -> Result<manthan_db::ModelRow, RepoError> {
+        self.0.create_model(new).await
+    }
+
+    async fn update_model(
+        &mut self,
+        id: Uuid,
+        patch: manthan_db::ModelPatch,
+        now: UnixMillis,
+    ) -> Result<manthan_db::ModelRow, RepoError> {
+        self.0.update_model(id, patch, now).await
+    }
+
+    async fn delete_model(&mut self, id: Uuid, now: UnixMillis) -> Result<(), RepoError> {
+        self.0.delete_model(id, now).await
+    }
+
+    async fn set_alias(
+        &mut self,
+        alias: &str,
+        model_id: Uuid,
+        now: UnixMillis,
+    ) -> Result<manthan_db::AliasRow, RepoError> {
+        self.0.set_alias(alias, model_id, now).await
+    }
+
+    async fn delete_alias(&mut self, alias: &str) -> Result<(), RepoError> {
+        self.0.delete_alias(alias).await
+    }
+
+    async fn set_override(
+        &mut self,
+        key: &str,
+        value: &serde_json::Value,
+        note: &str,
+        by: Option<Uuid>,
+        now: UnixMillis,
+    ) -> Result<Option<serde_json::Value>, RepoError> {
+        self.0.set_override(key, value, note, by, now).await
+    }
+
+    async fn clear_override(&mut self, key: &str) -> Result<Option<serde_json::Value>, RepoError> {
+        self.0.clear_override(key).await
+    }
+
+    async fn create_rule(
+        &mut self,
+        new: manthan_db::NewFlagRule,
+    ) -> Result<manthan_db::FlagRuleRow, RepoError> {
+        self.0.create_rule(new).await
+    }
+
+    async fn update_rule(
+        &mut self,
+        id: Uuid,
+        patch: manthan_db::FlagRulePatch,
+        now: UnixMillis,
+    ) -> Result<(manthan_db::FlagRuleRow, manthan_db::FlagRuleRow), RepoError> {
+        self.0.update_rule(id, patch, now).await
+    }
+
+    async fn delete_rule(&mut self, id: Uuid) -> Result<manthan_db::FlagRuleRow, RepoError> {
+        self.0.delete_rule(id).await
+    }
+
+    async fn anonymise_user(&mut self, id: Uuid, now: UnixMillis) -> Result<(), RepoError> {
+        self.0.anonymise_user(id, now).await
+    }
+
+    async fn audit(&mut self, _row: manthan_db::NewAuditRow) -> Result<(), RepoError> {
+        Err(RepoError::Database("audit down".to_owned()))
+    }
+
+    async fn commit(self: Box<Self>) -> Result<(), RepoError> {
+        self.0.commit().await
+    }
+}
+
+/// Request 83: an admin write and its audit row are one unit, so when the row cannot be
+/// written the change is not made either, and the client gets the error (and may retry).
+#[tokio::test]
+async fn an_admin_write_whose_audit_row_fails_changes_nothing() {
+    let (_logs, _guard) = capture();
+    let mut app = app();
+    let flags = app.state.repos.flags.clone();
+    flags
+        .set_override("auth.signup.mode", &"open".into(), "", None, UnixMillis(1))
+        .await
+        .unwrap();
+    app.state.repos.atomic = Arc::new(AuditDown(app.state.repos.atomic.clone()));
+    let request = req("DELETE", "/admin/flags/auth.signup.mode/override")
+        .header("authorization", format!("Bearer {ADMIN}"))
+        .body(axum::body::Body::empty())
+        .unwrap();
+    let response = send(&app.state, request).await;
+    assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    let rows = flags.overrides().await.unwrap().rows;
+    assert_eq!(rows.len(), 1, "the override is still there");
+
+    let body = serde_json::json!({
+        "name": "added", "backend": "mock", "capabilities": ["chat"],
+        "ctx_size": 4096, "max_output_tokens": 512
+    });
+    let created = send(
+        &app.state,
+        json_req("POST", "/admin/models", Some(ADMIN), &body),
+    )
+    .await;
+    assert_eq!(created.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    let models = app.state.repos.models.list(true).await.unwrap();
+    assert_eq!(models.len(), 0, "no model without its entry");
 }

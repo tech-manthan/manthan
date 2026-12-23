@@ -145,10 +145,10 @@ Is the process alive. Always 200 while the HTTP server runs: `{"status":"ok"}`. 
 200 `{"status":"ready"}` when all of these hold: (1) the DB answers `SELECT 1` within 1 s; (2) every enabled model with `load_mode = always` is `ready`; (3) at least one enabled model exists and every enabled `on_demand` model is loadable (its file exists under `backends.models_dir`, or its remote URL is configured). Otherwise 503 in the error format with code `not_ready`; `message` is only the name of the first failing check (`database`, `models`), never paths or model names. Admins see per-check detail in `GET /admin/stats`. The result is cached for 2 s, so a flood of `/readyz` cannot load the DB (GAP-21).
 
 ### `GET /metrics`
-Prometheus text format (`text/plain; version=0.0.4`). Served on the **metrics listener** `telemetry.metrics.bind` (default loopback, which tunnels do not forward; optional bearer `telemetry.metrics.token`, compared in constant time; missing → 401 `missing_credentials`, wrong → 401 `invalid_access_token`; GAP-24). On the main listener, `/metrics` needs `admin`, so it **is not public**. The flag `ops.metrics.enabled` turns both off. Metric names are in ADR-0016 and [streaming.md](streaming.md#client-disconnect).
+Prometheus text format (`text/plain; version=0.0.4`). Served on the **metrics listener** `telemetry.metrics.bind` (default loopback, which tunnels do not forward; optional bearer `telemetry.metrics.token`, compared in constant time; missing → 401 `missing_credentials`, wrong → 401 `invalid_access_token`; GAP-24). Without a token, the metrics listener also answers 421 `misdirected_request` unless `Host` is `localhost` or an IP address (with or without port), so a rebound DNS name cannot read it (T-NET-04; request 62). On the main listener, `/metrics` needs `admin`, so it **is not public**. The flag `ops.metrics.enabled` turns both off. Metric names are in ADR-0016 and [streaming.md](streaming.md#client-disconnect).
 
 ### `GET /openapi.json`
-The OpenAPI 3.1 document generated from the code. Needs `jwt` unless the flag `api.openapi.public` is on (default off, so the route list is not advertised publicly).
+The OpenAPI 3.1 document generated from the code. Needs `jwt` unless the flag `api.openapi.public` is on (default off, so the route list is not advertised publicly). Its path list is the route table above (a CI test diffs the two). Request and response bodies are component schemas generated from the `manthan-protocol` types (`utoipa::ToSchema`, behind that crate's `openapi` feature): every `/v1` and `/auth` endpoint with a body, and the admin endpoints whose bodies are protocol types. Paged lists are inline `ListPage` objects, every operation's `default` response is `ErrorBody`, and streaming endpoints list their chunk type under `text/event-stream`. Open string enums are `string` with the known values as examples, and public ids are `string` with a prefix pattern. Bodies defined only in the gateway (admin model create, plan create/update, alias set, rule create, catalog) and the device endpoints' form encodings are described in this document only. Unknown-field maps (`extra`) are not in the schemas.
 
 ---
 
@@ -350,7 +350,7 @@ Response `201`: the API key object plus `"key": "mk_live_…"` (**the only time 
 Auth `jwt`. 204. Another user's key or an unknown key → 404 `not_found`. Revoking twice is idempotent (204). Audited `api_key.revoke`.
 
 ### `GET /v1/me/invites`, `POST /v1/me/invites`, `DELETE /v1/me/invites/{invite_id}`
-Auth `jwt`. Members may use these only when `auth.invites.enabled` is on **and** `auth.invites.who_can_invite = members` (otherwise 403 `invites_disabled`); admins may always use them. The email must be verified, always (403 `email_not_verified`); device sessions cannot create invites. POST body: `{"email": "optional lock", "max_uses": 1, "expires_in": "7d", "note": ""}`. Member-created invites always grant role `member` and plan `plans.invited`; at most `auth.invites.max_per_user` may be active at once (403 `invite_limit_reached`). The response is the invite object (see admin), and on 201 it includes `code` and `url` once. Audited `invite.create` / `invite.revoke`.
+Auth `jwt`. Members may use these only when `auth.invites.enabled` is on **and** `auth.invites.who_can_invite = members` (otherwise 403 `invites_disabled`); admins may always use them. The email must be verified, always (403 `email_not_verified`); device sessions cannot create invites. POST body: `{"email": "optional lock", "max_uses": 1, "expires_in": "7d", "note": ""}`. Member-created invites always grant role `member` and plan `plans.invited`; at most `auth.invites.max_per_user` may be active at once (403 `invite_limit_reached`), and `max_uses` may be at most `auth.invites.member_max_uses` (default 1; more is 400 `invalid_body` with `param: max_uses`), so one member invite cannot admit any number of people. Invites made by members are never mailed by the server, even with an `email` lock: the member passes the link on. The response is the invite object (see admin), and on 201 it includes `code` and `url` once. Audited `invite.create` / `invite.revoke`.
 
 ---
 
@@ -382,7 +382,7 @@ Request:
 ```
 Logic, following §12.2:
 1. Run CAPTCHA (if `auth.signup.captcha != off`), the per-IP limit, and the email-domain allow/deny lists.
-2. With `invite_code`: the invite must be valid (`auth.invites.enabled`, not expired, revoked or used up; email matches if locked). Mode `closed` refuses even with an invite. The account gets the invite's role and plan. `signup_source = invite`.
+2. With `invite_code`: the invite must be valid (`auth.invites.enabled`, not expired, revoked or used up; email matches if locked). Mode `closed` refuses even with an invite. The account gets the invite's role and plan. `signup_source = invite`, or `waitlist` for the invite of an approved waitlist entry. An invite that grants `admin` works only while its creator is still an active admin; otherwise it is `invite_invalid` (request 44).
 3. Without an invite: `open` creates a member on plan `plans.open_signup`. `approval` creates a waitlist entry and returns **202** `{"status":"waitlisted"}` (the password is discarded). `invite_only` / `closed` → 403 `signup_closed`.
 4. If `auth.email_verification.required`, a verification email is sent.
 
@@ -392,7 +392,7 @@ Response `201`: the token response (the user is logged in), with `user.email_ver
 Request: `{"email", "password", "token_delivery": "cookie"|"body"}`. 200 token response. Throttling follows the `auth.login.*` flags and the semantics in [flags.md § Login throttling](flags.md#login-throttling-semantics-gap-23): during a backoff the answer is 429 without hashing, and success resets the account counter. An unknown email still verifies against a dummy hash (ADR-0008). A disabled account gets the same 401 `invalid_credentials` as a wrong password, even when the password is right; only the audit entry says `"reason": "disabled"` (R4-7). Past `auth.login.max_failures_per_account_global` the body must carry `captcha_token`. Errors: 400 `captcha_failed`; 401 `invalid_credentials`; 403 `feature_disabled`; 429 `too_many_attempts`. Audited `auth.login.success` / `auth.login.failure`.
 
 ### `POST /auth/refresh`
-Cookie mode: no body (or `{}`), with the refresh cookie and the CSRF checks. Body mode: `{"refresh_token": "…", "token_delivery": "body"}`. Rotates the refresh token (ADR-0007), with the idempotent replay described above. 200 token response (cookie mode also resets both cookies). Errors: 401 `invalid_refresh_token` (on reuse the family is revoked and `auth.refresh.reuse_detected` is audited; a disabled or deleted user gets the same code, so a refresh token cannot probe account state: R4-7), `missing_credentials`; 403 `csrf_failed`.
+Cookie mode: no body (or `{}`), with the refresh cookie and the CSRF checks. Body mode: `{"refresh_token": "…", "token_delivery": "body"}`. Rotates the refresh token (ADR-0007), with the idempotent replay described above. 200 token response (cookie mode also resets both cookies). Errors: 401 `invalid_refresh_token` (on reuse the family is revoked and `auth.refresh.reuse_detected` is audited; a disabled or deleted user gets the same code, so a refresh token cannot probe account state: R4-7), `missing_credentials`; 403 `csrf_failed`. Access tokens issued before a server restart are answered with 401 `access_token_expired` (the in-memory session state is gone), so clients refresh once and go on (request 44).
 
 ### `POST /auth/logout`
 Cookie mode (CSRF checks) or body `{"refresh_token"}`. Revokes the whole session family and clears the cookies. 204, even if the token was already invalid. Audited `auth.logout`.
@@ -404,7 +404,7 @@ Cookie mode (CSRF checks) or body `{"refresh_token"}`. Revokes the whole session
 Auth `jwt`. 202 `{}`. Already verified → 202 (no-op). Throttled: 1 per minute, 5 per day per user → 429 `too_many_attempts`.
 
 ### `POST /auth/password/forgot`
-`{"email"}` → **always 202** `{}`, whether or not the account exists (no enumeration). Throttled per IP and per email. If the account exists and is active, it is sent a reset link `{public_url}{ui.base_path}/reset-password#token=…`.
+`{"email"}` → **always 202** `{}`, whether or not the account exists (no enumeration). Throttled to 20 per client IP and 5 per email per hour (constants, no flags; request 44); past either, 429 `too_many_attempts`. If the account exists and is active, it is sent a reset link `{public_url}{ui.base_path}/reset-password#token=…`.
 
 ### `POST /auth/password/reset`
 `{"token", "new_password"}` → 200 `{}`. Revokes **all** of the user's sessions (`revoked_reason = password_changed`) **and all of their API keys** (R4-1), in one transaction with the new hash, and marks the email verified (the user proved they own it). Errors: 400 `invalid_token`, `password_policy`. Audited `user.password_reset`.
@@ -432,7 +432,7 @@ Limits (GAP-21): at most `auth.device_flow.per_ip_limit` calls per client IP per
 `verification_uri_complete` pre-fills the code for members only. For an admin the page ignores the pre-filled code and asks them to type the one shown on their device (R4-2).
 
 ### `POST /auth/device/token` (RFC 8628 §3.4)
-JSON or form: `grant_type=urn:ietf:params:oauth:grant-type:device_code`, `device_code`, `client_id`. 200 token response in body mode (`access_token`, `token_type`, `expires_in`, `refresh_token`, `user`); the session's `client_kind` is `device`. Errors use the **RFC format** ([errors.md](errors.md#device-token-errors-rfc-8628)).
+JSON or form: `grant_type=urn:ietf:params:oauth:grant-type:device_code`, `device_code`, `client_id`. 200 token response in body mode (`access_token`, `token_type`, `expires_in`, `refresh_token`, `user`); the session's `client_kind` is `device`, and its `auth_time` is 0, so it never counts as a recent login. Errors use the **RFC format** ([errors.md](errors.md#device-token-errors-rfc-8628)). While `auth.device_flow.enabled` is off the answer is `access_denied`; after a server-side error (database down) it is `slow_down`, so the client keeps polling instead of giving up (request 44).
 
 ### `POST /auth/device/approve`
 Auth `jwt` (the SPA's device page, after the user logs in). `{"user_code": "WDJB-MJHT", "decision": "approve" | "deny"}`. The user code is case-insensitive and the dash is optional. The page shows the lookup details with the warning "Only continue if you started this login yourself, on a device in front of you. Nobody from Manthan will ever send you a code." 200 `{"status": "approved"}`. Errors: 400 `invalid_user_code`; 409 `already_decided`; 429 `too_many_attempts` (at most 10 wrong codes per user **and** 30 per client IP per 10 min, counted across lookup and approve; GAP-07). Audited `device.approve` / `device.deny`.
@@ -485,12 +485,12 @@ Shared objects:
 | 37 | GET | `/admin/users/{user_id}` | | AdminUser | 404 |
 | 38 | PATCH | `/admin/users/{user_id}` | any of `{display_name, role, plan, status, email_verified}` | AdminUser | 422 `invalid_state_change` (demoting/disabling the last active admin, or yourself); changing `role` or `status` revokes the user's sessions (GAP-06); promotion to admin also audits `user.admin_created`; audited `user.update` with the changed fields |
 | 39 | DELETE | `/admin/users/{user_id}` | | 204 | soft delete; revokes sessions and keys; 422 for yourself or the last admin; audited `user.delete` |
-| 40 | POST | `/admin/users/{user_id}/revoke-sessions` | | 200 `{"revoked": 3}` | audited `user.sessions_revoked` |
-| 41 | POST | `/admin/users/{user_id}/password-reset` | | 202 | mails a reset link; audited |
+| 40 | POST | `/admin/users/{user_id}/revoke-sessions` | | 200 `{"revoked": 3}` (sessions, not rotated tokens) | audited `user.sessions_revoked` |
+| 41 | POST | `/admin/users/{user_id}/password-reset` | | 202 | mails a reset link; audited `user.password_reset` with `{"step": "link_sent"}` (no action of its own) |
 | 42 | GET | `/admin/users/{user_id}/api-keys` | pagination | list of API key objects | |
 | 43 | DELETE | `/admin/api-keys/{key_id}` | | 204 | audited `api_key.revoke` (actor = admin) |
 | 44 | GET | `/admin/invites` | query `status`, `created_by`, pagination | list of Invite | |
-| 45 | POST | `/admin/invites` | `{role, plan?, max_uses?: 1, expires_in?: "7d", email?, note?}` | 201 Invite + `code` + `url` | `role: admin` needs `email` and `max_uses` = 1, otherwise 400 `invalid_body` (R4-3; also a DB CHECK); `expires_in` ≤ `auth.invites.max_expiry`; 403 `invites_disabled`; audited `invite.create` |
+| 45 | POST | `/admin/invites` | `{role, plan?, max_uses?: 1, expires_in?: "7d", email?, note?}` | 201 Invite + `code` + `url` | `role: admin` needs `email` and `max_uses` = 1, otherwise 400 `invalid_body` (R4-3; also a DB CHECK), and stops working when its creator is no longer an active admin; `expires_in` ≤ `auth.invites.max_expiry`; 403 `invites_disabled`; audited `invite.create` |
 | 46 | GET | `/admin/invites/{invite_id}` | | Invite + `redemptions: [{user_id, redeemed_at}]` | |
 | 47 | DELETE | `/admin/invites/{invite_id}` | | 204 | revoke; audited `invite.revoke` |
 | 48 | GET | `/admin/waitlist` | query `status` (default `pending`), pagination | list of WaitlistEntry | |
@@ -620,10 +620,19 @@ A **variant** is one installable model: a single `.gguf` file, or a split model 
 
 ## Audit actions
 
-`auth.login.success`, `auth.login.failure`, `auth.logout`, `auth.refresh.reuse_detected`, `user.signup`, `user.create`, `user.admin_created`, `user.update`, `user.delete`, `user.email_verified`, `user.password_reset`, `user.password_changed`, `user.sessions_revoked`, `api_key.create`, `api_key.revoke`, `invite.create`, `invite.revoke`, `invite.redeem`, `waitlist.join`, `waitlist.approve`, `waitlist.deny`, `device.approve`, `device.deny`, `device.token_issued`, `model.create`, `model.update`, `model.delete`, `model.load`, `model.unload`, `model.alias.set`, `model.alias.delete`, `plan.create`, `plan.update`, `plan.delete`, `flag.override.set`, `flag.override.clear`, `flag.rule.create`, `flag.rule.update`, `flag.rule.delete`, `catalog.download.start`, `catalog.download.cancel`, `catalog.ollama.import`.
+`auth.login.success`, `auth.login.failure`, `auth.logout`, `auth.refresh.reuse_detected`, `user.signup`, `user.create`, `user.admin_created`, `user.update`, `user.delete`, `user.anonymise`, `user.email_verified`, `user.password_reset`, `user.password_changed`, `user.sessions_revoked`, `api_key.create`, `api_key.revoke`, `invite.create`, `invite.revoke`, `invite.redeem`, `waitlist.join`, `waitlist.approve`, `waitlist.deny`, `device.approve`, `device.deny`, `device.token_issued`, `model.create`, `model.update`, `model.delete`, `model.load`, `model.unload`, `model.alias.set`, `model.alias.delete`, `plan.create`, `plan.update`, `plan.delete`, `flag.override.set`, `flag.override.clear`, `flag.rule.create`, `flag.rule.update`, `flag.rule.delete`, `catalog.download.start`, `catalog.download.cancel`, `catalog.ollama.import`.
 `user.admin_created` is an **alert**: it is written whenever a user becomes admin by any route (sign-up with an admin invite, create, update, CLI), logged at `warn`, and mailed to every other active, verified admin (R4-3).
 `details` never contains passwords, tokens, keys, codes or prompt text. Login failures record the normalized email only when an account with that email exists (otherwise `"email": null`), so unknown addresses are not collected.
 
 ## Browser pages (SPA, not JSON)
 
 Served from `{ui.base_path}` (default `/ui`; ADR-0013, flag `features.admin_ui`). The base path keeps the SPA apart from the `/admin/*` JSON API. Routes: `/ui/login`, `/ui/signup#invite=`, `/ui/verify-email#token=`, `/ui/reset-password#token=`, `/ui/device?user_code=`, `/ui/account` (own keys, own invites), `/ui/admin/…` (dashboard, users, invites, waitlist, models, flags, audit). Unknown paths under the base serve `index.html`. Email links and `verification_uri` point here.
+
+What the SPA does (request 71):
+- **After login** it goes to the query parameter of `{base}/login?next=<path>`, but only to a same-origin path under the base; anything else goes to `{base}/`.
+- **Refresh.** A request answered 401 `access_token_expired` or `invalid_access_token` refreshes once and is retried. Refreshes run one at a time per tab and across tabs under the Web Lock `manthan-refresh`. `x-csrf-token` is read by exact name from the cookie `__Host-manthan_csrf` on https, and from `manthan_csrf` only on plain http, and is sent as is (base64url); a malformed value counts as absent, and the `csrf_token` of the last token response is the fallback.
+- **Forgot password** is a form on `{base}/login`, not a route of its own.
+- **Verify email** posts the token only after the user presses a button, so link scanners do not use it up.
+- **Fragments** (`#token=`, `#invite=`) are removed from the address bar with `history.replaceState` once read.
+- **Device page** pre-fills `user_code` only for members (R4-2).
+- **CAPTCHA.** The widget loads only when `/auth/config` has a `site_key` and an absolute https `script_url`, from exactly that URL. Sign-up and the waitlist send `captcha_token` while `captcha.provider` is not `off`; login shows the widget after 400 `captcha_failed`.

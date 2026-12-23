@@ -27,36 +27,7 @@ const NOT_TESTS: &[&str] = &[
 /// Named in the threat model, owned by another workstream, not written yet. Each entry names the
 /// request row (`docs/phases/requests.md`) that tracks it. Remove an entry when the test lands;
 /// the test below fails if a listed name exists, so the list cannot go stale.
-const KNOWN_MISSING: &[(&str, &str)] = &[
-    (
-        "doctor_checks_forwarded_client_ip",
-        "request 90 (1.I doctor)",
-    ),
-    (
-        "doctor_rejects_http_public_url_with_tunnel_provider",
-        "request 90 (1.I doctor)",
-    ),
-    (
-        "doctor_reports_service_user_and_file_modes",
-        "request 90 (1.I doctor)",
-    ),
-    (
-        "doctor_warns_group_or_world_writable_config",
-        "request 90 (1.I doctor)",
-    ),
-    (
-        "doctor_warns_model_without_sha256",
-        "request 90 (1.I doctor)",
-    ),
-    (
-        "doctor_warns_relative_llama_server_binary",
-        "request 90 (1.I doctor)",
-    ),
-    (
-        "doctor_warns_world_readable_secret_files",
-        "request 90 (1.I doctor)",
-    ),
-];
+const KNOWN_MISSING: &[(&str, &str)] = &[];
 
 fn backticked(text: &str) -> Vec<String> {
     text.split('`')

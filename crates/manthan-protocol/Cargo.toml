@@ -12,6 +12,11 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 uuid = { workspace = true }
 thiserror = { workspace = true }
+utoipa = { workspace = true, optional = true }
+
+[features]
+# `utoipa::ToSchema` for the wire types, for `/openapi.json` (request 72).
+openapi = ["dep:utoipa"]
 
 [dev-dependencies]
 pretty_assertions = { workspace = true }
