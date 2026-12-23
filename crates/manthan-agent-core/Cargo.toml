@@ -1,0 +1,47 @@
+[package]
+name = "manthan-agent-core"
+description = "The headless agent: loop, context assembly, token meter, compaction, session state."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[features]
+# In-memory fakes for tests (`testing` module), plus the fakes of every crate below.
+test-util = [
+    "manthan-providers/test-util",
+    "manthan-tools/test-util",
+    "manthan-permissions/test-util",
+    "manthan-store/test-util",
+]
+
+[dependencies]
+manthan-agent-protocol = { workspace = true }
+manthan-providers = { workspace = true }
+manthan-tools = { workspace = true }
+manthan-permissions = { workspace = true }
+manthan-store = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+async-trait = { workspace = true }
+futures = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+url = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+# Its own fakes in integration tests (tests/fakes.rs).
+manthan-agent-core = { workspace = true, features = ["test-util"] }
+manthan-protocol = { workspace = true }
+manthan-providers = { workspace = true, features = ["test-util"] }
+manthan-tools = { workspace = true, features = ["test-util"] }
+manthan-permissions = { workspace = true, features = ["test-util"] }
+manthan-store = { workspace = true, features = ["test-util"] }
+pretty_assertions = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }
+
+[lints]
+workspace = true
