@@ -62,7 +62,7 @@ All R4 findings, R5-1 to R5-4, R2-4, R2-9, R2-11 and the R1-1 parse semaphore ar
 | 1.I | merged 2026-12-23 after review (H1, H2, M1–M5, L1–L10 fixed). Dry-run by default; PowerShell and systemd checks not yet run (need CI, request 79). Left: `doctor` after 1.F; requests 77–81 |
 | 1.J | not started; needs 1.F merged |
 | 1.H2 | **done**, merged c1c7812: sidebar shell, split public pages, live model panel, light and dark tokens; login hang fixed (headless Chrome never grants Web Locks, so refresh falls back after 3 s). Tooling test made independent of a live `manthan.toml`. Live server rebuilt and restarted 2026-12-23 |
-| 1.K | model catalog (user decision 2026-12-23): Hugging Face GGUF browse/search/install + import from the local Ollama store; backend, API and CLI on `ws/p1-k-model-catalog`, UI page after 1.H2 |
+| 1.K | **done**, merged f29546a: Hugging Face search/files/install with resume and SHA-256 + GGUF checks, Ollama import (copy by default), `manthan-server models` CLI, `/admin/catalog` page, migration 0003. Review H1, M1–M4 and L1–L10 fixed. Open: request 85 (load-time check of shards 2..N). Live: `models.catalog.enabled = true` since 2026-12-23; Ollama import off (no Ollama on this Mac) |
 
 ## Notes for the next coordinator session
 - Agents' "CONTEXT WARNING" hook measures the parent session, not the agent; tell each agent to ignore it.
