@@ -91,12 +91,14 @@ fn hex(bytes: &[u8]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::fs::symlink;
-
     use super::*;
 
+    /// Unix only: creating symlinks needs a privilege (or developer mode) on Windows.
+    #[cfg(unix)]
     #[test]
     fn paths_may_not_leave_the_models_dir() {
+        use std::os::unix::fs::symlink;
+
         let tmp = tempfile::tempdir().unwrap();
         let models = tmp.path().join("models");
         std::fs::create_dir_all(models.join("sub")).unwrap();

@@ -562,11 +562,23 @@ async fn doctor_warns_group_or_world_writable_config() {
     }
 }
 
-/// Modes are not checked off unix; the test name exists for the threat catalogue.
+/// T-LOCAL-02 on Windows: an ACL entry for Everyone on the config is a warning.
 #[cfg(not(unix))]
-#[test]
-#[ignore = "file modes are unix only"]
-fn doctor_warns_group_or_world_writable_config() {}
+#[tokio::test]
+async fn doctor_warns_group_or_world_writable_config() {
+    let (_tmp, loaded) = config("");
+    manthan_os::fs::restrict_file(&loaded.file).unwrap();
+    let warned = |report: &Report| {
+        details(report, "config", Status::Warn)
+            .iter()
+            .any(|d| d.contains("other users can change it"))
+    };
+    let (report, _) = run(&loaded, &offline()).await;
+    assert!(!warned(&report), "{:?}", report.findings);
+    manthan_os::fs::testing::loosen(&loaded.file).unwrap();
+    let (report, _) = run(&loaded, &offline()).await;
+    assert!(warned(&report), "{:?}", report.findings);
+}
 
 /// T-SIDE-04: a model file without `sha256` is a warning: its content is never verified.
 #[tokio::test]
@@ -666,8 +678,37 @@ async fn doctor_fails_on_world_readable_secret_files() {
     assert!(report.failed());
 }
 
-/// Modes are not checked off unix; the test name exists for the threat catalogue.
+/// T-DATA-01 on Windows: a database or key whose ACL lets Everyone read fails `files`, naming
+/// the file and the `icacls` that fixes it.
 #[cfg(not(unix))]
-#[test]
-#[ignore = "file modes are unix only"]
-fn doctor_fails_on_world_readable_secret_files() {}
+#[tokio::test]
+async fn doctor_fails_on_world_readable_secret_files() {
+    let (_tmp, loaded) = config("");
+    commands::migrate(&loaded, &mut Vec::new()).await.unwrap();
+    let dir = &loaded.config.data.dir;
+    let key = loaded.config.jwt_key_file();
+    manthan_os::fs::write_new_private(&key, b"not a real key").unwrap();
+    let (report, _) = run(&loaded, &offline()).await;
+    assert!(
+        !statuses(&report, "files").contains(&Status::Fail),
+        "{:?}",
+        report.findings
+    );
+    let db = dir.join("manthan.db");
+    for file in [&key, &db] {
+        manthan_os::fs::testing::loosen(file).unwrap();
+    }
+    let (report, text) = run(&loaded, &offline()).await;
+    let failed = details(&report, "files", Status::Fail);
+    for file in [&key, &db] {
+        let name = file.display().to_string();
+        assert!(
+            failed
+                .iter()
+                .any(|d| d.starts_with(&name) && d.contains("owner-only ACL")),
+            "{failed:?}"
+        );
+        assert!(text.contains(&format!("icacls \"{name}\"")), "{text}");
+    }
+    assert!(report.failed());
+}

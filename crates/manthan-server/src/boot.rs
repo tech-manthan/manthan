@@ -2,7 +2,6 @@
 //! sinks, auth, sidecars and router, in the order the specs require (requests rows 40, 53, 61).
 
 use std::collections::BTreeMap;
-use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -36,8 +35,8 @@ pub fn fail(message: impl Into<String>) -> Error {
     message.into().into()
 }
 
-/// Creates `data.dir` with mode 0700 when it is missing (GAP-17). An existing directory is left
-/// as it is; `doctor` reports a wrong mode.
+/// Creates `data.dir` private (mode 0700, or an owner-only ACL on Windows) when it is missing
+/// (GAP-17). An existing directory is left as it is; `doctor` reports a wrong mode.
 ///
 /// # Errors
 /// The directory cannot be created.
@@ -45,13 +44,10 @@ pub fn ensure_data_dir(dir: &Path) -> Result<(), Error> {
     if dir.exists() {
         return Ok(());
     }
-    std::fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(dir)
+    manthan_os::fs::create_private_dir_all(dir)
         .map_err(|e| fail(format!("data.dir {}: {e}", dir.display())))?;
-    // `recursive` applies the mode only to the last component after the umask.
-    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+    // The umask may have cleared bits of the mode; set it exactly.
+    manthan_os::fs::restrict_dir(dir)?;
     Ok(())
 }
 

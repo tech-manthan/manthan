@@ -79,7 +79,8 @@ check_dir() {
   [[ ! -L "$MODELS_DIR" ]] || die "models dir is a symlink: $MODELS_DIR"
   [[ -d "$MODELS_DIR" && -O "$MODELS_DIR" ]] || die "models dir is not a directory you own: $MODELS_DIR"
   local mode
-  mode="$(stat -f %Lp "$MODELS_DIR" 2>/dev/null || stat -c %a "$MODELS_DIR")"
+  # GNU first: GNU `stat -f` is "file system status" and prints a line before it fails.
+  mode="$(stat -c %a "$MODELS_DIR" 2>/dev/null || stat -f %Lp "$MODELS_DIR")"
   (((8#$mode & 8#022) == 0)) || die "models dir is group- or world-writable (mode $mode): $MODELS_DIR"
 }
 
@@ -90,7 +91,7 @@ trap '[[ -z "$TMP_PART" ]] || rm -f "$TMP_PART"' EXIT
 verify_file() {
   local path="$1" bytes="$2" sha="$3" actual_size
   [[ -f "$path" ]] || return 1
-  actual_size="$(stat -f %z "$path" 2>/dev/null || stat -c %s "$path")"
+  actual_size="$(stat -c %s "$path" 2>/dev/null || stat -f %z "$path")"
   [[ "$actual_size" == "$bytes" ]] || return 1
   [[ "$(sha256_of "$path")" == "$sha" ]]
 }

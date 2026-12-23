@@ -1,5 +1,6 @@
 //! The real listener (`manthan_gateway::server`) over TCP and a Unix socket (GAP-04, R4-5).
 
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
 use std::sync::Arc;
 use std::time::Duration;
@@ -181,6 +182,7 @@ async fn connections_over_max_are_refused() {
 
 /// T-LOCAL-03: the socket is 0600 in a 0700 directory; requests arrive as `Peer::Unix`; a
 /// directory that others can enter is refused.
+#[cfg(unix)]
 #[tokio::test]
 async fn unix_socket_created_owner_only() {
     let tmp = tempfile::tempdir().unwrap();
@@ -215,6 +217,16 @@ async fn unix_socket_created_owner_only() {
     std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o755)).unwrap();
     let refused = Listener::bind(&manthan_config::BindAddr::Unix(open.join("s.sock"))).await;
     assert!(refused.is_err());
+}
+
+/// Windows has no Unix-socket listener: binding one fails instead of serving TCP.
+#[cfg(not(unix))]
+#[tokio::test]
+async fn unix_socket_is_refused_without_unix_sockets() {
+    let tmp = tempfile::tempdir().unwrap();
+    let bind = manthan_config::BindAddr::Unix(tmp.path().join("m.sock"));
+    let error = Listener::bind(&bind).await.unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::Unsupported);
 }
 
 /// T-DOS-04: a client that stops reading is dropped after `limits.stream_write_stall_timeout`;

@@ -694,7 +694,7 @@ impl Inner {
             }
         };
         if let Some(mut sidecar) = unwanted {
-            process::stop(&mut sidecar.child).await;
+            sidecar.stop().await;
         }
         let Some(error) = error else {
             self.changed();
@@ -749,7 +749,7 @@ impl Inner {
             _ = sidecar.child.wait() => Some("llama-server exited unexpectedly"),
             () = hung => Some("llama-server stopped answering"),
         };
-        process::stop(&mut sidecar.child).await;
+        sidecar.stop().await;
         crash
     }
 

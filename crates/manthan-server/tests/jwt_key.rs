@@ -4,12 +4,30 @@
 #[path = "server/common.rs"]
 mod common;
 
-use std::os::unix::fs::PermissionsExt as _;
-
 use common::*;
 
+/// The Unix mode; on Windows the mode an owner-only ACL stands for (0700 for a directory, 0600
+/// for a file), and 0777 for any other ACL, so the same assertions check both.
 fn mode(path: &std::path::Path) -> u32 {
-    std::fs::metadata(path).unwrap().permissions().mode() & 0o777
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::metadata(path)
+            .unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+            .permissions()
+            .mode()
+            & 0o777
+    }
+    #[cfg(not(unix))]
+    {
+        let private =
+            manthan_os::fs::is_private(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        match (private, path.is_dir()) {
+            (true, true) => 0o700,
+            (true, false) => 0o600,
+            (false, _) => 0o777,
+        }
+    }
 }
 
 /// T-SESS-05: an empty `data.dir` → the key is generated 0600 in a 0700 directory, logged once

@@ -1,5 +1,7 @@
 //! [`SidecarManager`] with a fake llama-server: this test binary started again through a script, so
-//! the processes, pipes and ports are real.
+//! the processes, pipes and ports are real. Unix only: the fake is a `/bin/sh` script and the
+//! checks use `ps`; on Windows, `manthan-os` tests the Job Object that stops sidecars.
+#![cfg(unix)]
 
 use std::collections::HashMap;
 use std::io::Write;

@@ -1,8 +1,10 @@
-//! The main listener: TCP or a Unix socket, header and connection limits, HTTP/1 and h2c, the
+//! The main listener: TCP or (on Unix) a Unix socket, header and connection limits, HTTP/1 and h2c, the
 //! [`Peer`] extension, and graceful shutdown (config.md § `[server]`, GAP-04, R4-5).
 
 use std::io;
-use std::os::unix::fs::{DirBuilderExt as _, FileTypeExt as _, PermissionsExt as _};
+#[cfg(unix)]
+use std::os::unix::fs::{FileTypeExt as _, PermissionsExt as _};
+#[cfg(unix)]
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -14,7 +16,9 @@ use hyper_util::server::conn::auto;
 use hyper_util::service::TowerToHyperService;
 use manthan_config::{BindAddr, ServerConfig};
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::net::{TcpListener, UnixListener};
+use tokio::net::TcpListener;
+#[cfg(unix)]
+use tokio::net::UnixListener;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
@@ -31,13 +35,16 @@ pub enum Listener {
     /// `server.bind` is a socket address.
     Tcp(TcpListener),
     /// `server.bind = "unix:<path>"`; the path is removed when the listener is dropped.
+    #[cfg(unix)]
     Unix(UnixListener, UnixPath),
 }
 
 /// The socket file of a Unix listener; removed on drop.
+#[cfg(unix)]
 #[derive(Debug)]
 pub struct UnixPath(PathBuf);
 
+#[cfg(unix)]
 impl Drop for UnixPath {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.0);
@@ -49,11 +56,18 @@ impl Listener {
     /// can enter (created 0700 when missing; refused when others can enter it).
     ///
     /// # Errors
-    /// The address is in use, or the socket directory is missing permissions or too open.
+    /// The address is in use, or the socket directory is missing permissions or too open. On
+    /// Windows a Unix socket is refused (config validation refuses it first).
     pub async fn bind(addr: &BindAddr) -> io::Result<Self> {
         match addr {
             BindAddr::Tcp(addr) => Ok(Self::Tcp(TcpListener::bind(addr).await?)),
+            #[cfg(unix)]
             BindAddr::Unix(path) => bind_unix(path),
+            #[cfg(not(unix))]
+            BindAddr::Unix(_) => Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "server.bind = \"unix:<path>\" needs Unix sockets, which this OS does not offer",
+            )),
         }
     }
 
@@ -62,21 +76,20 @@ impl Listener {
     pub fn local_addr(&self) -> Option<std::net::SocketAddr> {
         match self {
             Self::Tcp(l) => l.local_addr().ok(),
+            #[cfg(unix)]
             Self::Unix(..) => None,
         }
     }
 }
 
+#[cfg(unix)]
 fn bind_unix(path: &Path) -> io::Result<Listener> {
     let dir = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
     if !dir.exists() {
-        std::fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(dir)?;
+        manthan_os::fs::create_private_dir_all(dir)?;
     }
     let mode = std::fs::metadata(dir)?.permissions().mode();
     if mode & 0o077 != 0 {
@@ -213,6 +226,7 @@ pub async fn serve(
 /// An accepted stream of either kind.
 enum Io {
     Tcp(tokio::net::TcpStream),
+    #[cfg(unix)]
     Unix(tokio::net::UnixStream),
 }
 
@@ -223,6 +237,7 @@ async fn accept(listener: &Listener) -> io::Result<(Io, Peer)> {
             let _ = stream.set_nodelay(true);
             Ok((Io::Tcp(stream), Peer::Tcp(addr)))
         }
+        #[cfg(unix)]
         Listener::Unix(l, _) => {
             let (stream, _) = l.accept().await?;
             Ok((Io::Unix(stream), Peer::Unix))
@@ -243,6 +258,7 @@ impl Conn {
     async fn run(self, io: Io, peer: Peer, permit: OwnedSemaphorePermit) {
         match io {
             Io::Tcp(s) => self.drive(s, peer).await,
+            #[cfg(unix)]
             Io::Unix(s) => self.drive(s, peer).await,
         }
         drop(permit);

@@ -152,17 +152,44 @@ mod permissions {
         assert_eq!(mode(&dir), 0o700);
         assert_eq!(files(&path).map(|f| mode(&f)), [0o600; 3]);
     }
+}
 
-    #[tokio::test]
-    async fn loose_files_from_an_older_run_are_tightened() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("m.db");
-        let first = Database::connect(&file_config(&path)).await.unwrap();
-        first.migrate().await.unwrap();
-        for file in files(&path) {
-            std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o644)).unwrap();
-        }
-        let _second = Database::connect(&file_config(&path)).await.unwrap();
-        assert_eq!(files(&path).map(|f| mode(&f)), [0o600; 3]);
+/// T-DATA-01 on every OS: owner-only ACLs on Windows, modes on Unix.
+#[tokio::test]
+async fn db_files_are_private_and_loose_ones_from_an_older_run_are_tightened() {
+    use std::path::PathBuf;
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let path = data.join("m.db");
+    let first = Database::connect(&file_config(&path)).await.unwrap();
+    first.migrate().await.unwrap();
+    let files = ["", "-wal", "-shm"].map(|s| PathBuf::from(format!("{}{s}", path.display())));
+    assert!(
+        manthan_os::fs::is_private(&data).unwrap(),
+        "{:?}",
+        manthan_os::fs::access(&data)
+    );
+    for file in &files {
+        assert!(
+            manthan_os::fs::is_private(file).unwrap(),
+            "{}",
+            file.display()
+        );
+        manthan_os::fs::testing::loosen(file).unwrap();
+        assert!(!manthan_os::fs::is_private(file).unwrap());
+    }
+    let _second = Database::connect(&file_config(&path)).await.unwrap();
+    for file in &files {
+        assert!(
+            manthan_os::fs::is_private(file).unwrap(),
+            "{}",
+            file.display()
+        );
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(files.each_ref().map(|f| mode(f)), [0o600; 3]);
     }
 }

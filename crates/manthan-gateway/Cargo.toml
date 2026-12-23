@@ -12,6 +12,7 @@ publish = false
 test-util = ["manthan-db/test-util", "manthan-telemetry/test-util", "manthan-flags/test-util", "manthan-auth/test-util", "manthan-backends/test-util", "manthan-router/test-util"]
 
 [dependencies]
+manthan-os = { workspace = true }
 manthan-protocol = { workspace = true, features = ["openapi"] }
 manthan-config = { workspace = true }
 manthan-db = { workspace = true }

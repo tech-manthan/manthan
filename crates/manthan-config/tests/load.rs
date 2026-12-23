@@ -414,7 +414,7 @@ fn config_rejects_non_loopback_bind_with_tunnel_provider() {
     }
 }
 
-/// Threat: T-LOCAL-03
+/// Threat: T-LOCAL-03. Without Unix sockets (Windows) only the proxy secret is left.
 #[test]
 fn config_requires_unix_socket_or_proxy_secret_with_exposure() {
     for provider in ["tailscale-funnel", "cloudflare-tunnel", "reverse-proxy"] {
@@ -422,10 +422,14 @@ fn config_requires_unix_socket_or_proxy_secret_with_exposure() {
             format!("[exposure]\nprovider = \"{provider}\"\npublic_url = \"https://a.example\"\n");
         Setup::new(&exposure).rejects("exposure.provider");
         let unix = Setup::new(&format!("{exposure}[server]\nbind = \"unix:run/m.sock\"\n"));
-        assert_ne!(
-            unix.load().unwrap().config.exposure.provider,
-            ExposureProvider::None
-        );
+        if cfg!(unix) {
+            assert_ne!(
+                unix.load().unwrap().config.exposure.provider,
+                ExposureProvider::None
+            );
+        } else {
+            unix.rejects("server.bind");
+        }
         let secret = Setup::new(&exposure);
         let path = secret.file("proxy", "shared");
         let secret = secret.env("MANTHAN_SERVER__PROXY_SECRET_FILE", &path);
@@ -571,13 +575,22 @@ fn the_spec_example_loads() {
     let spec = include_str!("../../../docs/specs/config.md");
     let example = spec.split("## Example (Mac test setup)").nth(1).unwrap();
     let toml = example.split("```toml").nth(1).unwrap();
-    let l = Setup::new(toml.split("```").next().unwrap())
-        .load()
-        .unwrap();
-    assert_eq!(
-        l.config.server.bind,
-        BindAddr::Unix("data/run/manthan.sock".into())
-    );
+    let setup = Setup::new(toml.split("```").next().unwrap());
+    // The example is the Mac setup, on a Unix socket; elsewhere use a TCP bind.
+    let setup = if cfg!(unix) {
+        setup
+    } else {
+        setup
+            .env("MANTHAN_SERVER__BIND", "127.0.0.1:8080")
+            .env("MANTHAN_SERVER__TRUST_LOOPBACK_PROXY", "true")
+    };
+    let l = setup.load().unwrap();
+    if cfg!(unix) {
+        assert_eq!(
+            l.config.server.bind,
+            BindAddr::Unix("data/run/manthan.sock".into())
+        );
+    }
     assert_eq!(
         l.config.flags["auth"]["signup"]["mode"],
         json!("invite_only")
@@ -637,7 +650,12 @@ fn a_client_ip_header_needs_a_proven_proxy() {
         let socket = Setup::new(&toml)
             .env("MANTHAN_SERVER__BIND", "unix:m.sock")
             .env("MANTHAN_EXPOSURE__PUBLIC_URL", "http://localhost:8080");
-        assert!(socket.load().is_ok());
+        // Without Unix sockets (Windows) the bind itself is the error.
+        if cfg!(unix) {
+            assert!(socket.load().is_ok());
+        } else {
+            socket.rejects("server.bind");
+        }
     }
     let none = Setup::new("[server]\nclient_ip_header = \"none\"\n");
     assert!(none.load().is_ok());

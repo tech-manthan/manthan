@@ -17,6 +17,7 @@ Each trait lives in exactly one crate, and the crates form a DAG (no cycles). `U
 
 | Crate | Owns (this file) | Depends on (internal) |
 |---|---|---|
+| `manthan-os` (ADR-0017) | private files and directories, free space, file identity, child containment (no traits) | none |
 | `manthan-protocol` | `UnixMillis`, `Clock`, `SystemClock`, `FakeClock` (module `time`, already in the crate); all wire types | none |
 | `manthan-config` | `Secret<T>`, config structs | protocol |
 | `manthan-db` | `RepoError`, every `*Repo`, `Repos`, rows, `PlanLimits`, `NewUsageEvent`, `Actor`, `Outcome`, `RevokeReason`, `PageReq`, `Page` | protocol, config |

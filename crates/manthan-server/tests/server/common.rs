@@ -23,7 +23,9 @@ pub const MODEL: &str = "mock-chat";
 /// environment.
 pub fn config(extra: &str) -> (TempDir, Loaded) {
     let tmp = tempfile::tempdir().unwrap();
-    let root = tmp.path().display();
+    // Forward slashes: a Windows path in a TOML basic string would read `\U...` as an escape,
+    // and SQLite URLs take them on every OS.
+    let root = tmp.path().display().to_string().replace('\\', "/");
     let toml = format!(
         r#"
 [server]

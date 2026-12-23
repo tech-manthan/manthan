@@ -157,21 +157,17 @@ async fn connect_sqlite(url: &str, config: &DatabaseConfig) -> Result<SqlitePool
     Ok(pool.connect_with(options).await?)
 }
 
-/// Creates the file 0600 before SQLite would create it with the umask, and tightens files left by an
-/// older run. SQLite gives new `-wal` and `-shm` files the mode of the main file.
-#[cfg(unix)]
+/// Creates the file private (0600, or an owner-only ACL on Windows) before SQLite would create it
+/// with the umask, and tightens files left by an older run. SQLite gives new `-wal` and `-shm`
+/// files the mode of the main file on Unix; on Windows they inherit the private directory's ACL.
 fn restrict_files(path: &Path, create: bool) -> Result<(), (PathBuf, std::io::Error)> {
-    use std::fs::{DirBuilder, OpenOptions, Permissions, metadata, set_permissions};
     use std::io::ErrorKind;
-    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 
     if create && !path.exists() {
         if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
-            let made = DirBuilder::new().recursive(true).mode(0o700).create(dir);
-            made.map_err(|e| (dir.to_owned(), e))?;
+            manthan_os::fs::create_private_dir_all(dir).map_err(|e| (dir.to_owned(), e))?;
         }
-        let mut open = OpenOptions::new();
-        match open.write(true).create_new(true).mode(0o600).open(path) {
+        match manthan_os::fs::write_new_private(path, b"") {
             Err(e) if e.kind() != ErrorKind::AlreadyExists => return Err((path.to_owned(), e)),
             _ => {}
         }
@@ -180,21 +176,30 @@ fn restrict_files(path: &Path, create: bool) -> Result<(), (PathBuf, std::io::Er
         let mut file = path.as_os_str().to_owned();
         file.push(suffix);
         let file = PathBuf::from(file);
-        let mode = match metadata(&file) {
-            Ok(meta) => meta.permissions().mode() & 0o777,
+        let private = match manthan_os::fs::is_private(&file) {
+            Ok(private) => private,
             Err(e) if e.kind() == ErrorKind::NotFound => continue,
             Err(e) => return Err((file, e)),
         };
-        if mode != 0o600 {
-            set_permissions(&file, Permissions::from_mode(0o600)).map_err(|e| (file, e))?;
+        if !private || !exact_mode(&file) {
+            manthan_os::fs::restrict_file(&file).map_err(|e| (file, e))?;
         }
     }
     Ok(())
 }
 
-#[cfg(not(unix))]
-fn restrict_files(_path: &Path, _create: bool) -> Result<(), (PathBuf, std::io::Error)> {
-    Ok(())
+/// Unix: exactly 0600 (a 0400 file would make SQLite fail later). Elsewhere private is enough.
+fn exact_mode(file: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::metadata(file).is_ok_and(|m| m.permissions().mode() & 0o777 == 0o600)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = file;
+        true
+    }
 }
 
 #[cfg(test)]

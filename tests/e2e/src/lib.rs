@@ -92,7 +92,9 @@ pub struct Server {
 
 /// The `manthan.toml` used by every test, with `extra` appended.
 pub fn config_text(root: &Path, extra: &str) -> String {
-    let root = root.display();
+    // Forward slashes: a Windows path in a TOML basic string would read `\U...` as an escape,
+    // and SQLite URLs take them on every OS.
+    let root = root.display().to_string().replace('\\', "/");
     format!(
         r#"
 [server]

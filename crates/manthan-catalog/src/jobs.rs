@@ -129,8 +129,11 @@ fn content_range(value: Option<&str>) -> Option<(u64, u64)> {
 /// Opens a partial file for writing under an exclusive lock, so two runners can never write
 /// the same file (review M3). Truncates only after the lock is held.
 fn open_locked(path: &Path, append: bool) -> Result<tokio::fs::File, Fail> {
+    // `read`: Windows locks (`LockFileEx`) need read or full write access, which an append-only
+    // handle lacks.
     let file = std::fs::OpenOptions::new()
         .create(true)
+        .read(true)
         .write(true)
         .append(append)
         .truncate(false)
@@ -158,11 +161,7 @@ fn open_locked(path: &Path, append: bool) -> Result<tokio::fs::File, Fail> {
 fn open_regular_nofollow(path: &Path) -> Option<std::fs::File> {
     let mut options = std::fs::OpenOptions::new();
     options.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt as _;
-        options.custom_flags(i32::try_from(rustix::fs::OFlags::NOFOLLOW.bits()).ok()?);
-    }
+    manthan_os::fs::no_follow(&mut options);
     let file = options.open(path).ok()?;
     file.metadata().ok()?.file_type().is_file().then_some(file)
 }
@@ -176,23 +175,20 @@ fn link_checked(blob: &Path, part: &Path) -> bool {
     if !before.file_type().is_file() || std::fs::hard_link(blob, part).is_err() {
         return false;
     }
-    let ok = std::fs::symlink_metadata(part)
-        .is_ok_and(|after| after.file_type().is_file() && same_inode(&before, &after));
+    let ok = std::fs::symlink_metadata(part).is_ok_and(|after| after.file_type().is_file())
+        && same_file(blob, part);
     if !ok {
         let _ = std::fs::remove_file(part);
     }
     ok
 }
 
-#[cfg(unix)]
-fn same_inode(a: &std::fs::Metadata, b: &std::fs::Metadata) -> bool {
-    use std::os::unix::fs::MetadataExt as _;
-    a.dev() == b.dev() && a.ino() == b.ino()
-}
-
-#[cfg(not(unix))]
-fn same_inode(a: &std::fs::Metadata, b: &std::fs::Metadata) -> bool {
-    a.len() == b.len()
+/// One file under two names (device and inode, or volume and file index on Windows).
+fn same_file(a: &Path, b: &Path) -> bool {
+    match (manthan_os::fs::file_id(a), manthan_os::fs::file_id(b)) {
+        (Ok(x), Ok(y)) => x == y,
+        _ => false,
+    }
 }
 
 fn is_regular(path: &Path) -> bool {
@@ -705,8 +701,9 @@ mod tests {
             let first = open_locked(&path, true).unwrap();
             let second = open_locked(&path, false).unwrap_err();
             assert_eq!(second.0, "io_error");
-            assert_eq!(std::fs::read(&path).unwrap(), b"GGUF1234");
+            // Windows locks are mandatory: the content can be read only once the lock is gone.
             drop(first);
+            assert_eq!(std::fs::read(&path).unwrap(), b"GGUF1234");
             assert!(open_locked(&path, false).is_ok());
         });
     }
