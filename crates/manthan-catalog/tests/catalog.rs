@@ -859,6 +859,29 @@ async fn a_resume_with_the_wrong_content_range_restarts_the_file() {
     assert_eq!(ranges, [None, Some("bytes=4096-".to_owned()), None]);
 }
 
+/// Review L2: something that is not a regular file at the target (a FIFO here, which would
+/// block a reader forever) fails the job at once instead of being hashed.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_fifo_at_the_target_is_not_read() {
+    let w = World::new().await;
+    w.add("m.gguf", gguf(3000, 7));
+    let target = w.models().join("hf/o/r/m.gguf");
+    std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+    let made = std::process::Command::new("mkfifo")
+        .arg(&target)
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let c = w.catalog();
+    let row = c.start_download(request(&["m.gguf"]), None).await.unwrap();
+    let done = tokio::time::timeout(Duration::from_secs(5), c.wait(row.id, |_| {}))
+        .await
+        .expect("the job did not hang on the FIFO")
+        .unwrap();
+    assert_eq!(done.error_code.as_deref(), Some("already_exists"));
+}
+
 fn job(status_bytes: &[u8]) -> NewDownload {
     NewDownload {
         id: Uuid::now_v7(),

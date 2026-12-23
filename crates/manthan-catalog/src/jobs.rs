@@ -61,7 +61,7 @@ fn hex(bytes: &[u8]) -> String {
 
 /// SHA-256 and the first 4 bytes. Blocking.
 fn hash_file(path: &Path, cancel: &CancellationToken) -> Result<(String, [u8; 4]), Fail> {
-    let mut file = std::fs::File::open(path).map_err(|_| Fail::io("reading the file"))?;
+    let mut file = open_regular_nofollow(path).ok_or_else(|| Fail::io("reading the file"))?;
     let mut hasher = Sha256::new();
     let mut buf = vec![0; 1 << 20];
     let mut head = [0; 4];
@@ -298,8 +298,13 @@ impl Catalog {
         for (n, file) in row.files.iter().enumerate() {
             let target = self.models_dir.join(&file.target);
             if std::fs::symlink_metadata(&target).is_ok() {
-                let (sha, _) = self.hash(&target, token).await?;
-                if !is_regular(&target) || sha != file.sha256 {
+                // A FIFO or device there would hang the hash (review L2): check the type first.
+                let same = is_regular(&target)
+                    && self
+                        .hash(&target, token)
+                        .await
+                        .is_ok_and(|(sha, _)| sha == file.sha256);
+                if !same {
                     return Err(Fail(
                         "already_exists",
                         format!("A different file is already at {}.", file.target),
@@ -356,10 +361,16 @@ impl Catalog {
         }
         self.remove_partial(id).await;
         self.status(id, DownloadStatus::Registering).await?;
-        let model = register_body(&row);
+        self.register(&row).await
+    }
+
+    /// Registers the model of a job whose files are in place, and marks the job done.
+    async fn register(&self, row: &DownloadRow) -> Result<(), Fail> {
+        let id = row.id;
+        let model = register_body(row);
         let model_id = self
             .registrar
-            .register(&row, model)
+            .register(row, model)
             .await
             .map_err(|m| Fail("register_failed", m))?;
         match self
