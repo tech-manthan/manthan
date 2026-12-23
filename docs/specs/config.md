@@ -260,7 +260,7 @@ Config only: the outbound endpoints and the token are operator choices, never fl
 |---|---|---|---|---|
 | `telemetry.log_format` | enum `auto` \| `pretty` \| `json` | `"auto"` | `MANTHAN_TELEMETRY__LOG_FORMAT` | `auto` = pretty on a TTY, JSON otherwise. The level is the flag `ops.log_level` |
 | `telemetry.otlp.endpoint` | URL | `""` | `MANTHAN_TELEMETRY__OTLP__ENDPOINT` | Empty = tracing export off (ADR-0016) |
-| `telemetry.otlp.protocol` | enum `grpc` \| `http` | `"grpc"` | `MANTHAN_TELEMETRY__OTLP__PROTOCOL` | |
+| `telemetry.otlp.protocol` | enum `grpc` \| `http` | `"grpc"` | `MANTHAN_TELEMETRY__OTLP__PROTOCOL` | `http://` and `https://` endpoints work with both; TLS is rustls (aws-lc) with the system's root certificates for `grpc` and the workspace reqwest (rustls) for `http` |
 | `telemetry.service_name` | string | `"manthan-server"` | `MANTHAN_TELEMETRY__SERVICE_NAME` | |
 | `telemetry.metrics.bind` | socket address | `"127.0.0.1:9464"` | `MANTHAN_TELEMETRY__METRICS__BIND` | **Separate listener** for `GET /metrics`. Tunnels only forward `server.bind`, so metrics are not public. Must be loopback unless `telemetry.metrics.token` is set. Empty = only the admin-authenticated `/metrics` on the main listener |
 | `telemetry.metrics.token` | string (**secret**) | — | `MANTHAN_TELEMETRY__METRICS__TOKEN` / `…__TOKEN_FILE` | If set, the metrics listener requires `Authorization: Bearer <token>`, compared in constant time. Missing or wrong → 401 `missing_credentials` / `invalid_access_token` (GAP-24) |
