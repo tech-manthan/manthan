@@ -47,8 +47,9 @@
   }
 </script>
 
-<section class="narrow">
+<section>
   <h1>Sign in a device</h1>
+  <p class="lede">Approve a sign-in that you started on another device, such as the <span class="mono">manthan</span> command line.</p>
   <p class="warning" data-testid="device-warning"><strong>Warning:</strong> {DEVICE_WARNING}</p>
   {#if result}
     <Notice kind="success" text={result} />
@@ -71,11 +72,11 @@
         bind:value={code}
       />
       <Notice kind="error" text={error} />
-      <button type="submit" disabled={busy}>Continue</button>
+      <button type="submit" disabled={busy}>Look up the code</button>
     </form>
   {:else}
     <h2>Is this your device?</h2>
-    <dl class="facts">
+    <dl class="facts device-facts">
       <dt>Code</dt><dd class="mono">{lookup.user_code}</dd>
       <dt>Application</dt><dd>{lookup.client_id}</dd>
       <dt>Requested from IP</dt><dd class="mono">{lookup.ip}</dd>

@@ -189,11 +189,9 @@
   });
 </script>
 
-<h1>Users</h1>
-{#if !showCreate}
-  <button type="button" onclick={() => (showCreate = true)}>New user</button>
-{:else}
-  <section aria-labelledby="h-new-user">
+<div class="page-head"><div><h1>Users</h1><p>Change roles and plans, disable accounts and send password links.</p></div>{#if !showCreate}<div class="row"><button type="button" onclick={() => (showCreate = true)}>New user</button></div>{/if}</div>
+{#if showCreate}
+  <section class="sheet" aria-labelledby="h-new-user">
     <h2 id="h-new-user">New user</h2>
     <form class="inline-form" onsubmit={create}>
       <div><label for="cu-email">Email</label><input id="cu-email" type="email" required bind:value={cEmail} /></div>
@@ -207,8 +205,8 @@
       <label class="check"><input type="checkbox" bind:checked={cSendReset} /> Email them a link to set a password</label>
       <label class="check"><input type="checkbox" bind:checked={cVerified} /> Mark the email as verified</label>
       <Notice kind="error" text={cErr} />
-      <button type="submit">Create user</button>
-      <button type="button" class="secondary" onclick={() => (showCreate = false)}>Cancel</button>
+      <div class="form-actions"><button type="submit">Create user</button>
+      <button type="button" class="secondary" onclick={() => (showCreate = false)}>Cancel</button></div>
     </form>
   </section>
 {/if}
@@ -230,7 +228,7 @@
   <table>
     <caption class="sr-only">Users</caption>
     <thead>
-      <tr><th scope="col">Email</th><th scope="col">Name</th><th scope="col">Role</th><th scope="col">Plan</th><th scope="col">Status</th><th scope="col">Verified</th><th scope="col">Keys</th><th scope="col">Last login</th><th scope="col">Actions</th></tr>
+      <tr><th scope="col">Email</th><th scope="col">Name</th><th scope="col">Role</th><th scope="col">Plan</th><th scope="col">Status</th><th scope="col">Verified</th><th scope="col" class="num">Keys</th><th scope="col">Last login</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
     </thead>
     <tbody>
       {#each users as u (u.id)}
@@ -248,9 +246,9 @@
               {#if !plans.some((p) => p.name === u.plan.name)}<option value={u.plan.name}>{u.plan.display_name}</option>{/if}
             </select>
           </td>
-          <td>{u.deleted_at ? 'deleted' : u.status}</td>
-          <td>{u.email_verified ? 'yes' : 'no'}</td>
-          <td>{num(u.active_api_keys)}</td>
+          <td>{#if u.deleted_at}<span class="badge bad">Deleted</span>{:else if u.status === 'active'}<span class="badge ok">Active</span>{:else}<span class="badge">{u.status === 'disabled' ? 'Disabled' : u.status}</span>{/if}</td>
+          <td>{u.email_verified ? 'Yes' : 'No'}</td>
+          <td class="num">{num(u.active_api_keys)}</td>
           <td>{when(u.last_login_at)}</td>
           <td class="actions">
             {#if dirty(u)}
@@ -266,7 +264,7 @@
           </td>
         </tr>
       {:else}
-        <tr><td colspan="9" class="muted">{busy ? 'Loading…' : 'No users match.'}</td></tr>
+        <tr><td colspan="9" class="empty">{busy ? 'Loading…' : 'No users match.'}</td></tr>
       {/each}
     </tbody>
   </table>

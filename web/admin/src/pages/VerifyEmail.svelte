@@ -42,15 +42,15 @@
   }
 </script>
 
-<section class="narrow">
+<section>
   <h1>Verify your email</h1>
   {#if ok}
     <Notice kind="success" text="Your email address is verified." />
     <p><a href={href('/account')}>Go to your account</a></p>
   {:else if token}
-    <p>Press the button to confirm this email address.</p>
+    <p class="lede">Press the button to confirm this email address.</p>
     <Notice kind="error" text={error} />
-    <button type="button" disabled={busy} onclick={verify}>Verify my email</button>
+    <button type="button" class="wide" disabled={busy} onclick={verify}>Verify my email</button>
   {:else}
     <Notice kind="error" text="This link has no verification token. Open the link from the email again." />
   {/if}

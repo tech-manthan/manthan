@@ -78,8 +78,8 @@
   });
 </script>
 
-<h1>Invites</h1>
-<section aria-labelledby="h-new-invite">
+<div class="page-head"><div><h1>Invites</h1><p>An invite link lets one person, or a set number of people, create an account.</p></div></div>
+<section class="sheet" aria-labelledby="h-new-invite">
   <h2 id="h-new-invite">New invite</h2>
   {#if created}
     <Secret label="Invite link" value={created.url} hint="Copy it now: the link is shown only once." />
@@ -114,7 +114,7 @@
   <div class="table-wrap">
     <table>
       <caption class="sr-only">Invites</caption>
-      <thead><tr><th scope="col">Code ends</th><th scope="col">Role</th><th scope="col">Plan</th><th scope="col">Email</th><th scope="col">Uses</th><th scope="col">Note</th><th scope="col">Created</th><th scope="col">Expires</th><th scope="col">Status</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+      <thead><tr><th scope="col">Code ends</th><th scope="col">Role</th><th scope="col">Plan</th><th scope="col">Email</th><th scope="col" class="num">Uses</th><th scope="col">Note</th><th scope="col">Created</th><th scope="col">Expires</th><th scope="col">Status</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
       <tbody>
         {#each invites as i (i.id)}
           <tr>
@@ -122,15 +122,15 @@
             <td>{i.role}</td>
             <td>{i.plan}</td>
             <td>{i.email ?? 'anyone'}</td>
-            <td>{i.uses_count} / {i.max_uses}</td>
+            <td class="num">{i.uses_count} / {i.max_uses}</td>
             <td>{i.note}</td>
             <td>{when(i.created_at)}</td>
             <td>{when(i.expires_at)}</td>
-            <td>{i.status}</td>
+            <td><span class="badge {i.status === 'active' ? 'ok' : ''}">{i.status === 'used_up' ? 'used up' : i.status}</span></td>
             <td>{#if i.status === 'active'}<button type="button" class="small danger" onclick={() => revoke(i)} aria-label={`Revoke invite ending ${i.code_hint}`}>Revoke</button>{/if}</td>
           </tr>
         {:else}
-          <tr><td colspan="10" class="muted">{busy ? 'Loading…' : 'No invites.'}</td></tr>
+          <tr><td colspan="10" class="empty">{busy ? 'Loading…' : 'No invites.'}</td></tr>
         {/each}
       </tbody>
     </table>

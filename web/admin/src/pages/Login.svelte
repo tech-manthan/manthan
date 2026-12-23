@@ -66,9 +66,10 @@
   }
 </script>
 
-<section class="narrow">
+<section>
   {#if !forgot}
     <h1>Sign in</h1>
+    <p class="lede">Use the email and password for your account on this server.</p>
     <form onsubmit={submit}>
       <label for="login-email">Email</label>
       <input id="login-email" type="email" autocomplete="username" required bind:value={email} />
@@ -83,9 +84,10 @@
     <p>
       <button type="button" class="linklike" onclick={() => ((forgot = true), (error = null))}>Forgot your password?</button>
     </p>
-    <p>No account? <a href={href('/signup')}>Sign up or join the waitlist</a></p>
+    <p class="after">No account? <a href={href('/signup')}>Sign up or join the waitlist</a></p>
   {:else}
     <h1>Reset your password</h1>
+    <p class="lede">We will email a link to set a new password, if an account uses this address.</p>
     {#if forgotSent}
       <Notice kind="success" text="If an account exists for that address, we sent it a link to reset the password." />
     {:else}
@@ -96,6 +98,6 @@
         <button type="submit" disabled={busy}>Send reset link</button>
       </form>
     {/if}
-    <p><button type="button" class="linklike" onclick={() => ((forgot = false), (forgotSent = false))}>Back to sign in</button></p>
+    <p class="after"><button type="button" class="linklike" onclick={() => ((forgot = false), (forgotSent = false))}>Back to sign in</button></p>
   {/if}
 </section>

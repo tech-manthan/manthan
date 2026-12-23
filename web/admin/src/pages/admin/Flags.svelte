@@ -32,7 +32,7 @@
   onMount(load);
 </script>
 
-<h1>Flags</h1>
+<div class="page-head"><div><h1>Flags</h1><p>Every setting, with the layer its value comes from. Open one to override it or add rules.</p></div></div>
 <form class="filters" onsubmit={search} aria-label="Filter flags">
   <div><label for="f-prefix">Key prefix</label><input id="f-prefix" type="search" placeholder="auth." bind:value={prefix} /></div>
   <button type="submit">Filter</button>
@@ -52,7 +52,7 @@
           <td>{f.pending_restart ? 'restart pending' : f.restart_required ? 'needs restart' : ''}</td>
         </tr>
       {:else}
-        <tr><td colspan="5" class="muted">{loaded ? 'No flags match.' : 'Loading…'}</td></tr>
+        <tr><td colspan="5" class="empty">{loaded ? 'No flags match.' : 'Loading…'}</td></tr>
       {/each}
     </tbody>
   </table>

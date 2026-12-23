@@ -172,7 +172,7 @@
   const scopeList: ApiKeyScope[] = ['inference', 'flags:read', 'me:read'];
 </script>
 
-<h1>Your account</h1>
+<div class="page-head"><div><h1>Your account</h1><p>Your profile, API keys, invites and password.</p></div></div>
 {#if user}
   {#if loc.query.get('welcome') === 'verify' && !user.email_verified}
     <Notice kind="success" text="Welcome! We sent you an email: open its link to verify your address." />
@@ -251,7 +251,7 @@
               <td>{when(k.created_at)}</td>
               <td>{k.expires_at ? when(k.expires_at) : 'never'}</td>
               <td>{when(k.last_used_at)}</td>
-              <td>{k.revoked_at ? 'revoked' : 'active'}</td>
+              <td>{#if k.revoked_at}<span class="badge">Revoked</span>{:else}<span class="badge ok">Active</span>{/if}</td>
               <td>
                 {#if !k.revoked_at}
                   <button type="button" class="danger small" onclick={() => revokeKey(k)} aria-label={`Revoke key ${k.name}`}>Revoke</button>
@@ -259,7 +259,7 @@
               </td>
             </tr>
           {:else}
-            <tr><td colspan="8" class="muted">No keys yet.</td></tr>
+            <tr><td colspan="8" class="empty">No keys yet.</td></tr>
           {/each}
         </tbody>
       </table>
@@ -303,14 +303,14 @@
         <table>
           <caption class="sr-only">Your invites</caption>
           <thead>
-            <tr><th scope="col">Code ends</th><th scope="col">Email</th><th scope="col">Uses</th><th scope="col">Expires</th><th scope="col">Status</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
+            <tr><th scope="col">Code ends</th><th scope="col">Email</th><th scope="col" class="num">Uses</th><th scope="col">Expires</th><th scope="col">Status</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
           </thead>
           <tbody>
             {#each invites as i (i.id)}
               <tr>
                 <td class="mono">…{i.code_hint}</td>
                 <td>{i.email ?? 'anyone'}</td>
-                <td>{i.uses_count} / {i.max_uses}</td>
+                <td class="num">{i.uses_count} / {i.max_uses}</td>
                 <td>{when(i.expires_at)}</td>
                 <td>{i.status}</td>
                 <td>
@@ -320,7 +320,7 @@
                 </td>
               </tr>
             {:else}
-              <tr><td colspan="6" class="muted">No invites yet.</td></tr>
+              <tr><td colspan="6" class="empty">No invites yet.</td></tr>
             {/each}
           </tbody>
         </table>
