@@ -1822,3 +1822,131 @@ pub async fn downloads_move_once_to_a_finished_state(r: Repos) {
         (DownloadStatus::Cancelled, Some(at(13)))
     );
 }
+
+/// Request 83: the writes of a unit of work and its audit rows are stored together on commit.
+pub async fn unit_of_work_commits_writes_with_their_audit_rows(r: Repos) {
+    let mut work = r.atomic.begin().await.unwrap();
+    assert_eq!(
+        work.set_override("k", &1.into(), "", None, T0).await,
+        Ok(None)
+    );
+    assert_eq!(
+        work.set_override("k", &2.into(), "", None, T0).await,
+        Ok(Some(1.into()))
+    );
+    let model = work.create_model(new_model("m")).await.unwrap();
+    work.set_alias("a", model.id, T0).await.unwrap();
+    let rule = work
+        .create_rule(NewFlagRule {
+            id: Uuid::now_v7(),
+            flag_key: "k".to_owned(),
+            priority: 1,
+            condition: RuleMatch::default(),
+            value: 3.into(),
+            enabled: true,
+            description: String::new(),
+            created_by: None,
+            created_at: T0,
+        })
+        .await
+        .unwrap();
+    let audit = new_audit(Actor::Cli, "flag.override.set", T0);
+    work.audit(audit.clone()).await.unwrap();
+    work.commit().await.unwrap();
+
+    let overrides = r.flags.overrides().await.unwrap().rows;
+    assert_eq!(
+        overrides.iter().map(|o| &o.value).collect::<Vec<_>>(),
+        [&Value::from(2)]
+    );
+    assert_eq!(r.flags.rules().await.unwrap().rows[0].id, rule.id);
+    assert_eq!(r.models.list_aliases().await.unwrap()[0].model_id, model.id);
+    let rows = r
+        .audit
+        .list(AuditQuery::default(), FIRST)
+        .await
+        .unwrap()
+        .items;
+    assert_eq!(rows.iter().map(|a| a.id).collect::<Vec<_>>(), [audit.id]);
+
+    // Every write of the repositories is there, with the same results.
+    let mut work = r.atomic.begin().await.unwrap();
+    work.delete_alias("a").await.unwrap();
+    assert_eq!(work.delete_alias("a").await, Err(RepoError::NotFound));
+    drop(work);
+    let mut work = r.atomic.begin().await.unwrap();
+    work.delete_alias("a").await.unwrap();
+    work.delete_rule(rule.id).await.unwrap();
+    assert_eq!(work.clear_override("k").await, Ok(Some(2.into())));
+    work.delete_model(model.id, T0).await.unwrap();
+    let plan = work
+        .create_plan(NewPlan {
+            id: Uuid::now_v7(),
+            name: "p".to_owned(),
+            display_name: "P".to_owned(),
+            description: String::new(),
+            rpm: 1,
+            tokens_per_day: 1,
+            concurrent_streams: 1,
+            max_context: 1,
+            max_output_tokens: 1,
+            allowed_models: vec![],
+            priority_max: Priority::Interactive,
+            created_at: T0,
+        })
+        .await
+        .unwrap();
+    let patch = PlanPatch {
+        rpm: Some(5),
+        ..PlanPatch::default()
+    };
+    assert_eq!(work.update_plan(plan.id, patch, T0).await.unwrap().rpm, 5);
+    work.delete_plan(plan.id, T0).await.unwrap();
+    work.commit().await.unwrap();
+    assert_eq!(r.flags.overrides().await.unwrap().rows.len(), 0);
+    assert_eq!(r.flags.rules().await.unwrap().rows.len(), 0);
+    assert_eq!(r.models.list(false).await.unwrap().len(), 0);
+    assert_eq!(r.plans.get(plan.id).await.unwrap().deleted_at, Some(T0));
+}
+
+/// Request 83: a unit that is dropped, or fails half-way, leaves no write and no audit row.
+pub async fn unit_of_work_without_commit_changes_nothing(r: Repos) {
+    r.models.create(new_model("taken")).await.unwrap();
+    let mut work = r.atomic.begin().await.unwrap();
+    work.set_override("k", &1.into(), "", None, T0)
+        .await
+        .unwrap();
+    work.audit(new_audit(Actor::Cli, "flag.override.set", T0))
+        .await
+        .unwrap();
+    drop(work);
+
+    let mut work = r.atomic.begin().await.unwrap();
+    work.set_override("k", &1.into(), "", None, T0)
+        .await
+        .unwrap();
+    work.audit(new_audit(Actor::Cli, "model.create", T0))
+        .await
+        .unwrap();
+    let error = work.create_model(new_model("taken")).await;
+    assert_eq!(error.map(drop), conflict("name"));
+    drop(work);
+
+    let id = user(&r, "a@x").await;
+    let mut work = r.atomic.begin().await.unwrap();
+    work.anonymise_user(id, T0).await.unwrap();
+    drop(work);
+
+    assert_eq!(r.flags.overrides().await.unwrap().rows.len(), 0);
+    let audit = r.audit.list(AuditQuery::default(), FIRST).await.unwrap();
+    assert_eq!(audit.items, []);
+    assert_eq!(r.users.get(id).await.unwrap().email, "a@x");
+
+    let mut work = r.atomic.begin().await.unwrap();
+    work.anonymise_user(id, T0).await.unwrap();
+    work.update_model(Uuid::now_v7(), ModelPatch::default(), T0)
+        .await
+        .unwrap_err();
+    drop(work);
+    assert_eq!(r.users.get(id).await.unwrap().email, "a@x");
+}

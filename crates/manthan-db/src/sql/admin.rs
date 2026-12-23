@@ -7,7 +7,7 @@ use manthan_protocol::time::UnixMillis;
 use serde_json::Value;
 use uuid::Uuid;
 
-use super::{FromRow, Result, Row, SqlRepos, Tx, args, json, limit, page, text};
+use super::{FromRow, Result, Row, SqlRepos, Tx, args, in_tx, json, limit, page, text};
 use crate::repo::{AuditRepo, FlagRepo, InviteRepo, PlanRepo, RepoError, WaitlistRepo};
 use crate::rows::{
     Actor, AuditQuery, AuditRow, FlagOverrideRow, FlagRows, FlagRulePatch, FlagRuleRow,
@@ -281,6 +281,26 @@ impl PlanRepo for SqlRepos {
     }
 
     async fn create(&self, new: NewPlan) -> Result<PlanRow> {
+        in_tx!(self, tx => tx.create_plan(new))
+    }
+
+    async fn update(&self, id: Uuid, patch: PlanPatch, now: UnixMillis) -> Result<PlanRow> {
+        in_tx!(self, tx => tx.update_plan(id, patch, now))
+    }
+
+    async fn count_users(&self, id: Uuid) -> Result<u64> {
+        let sql = "SELECT COUNT(*) AS n FROM users WHERE plan_id = $1 AND deleted_at IS NULL";
+        self.number(sql, args![id]).await
+    }
+
+    async fn soft_delete(&self, id: Uuid, now: UnixMillis) -> Result<()> {
+        in_tx!(self, tx => tx.delete_plan(id, now))
+    }
+}
+
+/// Plan writes, for the repository and for units of work.
+impl Tx {
+    pub(super) async fn create_plan(&mut self, new: NewPlan) -> Result<PlanRow> {
         self.one(
             "INSERT INTO plans (id, name, display_name, description, rpm, tokens_per_day,
                 concurrent_streams, max_context, max_output_tokens, allowed_models, priority_max,
@@ -304,7 +324,12 @@ impl PlanRepo for SqlRepos {
         .await
     }
 
-    async fn update(&self, id: Uuid, patch: PlanPatch, now: UnixMillis) -> Result<PlanRow> {
+    pub(super) async fn update_plan(
+        &mut self,
+        id: Uuid,
+        patch: PlanPatch,
+        now: UnixMillis,
+    ) -> Result<PlanRow> {
         self.one(
             "UPDATE plans SET display_name = COALESCE($2, display_name),
                 description = COALESCE($3, description), rpm = COALESCE($4, rpm),
@@ -332,12 +357,7 @@ impl PlanRepo for SqlRepos {
         .await
     }
 
-    async fn count_users(&self, id: Uuid) -> Result<u64> {
-        let sql = "SELECT COUNT(*) AS n FROM users WHERE plan_id = $1 AND deleted_at IS NULL";
-        self.number(sql, args![id]).await
-    }
-
-    async fn soft_delete(&self, id: Uuid, now: UnixMillis) -> Result<()> {
+    pub(super) async fn delete_plan(&mut self, id: Uuid, now: UnixMillis) -> Result<()> {
         let deleted = self.execute(
             "UPDATE plans SET deleted_at = $2, updated_at = $2
             WHERE id = $1 AND deleted_at IS NULL AND builtin = FALSE
@@ -448,12 +468,46 @@ impl FlagRepo for SqlRepos {
         by: Option<Uuid>,
         now: UnixMillis,
     ) -> Result<Option<Value>> {
-        let mut tx = self.begin().await?;
+        in_tx!(self, tx => tx.set_override(key, value, note, by, now))
+    }
+
+    async fn clear_override(&self, key: &str) -> Result<Option<Value>> {
+        in_tx!(self, tx => tx.clear_override(key))
+    }
+
+    async fn create_rule(&self, new: NewFlagRule) -> Result<FlagRuleRow> {
+        in_tx!(self, tx => tx.create_rule(new))
+    }
+
+    async fn update_rule(
+        &self,
+        id: Uuid,
+        patch: FlagRulePatch,
+        now: UnixMillis,
+    ) -> Result<(FlagRuleRow, FlagRuleRow)> {
+        in_tx!(self, tx => tx.update_rule(id, patch, now))
+    }
+
+    async fn delete_rule(&self, id: Uuid) -> Result<FlagRuleRow> {
+        in_tx!(self, tx => tx.delete_rule(id))
+    }
+}
+
+/// Flag writes, for the repository and for units of work.
+impl Tx {
+    pub(super) async fn set_override(
+        &mut self,
+        key: &str,
+        value: &Value,
+        note: &str,
+        by: Option<Uuid>,
+        now: UnixMillis,
+    ) -> Result<Option<Value>> {
         // The no-op update locks the row, so the old value is the one really replaced.
         let lock =
             "UPDATE flag_overrides SET updated_at = updated_at WHERE flag_key = $1 RETURNING *";
-        let old = tx.rows(lock, args![key]).await?;
-        tx.execute(
+        let old = self.rows(lock, args![key]).await?;
+        self.execute(
             "INSERT INTO flag_overrides (id, flag_key, value_json, note, updated_by, created_at,
                 updated_at)
             VALUES ($1, $2, $3, $4, $5, $6, $6)
@@ -463,17 +517,16 @@ impl FlagRepo for SqlRepos {
             args![Uuid::now_v7(), key, json(value)?, note, by, now],
         )
         .await?;
-        tx.commit().await?;
         Ok(old.first().map(replaced_value))
     }
 
-    async fn clear_override(&self, key: &str) -> Result<Option<Value>> {
+    pub(super) async fn clear_override(&mut self, key: &str) -> Result<Option<Value>> {
         let sql = "DELETE FROM flag_overrides WHERE flag_key = $1 RETURNING *";
         let old = self.rows(sql, args![key]).await?;
         Ok(old.first().map(replaced_value))
     }
 
-    async fn create_rule(&self, new: NewFlagRule) -> Result<FlagRuleRow> {
+    pub(super) async fn create_rule(&mut self, new: NewFlagRule) -> Result<FlagRuleRow> {
         self.one(
             "INSERT INTO flag_rules (id, flag_key, priority, match_json, value_json, enabled,
                 description, created_by, created_at, updated_at)
@@ -493,16 +546,15 @@ impl FlagRepo for SqlRepos {
         .await
     }
 
-    async fn update_rule(
-        &self,
+    pub(super) async fn update_rule(
+        &mut self,
         id: Uuid,
         patch: FlagRulePatch,
         now: UnixMillis,
     ) -> Result<(FlagRuleRow, FlagRuleRow)> {
-        let mut tx = self.begin().await?;
         let lock = "UPDATE flag_rules SET updated_at = updated_at WHERE id = $1 RETURNING *";
-        let old = replaced_rule(tx.rows(lock, args![id]).await?.first())?;
-        let new: FlagRuleRow = tx
+        let old = replaced_rule(self.rows(lock, args![id]).await?.first())?;
+        let new: FlagRuleRow = self
             .one(
                 "UPDATE flag_rules SET priority = COALESCE($2, priority),
                     match_json = COALESCE($3, match_json), value_json = COALESCE($4, value_json),
@@ -520,11 +572,10 @@ impl FlagRepo for SqlRepos {
                 ],
             )
             .await?;
-        tx.commit().await?;
         Ok((old, new))
     }
 
-    async fn delete_rule(&self, id: Uuid) -> Result<FlagRuleRow> {
+    pub(super) async fn delete_rule(&mut self, id: Uuid) -> Result<FlagRuleRow> {
         let sql = "DELETE FROM flag_rules WHERE id = $1 RETURNING *";
         replaced_rule(self.rows(sql, args![id]).await?.first())
     }
@@ -566,32 +617,7 @@ impl FromRow for AuditRow {
 #[async_trait]
 impl AuditRepo for SqlRepos {
     async fn insert(&self, row: NewAuditRow) -> Result<()> {
-        let api_key_id = match row.actor {
-            Actor::ApiKey { api_key_id, .. } => Some(api_key_id),
-            _ => None,
-        };
-        self.execute(
-            "INSERT INTO audit_log (id, occurred_at, actor_kind, actor_user_id, actor_api_key_id,
-                action, target_kind, target_id, outcome, ip, user_agent, request_id, details)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
-            args![
-                row.id,
-                row.occurred_at,
-                row.actor.kind(),
-                row.actor.user_id(),
-                api_key_id,
-                row.action,
-                row.target_kind,
-                row.target_id,
-                text(&row.outcome),
-                row.ip,
-                row.user_agent,
-                row.request_id,
-                json(&row.details)?,
-            ],
-        )
-        .await
-        .map(drop)
+        in_tx!(self, tx => tx.insert_audit(row))
     }
 
     async fn list(&self, q: AuditQuery, req: PageReq) -> Result<Page<AuditRow>> {
@@ -623,5 +649,37 @@ impl AuditRepo for SqlRepos {
             args![before],
         )
         .await
+    }
+}
+
+/// The audit insert, for the repository and for units of work.
+impl Tx {
+    pub(super) async fn insert_audit(&mut self, row: NewAuditRow) -> Result<()> {
+        let api_key_id = match row.actor {
+            Actor::ApiKey { api_key_id, .. } => Some(api_key_id),
+            _ => None,
+        };
+        self.execute(
+            "INSERT INTO audit_log (id, occurred_at, actor_kind, actor_user_id, actor_api_key_id,
+                action, target_kind, target_id, outcome, ip, user_agent, request_id, details)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
+            args![
+                row.id,
+                row.occurred_at,
+                row.actor.kind(),
+                row.actor.user_id(),
+                api_key_id,
+                row.action,
+                row.target_kind,
+                row.target_id,
+                text(&row.outcome),
+                row.ip,
+                row.user_agent,
+                row.request_id,
+                json(&row.details)?,
+            ],
+        )
+        .await
+        .map(drop)
     }
 }

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use manthan_db::{Actor, AuditRepo, NewAuditRow, Outcome, RepoError};
 use manthan_protocol::manthan::flags::RuleMatch;
-use manthan_protocol::time::Clock;
+use manthan_protocol::time::{Clock, UnixMillis};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -85,36 +85,7 @@ impl DbAuditSink {
 impl AuditSink for DbAuditSink {
     async fn record(&self, event: AuditEvent) -> Result<(), RepoError> {
         let action = event.action;
-        if !AUDIT_ACTIONS.contains(&action) {
-            // A bug, but the entry matters more than its name.
-            tracing::error!(action, "audit action is not in the catalogue");
-        }
-        let row = NewAuditRow {
-            id: Uuid::now_v7(),
-            occurred_at: self.clock.now(),
-            actor: event.actor,
-            action: action.to_owned(),
-            target_kind: event.target_kind.to_owned(),
-            target_id: clean(&event.target_id),
-            outcome: event.outcome,
-            ip: event.ip.map(|ip| ip.to_string()).unwrap_or_default(),
-            user_agent: user_agent(event.user_agent.as_deref().unwrap_or_default()),
-            request_id: event
-                .request_id
-                .map(|id| id.to_string())
-                .unwrap_or_default(),
-            // Callers must not pass secrets; this is the second check.
-            details: redact::field("details", event.details, Prompts::Remove),
-        };
-        if action == "user.admin_created" && row.outcome == Outcome::Success {
-            tracing::warn!(
-                user = row.target_id,
-                by = row.actor.kind(),
-                by_user = ?row.actor.user_id(),
-                ip = row.ip,
-                "a user became an admin"
-            );
-        }
+        let row = audit_row(event, self.clock.now());
         let written = self.repo.insert(row).await;
         if let Err(error) = &written {
             self.metrics.audit_failure();
@@ -122,6 +93,45 @@ impl AuditSink for DbAuditSink {
         }
         written
     }
+}
+
+/// The `audit_log` row of `event` at `now`: what [`DbAuditSink`] writes, and what a caller
+/// writes in its own transaction ([`manthan_db::UnitOfWork::audit`], request 83). Cleans the
+/// target and user agent and redacts `details`.
+#[must_use]
+pub fn audit_row(event: AuditEvent, now: UnixMillis) -> NewAuditRow {
+    let action = event.action;
+    if !AUDIT_ACTIONS.contains(&action) {
+        // A bug, but the entry matters more than its name.
+        tracing::error!(action, "audit action is not in the catalogue");
+    }
+    let row = NewAuditRow {
+        id: Uuid::now_v7(),
+        occurred_at: now,
+        actor: event.actor,
+        action: action.to_owned(),
+        target_kind: event.target_kind.to_owned(),
+        target_id: clean(&event.target_id),
+        outcome: event.outcome,
+        ip: event.ip.map(|ip| ip.to_string()).unwrap_or_default(),
+        user_agent: user_agent(event.user_agent.as_deref().unwrap_or_default()),
+        request_id: event
+            .request_id
+            .map(|id| id.to_string())
+            .unwrap_or_default(),
+        // Callers must not pass secrets; this is the second check.
+        details: redact::field("details", event.details, Prompts::Remove),
+    };
+    if action == "user.admin_created" && row.outcome == Outcome::Success {
+        tracing::warn!(
+            user = row.target_id,
+            by = row.actor.kind(),
+            by_user = ?row.actor.user_id(),
+            ip = row.ip,
+            "a user became an admin"
+        );
+    }
+    row
 }
 
 fn user_agent(text: &str) -> String {

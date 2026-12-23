@@ -3,7 +3,8 @@
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use async_trait::async_trait;
-use manthan_db::{NewUsageEvent, RepoError};
+use manthan_db::{NewAuditRow, NewUsageEvent, RepoError};
+use manthan_protocol::time::UnixMillis;
 
 use crate::{AuditEvent, AuditSink, UsageSink};
 
@@ -28,6 +29,12 @@ impl AuditSink for RecordingAuditSink {
     async fn record(&self, event: AuditEvent) -> Result<(), RepoError> {
         lock(&self.0).push(event);
         Ok(())
+    }
+
+    /// Remembers the event as if it were recorded, also when its unit of work is not committed.
+    fn row(&self, event: AuditEvent, now: UnixMillis) -> NewAuditRow {
+        lock(&self.0).push(event.clone());
+        crate::audit_row(event, now)
     }
 }
 

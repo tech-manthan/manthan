@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use manthan_protocol::time::UnixMillis;
 use uuid::Uuid;
 
-use super::{Arg, FromRow, Result, Row, SqlRepos, Tx, args, json, text};
+use super::{Arg, FromRow, Result, Row, SqlRepos, Tx, args, in_tx, json, text};
 use crate::repo::{ModelRepo, RepoError};
 use crate::rows::{AliasRow, ModelPatch, ModelRow, ModelSource, NewModel};
 
@@ -229,15 +229,46 @@ impl ModelRepo for SqlRepos {
     }
 
     async fn create(&self, new: NewModel) -> Result<ModelRow> {
-        let mut tx = self.begin().await?;
-        tx.lock_model_names().await?;
-        tx.name_is_not_an_alias(&new.name).await?;
-        let row = tx.one(INSERT, insert_args(new)?).await?;
-        tx.commit().await?;
-        Ok(row)
+        in_tx!(self, tx => tx.create_model(new))
     }
 
     async fn update(&self, id: Uuid, patch: ModelPatch, now: UnixMillis) -> Result<ModelRow> {
+        in_tx!(self, tx => tx.update_model(id, patch, now))
+    }
+
+    async fn soft_delete(&self, id: Uuid, now: UnixMillis) -> Result<()> {
+        in_tx!(self, tx => tx.soft_delete_model(id, now))
+    }
+
+    async fn list_aliases(&self) -> Result<Vec<AliasRow>> {
+        let sql = "SELECT a.* FROM model_aliases a JOIN models m ON m.id = a.model_id
+            WHERE m.deleted_at IS NULL ORDER BY a.id";
+        self.all(sql, args![]).await
+    }
+
+    async fn set_alias(&self, alias: &str, model_id: Uuid, now: UnixMillis) -> Result<AliasRow> {
+        in_tx!(self, tx => tx.set_alias(alias, model_id, now))
+    }
+
+    async fn delete_alias(&self, alias: &str) -> Result<()> {
+        in_tx!(self, tx => tx.delete_alias(alias))
+    }
+}
+
+/// Admin model writes, for the repository and for units of work.
+impl Tx {
+    pub(super) async fn create_model(&mut self, new: NewModel) -> Result<ModelRow> {
+        self.lock_model_names().await?;
+        self.name_is_not_an_alias(&new.name).await?;
+        self.one(INSERT, insert_args(new)?).await
+    }
+
+    pub(super) async fn update_model(
+        &mut self,
+        id: Uuid,
+        patch: ModelPatch,
+        now: UnixMillis,
+    ) -> Result<ModelRow> {
         self.one(
             "UPDATE models SET display_name = COALESCE($2, display_name),
                 capabilities = COALESCE($3, capabilities),
@@ -273,32 +304,25 @@ impl ModelRepo for SqlRepos {
         .await
     }
 
-    async fn soft_delete(&self, id: Uuid, now: UnixMillis) -> Result<()> {
-        let mut tx = self.begin().await?;
-        tx.lock_model_names().await?;
-        tx.delete_model(id, now).await?;
-        tx.commit().await
+    pub(super) async fn soft_delete_model(&mut self, id: Uuid, now: UnixMillis) -> Result<()> {
+        self.lock_model_names().await?;
+        self.delete_model(id, now).await
     }
 
-    async fn list_aliases(&self) -> Result<Vec<AliasRow>> {
-        let sql = "SELECT a.* FROM model_aliases a JOIN models m ON m.id = a.model_id
-            WHERE m.deleted_at IS NULL ORDER BY a.id";
-        self.all(sql, args![]).await
-    }
-
-    async fn set_alias(&self, alias: &str, model_id: Uuid, now: UnixMillis) -> Result<AliasRow> {
-        let mut tx = self.begin().await?;
-        tx.lock_model_names().await?;
+    pub(super) async fn set_alias(
+        &mut self,
+        alias: &str,
+        model_id: Uuid,
+        now: UnixMillis,
+    ) -> Result<AliasRow> {
+        self.lock_model_names().await?;
         let live = "SELECT * FROM models WHERE id = $1 AND deleted_at IS NULL";
-        tx.one::<ModelRow>(live, args![model_id]).await?;
-        let row = tx
-            .put_alias(alias, model_id, ModelSource::Admin, now)
-            .await?;
-        tx.commit().await?;
-        Ok(row)
+        self.one::<ModelRow>(live, args![model_id]).await?;
+        self.put_alias(alias, model_id, ModelSource::Admin, now)
+            .await
     }
 
-    async fn delete_alias(&self, alias: &str) -> Result<()> {
+    pub(super) async fn delete_alias(&mut self, alias: &str) -> Result<()> {
         match self
             .execute("DELETE FROM model_aliases WHERE alias = $1", args![alias])
             .await?

@@ -72,7 +72,8 @@ impl MemoryDb {
             email_tokens: self.clone(),
             device_codes: self.clone(),
             health: self.clone(),
-            downloads: self,
+            downloads: self.clone(),
+            atomic: Arc::new(MemoryAtomic(self)),
         }
     }
 
@@ -84,8 +85,16 @@ impl MemoryDb {
         let mut state = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let mut next = state.clone();
         let out = f(&mut next)?;
+        next.generation += 1;
         *state = next;
         Ok(out)
+    }
+
+    fn snapshot(&self) -> State {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 }
 
@@ -110,6 +119,8 @@ struct State {
     email_tokens: Vec<EmailTokenRow>,
     device_codes: Vec<DeviceCodeRow>,
     downloads: Vec<DownloadRow>,
+    /// Counts committed writes, so a unit of work sees whether others wrote meanwhile.
+    generation: u64,
 }
 
 trait HasId: Clone {
@@ -1877,5 +1888,187 @@ impl DownloadRepo for MemoryDb {
             get_mut(&mut s.downloads, id)?.model_id = Some(model_id);
             Ok(())
         })
+    }
+}
+
+// --- units of work -------------------------------------------------------------------------------
+
+type BoxFuture<T> = std::pin::Pin<Box<dyn std::future::Future<Output = Result<T>> + Send>>;
+
+/// One write of a unit, run again on the newest state at commit when others wrote meanwhile.
+type Replay = Box<dyn Fn(Arc<MemoryDb>) -> BoxFuture<()> + Send + Sync>;
+
+/// A unit of work over a copy of the state. Each write runs on the copy at once (so later reads
+/// and writes of the unit see it) and is kept; `commit` swaps the copy in, or replays the writes
+/// on the newest state if another write committed since. Dropped, it changes nothing.
+struct MemoryWork {
+    db: Arc<MemoryDb>,
+    staged: Arc<MemoryDb>,
+    base: u64,
+    writes: Vec<Replay>,
+}
+
+impl MemoryWork {
+    async fn run<T: 'static>(
+        &mut self,
+        op: impl Fn(Arc<MemoryDb>) -> BoxFuture<T> + Send + Sync + Clone + 'static,
+    ) -> Result<T> {
+        let out = op(self.staged.clone()).await?;
+        self.writes.push(Box::new(move |db| {
+            let run = op(db);
+            Box::pin(async move { run.await.map(drop) })
+        }));
+        Ok(out)
+    }
+}
+
+/// What `Repos::atomic` holds for a [`MemoryDb`].
+struct MemoryAtomic(Arc<MemoryDb>);
+
+#[async_trait]
+impl AtomicRepo for MemoryAtomic {
+    async fn begin(&self) -> Result<Box<dyn UnitOfWork>> {
+        let state = self.0.snapshot();
+        Ok(Box::new(MemoryWork {
+            db: self.0.clone(),
+            base: state.generation,
+            staged: Arc::new(MemoryDb(Mutex::new(state))),
+            writes: Vec::new(),
+        }))
+    }
+}
+
+/// Runs `$call` on the staged copy; the listed values are cloned for each run.
+macro_rules! staged {
+    ($self:ident, [$($v:ident),*], |$db:ident| $call:expr) => {
+        $self
+            .run(move |$db: Arc<MemoryDb>| {
+                $(let $v = $v.clone();)*
+                Box::pin(async move { $call.await })
+            })
+            .await
+    };
+}
+
+#[async_trait]
+impl UnitOfWork for MemoryWork {
+    async fn create_plan(&mut self, new: NewPlan) -> Result<PlanRow> {
+        staged!(self, [new], |db| PlanRepo::create(&*db, new))
+    }
+
+    async fn update_plan(
+        &mut self,
+        id: Uuid,
+        patch: PlanPatch,
+        now: UnixMillis,
+    ) -> Result<PlanRow> {
+        staged!(self, [patch], |db| PlanRepo::update(&*db, id, patch, now))
+    }
+
+    async fn delete_plan(&mut self, id: Uuid, now: UnixMillis) -> Result<()> {
+        staged!(self, [], |db| PlanRepo::soft_delete(&*db, id, now))
+    }
+
+    async fn create_model(&mut self, new: NewModel) -> Result<ModelRow> {
+        staged!(self, [new], |db| ModelRepo::create(&*db, new))
+    }
+
+    async fn update_model(
+        &mut self,
+        id: Uuid,
+        patch: ModelPatch,
+        now: UnixMillis,
+    ) -> Result<ModelRow> {
+        staged!(self, [patch], |db| ModelRepo::update(&*db, id, patch, now))
+    }
+
+    async fn delete_model(&mut self, id: Uuid, now: UnixMillis) -> Result<()> {
+        staged!(self, [], |db| ModelRepo::soft_delete(&*db, id, now))
+    }
+
+    async fn set_alias(
+        &mut self,
+        alias: &str,
+        model_id: Uuid,
+        now: UnixMillis,
+    ) -> Result<AliasRow> {
+        let alias = alias.to_owned();
+        staged!(self, [alias], |db| ModelRepo::set_alias(
+            &*db, &alias, model_id, now
+        ))
+    }
+
+    async fn delete_alias(&mut self, alias: &str) -> Result<()> {
+        let alias = alias.to_owned();
+        staged!(self, [alias], |db| ModelRepo::delete_alias(&*db, &alias))
+    }
+
+    async fn set_override(
+        &mut self,
+        key: &str,
+        value: &Value,
+        note: &str,
+        by: Option<Uuid>,
+        now: UnixMillis,
+    ) -> Result<Option<Value>> {
+        let (key, value, note) = (key.to_owned(), value.clone(), note.to_owned());
+        staged!(self, [key, value, note], |db| FlagRepo::set_override(
+            &*db, &key, &value, &note, by, now
+        ))
+    }
+
+    async fn clear_override(&mut self, key: &str) -> Result<Option<Value>> {
+        let key = key.to_owned();
+        staged!(self, [key], |db| FlagRepo::clear_override(&*db, &key))
+    }
+
+    async fn create_rule(&mut self, new: NewFlagRule) -> Result<FlagRuleRow> {
+        staged!(self, [new], |db| FlagRepo::create_rule(&*db, new))
+    }
+
+    async fn update_rule(
+        &mut self,
+        id: Uuid,
+        patch: FlagRulePatch,
+        now: UnixMillis,
+    ) -> Result<(FlagRuleRow, FlagRuleRow)> {
+        staged!(self, [patch], |db| FlagRepo::update_rule(
+            &*db, id, patch, now
+        ))
+    }
+
+    async fn delete_rule(&mut self, id: Uuid) -> Result<FlagRuleRow> {
+        staged!(self, [], |db| FlagRepo::delete_rule(&*db, id))
+    }
+
+    async fn anonymise_user(&mut self, id: Uuid, now: UnixMillis) -> Result<()> {
+        staged!(self, [], |db| UserRepo::anonymise(&*db, id, now))
+    }
+
+    async fn audit(&mut self, row: NewAuditRow) -> Result<()> {
+        staged!(self, [row], |db| AuditRepo::insert(&*db, row))
+    }
+
+    async fn commit(self: Box<Self>) -> Result<()> {
+        let mut base = self.base;
+        let mut staged = self.staged.snapshot();
+        loop {
+            {
+                let mut state = self.db.0.lock().unwrap_or_else(PoisonError::into_inner);
+                if state.generation == base {
+                    staged.generation = base + 1;
+                    *state = staged;
+                    return Ok(());
+                }
+            }
+            // Somebody committed meanwhile: replay the writes on the newest state.
+            let newest = self.db.snapshot();
+            base = newest.generation;
+            let replay = Arc::new(MemoryDb(Mutex::new(newest)));
+            for write in &self.writes {
+                write(replay.clone()).await?;
+            }
+            staged = replay.snapshot();
+        }
     }
 }

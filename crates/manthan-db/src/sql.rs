@@ -35,6 +35,7 @@ mod downloads;
 mod models;
 mod usage;
 mod users;
+mod work;
 
 type Result<T> = std::result::Result<T, RepoError>;
 
@@ -60,7 +61,8 @@ impl Database {
             email_tokens: db.clone(),
             device_codes: db.clone(),
             health: db.clone(),
-            downloads: db,
+            downloads: db.clone(),
+            atomic: db,
         }
     }
 }
@@ -106,6 +108,18 @@ macro_rules! args {
     ($($value:expr),* $(,)?) => { vec![$($crate::sql::Arg::from($value)),*] };
 }
 use args;
+
+/// Runs `$call` on a new [`Tx`] named `$tx` and commits it: the repository method for a write
+/// that a [`crate::UnitOfWork`] can also run.
+macro_rules! in_tx {
+    ($self:ident, $tx:ident => $call:expr) => {{
+        let mut $tx = $self.begin().await?;
+        let out = $call.await?;
+        $tx.commit().await?;
+        Ok(out)
+    }};
+}
+use in_tx;
 
 /// The stored spelling of an enum column: its serde name.
 fn text<T: Serialize>(value: &T) -> String {

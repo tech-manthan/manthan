@@ -57,19 +57,19 @@ impl Registrar for CliRegistrar {
             serde_json::from_value(model.body.clone()).map_err(|e| format!("model body: {e}"))?;
         let mut new = new_model(req, self.clock.now()).map_err(text)?;
         new.settings.origin = Some(model.origin.clone());
-        let row = self.repos.models.create(new).await.map_err(|e| match e {
+        // The model and its entry are one unit (request 83).
+        let mut work = self.repos.atomic.begin().await.map_err(|e| e.to_string())?;
+        let row = work.create_model(new).await.map_err(|e| match e {
             RepoError::Conflict(_) => "already_exists: a model or alias has this name".to_owned(),
             other => other.to_string(),
         })?;
         let details = json!({"name": row.name, "origin": model.origin});
         let id = ModelId::from_uuid(row.id).to_string();
-        if let Err(error) = self
-            .audit
-            .record(event("model.create", "model", id, details))
+        let entry = event("model.create", "model", id, details);
+        work.audit(self.audit.row(entry, self.clock.now()))
             .await
-        {
-            tracing::error!(%error, "audit of a catalog model failed");
-        }
+            .map_err(|e| e.to_string())?;
+        work.commit().await.map_err(|e| e.to_string())?;
         Ok(row.id)
     }
 }

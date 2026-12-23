@@ -250,25 +250,33 @@ async fn run_flags(core: &Core, command: FlagsCommand, out: &mut dyn Write) -> R
         }
         FlagsCommand::Set { key, value, note } => {
             let now = core.clock.now();
-            let (old, new) = store
-                .set_override(&key, &parse_value(&value), &note, None, now)
+            let checked = store
+                .check_override(&key, &parse_value(&value), &note)
                 .await
                 .map_err(api)?;
+            // The override and its entry are one unit (request 83).
+            let mut work = core.repos.atomic.begin().await?;
+            let old = FlagStore::set_override(&mut *work, &key, &checked, None, now)
+                .await
+                .map_err(api)?;
+            let new = &checked.0;
             let details = json!({"key": key, "old": old, "new": new});
-            core.audit
-                .record(record("flag.override.set", &key, details))
-                .await?;
+            let event = record("flag.override.set", &key, details);
+            work.audit(core.audit.row(event, now)).await?;
+            work.commit().await?;
             writeln!(
                 out,
                 "{key} = {new} (override; a running server picks it up within seconds)"
             )?;
         }
         FlagsCommand::Clear { key } => {
-            let old = store.clear_override(&key).await.map_err(api)?;
+            store.check_flag(&key).map_err(api)?;
+            let mut work = core.repos.atomic.begin().await?;
+            let old = work.clear_override(&key).await?;
             let details = json!({"key": key, "old": old});
-            core.audit
-                .record(record("flag.override.clear", &key, details))
-                .await?;
+            let event = record("flag.override.clear", &key, details);
+            work.audit(core.audit.row(event, core.clock.now())).await?;
+            work.commit().await?;
             writeln!(out, "{key}: override removed")?;
         }
         FlagsCommand::Explain { key, user } => {

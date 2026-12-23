@@ -9,8 +9,8 @@ use axum::http::StatusCode;
 use http::request::Parts;
 use manthan_auth::{api_key_view, invite_view, waitlist_view};
 use manthan_db::{
-    AuditQuery, InviteFilter, NewPlan, PlanPatch, PlanRow, RepoError, UsageGroupBy, UsageQuery,
-    UsageStatus, UserFilter,
+    AuditQuery, InviteFilter, NewAuditRow, NewPlan, PlanPatch, PlanRow, RepoError, UnitOfWork,
+    UsageGroupBy, UsageQuery, UsageStatus, UserFilter,
 };
 use manthan_protocol::error::ErrorCode;
 use manthan_protocol::ids::{
@@ -205,21 +205,26 @@ pub async fn anonymise_user(
             .delete_user(&acting(&caller), user_id, &caller.meta)
             .await?;
     }
-    match state.repos.users.anonymise(uuid, state.clock.now()).await {
+    // The soft delete above is the accounts service's own write with its own entry; the
+    // erasure and its entry are one unit (request 83).
+    let mut work = begin(&state).await?;
+    match work.anonymise_user(uuid, state.clock.now()).await {
         Err(RepoError::Conflict("last_admin")) => {
             return Err(refused("The last active admin cannot be erased."));
         }
         other => other?,
     }
-    audit(
+    let target = user_id.to_string();
+    work.audit(entry(
         &state,
         &caller,
         "user.anonymise",
         "user",
-        user_id.to_string(),
+        target,
         json!({}),
-    )
+    ))
     .await?;
+    work.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -573,15 +578,15 @@ fn conflict(error: RepoError) -> ApiError {
     }
 }
 
-pub(crate) async fn audit(
-    state: &AppState,
+/// The audit event of an admin action over HTTP.
+fn event(
     caller: &Caller,
     action: &'static str,
     kind: &'static str,
     id: String,
     details: Value,
-) -> Result<(), ApiError> {
-    let event = manthan_telemetry::AuditEvent {
+) -> manthan_telemetry::AuditEvent {
+    manthan_telemetry::AuditEvent {
         actor: caller.principal.actor(),
         action,
         target_kind: kind,
@@ -591,11 +596,46 @@ pub(crate) async fn audit(
         user_agent: Some(caller.meta.user_agent.clone()),
         request_id: Some(caller.meta.request_id),
         details,
-    };
-    // The repositories have no transactions spanning a write and its audit row (request 83),
-    // so the write comes first and the entry after it. Once the write is done, failing the
-    // request would make the client repeat a change that already happened: retry the entry
-    // once, then keep it in the error log with everything it would have said (L10).
+    }
+}
+
+/// A unit of work for admin writes and their audit rows (request 83): validate first, then
+/// begin, write, add [`entry`] and commit. A failure before the commit changes nothing.
+///
+/// # Errors
+/// The database cannot start a transaction.
+pub(crate) async fn begin(state: &AppState) -> Result<Box<dyn UnitOfWork>, ApiError> {
+    Ok(state.repos.atomic.begin().await?)
+}
+
+/// The audit row of an admin action, for [`UnitOfWork::audit`].
+pub(crate) fn entry(
+    state: &AppState,
+    caller: &Caller,
+    action: &'static str,
+    kind: &'static str,
+    id: String,
+    details: Value,
+) -> NewAuditRow {
+    let event = event(caller, action, kind, id, details);
+    state.audit.row(event, state.clock.now())
+}
+
+/// The audit entry of an action whose effect is not a write of the repositories, so it cannot
+/// share a transaction with it (request 83): model load and unload (the model manager acts),
+/// and catalog downloads and their cancellation (the catalog's job runner writes the job).
+/// The action comes first and the entry after it. Once the action is done, failing the
+/// request would make the client repeat it: retry the entry once, then keep it in the error
+/// log with everything it would have said (L10).
+pub(crate) async fn audit(
+    state: &AppState,
+    caller: &Caller,
+    action: &'static str,
+    kind: &'static str,
+    id: String,
+    details: Value,
+) -> Result<(), ApiError> {
+    let event = event(caller, action, kind, id, details);
     let retry = event.clone();
     let (actor, details) = (event.actor.clone(), event.details.clone());
     if let Err(first) = state.audit.record(event).await {
@@ -647,16 +687,13 @@ pub async fn create_plan(
         priority_max: req.priority_max,
         created_at: state.clock.now(),
     };
-    let row = state.repos.plans.create(new).await.map_err(conflict)?;
-    audit(
-        &state,
-        &caller,
-        "plan.create",
-        "plan",
-        PlanId::from_uuid(row.id).to_string(),
-        json!({"name": row.name}),
-    )
-    .await?;
+    let mut work = begin(&state).await?;
+    let row = work.create_plan(new).await.map_err(conflict)?;
+    let id = PlanId::from_uuid(row.id).to_string();
+    let details = json!({"name": row.name});
+    work.audit(entry(&state, &caller, "plan.create", "plan", id, details))
+        .await?;
+    work.commit().await?;
     Ok((StatusCode::CREATED, Json(plan_view(&row, Some(0)))))
 }
 
@@ -721,22 +758,23 @@ pub async fn update_plan(
         allowed_models: req.allowed_models,
         priority_max: req.priority_max,
     };
-    let row = state
-        .repos
-        .plans
-        .update(id, patch, state.clock.now())
+    let mut work = begin(&state).await?;
+    let row = work
+        .update_plan(id, patch, state.clock.now())
         .await
         .map_err(conflict)?;
     let details = json!({"old": plan_view(&old, None), "new": plan_view(&row, None)});
-    audit(
+    let target = PlanId::from_uuid(id).to_string();
+    work.audit(entry(
         &state,
         &caller,
         "plan.update",
         "plan",
-        PlanId::from_uuid(id).to_string(),
+        target,
         details,
-    )
+    ))
     .await?;
+    work.commit().await?;
     let users = state.repos.plans.count_users(id).await?;
     Ok(Json(plan_view(&row, Some(users))))
 }
@@ -751,21 +789,21 @@ pub async fn delete_plan(
     ApiPath(id): ApiPath<String>,
 ) -> Result<StatusCode, ApiError> {
     let id = parse_id::<manthan_protocol::ids::PlanKind>(&id)?;
-    state
-        .repos
-        .plans
-        .soft_delete(id, state.clock.now())
+    let mut work = begin(&state).await?;
+    work.delete_plan(id, state.clock.now())
         .await
         .map_err(conflict)?;
-    audit(
+    let target = PlanId::from_uuid(id).to_string();
+    work.audit(entry(
         &state,
         &caller,
         "plan.delete",
         "plan",
-        PlanId::from_uuid(id).to_string(),
+        target,
         json!({}),
-    )
+    ))
     .await?;
+    work.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

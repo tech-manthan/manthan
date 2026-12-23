@@ -368,21 +368,23 @@ pub async fn register_model(
         serde_json::from_value(model.body.clone()).map_err(|e| format!("model body: {e}"))?;
     let mut new = new_model(req, state.clock.now()).map_err(text)?;
     new.settings.origin = Some(model.origin.clone());
-    let row = insert(state, new).await.map_err(text)?;
-    let event = manthan_telemetry::AuditEvent {
-        actor: job.created_by.map_or(Actor::System, Actor::User),
-        action: "model.create",
-        target_kind: "model",
-        target_id: ModelId::from_uuid(row.id).to_string(),
-        outcome: Outcome::Success,
-        ip: None,
-        user_agent: None,
-        request_id: None,
-        details: json!({"name": row.name, "origin": model.origin}),
-    };
-    if let Err(error) = state.audit.record(event).await {
-        tracing::error!(%error, model = %row.name, "audit of a catalog model failed");
-    }
+    // The model and its entry are one unit (request 83).
+    let row = insert(state, new, |row| {
+        let event = manthan_telemetry::AuditEvent {
+            actor: job.created_by.map_or(Actor::System, Actor::User),
+            action: "model.create",
+            target_kind: "model",
+            target_id: ModelId::from_uuid(row.id).to_string(),
+            outcome: Outcome::Success,
+            ip: None,
+            user_agent: None,
+            request_id: None,
+            details: json!({"name": row.name, "origin": model.origin}),
+        };
+        state.audit.row(event, state.clock.now())
+    })
+    .await
+    .map_err(text)?;
     Ok(row)
 }
 

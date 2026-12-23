@@ -499,6 +499,9 @@ pub struct AuditEvent {
 pub trait AuditSink: Send + Sync + 'static {
     /// Durable: returns after the row is written (admin actions must not be lost).
     async fn record(&self, event: AuditEvent) -> Result<(), manthan_db::RepoError>;
+    /// The row of `event`, for `UnitOfWork::audit` (request 83). Default `audit_row(event, now)`,
+    /// the same cleaning and redaction as `record`.
+    fn row(&self, event: AuditEvent, now: UnixMillis) -> manthan_db::NewAuditRow { audit_row(event, now) }
 }
 
 pub trait UsageSink: Send + Sync + 'static {
@@ -510,7 +513,7 @@ pub trait UsageSink: Send + Sync + 'static {
 
 ## Repositories (crate `manthan-db`)
 
-Rows are plain structs mirroring [db-schema.md](db-schema.md), with UUIDs as `uuid::Uuid`, times as `UnixMillis`, and JSON columns already parsed. Every method is async and returns `Result<_, RepoError>`. Operations that must be atomic are single methods, because callers never hold transactions.
+Rows are plain structs mirroring [db-schema.md](db-schema.md), with UUIDs as `uuid::Uuid`, times as `UnixMillis`, and JSON columns already parsed. Every method is async and returns `Result<_, RepoError>`. Operations that must be atomic are single methods. The one exception is the unit of work (`AtomicRepo`/`UnitOfWork`, below, request 83): an admin write and its audit row on one transaction.
 
 ```rust
 #[derive(thiserror::Error, Debug)]
@@ -742,8 +745,47 @@ pub struct Repos {
     pub api_keys: Arc<dyn ApiKeyRepo>, pub invites: Arc<dyn InviteRepo>, pub waitlist: Arc<dyn WaitlistRepo>,
     pub plans: Arc<dyn PlanRepo>, pub models: Arc<dyn ModelRepo>, pub flags: Arc<dyn FlagRepo>,
     pub usage: Arc<dyn UsageRepo>, pub audit: Arc<dyn AuditRepo>, pub email_tokens: Arc<dyn EmailTokenRepo>,
-    pub device_codes: Arc<dyn DeviceCodeRepo>,
+    pub device_codes: Arc<dyn DeviceCodeRepo>, pub health: Arc<dyn HealthRepo>,
+    pub downloads: Arc<dyn DownloadRepo>, pub atomic: Arc<dyn AtomicRepo>,
 }
+
+/// Units of work (request 83): admin writes and their audit rows, stored together or not at all.
+/// SQL: one transaction (`BEGIN IMMEDIATE` on SQLite, so it holds the write lock: validate and read
+/// first, then begin, write, audit, commit; never read through `Repos` while a unit is open).
+/// `MemoryDb`: the writes run on a copy and are replayed on the newest state at commit.
+#[async_trait]
+pub trait AtomicRepo: Send + Sync + 'static {
+    async fn begin(&self) -> Result<Box<dyn UnitOfWork>, RepoError>;
+}
+/// Each write does what the repository method of the same name does, with the same errors.
+/// Dropped without `commit` = rolled back. After an error, drop it (Postgres takes no more statements).
+#[async_trait]
+pub trait UnitOfWork: Send {
+    async fn create_plan(&mut self, new: NewPlan) -> Result<PlanRow, RepoError>;
+    async fn update_plan(&mut self, id: Uuid, patch: PlanPatch, now: UnixMillis) -> Result<PlanRow, RepoError>;
+    async fn delete_plan(&mut self, id: Uuid, now: UnixMillis) -> Result<(), RepoError>;
+    async fn create_model(&mut self, new: NewModel) -> Result<ModelRow, RepoError>;
+    async fn update_model(&mut self, id: Uuid, patch: ModelPatch, now: UnixMillis) -> Result<ModelRow, RepoError>;
+    async fn delete_model(&mut self, id: Uuid, now: UnixMillis) -> Result<(), RepoError>;
+    async fn set_alias(&mut self, alias: &str, model_id: Uuid, now: UnixMillis) -> Result<AliasRow, RepoError>;
+    async fn delete_alias(&mut self, alias: &str) -> Result<(), RepoError>;
+    async fn set_override(&mut self, key: &str, value: &Value, note: &str, by: Option<Uuid>, now: UnixMillis) -> Result<Option<Value>, RepoError>;
+    async fn clear_override(&mut self, key: &str) -> Result<Option<Value>, RepoError>;
+    async fn create_rule(&mut self, new: NewFlagRule) -> Result<FlagRuleRow, RepoError>;
+    async fn update_rule(&mut self, id: Uuid, patch: FlagRulePatch, now: UnixMillis) -> Result<(FlagRuleRow, FlagRuleRow), RepoError>;
+    async fn delete_rule(&mut self, id: Uuid) -> Result<FlagRuleRow, RepoError>;
+    async fn anonymise_user(&mut self, id: Uuid, now: UnixMillis) -> Result<(), RepoError>;
+    async fn audit(&mut self, row: NewAuditRow) -> Result<(), RepoError>;
+    async fn commit(self: Box<Self>) -> Result<(), RepoError>;
+}
+```
+
+Who uses which audit path:
+- **One unit of work** (write and entry together; a failure answers 500 and changes nothing): plans create/update/delete; models create (also catalog registration, by the gateway and by the CLI), PATCH (settings, every `models.<name>.*` override and each entry), delete; aliases set/delete; flag overrides set/clear and rules create/update/delete (HTTP and `manthan-server flags set|clear`); the erasure step of `POST /admin/users/{id}/anonymise`.
+- **Shared `audit()` in the gateway** (action first, entry after; one retry, then the full entry in the error log as `audit entry lost`, and the request still succeeds), for actions that are not repository writes and so cannot share a transaction: `model.load` and `model.unload` (the model manager acts), `catalog.download.start`, `catalog.ollama.import` and `catalog.download.cancel` (the catalog's job runner owns the job row; the entry is written before the job runs).
+- **`AuditSink::record` in `manthan-auth`** (accounts, sessions, keys, invites, waitlist, device flow, and the soft delete that anonymise starts with): the service writes through its own repository methods and fails the request with 500 if the entry cannot be written after the change. Moving these onto units of work is a later change.
+
+```rust
 pub struct PageReq { pub limit: u32, pub after: Option<Uuid> }
 pub struct Page<T> { pub items: Vec<T>, pub has_more: bool }
 ```

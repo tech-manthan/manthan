@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use manthan_protocol::time::UnixMillis;
 use uuid::Uuid;
 
-use super::{FromRow, Result, Row, SqlRepos, args, contains, limit, page, text};
+use super::{FromRow, Result, Row, SqlRepos, Tx, args, contains, in_tx, limit, page, text};
 use crate::repo::{CredentialRepo, HealthRepo, RepoError, UserRepo};
 use crate::rows::{
     NewUser, Page, PageReq, RedeemInvite, RevokeReason, UserFilter, UserPatch, UserRow,
@@ -212,33 +212,7 @@ impl UserRepo for SqlRepos {
     }
 
     async fn anonymise(&self, id: Uuid, now: UnixMillis) -> Result<()> {
-        let mut tx = self.begin().await?;
-        tx.keep_an_admin_without(id).await?; // and locks the user
-        let user: UserRow = tx
-            .one("SELECT * FROM users WHERE id = $1", args![id])
-            .await?;
-        tx.execute(
-            "UPDATE users SET email = 'deleted-' || id, email_normalized = 'deleted-' || id,
-                display_name = 'deleted-' || id, deleted_at = COALESCE(deleted_at, $2),
-                updated_at = $2
-            WHERE id = $1",
-            args![id, now],
-        )
-        .await?;
-        for sql in DELETE_CREDENTIALS
-            .into_iter()
-            .chain([CLEAR_REDEMPTIONS, CLEAR_AUDIT])
-        {
-            tx.execute(sql, args![id]).await?;
-        }
-        // Rows from after the account was deleted, and rows of an account that took the address
-        // over, are somebody else's.
-        let until = user.deleted_at.unwrap_or(UnixMillis(i64::MAX));
-        for sql in [ANONYMISE_WAITLIST, ANONYMISE_INVITES] {
-            let address = user.email_normalized.as_str();
-            tx.execute(sql, args![address, now, until, id]).await?;
-        }
-        tx.commit().await
+        in_tx!(self, tx => tx.anonymise_user(id, now))
     }
 
     async fn soft_delete(&self, id: Uuid, now: UnixMillis) -> Result<()> {
@@ -335,5 +309,37 @@ impl CredentialRepo for SqlRepos {
             tx.execute(REVOKE_KEYS, args![user_id, now]).await?;
         }
         tx.commit().await
+    }
+}
+
+/// Erasure, for the repository and for units of work.
+impl Tx {
+    pub(super) async fn anonymise_user(&mut self, id: Uuid, now: UnixMillis) -> Result<()> {
+        self.keep_an_admin_without(id).await?; // and locks the user
+        let user: UserRow = self
+            .one("SELECT * FROM users WHERE id = $1", args![id])
+            .await?;
+        self.execute(
+            "UPDATE users SET email = 'deleted-' || id, email_normalized = 'deleted-' || id,
+                display_name = 'deleted-' || id, deleted_at = COALESCE(deleted_at, $2),
+                updated_at = $2
+            WHERE id = $1",
+            args![id, now],
+        )
+        .await?;
+        for sql in DELETE_CREDENTIALS
+            .into_iter()
+            .chain([CLEAR_REDEMPTIONS, CLEAR_AUDIT])
+        {
+            self.execute(sql, args![id]).await?;
+        }
+        // Rows from after the account was deleted, and rows of an account that took the address
+        // over, are somebody else's.
+        let until = user.deleted_at.unwrap_or(UnixMillis(i64::MAX));
+        for sql in [ANONYMISE_WAITLIST, ANONYMISE_INVITES] {
+            let address = user.email_normalized.as_str();
+            self.execute(sql, args![address, now, until, id]).await?;
+        }
+        Ok(())
     }
 }

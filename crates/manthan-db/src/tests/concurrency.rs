@@ -385,3 +385,30 @@ pub async fn credentials_created_during_a_revocation_do_not_survive(r: Repos) {
         assert_eq!(r.api_keys.count_active(id, at(2)).await, Ok(0));
     }
 }
+
+/// Request 83: units of work that run at once all land, each with its audit row.
+pub async fn units_of_work_in_parallel_all_commit(r: Repos) {
+    let done = race(&r, |r, n| async move {
+        let key = format!("k{n}");
+        let mut work = r.atomic.begin().await?;
+        work.set_override(&key, &n.into(), "", None, T0).await?;
+        let mut row = super::suite::new_audit(crate::Actor::Cli, "flag.override.set", T0);
+        row.target_id = key;
+        work.audit(row).await?;
+        work.commit().await
+    })
+    .await;
+    assert!(done.iter().all(Result::is_ok), "{done:?}");
+    let overrides = r.flags.overrides().await.unwrap().rows;
+    assert_eq!(overrides.len(), RACERS as usize);
+    let page = crate::PageReq {
+        limit: 100,
+        after: None,
+    };
+    let audit = r
+        .audit
+        .list(crate::AuditQuery::default(), page)
+        .await
+        .unwrap();
+    assert_eq!(audit.items.len(), RACERS as usize);
+}

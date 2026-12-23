@@ -23,7 +23,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use crate::AppState;
-use crate::admin::{Admin, audit, free_text};
+use crate::admin::{Admin, audit, begin, entry, free_text};
 use crate::body::{ApiJson, ApiPath, ApiQuery};
 use crate::error::ApiError;
 
@@ -254,16 +254,11 @@ pub async fn create(
     ApiJson(req): ApiJson<CreateModelRequest>,
 ) -> Result<(StatusCode, Json<AdminModel>), ApiError> {
     let new = new_model(req, state.clock.now())?;
-    let row = insert(&state, new).await?;
-    let id = ModelId::from_uuid(row.id).to_string();
-    audit(
-        &state,
-        &caller,
-        "model.create",
-        "model",
-        id,
-        json!({"name": row.name}),
-    )
+    let row = insert(&state, new, |row| {
+        let id = ModelId::from_uuid(row.id).to_string();
+        let details = json!({"name": row.name});
+        entry(&state, &caller, "model.create", "model", id, details)
+    })
     .await?;
     Ok((StatusCode::CREATED, Json(one(&state, &row).await?)))
 }
@@ -355,12 +350,20 @@ pub fn new_model(
     Ok(new)
 }
 
-/// Inserts and reloads the registry.
-pub(crate) async fn insert(state: &AppState, new: NewModel) -> Result<ModelRow, ApiError> {
-    let row = state.repos.models.create(new).await.map_err(|e| match e {
+/// Inserts with the audit row that `audit` makes for it, in one unit of work (request 83), then
+/// reloads the registry.
+pub(crate) async fn insert(
+    state: &AppState,
+    new: NewModel,
+    audit: impl FnOnce(&ModelRow) -> manthan_db::NewAuditRow + Send,
+) -> Result<ModelRow, ApiError> {
+    let mut work = begin(state).await?;
+    let row = work.create_model(new).await.map_err(|e| match e {
         RepoError::Conflict(_) => ApiError::new(ErrorCode::AlreadyExists).param("name"),
         other => other.into(),
     })?;
+    work.audit(audit(&row)).await?;
+    work.commit().await?;
     changed(state).await?;
     Ok(row)
 }
@@ -427,38 +430,37 @@ pub async fn update(
         .is_some()
         .then(|| settings_patch(&row, &extra))
         .transpose()?;
+    // The settings, every override and every entry are one unit (request 83): a failure
+    // half-way leaves the model as it was.
+    let mut work = begin(&state).await?;
     if let Some(patch) = patch {
-        state
-            .repos
-            .models
-            .update(row.id, patch, state.clock.now())
-            .await?;
+        work.update_model(row.id, patch, state.clock.now()).await?;
     }
     let by = Some(caller.principal.user.id);
     let mut changes = Vec::new();
     for (key, value) in overrides {
-        let old = state
-            .repos
-            .flags
+        let old = work
             .set_override(&key, &value, "", by, state.clock.now())
             .await?;
         let details = json!({"key": key, "old": old, "new": value});
-        audit(
+        let row = entry(
             &state,
             &caller,
             "flag.override.set",
             "flag",
             key.clone(),
             details,
-        )
-        .await?;
+        );
+        work.audit(row).await?;
         changes.push(key);
     }
-    state.flags.refresh().await?;
-    changed(&state).await?;
     let id = ModelId::from_uuid(row.id).to_string();
     let details = json!({"overrides": changes, "settings": req.settings.is_some()});
-    audit(&state, &caller, "model.update", "model", id, details).await?;
+    work.audit(entry(&state, &caller, "model.update", "model", id, details))
+        .await?;
+    work.commit().await?;
+    state.flags.refresh().await?;
+    changed(&state).await?;
     let row = state.repos.models.get(row.id).await?;
     Ok(Json(one(&state, &row).await?))
 }
@@ -544,22 +546,14 @@ pub async fn delete(
     if let Err(error) = state.models.unload(&row.name, true).await {
         tracing::warn!(%error, model = %row.name, "unload before delete");
     }
-    state
-        .repos
-        .models
-        .soft_delete(row.id, state.clock.now())
-        .await?;
-    changed(&state).await?;
+    let mut work = begin(&state).await?;
+    work.delete_model(row.id, state.clock.now()).await?;
     let id = ModelId::from_uuid(row.id).to_string();
-    audit(
-        &state,
-        &caller,
-        "model.delete",
-        "model",
-        id,
-        json!({"name": row.name}),
-    )
-    .await?;
+    let details = json!({"name": row.name});
+    work.audit(entry(&state, &caller, "model.delete", "model", id, details))
+        .await?;
+    work.commit().await?;
+    changed(&state).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -721,9 +715,8 @@ pub async fn set_alias(
         .iter()
         .find(|m| m.name == req.model)
         .ok_or_else(|| bad("model").message("No such model."))?;
-    let row = state
-        .repos
-        .models
+    let mut work = begin(&state).await?;
+    let row = work
         .set_alias(&alias, target.id, state.clock.now())
         .await
         .map_err(|e| match e {
@@ -732,16 +725,18 @@ pub async fn set_alias(
             }
             other => other.into(),
         })?;
-    changed(&state).await?;
-    audit(
+    let details = json!({"model": req.model});
+    let audit = entry(
         &state,
         &caller,
         "model.alias.set",
         "model_alias",
         alias.clone(),
-        json!({"model": req.model}),
-    )
-    .await?;
+        details,
+    );
+    work.audit(audit).await?;
+    work.commit().await?;
+    changed(&state).await?;
     Ok(Json(alias_view(&row, &models)))
 }
 
@@ -757,16 +752,18 @@ pub async fn delete_alias(
     if config_alias(&state, &alias).await? {
         return Err(ApiError::new(ErrorCode::ReadOnlyResource));
     }
-    state.repos.models.delete_alias(&alias).await?;
-    changed(&state).await?;
-    audit(
+    let mut work = begin(&state).await?;
+    work.delete_alias(&alias).await?;
+    let audit = entry(
         &state,
         &caller,
         "model.alias.delete",
         "model_alias",
         alias,
         json!({}),
-    )
-    .await?;
+    );
+    work.audit(audit).await?;
+    work.commit().await?;
+    changed(&state).await?;
     Ok(StatusCode::NO_CONTENT)
 }
