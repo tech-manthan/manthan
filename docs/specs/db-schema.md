@@ -105,7 +105,7 @@ Quota bundles. The migration seeds `free`, `member` and `admin` (`builtin = TRUE
 |---|---|---|
 | `name` | TEXT | slug `^[a-z0-9][a-z0-9_-]{0,31}$`, unique among non-deleted plans |
 | `rpm` | INTEGER | requests per minute per user (0 = no model requests) |
-| `tokens_per_day` | BIGINT | prompt + completion tokens per UTC day |
+| `tokens_per_day` | BIGINT | prompt + completion tokens per UTC day; the estimates of requests in flight count until they finish (request 52) |
 | `concurrent_streams` | INTEGER | in-flight model requests per user, queued and running together |
 | `max_context` | INTEGER | cap on prompt tokens + `max_tokens` |
 | `max_output_tokens` | INTEGER | the `max_tokens` used when the client sends none, and the cap on it |

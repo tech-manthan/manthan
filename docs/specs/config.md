@@ -258,8 +258,8 @@ Config only: the outbound endpoints and the token are operator choices, never fl
 
 | Key | Type | Default | Env | Description |
 |---|---|---|---|---|
-| `telemetry.log_format` | enum `auto` \| `pretty` \| `json` | `"auto"` | `MANTHAN_TELEMETRY__LOG_FORMAT` | `auto` = pretty on a TTY, JSON otherwise. The level is the flag `ops.log_level` |
-| `telemetry.otlp.endpoint` | URL | `""` | `MANTHAN_TELEMETRY__OTLP__ENDPOINT` | Empty = tracing export off (ADR-0016) |
+| `telemetry.log_format` | enum `auto` \| `pretty` \| `json` | `"auto"` | `MANTHAN_TELEMETRY__LOG_FORMAT` | The log goes to stderr. `auto` = pretty on a TTY, JSON otherwise. The level is the flag `ops.log_level` |
+| `telemetry.otlp.endpoint` | URL | `""` | `MANTHAN_TELEMETRY__OTLP__ENDPOINT` | Empty = tracing export off (ADR-0016). With `protocol = "http"`, an endpoint without a path gets `/v1/traces`. Prompts are never exported, even with `privacy.log_prompts` on |
 | `telemetry.otlp.protocol` | enum `grpc` \| `http` | `"grpc"` | `MANTHAN_TELEMETRY__OTLP__PROTOCOL` | `http://` and `https://` endpoints work with both; TLS is rustls (aws-lc) with the system's root certificates for `grpc` and the workspace reqwest (rustls) for `http` |
 | `telemetry.service_name` | string | `"manthan-server"` | `MANTHAN_TELEMETRY__SERVICE_NAME` | |
 | `telemetry.metrics.bind` | socket address | `"127.0.0.1:9464"` | `MANTHAN_TELEMETRY__METRICS__BIND` | **Separate listener** for `GET /metrics`. Tunnels only forward `server.bind`, so metrics are not public. Must be loopback unless `telemetry.metrics.token` is set. Empty = only the admin-authenticated `/metrics` on the main listener |
@@ -290,7 +290,9 @@ Secrets come **only** from env vars or `*_file` paths and are never read from th
 
 ## CLI flags (highest layer)
 
-`manthan-server serve [--config PATH] [--bind ADDR] [--public-url URL] [--database-url URL] [--log-format auto|pretty|json]`. Each maps to the key of the same name. `manthan-server migrate [--database-url URL]`.
+`manthan-server [--config PATH] serve [--bind ADDR] [--public-url URL] [--database-url URL] [--log-format auto|pretty|json]`. Each maps to the key of the same name. `manthan-server [--config PATH] migrate [--database-url URL]`. `--config` is a **global** flag: it works before or after any subcommand, and every ops file (launchd plist, systemd unit, Windows task, `ops.sh`/`ops.ps1`) uses the form `manthan-server --config <file> <subcommand>` (request 81).
+
+`manthan-server config show` prints one line per setting, `<key> = <value>  # <source>` (for example `server.bind = "unix:data/run/manthan.sock"  # manthan.toml:3`; the source is `default`, `<file>:<line>`, the env variable or the CLI flag), with secrets as `"<redacted>"`. The ops scripts parse these lines (`server.bind` above all) and stop when the line is missing, so the format is stable: change it only together with `docs/ops/`.
 
 ## Example (Mac test setup)
 

@@ -37,6 +37,37 @@ and there is **no telemetry** sent anywhere unless the operator enables it (§1.
   from `/metrics`. Whether `/metrics` is reachable through the public tunnel is a flag/config
   decision (default: not public; threat model).
 
+## Phase 1 implementation (request 62)
+
+Metric names and labels, as registered in `crates/manthan-telemetry/src/metrics.rs` (the router
+and backends record the queue and cancel metrics through the `metrics` macros):
+
+| Metric | Type | Labels |
+|---|---|---|
+| `manthan_http_requests_total` | counter | `method`, `route`, `status` |
+| `manthan_http_request_duration_seconds` | histogram | `method`, `route` |
+| `manthan_requests_total` | counter | `model`, `endpoint`, `status` |
+| `manthan_tokens_in_total`, `manthan_tokens_out_total` | counter | `model` |
+| `manthan_ttft_seconds`, `manthan_inter_token_seconds`, `manthan_request_duration_seconds` | histogram | `model` |
+| `manthan_active_streams` | gauge | `model` |
+| `manthan_queue_depth` | gauge | `model` |
+| `manthan_queue_wait_seconds` | histogram | `model` |
+| `manthan_cancel_seconds` | histogram | `model` |
+| `manthan_model_load_seconds` | histogram | `model` |
+| `manthan_backend_up` | gauge | `model` |
+| `manthan_backend_state` | gauge (1 for the current state) | `model`, `state` |
+| `manthan_backend_restarts_total` | counter | `model` |
+| `manthan_stream_disconnects_total` | counter | `model`, `phase` |
+| `manthan_rate_limited_total` | counter | `model` (`none` before a model is known), `code` |
+| `manthan_auth_failures_total` | counter | `code` |
+| `manthan_usage_events_dropped_total`, `manthan_audit_failures_total` | counter | none |
+
+`route` is the matched route template and `model` a configured model name: anything else
+(unknown paths, model names a client made up) is labelled `other`, so clients cannot grow the
+label sets. Logs go to **stderr**. An OTLP `http` endpoint without a path gets `/v1/traces`.
+Prompts never go to OTLP, even with the flag `privacy.log_prompts` on (they may go to the log
+only).
+
 ## Consequences
 
 - One instrumentation API across server and agent; vendor-neutral export (any OTLP backend,

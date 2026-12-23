@@ -129,6 +129,19 @@ pub struct AuthError {
     pub code: ErrorCode,
     pub retry_after: Option<std::time::Duration>,  // → Retry-After for too_many_attempts
     pub param: Option<&'static str>,
+    /// Replaces the generic text of `code` where errors.md asks for a reason, e.g. why an
+    /// `invite_invalid` code no longer works (expired, used up, revoked, other email) (request 41).
+    pub message: Option<&'static str>,
+}
+
+/// Why the auth services cannot be built at startup (`serve` exits with it).
+#[derive(thiserror::Error, Debug)]
+pub enum SetupError {
+    #[error("{path}: {source}")] Io { path: PathBuf, source: std::io::Error },
+    #[error("{0}: not an Ed25519 key (PKCS#8 PEM)")] BadKey(PathBuf),
+    #[error("auth.password: {0}")] BadPasswordConfig(String),
+    /// `[email]` cannot work. Never quotes the SMTP password.
+    #[error("email: {0}")] BadEmailConfig(String),
 }
 
 /// EdDSA access JWTs (ADR-0007): iss = public_url, aud = auth.jwt.audience, 15 min.
@@ -468,6 +481,22 @@ pub enum AdmissionError {
     #[error("queue timeout")] QueueTimeout,                                          // queue_timeout
     #[error(transparent)] Backend(#[from] BackendError),
 }
+impl AdmissionError {
+    /// The errors.md code; a `Backend` error maps through its `BackendError` (request 52).
+    pub fn code(&self) -> ErrorCode;
+    /// `Retry-After` for the variants that have one.
+    pub fn retry_after(&self) -> Option<std::time::Duration>;
+}
+```
+
+**Scheduling and accounting (request 52; where the specs were silent):**
+- Fair share (`ops.queue.fair_share`) gives every user weight 1: inside a priority class, users take turns. A lower class gets the next slot after 8 grants in a row to higher classes (constant `MAX_PASSED_OVER`, no flag), so it cannot starve.
+- A request refused after the rpm check (daily tokens, concurrency, queue full) has still used one request of its rpm budget.
+- The estimate of a request in flight counts against `tokens_per_day` until it finishes; then `Lease::finish` replaces it with the real usage.
+- A request that a free slot takes at once never counts towards `ops.queue.max_depth`, also while its model loads; the time a model takes to load counts towards `ops.queue.max_wait`.
+- At startup the daily totals are seeded with one `UsageRepo::aggregate` grouped by user for the current UTC day (`totals_since` sums over all users, so it cannot seed a per-user counter).
+
+```rust
 
 /// Counter store behind the limits, so Valkey can replace memory in Phase 3.
 #[async_trait]
@@ -628,6 +657,7 @@ pub struct ApiKeyGuard { pub session_family: Option<Uuid>, pub max_active: Optio
     /// Already rotated → Conflict("reused") (caller then revokes the family). NotFound unless the user is active.
     async fn rotate(&self, old_id: Uuid, new: NewSession, now: UnixMillis) -> Result<SessionRow, RepoError>;
     async fn revoke_family(&self, family_id: Uuid, reason: RevokeReason, now: UnixMillis) -> Result<u64, RepoError>;
+    /// Returns the number of sessions (families) revoked: the rotated tokens of one session count once (request 43).
     async fn revoke_all_for_user(&self, user_id: Uuid, except_family: Option<Uuid>, reason: RevokeReason, now: UnixMillis) -> Result<u64, RepoError>;
     /// Family ids revoked since `since`, to keep the in-memory access-token revocation set fresh.
     async fn revoked_families_since(&self, since: UnixMillis) -> Result<Vec<Uuid>, RepoError>;
@@ -663,6 +693,8 @@ pub struct ApiKeyGuard { pub session_family: Option<Uuid>, pub max_active: Optio
     async fn list(&self, status: Option<WaitlistStatus>, page: PageReq) -> Result<Page<WaitlistRow>, RepoError>;
     /// Atomic: decide only if pending (else Conflict("decided")); on approve, insert the invite too.
     async fn decide(&self, id: Uuid, decision: WaitlistDecision, now: UnixMillis) -> Result<WaitlistRow, RepoError>;
+    // No `get` (request 43): manthan-auth reads one entry as a one-row `list` page whose cursor
+    // starts just above the id (ids are UUIDv7, so the order is stable).
 }
 
 #[async_trait] pub trait PlanRepo: Send + Sync + 'static {

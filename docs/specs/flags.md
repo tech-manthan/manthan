@@ -204,7 +204,7 @@ For every registered model `<name>` there are these keys: `models.<name>.enabled
 | `ops.maintenance.message` | string | `"Manthan is down for maintenance."` | global | yes | no | Message used for `maintenance` errors and shown by clients |
 | `ops.queue.max_depth` | int (0–10000) | `16` | global | no | no | Waiting requests per model before `queue_full` |
 | `ops.queue.max_wait` | duration (1s–1h) | `120s` | global | no | no | Longest time in a queue before `queue_timeout` |
-| `ops.queue.fair_share` | bool | `true` | global | no | no | Weighted round robin across users inside a priority class; off = FIFO |
+| `ops.queue.fair_share` | bool | `true` | global | no | no | Round robin across users inside a priority class, every user with weight 1; a lower class is served after 8 grants in a row to higher ones (interfaces.md § Router). Off = FIFO |
 | `ops.queue.reject_priority_overreach` | bool | `false` | global | no | no | `x-manthan-priority` above the plan's `priority_max`: true = 403 `priority_not_allowed`, false = clamp |
 | `ops.log_level` | string (tracing filter) | `"info"` | global | no | no | `tracing` env-filter directive, e.g. `info,manthan_router=debug`. Applied live via a reload handle. The dependency targets `hyper`, `h2`, `reqwest`, `rustls`, `sqlx` and `tower_http` are **clamped to `info`** whatever the directive says, because their debug output can contain headers and bodies (GAP-15) |
 | `ops.metrics.enabled` | bool | `true` | global | no | yes | Serve Prometheus metrics on the metrics listener ([config.md](config.md) `telemetry.metrics.bind`) |
