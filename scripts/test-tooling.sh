@@ -7,6 +7,8 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/bin" "$tmp/models"
+# Never read a real config: the repo root may hold the live manthan.toml (git-ignored).
+export MANTHAN_CONFIG="$tmp/no-manthan.toml"
 for tool in curl cargo python3; do
   # shellcheck disable=SC2016
   printf '#!/bin/sh\nfor a in "$@"; do printf "[%%s]" "$a"; done >>"%s/%s.log"\nexit 1\n' "$tmp" "$tool" >"$tmp/bin/$tool"
