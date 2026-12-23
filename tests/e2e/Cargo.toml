@@ -1,0 +1,27 @@
+[package]
+name = "manthan-e2e"
+description = "End-to-end tests: the real server (manthan-server serve) with MockBackend, driven over HTTP."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+manthan-protocol = { workspace = true }
+manthan-config = { workspace = true }
+manthan-auth = { workspace = true }
+manthan-telemetry = { workspace = true }
+manthan-server = { path = "../../crates/manthan-server" }
+reqwest = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { workspace = true }
+tempfile = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+futures = { workspace = true }
+
+[lints]
+workspace = true

@@ -12,6 +12,7 @@ members = [
     "crates/manthan-catalog",
     "crates/manthan-gateway",
     "crates/manthan-server",
+    "tests/e2e",
 ]
 
 [workspace.package]
