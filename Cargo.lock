@@ -1626,6 +1626,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "manthan-e2e"
+version = "0.0.0"
+dependencies = [
+ "futures",
+ "manthan-auth",
+ "manthan-config",
+ "manthan-protocol",
+ "manthan-server",
+ "manthan-telemetry",
+ "reqwest",
+ "serde_json",
+ "sqlx",
+ "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "manthan-flags"
 version = "0.0.0"
 dependencies = [

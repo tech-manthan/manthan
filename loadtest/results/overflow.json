@@ -1,0 +1,84 @@
+{
+  "scenario": "overflow",
+  "machine": "macOS-26.7.4-arm64-arm-64bit-Mach-O",
+  "started": "2026-12-23T20:31:30+0530",
+  "args": {
+    "scenario": "overflow",
+    "models_dir": "~/manthan-apps/models",
+    "main": "unsloth__Qwen3-4B-Instruct-2507-GGUF__Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+    "second": "unsloth__Qwen3.5-0.8B-GGUF__Qwen3.5-0.8B-Q4_K_M.gguf",
+    "port": 18180,
+    "metrics_port": 18181,
+    "workdir": "/tmp/manthan/lt-over",
+    "out": "loadtest/results/overflow.json",
+    "parallel": 4,
+    "ctx_size": 8192,
+    "max_tokens": 128,
+    "levels": [
+      1,
+      8,
+      16
+    ],
+    "mixed_streams": 8,
+    "idle_unload": 30,
+    "disconnect_streams": 4,
+    "disconnect_after": 10,
+    "queue_depth": 2,
+    "overflow_streams": 16,
+    "oha_requests": 24
+  },
+  "startup_s": 3.2,
+  "rss_idle_mb": {
+    "manthan-server:63365": 37.3,
+    "llama-server:63376": 3615.2
+  },
+  "result": {
+    "queue_depth": 2,
+    "parallel": 4,
+    "streams": {
+      "requests": 16,
+      "ok": 6,
+      "status_counts": {
+        "200": 6,
+        "429": 10
+      },
+      "ttft_p50": 0.925,
+      "ttft_p95": 11.711,
+      "tokens_per_s_per_stream_p50": 5.91,
+      "tokens_per_s_per_stream_min": 5.62,
+      "completion_tokens": 384,
+      "wall_s": 16.85,
+      "total_tokens_per_s": 22.79,
+      "retry_after_values": [
+        "1"
+      ]
+    },
+    "oha": {
+      "status_code_distribution": {
+        "200": 6,
+        "429": 18
+      },
+      "summary": {
+        "successRate": 1.0,
+        "total": 4.580481292,
+        "slowest": 4.576280709,
+        "fastest": 0.054449875,
+        "average": 0.9607903003333333,
+        "requestsPerSec": 5.2396240635055085,
+        "totalData": 4423,
+        "sizePerRequest": 184,
+        "sizePerSec": 965.6190513702026
+      },
+      "command": "/opt/homebrew/bin/oha --no-tui --output-format json -n 24 -c 24 -m POST -H 'content-type: application/json' -H 'authorization: Bearer $KEY' -d '{\"model\": \"main\", \"max_tokens\": 16, \"messages\": [{\"role\": \"user\", \"content\": \"Say hello.\"}]}' http://127.0.0.1:18180/v1/chat/completions"
+    },
+    "rejected_metric_lines": [
+      "manthan_requests_total{model=\"main\",endpoint=\"chat\",status=\"rejected\"} 28",
+      "manthan_http_requests_total{method=\"POST\",route=\"/v1/chat/completions\",status=\"429\"} 28",
+      "manthan_rate_limited_total{model=\"main\",code=\"queue_full\"} 28"
+    ]
+  },
+  "rss_end_mb": {
+    "manthan-server:63365": 21.0,
+    "llama-server:63376": 3617.0
+  }
+}

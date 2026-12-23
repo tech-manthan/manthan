@@ -1,0 +1,116 @@
+{
+  "scenario": "mixed",
+  "machine": "macOS-26.7.4-arm64-arm-64bit-Mach-O",
+  "started": "2026-12-23T20:29:56+0530",
+  "args": {
+    "scenario": "mixed",
+    "models_dir": "~/manthan-apps/models",
+    "main": "unsloth__Qwen3-4B-Instruct-2507-GGUF__Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+    "second": "unsloth__Qwen3.5-0.8B-GGUF__Qwen3.5-0.8B-Q4_K_M.gguf",
+    "port": 18180,
+    "metrics_port": 18181,
+    "workdir": "/tmp/manthan/lt-mixed",
+    "out": "loadtest/results/mixed.json",
+    "parallel": 4,
+    "ctx_size": 8192,
+    "max_tokens": 128,
+    "levels": [
+      1,
+      8,
+      16
+    ],
+    "mixed_streams": 8,
+    "idle_unload": 30,
+    "disconnect_streams": 4,
+    "disconnect_after": 10,
+    "queue_depth": 2,
+    "overflow_streams": 16,
+    "oha_requests": 24
+  },
+  "startup_s": 3.4,
+  "rss_idle_mb": {
+    "manthan-server:59149": 37.1,
+    "llama-server:59155": 3586.7
+  },
+  "result": {
+    "second_before": {
+      "state": "unloaded",
+      "slots_total": 2,
+      "slots_busy": 0,
+      "queue_depth": 0,
+      "loaded_at": null,
+      "last_error": null
+    },
+    "main": {
+      "requests": 4,
+      "ok": 4,
+      "status_counts": {
+        "200": 4
+      },
+      "ttft_p50": 0.641,
+      "ttft_p95": 1.177,
+      "tokens_per_s_per_stream_p50": 4.305,
+      "tokens_per_s_per_stream_min": 4.3,
+      "completion_tokens": 512,
+      "wall_s": 32.8,
+      "total_tokens_per_s": 15.61
+    },
+    "second": {
+      "requests": 4,
+      "ok": 4,
+      "status_counts": {
+        "200": 4
+      },
+      "ttft_p50": 14.541,
+      "ttft_p95": 23.117,
+      "tokens_per_s_per_stream_p50": 10.525,
+      "tokens_per_s_per_stream_min": 7.92,
+      "completion_tokens": 512,
+      "wall_s": 32.8,
+      "total_tokens_per_s": 15.61
+    },
+    "peak_rss_mb": {
+      "manthan-server:59149": 39.6,
+      "llama-server:59155": 3598.8,
+      "llama-server:59237": 743.7
+    },
+    "second_after_load": {
+      "state": "ready",
+      "slots_total": 2,
+      "slots_busy": 0,
+      "queue_depth": 0,
+      "loaded_at": 1798038005,
+      "last_error": null
+    },
+    "second_unloaded_after_s": 30.1,
+    "second_after_idle": {
+      "state": "unloaded",
+      "slots_total": 2,
+      "slots_busy": 0,
+      "queue_depth": 0,
+      "loaded_at": null,
+      "last_error": null
+    },
+    "rss_after_idle_mb": {
+      "manthan-server:59149": 14.8,
+      "llama-server:59155": 3505.8
+    },
+    "second_cold_idle_gpu": {
+      "model": "second",
+      "status": 200,
+      "ttft": 2.749,
+      "chunks": 30,
+      "completion_tokens": 32,
+      "duration": 3.476,
+      "retry_after": null,
+      "request_id": "req_01mahpq28he0rbrmcmcp37g847",
+      "disconnected": false,
+      "tokens_per_s": 42.74
+    }
+  },
+  "rss_end_mb": {
+    "manthan-server:59149": 14.5,
+    "llama-server:59155": 3505.8,
+    "llama-server:61948": 660.3
+  }
+}
