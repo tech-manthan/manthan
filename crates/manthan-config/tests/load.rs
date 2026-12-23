@@ -580,7 +580,9 @@ fn the_spec_example_loads() {
     let setup = if cfg!(unix) {
         setup
     } else {
-        setup.env("MANTHAN_SERVER__BIND", "127.0.0.1:8080")
+        setup
+            .env("MANTHAN_SERVER__BIND", "127.0.0.1:8080")
+            .env("MANTHAN_SERVER__TRUST_LOOPBACK_PROXY", "true")
     };
     let l = setup.load().unwrap();
     if cfg!(unix) {

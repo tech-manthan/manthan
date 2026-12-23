@@ -701,8 +701,9 @@ mod tests {
             let first = open_locked(&path, true).unwrap();
             let second = open_locked(&path, false).unwrap_err();
             assert_eq!(second.0, "io_error");
-            assert_eq!(std::fs::read(&path).unwrap(), b"GGUF1234");
+            // Windows locks are mandatory: the content can be read only once the lock is gone.
             drop(first);
+            assert_eq!(std::fs::read(&path).unwrap(), b"GGUF1234");
             assert!(open_locked(&path, false).is_ok());
         });
     }
