@@ -183,7 +183,7 @@
   });
 </script>
 
-<p><a href={href('/admin/flags')}>← All flags</a></p>
+<a class="back" href={href('/admin/flags')}>All flags</a>
 <h1 class="mono">{flagKey}</h1>
 <Notice kind="error" text={error} />
 <Notice kind="success" text={info} />
@@ -238,11 +238,11 @@
       <div class="table-wrap">
         <table>
           <caption class="sr-only">Rules, lowest priority first</caption>
-          <thead><tr><th scope="col">Priority</th><th scope="col">Match</th><th scope="col">Value</th><th scope="col">Enabled</th><th scope="col">Description</th><th scope="col">Source</th><th scope="col">Actions</th></tr></thead>
+          <thead><tr><th scope="col" class="num">Priority</th><th scope="col">Match</th><th scope="col">Value</th><th scope="col">Enabled</th><th scope="col">Description</th><th scope="col">Source</th><th scope="col">Actions</th></tr></thead>
           <tbody>
             {#each flag.rules ?? [] as r (r.id)}
               <tr>
-                <td>{r.priority}</td>
+                <td class="num">{r.priority}</td>
                 <td>{matchText(r)}</td>
                 <td><JsonText value={r.value} /></td>
                 <td>{r.enabled ? 'yes' : 'no'}</td>
@@ -258,7 +258,7 @@
                 </td>
               </tr>
             {:else}
-              <tr><td colspan="7" class="muted">No rules.</td></tr>
+              <tr><td colspan="7" class="empty">No rules.</td></tr>
             {/each}
           </tbody>
         </table>
@@ -314,7 +314,7 @@
           {#each history as h (h.id)}
             <tr><td>{when(h.occurred_at)}</td><td>{h.action}</td><td class="mono">{h.actor_user_id ?? h.actor_kind}</td><td><code class="json">{json(h.details)}</code></td></tr>
           {:else}
-            <tr><td colspan="4" class="muted">No changes recorded.</td></tr>
+            <tr><td colspan="4" class="empty">No changes recorded.</td></tr>
           {/each}
         </tbody>
       </table>

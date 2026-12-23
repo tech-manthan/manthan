@@ -42,6 +42,8 @@ export interface RequestOptions {
 export type Fetch = (input: string, init: RequestInit) => Promise<Response>;
 
 const LOCK_NAME = 'manthan-refresh';
+/** Wait for the refresh lock at most this long (well inside the server's 10 s replay window). */
+const LOCK_WAIT_MS = 3000;
 
 /**
  * The CSRF cookie's name for this page: `__Host-manthan_csrf` on https, and `manthan_csrf`
@@ -96,6 +98,8 @@ export class ApiClient {
     private readonly cookies: () => string = () => (typeof document === 'undefined' ? '' : document.cookie),
     private readonly locks: LockManager | undefined = typeof navigator === 'undefined' ? undefined : navigator.locks,
     private readonly protocol: () => string = () => (typeof location === 'undefined' ? 'https:' : location.protocol),
+    /** How long to wait for the cross-tab refresh lock before refreshing without it. */
+    private readonly lockWaitMs: number = LOCK_WAIT_MS,
   ) {}
 
   /** Called with the user after login/refresh, and with `null` when the session ends. */
@@ -196,10 +200,57 @@ export class ApiClient {
     return this.refreshing;
   }
 
+  /**
+   * Runs the refresh inside the cross-tab Web Lock. If the lock is not granted within
+   * `lockWaitMs` (some embedded and headless browsers never settle `navigator.locks.request`),
+   * or the lock API throws, the refresh runs without it rather than leaving the app on
+   * "Loading…" forever. A duplicate refresh that this lets through is still safe: the
+   * server's idempotent replay window (`auth.session.refresh_replay_window`, 10 s by default)
+   * answers the same old token from the same client with the same successor.
+   */
   private refreshSerialised(): Promise<TokenResponse | null> {
     const run = (): Promise<TokenResponse | null> => this.refreshNow();
-    if (this.locks?.request) return this.locks.request(LOCK_NAME, { mode: 'exclusive' }, run);
-    return run();
+    const locks = this.locks;
+    if (!locks?.request) return run();
+    return new Promise<TokenResponse | null>((resolve, reject) => {
+      let started = false;
+      let unlocked = false;
+      const abort = typeof AbortController === 'undefined' ? undefined : new AbortController();
+      const withoutLock = (): void => {
+        unlocked = true;
+        abort?.abort();
+        run().then(resolve, reject);
+      };
+      const timer = setTimeout(() => {
+        if (!started) withoutLock();
+      }, this.lockWaitMs);
+      const granted = (): Promise<TokenResponse | null> => {
+        if (unlocked) return Promise.resolve(null); // granted too late: the refresh already ran
+        started = true;
+        clearTimeout(timer);
+        return run();
+      };
+      let held: Promise<TokenResponse | null>;
+      try {
+        held = locks.request(LOCK_NAME, abort ? { mode: 'exclusive', signal: abort.signal } : { mode: 'exclusive' }, granted);
+      } catch {
+        clearTimeout(timer);
+        withoutLock();
+        return;
+      }
+      held.then(
+        (v) => {
+          if (started) resolve(v);
+        },
+        (e: unknown) => {
+          if (started) reject(e);
+          else if (!unlocked) {
+            clearTimeout(timer);
+            withoutLock();
+          }
+        },
+      );
+    });
   }
 
   private async refreshNow(): Promise<TokenResponse | null> {

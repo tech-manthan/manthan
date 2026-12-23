@@ -7,7 +7,8 @@
   import { ep } from '../../lib/api/endpoints';
   import type { AdminModel, LoadMode, ModelAlias, Plan } from '../../lib/api/types';
   import { CAPABILITIES, modelFormError, validModelName } from '../../lib/validate';
-  import { errorText, when } from '../../lib/format';
+  import { errorText, num, when } from '../../lib/format';
+  import { stateLabel } from '../../lib/live';
   import Notice from '../../components/Notice.svelte';
 
   let models = $state<AdminModel[]>([]);
@@ -179,25 +180,25 @@
   });
 </script>
 
-<h1>Models</h1>
+<div class="page-head"><div><h1>Models</h1><p>Load, unload and enable models, and point aliases at them. The dashboard shows them working.</p></div>{#if !showCreate}<div class="row"><button type="button" onclick={() => (showCreate = true)}>Add a model</button></div>{/if}</div>
 <Notice kind="error" text={error} />
 <Notice kind="success" text={info} />
 <div class="table-wrap">
   <table>
     <caption class="sr-only">Models</caption>
-    <thead><tr><th scope="col">Name</th><th scope="col">State</th><th scope="col">Enabled</th><th scope="col">Load mode</th><th scope="col">Slots busy</th><th scope="col">Queue</th><th scope="col">Context</th><th scope="col">Loaded</th><th scope="col">Source</th><th scope="col">Actions</th></tr></thead>
+    <thead><tr><th scope="col">Name</th><th scope="col">State</th><th scope="col">Enabled</th><th scope="col">Load mode</th><th scope="col" class="num">Slots busy</th><th scope="col" class="num">Queue</th><th scope="col" class="num">Context</th><th scope="col">Loaded</th><th scope="col">Source</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
     <tbody>
       {#each models as m (m.id)}
         <tr>
-          <td><strong>{m.name}</strong>{#if m.display_name && m.display_name !== m.name}<br /><span class="muted">{m.display_name}</span>{/if}
-            {#if m.aliases.length}<br /><span class="muted">aliases: {m.aliases.join(', ')}</span>{/if}</td>
-          <td><span class="state state-{m.runtime.state}">{m.runtime.state}</span>
-            {#if m.runtime.last_error}<br /><span class="bad">{m.runtime.last_error}</span>{/if}</td>
-          <td>{m.effective.enabled ? 'yes' : 'no'}</td>
+          <td><strong>{m.name}</strong>{#if m.display_name && m.display_name !== m.name}<span class="sub">{m.display_name}</span>{/if}
+            {#if m.aliases.length}<span class="sub">Aliases: {m.aliases.join(', ')}</span>{/if}</td>
+          <td><span class="state state-{m.runtime.state}">{stateLabel(m.runtime.state)}</span>
+            {#if m.runtime.last_error}<span class="sub bad">{m.runtime.last_error}</span>{/if}</td>
+          <td>{#if m.effective.enabled}<span class="badge ok">Enabled</span>{:else}<span class="badge">Disabled</span>{/if}</td>
           <td>{m.effective.load_mode}</td>
-          <td>{m.runtime.slots_busy} / {m.runtime.slots_total}</td>
-          <td>{m.runtime.queue_depth}</td>
-          <td>{m.effective.max_context}</td>
+          <td class="num">{m.runtime.slots_busy} / {m.runtime.slots_total}</td>
+          <td class="num">{m.runtime.queue_depth}</td>
+          <td class="num">{num(m.effective.max_context)}</td>
           <td>{when(m.runtime.loaded_at)}</td>
           <td>{m.source}</td>
           <td class="actions">
@@ -216,16 +217,14 @@
           </td>
         </tr>
       {:else}
-        <tr><td colspan="10" class="muted">{loaded ? 'No models.' : 'Loading…'}</td></tr>
+        <tr><td colspan="10" class="empty">{loaded ? 'No models.' : 'Loading…'}</td></tr>
       {/each}
     </tbody>
   </table>
 </div>
 
-{#if !showCreate}
-  <p><button type="button" onclick={() => (showCreate = true)}>Add a model</button></p>
-{:else}
-  <section aria-labelledby="h-new-model">
+{#if showCreate}
+  <section class="sheet" aria-labelledby="h-new-model">
     <h2 id="h-new-model">Add a model</h2>
     <p class="muted">The file must already be in the server's models directory. Remote (openai_compat) models, URLs and extra llama-server arguments can only be set in manthan.toml.</p>
     <form class="inline-form" onsubmit={create} novalidate>
@@ -252,8 +251,8 @@
         {#each plans as p (p.id)}<label class="check"><input type="checkbox" value={p.name} bind:group={mPlans} /> {p.display_name}</label>{/each}
       </fieldset>
       <Notice kind="error" text={mErr} />
-      <button type="submit">Add model</button>
-      <button type="button" class="secondary" onclick={() => (showCreate = false)}>Cancel</button>
+      <div class="form-actions"><button type="submit">Add model</button>
+      <button type="button" class="secondary" onclick={() => (showCreate = false)}>Cancel</button></div>
     </form>
   </section>
 {/if}
@@ -273,7 +272,7 @@
             <td>{#if a.source === 'config'}<span class="muted">from manthan.toml</span>{:else}<button type="button" class="small danger" onclick={() => deleteAlias(a)} aria-label={`Delete alias ${a.alias}`}>Delete</button>{/if}</td>
           </tr>
         {:else}
-          <tr><td colspan="4" class="muted">No aliases.</td></tr>
+          <tr><td colspan="4" class="empty">No aliases.</td></tr>
         {/each}
       </tbody>
     </table>

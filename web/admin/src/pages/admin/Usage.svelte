@@ -97,7 +97,7 @@
   });
 </script>
 
-<h1>Usage</h1>
+<div class="page-head"><div><h1>Usage</h1><p>Requests and tokens over a date range, by day, user, model or API key.</p></div></div>
 <form class="filters" onsubmit={submit} aria-label="Usage range and filters">
   <div><label for="us-from">From</label><input id="us-from" type="date" required bind:value={from} /></div>
   <div><label for="us-to">To</label><input id="us-to" type="date" required bind:value={to} /></div>
@@ -117,16 +117,16 @@
   <div class="table-wrap">
     <table>
       <caption class="sr-only">Usage totals</caption>
-      <thead><tr><th scope="col">{groupLabel[shownGroup]}</th><th scope="col">Requests</th><th scope="col">Prompt tokens</th><th scope="col">Completion tokens</th><th scope="col">Errors</th><th scope="col">Cancelled</th><th scope="col">Rejected</th></tr></thead>
+      <thead><tr><th scope="col">{groupLabel[shownGroup]}</th><th scope="col" class="num">Requests</th><th scope="col" class="num">Prompt tokens</th><th scope="col" class="num">Completion tokens</th><th scope="col" class="num">Errors</th><th scope="col" class="num">Cancelled</th><th scope="col" class="num">Rejected</th></tr></thead>
       <tbody>
         {#each buckets as b (b.bucket)}
-          <tr><td class="mono">{b.bucket}</td><td>{num(b.requests)}</td><td>{num(b.prompt_tokens)}</td><td>{num(b.completion_tokens)}</td><td>{num(b.errors)}</td><td>{num(b.cancelled)}</td><td>{num(b.rejected)}</td></tr>
+          <tr><td class="mono">{b.bucket}</td><td class="num">{num(b.requests)}</td><td class="num">{num(b.prompt_tokens)}</td><td class="num">{num(b.completion_tokens)}</td><td class="num">{num(b.errors)}</td><td class="num">{num(b.cancelled)}</td><td class="num">{num(b.rejected)}</td></tr>
         {:else}
-          <tr><td colspan="7" class="muted">{busy ? 'Loading…' : 'No usage in this range.'}</td></tr>
+          <tr><td colspan="7" class="empty">{busy ? 'Loading…' : 'No usage in this range.'}</td></tr>
         {/each}
       </tbody>
       {#if buckets.length > 1}
-        <tfoot><tr><th scope="row">Total</th><td>{num(totals.requests)}</td><td>{num(totals.prompt)}</td><td>{num(totals.completion)}</td><td>{num(totals.errors)}</td><td>{num(totals.cancelled)}</td><td>{num(totals.rejected)}</td></tr></tfoot>
+        <tfoot><tr><th scope="row">Total</th><td class="num">{num(totals.requests)}</td><td class="num">{num(totals.prompt)}</td><td class="num">{num(totals.completion)}</td><td class="num">{num(totals.errors)}</td><td class="num">{num(totals.cancelled)}</td><td class="num">{num(totals.rejected)}</td></tr></tfoot>
       {/if}
     </table>
   </div>
@@ -137,7 +137,7 @@
   <div class="table-wrap">
     <table>
       <caption class="sr-only">Individual requests, newest first</caption>
-      <thead><tr><th scope="col">When</th><th scope="col">User</th><th scope="col">Model</th><th scope="col">Endpoint</th><th scope="col">Status</th><th scope="col">Tokens in / out</th><th scope="col">Queue</th><th scope="col">First token</th><th scope="col">Duration</th></tr></thead>
+      <thead><tr><th scope="col">When</th><th scope="col">User</th><th scope="col">Model</th><th scope="col">Endpoint</th><th scope="col">Status</th><th scope="col" class="num">Tokens in / out</th><th scope="col" class="num">Queue</th><th scope="col" class="num">First token</th><th scope="col" class="num">Duration</th></tr></thead>
       <tbody>
         {#each events as e (e.id)}
           <tr>
@@ -146,13 +146,13 @@
             <td class="mono">{e.model}{e.requested_model && e.requested_model !== e.model ? ` (${e.requested_model})` : ''}</td>
             <td class="mono">{e.endpoint}{e.stream ? ' (stream)' : ''}</td>
             <td>{e.status}{e.error_code ? `: ${e.error_code}` : ''}</td>
-            <td>{num(e.prompt_tokens)} / {num(e.completion_tokens)}</td>
-            <td>{num(e.queue_ms)} ms</td>
-            <td>{e.ttft_ms === null ? '—' : `${num(e.ttft_ms)} ms`}</td>
-            <td>{num(e.duration_ms)} ms</td>
+            <td class="num">{num(e.prompt_tokens)} / {num(e.completion_tokens)}</td>
+            <td class="num">{num(e.queue_ms)} ms</td>
+            <td class="num">{e.ttft_ms === null ? '—' : `${num(e.ttft_ms)} ms`}</td>
+            <td class="num">{num(e.duration_ms)} ms</td>
           </tr>
         {:else}
-          <tr><td colspan="9" class="muted">{busy ? 'Loading…' : 'No requests.'}</td></tr>
+          <tr><td colspan="9" class="empty">{busy ? 'Loading…' : 'No requests.'}</td></tr>
         {/each}
       </tbody>
     </table>

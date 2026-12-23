@@ -62,6 +62,75 @@ describe('ApiClient', () => {
     expect(request.mock.calls[0]?.[0]).toBe('manthan-refresh');
   });
 
+  // Headless Chrome never settles navigator.locks.request: the app stayed on "Loading…".
+  it('refreshes without the lock when the Web Lock is never granted', async () => {
+    vi.useFakeTimers();
+    try {
+      const s = server();
+      let signal: AbortSignal | undefined;
+      const request = vi.fn((_name: string, opts: { signal?: AbortSignal }) => {
+        signal = opts.signal;
+        return new Promise<never>(() => {});
+      });
+      const c = new ApiClient(s.fetchFn, () => '', { request } as unknown as LockManager, () => 'https:', 1000);
+      const p = c.refresh();
+      await vi.advanceTimersByTimeAsync(999);
+      expect(s.calls).toHaveLength(0);
+      await vi.advanceTimersByTimeAsync(10);
+      await expect(p).resolves.toMatchObject({ access_token: 'access-1' });
+      expect(s.calls.filter((x) => x.url === '/auth/refresh')).toHaveLength(1);
+      expect(signal?.aborted).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not refresh twice when the lock is granted after the fallback ran', async () => {
+    vi.useFakeTimers();
+    try {
+      const s = server();
+      let grant: (() => Promise<unknown>) | undefined;
+      const request = vi.fn((_n: string, _o: unknown, cb: () => Promise<unknown>) => {
+        grant = cb;
+        return new Promise<never>(() => {});
+      });
+      const c = new ApiClient(s.fetchFn, () => '', { request } as unknown as LockManager, () => 'https:', 50);
+      const p = c.refresh();
+      await vi.advanceTimersByTimeAsync(100);
+      await p;
+      await expect(grant?.()).resolves.toBeNull();
+      expect(s.calls.filter((x) => x.url === '/auth/refresh')).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('refreshes without the lock when the lock API throws', async () => {
+    const s = server();
+    const request = vi.fn(() => {
+      throw new DOMException('denied', 'SecurityError');
+    });
+    const c = new ApiClient(s.fetchFn, () => '', { request } as unknown as LockManager);
+    await expect(c.refresh()).resolves.toMatchObject({ access_token: 'access-1' });
+  });
+
+  it('refreshes without the lock when the lock request rejects before granting', async () => {
+    const s = server();
+    const request = vi.fn(() => Promise.reject(new DOMException('denied', 'SecurityError')));
+    const c = new ApiClient(s.fetchFn, () => '', { request } as unknown as LockManager);
+    await expect(c.refresh()).resolves.toMatchObject({ access_token: 'access-1' });
+  });
+
+  it('passes the refresh error through when the locked refresh fails', async () => {
+    const fetchFn = vi.fn(async () => {
+      throw new TypeError('network down');
+    });
+    const request = vi.fn((_n: string, _o: unknown, cb: () => Promise<unknown>) => cb());
+    const c = new ApiClient(fetchFn, () => '', { request } as unknown as LockManager);
+    await expect(c.refresh()).rejects.toThrow('network down');
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+  });
+
   it('sends the CSRF cookie value as x-csrf-token on refresh, with a JSON body', async () => {
     const s = server();
     const c = new ApiClient(s.fetchFn, () => 'a=b; __Host-manthan_csrf=from-cookie-0123456789; c=d', undefined, () => 'https:');
