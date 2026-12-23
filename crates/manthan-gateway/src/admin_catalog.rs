@@ -305,7 +305,8 @@ impl GatewayRegistrar {
     }
 }
 
-fn text(e: ApiError) -> String {
+/// An API error as one line.
+pub fn text(e: ApiError) -> String {
     let param = e.param.map(|p| format!(" ({p})")).unwrap_or_default();
     format!("{}{param}: {}", e.code.as_str(), e.message)
 }
@@ -321,7 +322,7 @@ pub async fn register_model(
 ) -> Result<manthan_db::ModelRow, String> {
     let req: CreateModelRequest =
         serde_json::from_value(model.body.clone()).map_err(|e| format!("model body: {e}"))?;
-    let mut new = new_model(state, req).map_err(text)?;
+    let mut new = new_model(req, state.clock.now()).map_err(text)?;
     new.settings.origin = Some(model.origin.clone());
     let row = insert(state, new).await.map_err(text)?;
     let event = manthan_telemetry::AuditEvent {

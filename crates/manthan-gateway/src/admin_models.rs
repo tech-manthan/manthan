@@ -252,7 +252,7 @@ pub async fn create(
     Admin(caller): Admin,
     ApiJson(req): ApiJson<CreateModelRequest>,
 ) -> Result<(StatusCode, Json<AdminModel>), ApiError> {
-    let new = new_model(&state, req)?;
+    let new = new_model(req, state.clock.now())?;
     let row = insert(&state, new).await?;
     let id = ModelId::from_uuid(row.id).to_string();
     audit(
@@ -267,11 +267,14 @@ pub async fn create(
     Ok((StatusCode::CREATED, Json(one(&state, &row).await?)))
 }
 
-/// The checks of `POST /admin/models`, shared with catalog registration (1.K).
+/// The checks of `POST /admin/models`, shared with catalog registration (1.K) and the CLI.
 ///
 /// # Errors
 /// 400 `invalid_body`, `invalid_model_path`.
-pub(crate) fn new_model(state: &AppState, req: CreateModelRequest) -> Result<NewModel, ApiError> {
+pub fn new_model(
+    req: CreateModelRequest,
+    now: manthan_protocol::time::UnixMillis,
+) -> Result<NewModel, ApiError> {
     let extra = settings_input(req.settings.as_ref())?;
     match req.backend {
         BackendKind::LlamaServer | BackendKind::Mock => {}
@@ -338,7 +341,7 @@ pub(crate) fn new_model(state: &AppState, req: CreateModelRequest) -> Result<New
         allowed_plans: req.allowed_plans.unwrap_or_else(|| vec!["*".to_owned()]),
         enabled: true,
         owned_by: extra.owned_by.unwrap_or_else(|| "manthan".to_owned()),
-        created_at: state.clock.now(),
+        created_at: now,
     };
     Ok(new)
 }

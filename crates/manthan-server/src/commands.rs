@@ -493,3 +493,19 @@ pub fn version(out: &mut dyn Write) -> Result<(), Error> {
     writeln!(out, "manthan-server {}", env!("CARGO_PKG_VERSION"))?;
     Ok(())
 }
+
+/// `models …` (1.K).
+///
+/// # Errors
+/// Catalog and database errors.
+pub async fn catalog(
+    loaded: Loaded,
+    env: BTreeMap<String, String>,
+    command: crate::cli::ModelsCommand,
+    out: &mut dyn Write,
+) -> Result<(), Error> {
+    let core = core(loaded, env).await?;
+    let result = crate::models::run(&core, command, out).await;
+    core.finish().await;
+    result
+}

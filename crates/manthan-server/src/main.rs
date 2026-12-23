@@ -79,6 +79,11 @@ async fn run(cli: Cli) -> Result<(), Error> {
             let mut stdin = std::io::stdin().lock();
             commands::admin(loaded, env, command, &mut stdin, &mut out).await
         }
+        Command::Models(command) => {
+            let (loaded, env) = load(path, overrides(None, None, None, None))?;
+            let _telemetry = Telemetry::init(&loaded.config.telemetry, "warn")?;
+            commands::catalog(loaded, env, command, &mut out).await
+        }
         Command::Flags(command) => {
             let (loaded, env) = load(path, overrides(None, None, None, None))?;
             let _telemetry = Telemetry::init(&loaded.config.telemetry, "warn")?;
