@@ -79,8 +79,6 @@ pub struct CatalogOptions {
     pub loopback_http: bool,
     /// Replaces the statvfs probe.
     pub free_space: Option<FreeSpace>,
-    /// Always copy Ollama blobs (to test the copy path on one filesystem).
-    pub no_hard_links: bool,
 }
 
 /// The catalog service. Cheap to share as `Arc<Catalog>`.
@@ -97,7 +95,8 @@ pub struct Catalog {
     jobs: Mutex<HashMap<Uuid, CancellationToken>>,
     progress: Mutex<HashMap<Uuid, u64>>,
     free_space: FreeSpace,
-    no_hard_links: bool,
+    /// `catalog.ollama.hard_link` (review M4: copying is the default).
+    hard_link: bool,
     /// This process's runner id (review M3): one per `Catalog`, so per server or CLI process.
     runner: String,
     /// `catalog.job_lease`.
@@ -336,7 +335,7 @@ impl Catalog {
             free_space: options
                 .free_space
                 .unwrap_or_else(|| Arc::new(disk::free_bytes)),
-            no_hard_links: options.no_hard_links,
+            hard_link: cat.ollama.hard_link,
             runner: Uuid::now_v7().to_string(),
             lease: cat.job_lease,
         }))
@@ -642,7 +641,8 @@ impl Catalog {
         }
         let total: u64 = list.iter().map(|f| f.size).sum();
         // A hard link needs no space.
-        let linkable = disk::same_filesystem(&dir.join("blobs"), &self.models_dir);
+        let linkable =
+            self.hard_link && disk::same_filesystem(&dir.join("blobs"), &self.models_dir);
         self.check_space(total, if linkable { 0 } else { total })?;
         let license = found.license.as_ref().and_then(|t| {
             t.lines()

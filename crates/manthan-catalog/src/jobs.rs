@@ -114,6 +114,48 @@ fn open_locked(path: &Path, append: bool) -> Result<tokio::fs::File, Fail> {
     Ok(tokio::fs::File::from_std(file))
 }
 
+/// Opens `path` for reading only if it is a regular file, without following a final symlink;
+/// the type is checked on the open handle.
+fn open_regular_nofollow(path: &Path) -> Option<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.custom_flags(i32::try_from(rustix::fs::OFlags::NOFOLLOW.bits()).ok()?);
+    }
+    let file = options.open(path).ok()?;
+    file.metadata().ok()?.file_type().is_file().then_some(file)
+}
+
+/// Hard-links `blob` to `part` and checks the result: both regular files, one inode. On any
+/// doubt the link is removed and the caller copies instead.
+fn link_checked(blob: &Path, part: &Path) -> bool {
+    let Ok(before) = std::fs::symlink_metadata(blob) else {
+        return false;
+    };
+    if !before.file_type().is_file() || std::fs::hard_link(blob, part).is_err() {
+        return false;
+    }
+    let ok = std::fs::symlink_metadata(part)
+        .is_ok_and(|after| after.file_type().is_file() && same_inode(&before, &after));
+    if !ok {
+        let _ = std::fs::remove_file(part);
+    }
+    ok
+}
+
+#[cfg(unix)]
+fn same_inode(a: &std::fs::Metadata, b: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt as _;
+    a.dev() == b.dev() && a.ino() == b.ino()
+}
+
+#[cfg(not(unix))]
+fn same_inode(a: &std::fs::Metadata, b: &std::fs::Metadata) -> bool {
+    a.len() == b.len()
+}
+
 fn is_regular(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_file())
 }
@@ -458,20 +500,20 @@ impl Catalog {
             .clone()
             .ok_or_else(|| Fail::io("finding the Ollama store"))?;
         let blob = ollama::blob_path(&dir, &file.sha256);
-        if !is_regular(&blob) {
-            return Err(Fail(
-                "io_error",
-                "The Ollama blob is missing or is not a regular file.".to_owned(),
-            ));
-        }
         let _ = std::fs::remove_file(part);
-        if !self.no_hard_links && std::fs::hard_link(&blob, part).is_ok() {
+        if self.hard_link && link_checked(&blob, part) {
             tracing::info!(download = %row.id, "ollama blob hard-linked");
             return Ok(());
         }
-        let mut src = tokio::fs::File::open(&blob)
-            .await
-            .map_err(|_| Fail::io("opening the Ollama blob"))?;
+        // Opened without following links and checked on the open handle, so the file copied
+        // is the one checked (review M4: no gap between the check and the use).
+        let src = open_regular_nofollow(&blob).ok_or_else(|| {
+            Fail(
+                "io_error",
+                "The Ollama blob is missing or is not a regular file.".to_owned(),
+            )
+        })?;
+        let mut src = tokio::fs::File::from_std(src);
         let mut out = open_locked(part, false)?;
         let mut buf = vec![0; 1 << 20];
         let mut written = 0u64;
@@ -564,5 +606,24 @@ mod tests {
             drop(first);
             assert!(open_locked(&path, false).is_ok());
         });
+    }
+
+    /// Review M4: the copy path opens the blob without following a symlink and checks the
+    /// open handle; a checked link is one inode, and anything else is undone.
+    #[cfg(unix)]
+    #[test]
+    fn blobs_are_opened_without_following_links() {
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().join("real");
+        std::fs::write(&real, b"GGUF").unwrap();
+        let link = dir.path().join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        assert!(open_regular_nofollow(&real).is_some());
+        assert!(open_regular_nofollow(&link).is_none());
+        assert!(open_regular_nofollow(dir.path()).is_none());
+        let part = dir.path().join("0.part");
+        assert!(!link_checked(&link, &part));
+        assert!(!part.exists());
+        assert!(link_checked(&real, &part));
     }
 }

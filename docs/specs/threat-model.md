@@ -797,8 +797,9 @@ Format: **STRIDE** letters · **Attacker** · **Severity**, then the threat, the
 
 #### T-CAT-06 Ollama store misuse
 - **STRIDE** T, E · **Attacker** another local user or app that writes the store · **Sev** Med
-- **Mitigation:** the store is only read; manifest and blob paths are built from validated names and a `sha256:<64 hex>` digest; symlinks are refused; the blob is hard-linked or copied into `models_dir` (never symlinked), then hashed against the digest and checked for the GGUF magic.
-- **Tests:** `ollama_import_verifies_digest_and_never_writes_store`, `ollama_import_refuses_bad_magic` (1.K).
+- **Mitigation:** the store is only read; manifest and blob paths are built from validated names and a `sha256:<64 hex>` digest; symlinks are refused; the blob is copied into `models_dir` by default, opened with `O_NOFOLLOW` and checked as a regular file on the open handle (no gap between check and use), then hashed against the digest and checked for the GGUF magic; it is never symlinked.
+- **Trade-off (`catalog.ollama.hard_link`, default `false`):** a hard link saves the disk space of a copy, but the model file and the Ollama blob are then one inode: whoever can write the store can change the model after it was verified. With the option on, the link is checked to be one regular-file inode (else it is removed and the blob copied), and `backends.verify_checksums` re-checks the recorded SHA-256 at load; leave it off unless the store is trusted as much as `models_dir`.
+- **Tests:** `ollama_import_verifies_digest_and_never_writes_store` (copy by default, link only with the option), `ollama_import_refuses_bad_magic`, `blobs_are_opened_without_following_links` (1.K).
 
 #### T-CAT-07 Licence acceptance repudiated
 - **STRIDE** R · **Attacker** — (compliance) · **Sev** Low

@@ -299,9 +299,17 @@ impl World {
     }
 
     fn catalog_with(&self, options: CatalogOptions) -> Arc<Catalog> {
+        self.build(&self.config, options)
+    }
+
+    fn catalog_from(&self, config: &Config) -> Arc<Catalog> {
+        self.build(config, CatalogOptions::default())
+    }
+
+    fn build(&self, config: &Config, options: CatalogOptions) -> Arc<Catalog> {
         let clock: Arc<dyn Clock> = Arc::new(SystemClock);
         Catalog::with_options(
-            &self.config,
+            config,
             self.flags.clone(),
             self.repos.clone(),
             self.registrar.clone(),
@@ -951,7 +959,6 @@ fn import(name: &str) -> OllamaImportRequest {
 /// Threat: T-CAT-06.
 #[tokio::test]
 async fn ollama_import_verifies_digest_and_never_writes_store() {
-    use std::os::unix::fs::MetadataExt;
     let w = World::new().await;
     let store = w.dir.path().join("ollama");
     let bytes = crate_header("qwen3", 4000);
@@ -970,7 +977,7 @@ async fn ollama_import_verifies_digest_and_never_writes_store() {
         q.license.as_deref().map(|l| l.starts_with("Apache")),
         Some(true)
     );
-    // Hard link on one filesystem.
+    // Copied by default (review M4): the model never shares an inode with the store.
     let row = c
         .start_ollama_import(import("qwen3:0.6b"), None)
         .await
@@ -979,31 +986,29 @@ async fn ollama_import_verifies_digest_and_never_writes_store() {
     assert_eq!(finish(&c, row.id).await.status, DownloadStatus::Done);
     let target = w.models().join("ollama/qwen3-0.6b.gguf");
     let blob = store.join(format!("blobs/sha256-{digest}"));
-    assert_eq!(
-        std::fs::metadata(&target).unwrap().ino(),
-        std::fs::metadata(&blob).unwrap().ino()
-    );
+    assert_eq!(std::fs::read(&target).unwrap(), bytes);
     assert!(
         !std::fs::symlink_metadata(&target)
             .unwrap()
             .file_type()
             .is_symlink()
     );
-    // Copy when linking is not possible.
-    std::fs::remove_file(&target).unwrap();
-    let copy = w.catalog_with(CatalogOptions {
-        no_hard_links: true,
-        ..CatalogOptions::default()
-    });
-    let mut req = import("qwen3:0.6b");
-    req.name = "q2".to_owned();
-    let row = copy.start_ollama_import(req, None).await.unwrap();
-    assert_eq!(finish(&copy, row.id).await.status, DownloadStatus::Done);
-    assert_ne!(
-        std::fs::metadata(&target).unwrap().ino(),
-        std::fs::metadata(&blob).unwrap().ino()
-    );
-    assert_eq!(std::fs::read(&target).unwrap(), bytes);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        let ino = |p: &std::path::Path| std::fs::metadata(p).unwrap().ino();
+        assert_ne!(ino(&target), ino(&blob));
+        // Hard-linked only when catalog.ollama.hard_link is on.
+        std::fs::remove_file(&target).unwrap();
+        let mut config = w.config.clone();
+        config.catalog.ollama.hard_link = true;
+        let linking = w.catalog_from(&config);
+        let mut req = import("qwen3:0.6b");
+        req.name = "q2".to_owned();
+        let row = linking.start_ollama_import(req, None).await.unwrap();
+        assert_eq!(finish(&linking, row.id).await.status, DownloadStatus::Done);
+        assert_eq!(ino(&target), ino(&blob));
+    }
     // A blob that does not match its digest.
     let mut req = import("bad");
     req.name = "q3".to_owned();
