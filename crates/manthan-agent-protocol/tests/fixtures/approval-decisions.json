@@ -1,0 +1,8 @@
+[
+  { "type": "allow_once" },
+  { "type": "allow_session", "rule": "Bash(npm test:*)" },
+  { "type": "allow_always", "rule": "Edit(src/**)" },
+  { "type": "edit_then_allow", "input": { "command": "pnpm test" } },
+  { "type": "deny", "note": "use pnpm instead" },
+  { "type": "deny" }
+]

@@ -13,6 +13,7 @@ members = [
     "crates/manthan-catalog",
     "crates/manthan-gateway",
     "crates/manthan-server",
+    "crates/manthan-agent-protocol",
     "tests/e2e",
 ]
 
@@ -38,6 +39,8 @@ manthan-backends = { path = "crates/manthan-backends" }
 manthan-router = { path = "crates/manthan-router" }
 manthan-catalog = { path = "crates/manthan-catalog" }
 manthan-gateway = { path = "crates/manthan-gateway" }
+# Agent crates (Phase 2; DAG in docs/specs/agent-interfaces.md § Crate homes).
+manthan-agent-protocol = { path = "crates/manthan-agent-protocol" }
 
 # Contract crates (interfaces.md)
 async-trait = "0.1.92"

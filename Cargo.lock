@@ -1501,6 +1501,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f"
 
 [[package]]
+name = "manthan-agent-protocol"
+version = "0.0.0"
+dependencies = [
+ "manthan-protocol",
+ "pretty_assertions",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "uuid",
+]
+
+[[package]]
 name = "manthan-auth"
 version = "0.0.0"
 dependencies = [
