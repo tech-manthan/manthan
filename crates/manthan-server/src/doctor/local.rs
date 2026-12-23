@@ -7,7 +7,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use manthan_backends::{ModelFileError, resolve_model_path};
-use manthan_config::{BindAddr, Config, DatabaseConfig, Loaded, MailerKind, Secret};
+use manthan_config::{
+    BindAddr, ClientIpHeader, Config, DatabaseConfig, ExposureProvider, Loaded, MailerKind, Secret,
+};
 use manthan_db::{Database, ModelRow, ModelSource, NewModel};
 use manthan_flags::{
     EvalContext, FlagService, FlagServiceOptions, FlagsExt as _, ModelFlagDefaults,
@@ -307,9 +309,13 @@ pub fn config(report: &mut Report, loaded: &Loaded) {
             "pass --config <file> before the subcommand",
         );
     }
+    if loaded.file.is_file() {
+        writable_config(report, &loaded.file);
+    }
     for warning in &loaded.warnings {
         report.warn("config", warning.to_string(), "see docs/specs/config.md");
     }
+    client_ip(report, config);
     let tunnel = config.exposure.provider.is_tunnel();
     if config.exposure.public_url.is_empty() && tunnel {
         report.fail(
@@ -327,8 +333,112 @@ pub fn config(report: &mut Report, loaded: &Loaded) {
     }
 }
 
+/// T-LOCAL-02: a config file other users can write lets them change the server.
+#[cfg(unix)]
+fn writable_config(report: &mut Report, file: &Path) {
+    use std::os::unix::fs::PermissionsExt as _;
+    let Ok(meta) = std::fs::metadata(file) else {
+        return;
+    };
+    let mode = meta.permissions().mode() & 0o777;
+    if mode & 0o022 != 0 {
+        report.warn(
+            "config",
+            format!(
+                "{} has mode {mode:o}: other users can change it",
+                file.display()
+            ),
+            format!("chmod 600 {}", file.display()),
+        );
+    }
+}
+
+#[cfg(not(unix))]
+fn writable_config(_report: &mut Report, _file: &Path) {}
+
+/// T-NET-03: where the client IP comes from, and who may set it.
+fn client_ip(report: &mut Report, config: &Config) {
+    let header = match config.client_ip_header() {
+        ClientIpHeader::None | ClientIpHeader::Auto => {
+            report.ok(
+                "config",
+                "client IP: the peer address (no forwarding header)",
+            );
+            return;
+        }
+        ClientIpHeader::XForwardedFor => "x-forwarded-for (rightmost untrusted entry)",
+        ClientIpHeader::CfConnectingIp => "cf-connecting-ip",
+    };
+    let from = if matches!(config.server.bind, BindAddr::Unix(_)) {
+        "requests on the Unix socket"
+    } else if config.server.proxy_secret_file.is_some() {
+        "requests carrying x-manthan-proxy-secret"
+    } else if config.server.trust_loopback_proxy {
+        "any loopback peer (server.trust_loopback_proxy)"
+    } else {
+        "nobody: serve refuses to start"
+    };
+    let text = format!("client IP: {header}, believed from {from}");
+    if config.server.trust_loopback_proxy && matches!(config.server.bind, BindAddr::Tcp(_)) {
+        report.warn(
+            "config",
+            format!("{text}; any local process can set its client IP"),
+            "bind to unix:<path> or set server.proxy_secret_file (T-NET-03)",
+        );
+    } else {
+        report.ok("config", text);
+    }
+}
+
+/// T-LOCAL-01: the user the server runs as. A login user (not a dedicated service account)
+/// shares the boundary with every app that user runs, which matters once the server is exposed.
+#[must_use]
+pub fn is_login_uid(uid: u32) -> bool {
+    // Login accounts start at 501 on macOS and at 1000 (UID_MIN) on Linux and the BSDs.
+    let first = if cfg!(target_os = "macos") { 501 } else { 1000 };
+    uid >= first && uid != 65534
+}
+
+#[cfg(unix)]
+fn service_user(report: &mut Report, config: &Config, env: &BTreeMap<String, String>) {
+    use std::os::unix::fs::MetadataExt as _;
+    let uid = rustix::process::getuid().as_raw();
+    let name = env
+        .get("USER")
+        .or_else(|| env.get("LOGNAME"))
+        .map_or("?", String::as_str);
+    let owner = std::fs::metadata(&config.data.dir).ok().map(|m| m.uid());
+    let text = match owner {
+        Some(owner) => format!("running as {name} (uid {uid}), data.dir owned by uid {owner}"),
+        None => format!("running as {name} (uid {uid})"),
+    };
+    if owner.is_some_and(|o| o != uid) {
+        report.warn(
+            "files",
+            format!("{text}: not the user that owns data.dir"),
+            "run doctor as the user the server runs as",
+        );
+    } else if config.exposure.provider != ExposureProvider::None && is_login_uid(uid) {
+        report.warn(
+            "files",
+            format!("{text}: a login user, and the server is exposed"),
+            "every app this user runs can read data.dir; a dedicated service user is GAP-28 \
+             (docs/ops/hosting.md)",
+        );
+    } else {
+        report.ok("files", text);
+    }
+}
+
+#[cfg(not(unix))]
+fn service_user(report: &mut Report, _config: &Config, env: &BTreeMap<String, String>) {
+    let name = env.get("USERNAME").map_or("?", String::as_str);
+    report.ok("files", format!("running as {name}"));
+}
+
 /// `data.dir` 0700; the database, JWT key and `mail.log` 0600 (GAP-17).
-pub fn files(report: &mut Report, config: &Config) {
+pub fn files(report: &mut Report, config: &Config, env: &BTreeMap<String, String>) {
+    service_user(report, config, env);
     let dir = &config.data.dir;
     if !dir.is_dir() {
         report.warn(
@@ -476,6 +586,17 @@ pub async fn llama_server(
         return;
     }
     let binary = &loaded.config.backends.llama_server.binary;
+    if !binary.is_absolute() {
+        // T-SIDE-07: whoever can put a file earlier in PATH picks the binary.
+        report.warn(
+            "llama-server",
+            format!(
+                "backends.llama_server.binary = {} is looked up in PATH",
+                binary.display()
+            ),
+            "set an absolute path, e.g. the output of `command -v llama-server`",
+        );
+    }
     let Some(path) = which(binary, env) else {
         report.fail(
             "llama-server",

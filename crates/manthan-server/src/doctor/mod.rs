@@ -22,7 +22,7 @@ use serde_json::{Value, json};
 
 use crate::boot::{Error, fail};
 
-pub use local::ModelInfo;
+pub use local::{ModelInfo, is_login_uid};
 
 /// Every check, in the order they run. `--skip` takes these names.
 pub const CHECKS: &[&str] = &[
@@ -288,7 +288,7 @@ pub async fn run(
         skipped(&mut report, "config");
     }
     if wants("files") {
-        local::files(&mut report, &loaded.config);
+        local::files(&mut report, &loaded.config, env);
     } else {
         skipped(&mut report, "files");
     }

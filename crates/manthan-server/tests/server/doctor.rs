@@ -384,3 +384,290 @@ async fn a_foreign_listener_and_a_cut_stream_fail() {
     );
     assert!(!text.contains(KEY_FILE_SECRET));
 }
+
+/// The test config again with `env` as the environment layer.
+fn with_env(loaded: &Loaded, env: &[(&str, &str)]) -> Loaded {
+    let options = LoadOptions {
+        path: Some(loaded.file.clone()),
+        env: env
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect(),
+        cli: CliOverrides::default(),
+    };
+    manthan_config::load(&options).unwrap()
+}
+
+fn details(report: &Report, check: &str, status: Status) -> Vec<String> {
+    report
+        .findings
+        .iter()
+        .filter(|f| f.check == check && f.status == status)
+        .map(|f| f.detail.clone())
+        .collect()
+}
+
+/// T-NET-01: a tunnel needs an https `public_url`. The config is refused before any check runs,
+/// so `doctor` exits non-zero and names the setting.
+#[tokio::test]
+async fn doctor_rejects_http_public_url_with_tunnel_provider() {
+    let extra = "\n[exposure]\nprovider = \"tailscale-funnel\"\npublic_url = \"http://manthan.example.test\"\n";
+    let (_tmp, loaded) = config("");
+    let text = std::fs::read_to_string(&loaded.file).unwrap() + extra;
+    std::fs::write(&loaded.file, text).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_manthan-server"))
+        .arg("--config")
+        .arg(&loaded.file)
+        .args(["doctor", "--offline"])
+        .env_clear()
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("exposure.public_url"), "{stderr}");
+    assert!(stderr.contains("https"), "{stderr}");
+}
+
+/// T-NET-03: doctor says where the client IP comes from and who may set it, and warns when any
+/// local process can. (The end-to-end check through the tunnel is GAP-03.)
+#[tokio::test]
+async fn doctor_reports_who_may_set_the_client_ip() {
+    let (tmp, loaded) = config("");
+    let (report, _) = run(&loaded, &offline()).await;
+    assert!(
+        details(&report, "config", Status::Ok)
+            .iter()
+            .any(|d| d == "client IP: the peer address (no forwarding header)"),
+        "{:?}",
+        report.findings
+    );
+
+    let tunnel = [
+        ("MANTHAN_EXPOSURE__PROVIDER", "tailscale-funnel"),
+        (
+            "MANTHAN_EXPOSURE__PUBLIC_URL",
+            "https://manthan.example.test",
+        ),
+    ];
+    let trusting = with_env(
+        &loaded,
+        &[
+            tunnel[0],
+            tunnel[1],
+            ("MANTHAN_SERVER__TRUST_LOOPBACK_PROXY", "true"),
+        ],
+    );
+    let (report, _) = run(&trusting, &offline()).await;
+    let warned = details(&report, "config", Status::Warn);
+    assert!(
+        warned.iter().any(|d| d.starts_with(
+            "client IP: x-forwarded-for (rightmost untrusted entry), believed from any loopback peer"
+        ) && d.contains("any local process can set its client IP")),
+        "{warned:?}"
+    );
+
+    let secret = tmp.path().join("proxy-secret");
+    std::fs::write(&secret, "s3cret-proxy-value\n").unwrap();
+    let secret = secret.display().to_string();
+    let with_secret = with_env(
+        &loaded,
+        &[
+            tunnel[0],
+            tunnel[1],
+            ("MANTHAN_SERVER__PROXY_SECRET_FILE", &secret),
+        ],
+    );
+    let (report, _) = run(&with_secret, &offline()).await;
+    assert!(
+        details(&report, "config", Status::Ok)
+            .iter()
+            .any(|d| d.ends_with("believed from requests carrying x-manthan-proxy-secret")),
+        "{:?}",
+        report.findings
+    );
+}
+
+/// T-LOCAL-01: the running user and the owner of `data.dir` are printed with the file modes; a
+/// login user is a warning once the server is exposed.
+#[tokio::test]
+async fn doctor_reports_service_user_and_file_modes() {
+    let (_tmp, loaded) = config("");
+    commands::migrate(&loaded, &mut Vec::new()).await.unwrap();
+    let env = BTreeMap::from([
+        ("USER".to_owned(), "svc-tester".to_owned()),
+        ("USERNAME".to_owned(), "svc-tester".to_owned()),
+    ]);
+    let report = doctor::run(&loaded, &env, &offline()).await;
+    let files = details(&report, "files", Status::Ok);
+    assert!(
+        files.iter().any(|d| d.starts_with("running as svc-tester")),
+        "{files:?}"
+    );
+    #[cfg(unix)]
+    {
+        let uid = rustix::process::getuid().as_raw();
+        assert!(
+            files
+                .iter()
+                .any(|d| d.contains(&format!("(uid {uid}), data.dir owned by uid {uid}"))),
+            "{files:?}"
+        );
+        assert!(files.iter().any(|d| d.contains("is 700")), "{files:?}");
+
+        let exposed = with_env(
+            &loaded,
+            &[
+                ("MANTHAN_EXPOSURE__PROVIDER", "tailscale-funnel"),
+                (
+                    "MANTHAN_EXPOSURE__PUBLIC_URL",
+                    "https://manthan.example.test",
+                ),
+                ("MANTHAN_SERVER__TRUST_LOOPBACK_PROXY", "true"),
+            ],
+        );
+        let report = doctor::run(&exposed, &env, &offline()).await;
+        let warned = details(&report, "files", Status::Warn)
+            .iter()
+            .any(|d| d.contains("a login user, and the server is exposed"));
+        assert_eq!(warned, doctor::is_login_uid(uid));
+    }
+    assert!(doctor::is_login_uid(1000) && !doctor::is_login_uid(0));
+    assert!(!doctor::is_login_uid(65534));
+}
+
+/// T-LOCAL-02: a config file other users may write is a warning naming the file.
+#[cfg(unix)]
+#[tokio::test]
+async fn doctor_warns_group_or_world_writable_config() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let (_tmp, loaded) = config("");
+    let (report, _) = run(&loaded, &offline()).await;
+    assert!(
+        !details(&report, "config", Status::Warn)
+            .iter()
+            .any(|d| d.contains("other users can change it"))
+    );
+    for mode in [0o620, 0o602] {
+        std::fs::set_permissions(&loaded.file, std::fs::Permissions::from_mode(mode)).unwrap();
+        let (report, _) = run(&loaded, &offline()).await;
+        let want = format!(
+            "{} has mode {mode:o}: other users can change it",
+            loaded.file.display()
+        );
+        assert!(
+            details(&report, "config", Status::Warn).contains(&want),
+            "{:?}",
+            report.findings
+        );
+    }
+}
+
+/// Modes are not checked off unix; the test name exists for the threat catalogue.
+#[cfg(not(unix))]
+#[test]
+#[ignore = "file modes are unix only"]
+fn doctor_warns_group_or_world_writable_config() {}
+
+/// T-SIDE-04: a model file without `sha256` is a warning: its content is never verified.
+#[tokio::test]
+async fn doctor_warns_model_without_sha256() {
+    let extra = r#"
+[[models]]
+name = "unpinned"
+backend = "llama_server"
+path = "unpinned.gguf"
+capabilities = ["chat"]
+load_mode = "on_demand"
+"#;
+    let (tmp, loaded) = config(extra);
+    let models = tmp.path().join("models");
+    std::fs::create_dir_all(&models).unwrap();
+    std::fs::write(models.join("unpinned.gguf"), "abc").unwrap();
+    let options = DoctorOptions {
+        skip: ["llama-server".to_owned()].into(),
+        ..offline()
+    };
+    let (report, _) = run(&loaded, &options).await;
+    assert!(
+        details(&report, "models", Status::Warn)
+            .iter()
+            .any(|d| d == "unpinned: a file has no sha256, so its content is not verified"),
+        "{:?}",
+        report.findings
+    );
+    assert_eq!(statuses(&report, "checksums"), [Status::Skip]);
+}
+
+/// T-SIDE-07: a relative `llama-server` binary is looked up in `PATH`, which is a warning.
+#[tokio::test]
+async fn doctor_warns_relative_llama_server_binary() {
+    let extra = r#"
+[[models]]
+name = "local-llm"
+backend = "llama_server"
+path = "local.gguf"
+capabilities = ["chat"]
+load_mode = "on_demand"
+"#;
+    let (tmp, loaded) = config(extra);
+    let relative = |report: &Report| {
+        details(report, "llama-server", Status::Warn)
+            .iter()
+            .any(|d| d.ends_with("is looked up in PATH"))
+    };
+    let env = BTreeMap::from([("PATH".to_owned(), String::new())]);
+    let report = doctor::run(&loaded, &env, &offline()).await;
+    assert!(relative(&report), "{:?}", report.findings);
+
+    let absolute = tmp.path().join("bin").join("llama-server");
+    let absolute = absolute.display().to_string();
+    let pinned = with_env(
+        &loaded,
+        &[("MANTHAN_BACKENDS__LLAMA_SERVER__BINARY", &absolute)],
+    );
+    let report = doctor::run(&pinned, &env, &offline()).await;
+    assert!(!relative(&report), "{:?}", report.findings);
+    assert!(statuses(&report, "llama-server").contains(&Status::Fail));
+}
+
+/// T-DATA-01: a database, key or `mail.log` other users can read fails `files`, naming the file
+/// and the `chmod` that fixes it.
+#[cfg(unix)]
+#[tokio::test]
+async fn doctor_fails_on_world_readable_secret_files() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let (_tmp, loaded) = config("");
+    commands::migrate(&loaded, &mut Vec::new()).await.unwrap();
+    let dir = &loaded.config.data.dir;
+    let key = loaded.config.jwt_key_file();
+    std::fs::write(&key, "not a real key").unwrap();
+    std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let (report, _) = run(&loaded, &offline()).await;
+    assert!(
+        !statuses(&report, "files").contains(&Status::Fail),
+        "{:?}",
+        report.findings
+    );
+
+    let db = dir.join("manthan.db");
+    for file in [&key, &db] {
+        std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o644)).unwrap();
+    }
+    let (report, text) = run(&loaded, &offline()).await;
+    let failed = details(&report, "files", Status::Fail);
+    for file in [&key, &db] {
+        let want = format!("{} has mode 644, expected 600", file.display());
+        assert!(failed.contains(&want), "{failed:?}");
+        assert!(
+            text.contains(&format!("chmod 600 {}", file.display())),
+            "{text}"
+        );
+    }
+    assert!(report.failed());
+}
+
+/// Modes are not checked off unix; the test name exists for the threat catalogue.
+#[cfg(not(unix))]
+#[test]
+#[ignore = "file modes are unix only"]
+fn doctor_fails_on_world_readable_secret_files() {}

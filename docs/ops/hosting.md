@@ -110,10 +110,10 @@ client's status command. Each line is `[ok  ]`, `[warn]`, `[FAIL]` or `[skip]`, 
 
 | Check | What it looks at |
 |---|---|
-| `config` | the file loaded, loader warnings, flags valid, settings that clash (tunnel without `public_url`, log mailer with a tunnel) |
-| `files` | `data.dir` is 0700, the database, JWT key and `mail.log` are 0600 (Unix only) |
+| `config` | the file loaded and not writable by group or others (Unix), loader warnings, flags valid, settings that clash (tunnel without `public_url`, log mailer with a tunnel), and where the client IP comes from and who may set it (a warning with `server.trust_loopback_proxy`) |
+| `files` | the running user and the owner of `data.dir` (a warning when they differ, or when a login account runs an exposed server); `data.dir` is 0700, the database, JWT key and `mail.log` are 0600 (modes Unix only) |
 | `database` | reachable read-only, migrations current |
-| `llama-server` | the binary is found, and its version |
+| `llama-server` | the binary is found, and its version; a warning when `backends.llama_server.binary` is not absolute (looked up in `PATH`) |
 | `models` | every file of every model (all shards, the projector) is inside `backends.models_dir` |
 | `checksums` | every file with a `sha256` hashes to it (slow for large models: `--skip checksums`) |
 | `memory` | always-loaded models plus each on-demand model fit `models.memory_budget_mb`, and the budget leaves a quarter of RAM free |
