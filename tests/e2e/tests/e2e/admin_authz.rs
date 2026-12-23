@@ -67,6 +67,14 @@ async fn member_gets_403_on_every_admin_route() {
     let (admin_key, _) = server.api_key(&admin, json!({"name": "admin-key"})).await;
     server.user("member@example.test", Role::Member).await;
     let member = server.login("member@example.test").await;
+    // An accepted key records when it was last used, written behind in a 1 s batch and then
+    // at most once a minute. Use the key once and let that write land before the snapshot,
+    // so the comparison does not depend on how fast the loop below runs.
+    let r = server
+        .call(Method::GET, "/admin/users", &admin_key, None)
+        .await;
+    assert_eq!(r.status, 403, "admin key: {}", r.text);
+    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
 
     let before = snapshot(&server).await;
     for (method, path) in &routes {
