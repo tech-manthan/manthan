@@ -43,6 +43,24 @@ pub enum Command {
     Config(ConfigCommand),
     /// Print the version.
     Version,
+    /// Documentation site helpers (for building the docs; not for operators).
+    #[command(subcommand, hide = true)]
+    Docs(DocsCommand),
+}
+
+/// `docs …` (hidden).
+#[derive(Debug, Subcommand)]
+pub enum DocsCommand {
+    /// Write the generated reference pages (flags, settings, HTTP API) under `DIR`, the content
+    /// root of the docs site (`docs/site/src/content/docs`).
+    Gen {
+        /// The content root.
+        #[arg(value_name = "DIR")]
+        dir: PathBuf,
+        /// Write nothing; fail if a page is missing or differs.
+        #[arg(long)]
+        check: bool,
+    },
 }
 
 /// `serve` flags; each maps to the config key of the same name.

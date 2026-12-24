@@ -1,0 +1,12 @@
+---
+// Starlight's "On this page", with a "Back to top" link under it (design § 15).
+import Default from '@astrojs/starlight/components/TableOfContents.astro';
+const { toc } = Astro.locals.starlightRoute;
+---
+
+<Default />
+{toc && (
+  <div class="m-toc-more">
+    <a href="#_top">Back to top</a>
+  </div>
+)}

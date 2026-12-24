@@ -1,6 +1,8 @@
 // Creating a key (dialog), the re-authentication step the server may ask for (R4-1), and the
 // one-time reveal with a copy button and quickstart snippets.
 import { useState, type FormEvent } from 'react';
+import { LearnMore } from '../../components/DocsLink';
+import { DOCS } from '../../lib/docsLinks';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '../../lib/api/client';
 import { ep } from '../../lib/api/endpoints';
@@ -190,6 +192,9 @@ export function RevealKeyDialog({ created, model, onDone }: { created: CreatedAp
               </TabsContent>
             ))}
           </Tabs>
+          <p className="hint">
+            <LearnMore to={DOCS.newKey}>More ways to send a first request</LearnMore>
+          </p>
           <CheckRow checked={saved} onCheckedChange={setSaved}>
             I’ve saved this key somewhere safe
           </CheckRow>

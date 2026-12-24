@@ -13,7 +13,7 @@ use crate::accessors::{
 };
 use crate::{BackoffScope, CaptchaProvider, EvalContext, FlagDef, Flags, WhoCanInvite};
 
-/// The 89 fixed flags, in spec order.
+/// The fixed flags, in spec order.
 pub static FIXED: &[FlagDef] = &[
     FlagDef {
         key: "auth.signup.mode",
@@ -907,6 +907,18 @@ pub static FIXED: &[FlagDef] = &[
         description: "Serve the embedded SPA (ADR-0013). The JSON API is unaffected",
     },
     FlagDef {
+        key: "features.docs",
+        flag_type: FlagType::Bool,
+        default_json: "true",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Global],
+        client_visible: true,
+        restart_required: false,
+        description: "Serve the embedded documentation site at /docs (public, no sign-in). Off: /docs answers 404 and the web console hides its Docs and Learn more links",
+    },
+    FlagDef {
         key: "api.extra_params_allowlist",
         flag_type: FlagType::List,
         default_json: "[\"top_k\", \"min_p\", \"repeat_penalty\"]",
@@ -1531,6 +1543,11 @@ pub trait FlagsExt: Flags {
     /// `features.admin_ui`
     fn features_admin_ui(&self, ctx: &EvalContext) -> bool {
         truth(self, "features.admin_ui", ctx)
+    }
+
+    /// `features.docs`
+    fn features_docs(&self, ctx: &EvalContext) -> bool {
+        truth(self, "features.docs", ctx)
     }
 
     /// `api.extra_params_allowlist`

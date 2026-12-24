@@ -23,6 +23,12 @@ pub const JSON_CSP: &str = "default-src 'none'; frame-ancestors 'none'";
 /// CSP of the SPA (`{ui.base_path}/*`).
 pub const SPA_CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
+/// CSP of the documentation site (`/docs/*`): the SPA policy plus `'wasm-unsafe-eval'`, which
+/// Pagefind's search needs to compile its WebAssembly module; it does not allow `eval` of
+/// strings. The pages have no inline scripts or styles (`docs/site/scripts/check-dist.mjs`), no
+/// forms, and load nothing from another origin.
+pub const DOCS_CSP: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
 /// The SPA CSP. Without a captcha it is exactly [`SPA_CSP`] (api.md); with one, the widget's
 /// origin is allowed to load its script and frame, and nothing else changes (T-UI-01).
 #[must_use]
@@ -97,8 +103,14 @@ pub async fn edge(State(state): State<AppState>, mut req: Request, next: Next) -
     {
         state.metrics.rate_limited(error.code);
     }
-    let spa = is_spa(&state, &path);
-    secure_headers(&state, &mut response, spa);
+    let page = if is_docs(&path) {
+        Page::Docs
+    } else if is_spa(&state, &path) {
+        Page::Spa
+    } else {
+        Page::Json
+    };
+    secure_headers(&state, &mut response, page);
     if let Ok(value) = HeaderValue::from_str(&request_id.to_string()) {
         response.headers_mut().insert("x-request-id", value);
     }
@@ -134,6 +146,22 @@ fn refuse(state: &AppState, req: &mut Request) -> Option<ApiError> {
     None
 }
 
+/// Which CSP a response gets.
+#[derive(Clone, Copy)]
+enum Page {
+    Json,
+    Spa,
+    Docs,
+}
+
+fn is_docs(path: &str) -> bool {
+    let base = crate::docs::DOCS_BASE;
+    path == base
+        || path
+            .strip_prefix(base)
+            .is_some_and(|rest| rest.starts_with('/'))
+}
+
 fn is_spa(state: &AppState, path: &str) -> bool {
     let base = state.site.ui_base.as_str();
     path == base
@@ -143,7 +171,7 @@ fn is_spa(state: &AppState, path: &str) -> bool {
 }
 
 /// The exact headers of api.md § Security headers (GAP-11).
-fn secure_headers(state: &AppState, response: &mut Response, spa: bool) {
+fn secure_headers(state: &AppState, response: &mut Response, page: Page) {
     let headers = response.headers_mut();
     headers.remove(header::SERVER);
     headers.remove("x-powered-by");
@@ -162,10 +190,12 @@ fn secure_headers(state: &AppState, response: &mut Response, spa: bool) {
             HeaderValue::from_static("max-age=31536000"),
         );
     }
-    let csp = if spa {
-        HeaderValue::from_str(&state.site.spa_csp).unwrap_or(HeaderValue::from_static(SPA_CSP))
-    } else {
-        HeaderValue::from_static(JSON_CSP)
+    let csp = match page {
+        Page::Spa => {
+            HeaderValue::from_str(&state.site.spa_csp).unwrap_or(HeaderValue::from_static(SPA_CSP))
+        }
+        Page::Docs => HeaderValue::from_static(DOCS_CSP),
+        Page::Json => HeaderValue::from_static(JSON_CSP),
     };
     headers.insert(header::CONTENT_SECURITY_POLICY, csp);
 }

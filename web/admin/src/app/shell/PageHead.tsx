@@ -1,13 +1,30 @@
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
+import { useDocsEnabled, useDocsHere } from '../../components/DocsLink';
 
-/** Page title, one line under it, and the page's main actions. */
-export function PageHead({ title, sub, actions }: { title: ReactNode; sub?: ReactNode; actions?: ReactNode }) {
+/**
+ * Page title, one line under it with a "Learn more" link into the docs, and the page's main
+ * actions. The docs page follows the current path (lib/docsLinks.ts) unless `docs` names one.
+ */
+export function PageHead({ title, sub, actions, docs }: { title: ReactNode; sub?: ReactNode; actions?: ReactNode; docs?: string }) {
+  const here = useDocsHere();
+  const on = useDocsEnabled();
+  const to = docs ? (on ? docs : null) : here;
   return (
     <div className="ph">
       <div>
         <h1>{title}</h1>
-        {sub ? <p>{sub}</p> : null}
+        {sub || to ? (
+          <p>
+            {sub}
+            {sub && to ? ' ' : null}
+            {to ? (
+              <a className="learn" href={to}>
+                Learn more
+              </a>
+            ) : null}
+          </p>
+        ) : null}
       </div>
       {actions ? <div className="acts">{actions}</div> : null}
     </div>

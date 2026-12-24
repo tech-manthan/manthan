@@ -2,6 +2,8 @@
 // an override with a note, rules for roles, plans, people or a share of people, "what does one
 // person get" (explain), and the history. Keys are checked before any request (validFlagKey).
 import { useEffect, useState, type FormEvent } from 'react';
+import { flagDoc } from '../../lib/docsLinks';
+import { ErrorText, LearnMore } from '../../components/DocsLink';
 import { Link, useParams } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ep, validFlagKey } from '../../lib/api/endpoints';
@@ -230,7 +232,7 @@ function Explain({ flag }: { flag: FlagView }) {
           Check
         </Button>
       </form>
-      <Notice kind="error">{ask.isError ? errorText(ask.error) : null}</Notice>
+      <Notice kind="error">{ask.isError ? <ErrorText error={ask.error} /> : null}</Notice>
       {ask.data ? (
         <dl className="facts" data-testid="explain">
           <dt>They get</dt>
@@ -253,7 +255,7 @@ function History({ flagKey }: { flagKey: string }) {
   const q = useQuery({ queryKey: [...qk.flag(flagKey), 'history'], queryFn: () => ep.flagHistory(flagKey, { limit: 50 }) });
   return (
     <Sec title="History">
-      {q.isError ? <Notice kind="error">{errorText(q.error)}</Notice> : null}
+      {q.isError ? <Notice kind="error"><ErrorText error={q.error} /></Notice> : null}
       {q.data?.data.length ? (
         <ol className="history">
           {q.data.data.map((h) => (
@@ -292,7 +294,7 @@ function Detail({ flagKey }: { flagKey: string }) {
   const clear = useMutation({ mutationFn: () => ep.clearOverride(flagKey), onSuccess: (v) => done(v, 'Override removed.'), onError: (e) => setErr(errorText(e)) });
 
   if (q.isPending) return <p role="status">Loading the flag…</p>;
-  if (q.isError || !flag) return <Notice kind="error">{errorText(q.error)}</Notice>;
+  if (q.isError || !flag) return <Notice kind="error"><ErrorText error={q.error} /></Notice>;
 
   function apply(e: FormEvent): void {
     e.preventDefault();
@@ -305,7 +307,7 @@ function Detail({ flagKey }: { flagKey: string }) {
 
   return (
     <>
-      <Sec title={<span className="mono">{flag.key}</span>} sub={`${typeLabel(flag.type)}${flag.description ? ` · ${flag.description}` : ''}`}>
+      <Sec title={<span className="mono">{flag.key}</span>} aside={<LearnMore to={flagDoc(flag.key)}>In the reference</LearnMore>} sub={`${typeLabel(flag.type)}${flag.description ? ` · ${flag.description}` : ''}`}>
         <dl className="facts">
           <dt>In effect now</dt>
           <dd className="mono big-val">{valueText(flag.type, flag.value)}</dd>

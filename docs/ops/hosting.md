@@ -6,7 +6,7 @@ The steps here are the same on every OS. Each OS page adds the service, power an
 |---|---|---|---|
 | macOS | [macos.md](macos.md) | launchd user agent (`deploy/macos/`) | Metal |
 | Linux | [linux.md](linux.md) | systemd system service (`deploy/linux/`) | CUDA (NVIDIA), Vulkan or ROCm (AMD/Intel), CPU |
-| Windows | [windows.md](windows.md) | Task Scheduler task (`deploy/windows/`) | CUDA (NVIDIA), Vulkan, CPU |
+| Windows | [windows.md](windows.md) | Windows service (`deploy/windows/`; a Task Scheduler task with `-Mode Task`) | CUDA (NVIDIA), Vulkan, CPU |
 
 The MacBook is only the test machine; the real server goes on another laptop whose OS is not
 decided yet. Nothing in Manthan is tied to one OS: **which GPU is used is decided by which
@@ -27,7 +27,7 @@ flowchart TB
     EDGE <-- "outbound tunnel, no open router ports" --> TD
     subgraph HOST["Host machine (macOS, Linux or Windows)"]
         TD["tailscaled or cloudflared"]
-        TD -- "Unix socket (macOS/Linux)<br/>or 127.0.0.1:port" --> MS["manthan-server serve<br/>run by launchd / systemd / Task Scheduler"]
+        TD -- "Unix socket (macOS/Linux)<br/>or 127.0.0.1:port" --> MS["manthan-server serve<br/>run by launchd / systemd / Windows service"]
         MS --> LS["llama-server sidecars on 127.0.0.1<br/>Metal · CUDA · Vulkan · CPU build"]
         MS --> DB[("data dir<br/>SQLite · JWT key · logs")]
     end

@@ -6,6 +6,7 @@ import { KeyRound, LogOut, MonitorSmartphone, User as UserIcon } from 'lucide-re
 import { Brand } from '../../components/Mark';
 import { useSession, signOut } from '../../lib/session';
 import { SignOutNotice } from './SignOutNotice';
+import { DocsHeaderLink } from '../../components/DocsLink';
 
 interface NavItem {
   to: string;
@@ -54,6 +55,7 @@ export function AppShell() {
           ))}
         </nav>
         <div className="me">
+          <DocsHeaderLink />
           <span className="mono host">{window.location.host}</span>
           <Menu.Root modal={false}>
             <Menu.Trigger className="avatar" aria-label={`Account menu: ${who}`}>

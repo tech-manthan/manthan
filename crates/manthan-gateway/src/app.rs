@@ -10,7 +10,7 @@ use tower_http::cors::{AllowOrigin, CorsLayer};
 
 use crate::{
     AppState, admin, admin_catalog as catalog, admin_flags as flags, admin_models as models,
-    auth_routes as auth, edge, health, me, openapi, ui, v1,
+    auth_routes as auth, docs, edge, health, me, openapi, ui, v1,
 };
 
 /// Headers a browser may send cross-origin.
@@ -64,6 +64,9 @@ pub const ROUTES: &[&str] = &[
     "/metrics",
     "/openapi.json",
     "/",
+    "/docs",
+    "/docs/",
+    "/docs/{*path}",
     "/v1/chat/completions",
     "/v1/completions",
     "/v1/embeddings",
@@ -143,6 +146,9 @@ pub fn router(state: AppState) -> Router {
         .route(&format!("{base}/"), get(ui::index))
         .route(&format!("{base}/{{*path}}"), get(ui::file))
         .layer(axum::Extension(ui::Index::new(&base)))
+        .route(docs::DOCS_BASE, get(docs::bare))
+        .route(&format!("{}/", docs::DOCS_BASE), get(docs::index))
+        .route(&format!("{}/{{*path}}", docs::DOCS_BASE), get(docs::file))
         .route("/v1/chat/completions", post(v1::chat))
         .route("/v1/completions", post(v1::completions))
         .route("/v1/embeddings", post(v1::embeddings))

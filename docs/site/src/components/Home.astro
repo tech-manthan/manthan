@@ -1,0 +1,253 @@
+---
+// The docs home page (design § 15, "Docs home"). The text is the former content of index.md.
+import { Code } from '@astrojs/starlight/components';
+
+const base = import.meta.env.BASE_URL;
+const to = (path: string) => `${base}${path}`;
+
+const mac = `# Build (the setup script installs llama.cpp with Metal)
+scripts/setup-mac.sh
+cargo build --release -p manthan-server
+
+# Create the database, check the setup, start
+manthan-server --config <config> migrate
+manthan-server --config <config> doctor --offline
+manthan-server --config <config> serve
+
+# Ask a model, with a key from Your account (default bind shown)
+curl http://127.0.0.1:8080/v1/chat/completions \\
+  -H "Authorization: Bearer $MANTHAN_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{"model": "my-model", "messages": [{"role": "user", "content": "Say hello."}]}'`;
+
+const linux = `# Build (first install Rust with rustup and a llama-server build for your GPU)
+cargo build --release -p manthan-server
+sudo cp target/release/manthan-server /usr/local/bin/
+
+# Create the database, check the setup, start
+manthan-server --config <config> migrate
+manthan-server --config <config> doctor --offline
+manthan-server --config <config> serve
+
+# Ask a model, with a key from Your account (default bind shown)
+curl http://127.0.0.1:8080/v1/chat/completions \\
+  -H "Authorization: Bearer $MANTHAN_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{"model": "my-model", "messages": [{"role": "user", "content": "Say hello."}]}'`;
+
+const windows = `# Build (first install Rust with rustup and a llama-server.exe build for your GPU)
+cargo build --release -p manthan-server
+New-Item -ItemType Directory -Force C:\\Manthan | Out-Null
+Copy-Item target\\release\\manthan-server.exe C:\\Manthan\\
+
+# Create the database, check the setup, start
+$cfg = "$env:ProgramData\\Manthan\\manthan.toml"
+C:\\Manthan\\manthan-server.exe --config $cfg migrate
+C:\\Manthan\\manthan-server.exe --config $cfg doctor --offline
+C:\\Manthan\\manthan-server.exe --config $cfg serve
+
+# Ask a model, with a key from Your account (default bind shown)
+$body = @{ model = "my-model"; messages = @(@{ role = "user"; content = "Say hello." }) } | ConvertTo-Json -Depth 5
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8080/v1/chat/completions \`
+  -Headers @{ Authorization = "Bearer $env:MANTHAN_API_KEY" } \`
+  -ContentType "application/json" -Body $body`;
+
+const arrow = 'M3 8 L13 8 M9 4 L13 8 L9 12';
+const paths = [
+  {
+    title: 'I run the server',
+    text: 'Install Manthan Server, add a model, invite people and make it reachable.',
+    icon: 'M2 2.5 H14 V7 H2 Z M2 9 H14 V13.5 H2 Z M4.5 4.75 H4.6 M4.5 11.25 H4.6',
+    links: [
+      ['Install on macOS', 'getting-started/install-macos/'],
+      ['Install on Linux', 'getting-started/install-linux/'],
+      ['Install on Windows', 'getting-started/install-windows/'],
+      ['Run the server for the first time', 'getting-started/first-run/'],
+      ['Go public', 'getting-started/go-public/'],
+    ],
+  },
+  {
+    title: 'I connect an app',
+    text: 'Point an OpenAI SDK, curl or your editor at your server with a base URL and a key.',
+    icon: 'M5.5 1.5 L5.5 4.5 M10.5 1.5 L10.5 4.5 M3.5 4.5 L12.5 4.5 L12.5 7 C12.5 9.5 10.5 11 8 11 C5.5 11 3.5 9.5 3.5 7 Z M8 11 L8 14.5',
+    links: [
+      ['Connect to Manthan Server', 'connect/'],
+      ['Python (OpenAI SDK)', 'connect/python/'],
+      ['JavaScript and TypeScript', 'connect/javascript/'],
+      ['curl and plain HTTP', 'connect/curl/'],
+      ['Editors and other tools', 'connect/editors/'],
+    ],
+  },
+  {
+    title: 'I use the CLI',
+    text: 'The manthan coding agent for the terminal, with your server or another provider as its model.',
+    icon: 'M1.5 2.5 H14.5 V13.5 H1.5 Z M4.5 6 L6.5 8 L4.5 10 M8 10.5 L11.5 10.5',
+    badge: 'Being built now',
+    links: [
+      ['The manthan CLI', 'cli/'],
+      ['Install the CLI', 'cli/install/'],
+      ['Sign in and choose a provider', 'cli/sign-in/'],
+      ['Modes', 'cli/modes/'],
+      ['Permissions and rules', 'cli/permissions/'],
+    ],
+  },
+];
+const track = [
+  ['Install Manthan Server', 'macOS, Linux or Windows', 'getting-started/install-macos/'],
+  ['Run it for the first time', 'config, database, doctor', 'getting-started/first-run/'],
+  ['Add your first model', 'a GGUF file for llama-server', 'getting-started/add-a-model/'],
+  ['Create the first admin', 'and sign in to the console', 'getting-started/first-admin/'],
+  ['Make an API key', 'and connect a client', 'getting-started/first-api-key/'],
+  ['Go public', 'when it works locally', 'getting-started/go-public/'],
+];
+---
+
+<div class="m-home not-content">
+  <section class="m-band m-hero-band">
+    <div class="m-box m-hero">
+      <div>
+        <h1 id="_top">Manthan documentation</h1>
+        <p class="m-hero-lead">
+          Run open-weight language models on a machine you control, and use them from any tool that
+          speaks the OpenAI API.
+        </p>
+        <p class="m-hero-sub">
+          The models and every prompt stay on your hardware. People join by invite, and each person
+          gets their own API keys and limits.
+        </p>
+        <div class="m-actions">
+          <a class="m-btn m-btn-primary" href={to('getting-started/install-macos/')}>
+            Install Manthan Server
+            <svg class="m-ico" viewBox="0 0 16 16" aria-hidden="true"><path d={arrow}></path></svg>
+          </a>
+          <a class="m-btn" href={to('connect/')}>Connect a client</a>
+        </div>
+      </div>
+      <div class="m-plate" aria-label="Quick start">
+        <div class="m-plate-head">
+          <span class="m-lamp m-lamp-on"></span><span class="m-lamp"></span><span class="m-lamp"></span>
+          <span class="m-plate-title">Quick start</span>
+        </div>
+        <div class="m-plate-code">
+          <Code code={mac} lang="bash" title="macOS" />
+          <Code code={linux} lang="bash" title="Linux" />
+          <Code code={windows} lang="powershell" title="Windows (PowerShell)" />
+        </div>
+        <div class="m-plate-foot">
+          <span>Needs a Rust toolchain: there are no prebuilt releases yet.</span>
+          <a href={to('getting-started/install-macos/')}>
+            Full steps
+            <svg class="m-ico" viewBox="0 0 16 16" aria-hidden="true"><path d={arrow}></path></svg>
+          </a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="m-band m-band-tight">
+    <div class="m-box">
+      <h2 class="m-sh">Start from what you are doing</h2>
+      <div class="m-paths">
+        {paths.map((p) => (
+          <section class="m-path">
+            <div class="m-path-top">
+              <svg class="m-ico m-ico-lg" viewBox="0 0 16 16" aria-hidden="true"><path d={p.icon}></path></svg>
+              {p.badge && <span class="m-chip">{p.badge}</span>}
+            </div>
+            <h3>{p.title}</h3>
+            <p>{p.text}</p>
+            <ul>
+              {p.links.map(([label, href]) => (
+                <li>
+                  <a href={to(href)}>
+                    {label}
+                    <svg class="m-ico" viewBox="0 0 16 16" aria-hidden="true"><path d={arrow}></path></svg>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>
+    </div>
+  </section>
+
+  <section class="m-band m-band-surface">
+    <div class="m-box">
+      <h2 class="m-sh">Two parts</h2>
+      <div class="m-two">
+        <div class="m-part">
+          <h3>Manthan Server <code>manthan-server</code></h3>
+          <p>
+            A self-hosted gateway in front of llama.cpp's <code>llama-server</code>. Clients talk to it at
+            <code>/v1/...</code> exactly as they would talk to OpenAI.
+          </p>
+          <div class="m-feat">
+            {['Accounts', 'Invites', 'API keys', 'Per-plan quotas', 'Several models, load on demand', 'Usage records', 'Audit log', 'Web admin console', 'Runtime feature flags'].map((f) => (
+              <span class="m-chip">{f}</span>
+            ))}
+          </div>
+        </div>
+        <div class="m-part">
+          <h3>Manthan CLI <code>manthan</code></h3>
+          <p>
+            A coding agent for the terminal that uses Manthan Server, or another provider, as its model.
+            It is being built now; <a href={to('cli/')}>the CLI section</a> says what works today.
+          </p>
+          <div class="m-feat">
+            {['Modes', 'Permissions and rules', 'Sessions and memory', 'Settings files'].map((f) => (
+              <span class="m-chip">{f}</span>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="m-band">
+    <div class="m-box m-two m-two-wide">
+      <div>
+        <h2 class="m-sh m-sh-sm">Who it is for</h2>
+        <p>
+          <strong>Company admins</strong> who want private AI for a team: the models and every prompt stay
+          on your hardware, people join by invite, and each person gets their own API keys and limits.
+        </p>
+        <p>
+          <strong>Solo developers</strong> who want a local model behind a proper API, with keys, quotas and
+          a web console, reachable from a laptop or from anywhere through a tunnel.
+        </p>
+      </div>
+      <div>
+        <h2 class="m-sh m-sh-sm">What you need</h2>
+        <table class="m-need">
+          <tbody>
+            <tr><th scope="row">A machine</th><td>macOS (Apple silicon), Linux or Windows</td></tr>
+            <tr><th scope="row">Memory</th><td>enough for the model you pick. As a guide, a 4–8B model in 4-bit quantisation fits on a 16 GB machine</td></tr>
+            <tr><th scope="row">A Rust toolchain</th><td>to build Manthan; there are no prebuilt release binaries yet</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="m-band m-band-tight">
+    <div class="m-box">
+      <h2 class="m-sh">Where to go next</h2>
+      <ol class="m-track">
+        {track.map(([title, note, href], i) => (
+          <li>
+            <a class="m-stop" href={to(href)}>
+              <span class="m-stop-line"><span class:list={['m-node', { 'm-node-on': i === 0 }]}></span>{i < track.length - 1 && <span class="m-rail"></span>}</span>
+              <b>{title}</b>
+              <small>{note}</small>
+            </a>
+          </li>
+        ))}
+      </ol>
+      <p class="m-next">
+        Already running? Go to <a href={to('admin/')}>Administration</a> to manage people, models and
+        limits, or to <a href={to('troubleshooting/')}>Troubleshooting</a> if something is wrong.
+      </p>
+    </div>
+  </section>
+</div>

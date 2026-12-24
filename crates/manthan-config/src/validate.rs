@@ -37,8 +37,9 @@ impl Findings {
 }
 
 /// Routes of the API; the UI may not be mounted on or under them (`ui.base_path`).
-const RESERVED_PATHS: [&str; 7] = [
+const RESERVED_PATHS: [&str; 8] = [
     "/v1",
+    "/docs",
     "/auth",
     "/admin",
     "/healthz",

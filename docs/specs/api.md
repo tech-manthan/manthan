@@ -18,6 +18,7 @@ This is the hand-written contract. The OpenAPI document generated with `utoipa` 
 - **Security headers** (GAP-11), exactly:
   - every response: `x-content-type-options: nosniff`, `referrer-policy: no-referrer`, `x-frame-options: DENY`, and `strict-transport-security: max-age=31536000` when `public_url` is https. **No** `server` or `x-powered-by` header.
   - JSON and SSE responses: `content-security-policy: default-src 'none'; frame-ancestors 'none'`.
+  - Documentation responses (`/docs` and `/docs/*`): `content-security-policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`. The only addition to the SPA policy is `'wasm-unsafe-eval'`, which the in-browser search (Pagefind) needs to compile its WebAssembly module; it does not allow `eval` of strings. No `unsafe-inline`: the build check refuses inline scripts, inline styles and style attributes.
   - SPA responses (`{ui.base_path}/*`): `content-security-policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`. No `unsafe-inline`, no `unsafe-eval`. When a captcha is configured (`auth.turnstile.site_key` and the secret are set), and only then, the widget's origin `auth.turnstile.script_origin` (default `https://challenges.cloudflare.com`) is added as `script-src 'self' <origin>` and a `frame-src <origin>` directive is inserted after `font-src`; nothing else changes. Without it, a login that needs a captcha (after `auth.login.max_failures_per_account_global`) could not be completed in the SPA, so failed-login spraying would lock the owner out (1.H review M2).
 - **Host allow-list** (GAP-05): the main listener accepts only a `Host` (or HTTP/2 `:authority`) equal to the host of `public_url`, a loopback name or address (`localhost`, `127.0.0.1`, `[::1]`, any port), or a host of `exposure.extra_origins`. Anything else → 421 `misdirected_request`. Generated links never use the request's `Host`; they come from `public_url`.
 - **Request logging** (GAP-08) records the method, the **path without the query string**, the status, the latency and the request id. Query strings, bodies and auth headers are never logged. Email and invite links carry their secrets in the URL **fragment** (`#token=`, `#invite=`), which never reaches the server; the SPA reads it and POSTs it.
@@ -82,7 +83,7 @@ The gateway calls the sidecar's `/health`, `/props`, `/slots`, `/metrics`, `/tok
 
 ## Endpoint index
 
-**88 endpoints** in total (6 health/meta/UI + 5 OpenAI + 1 flags + 7 me + 15 auth + 54 admin).
+**89 endpoints** in total (7 health/meta/UI/docs + 5 OpenAI + 1 flags + 7 me + 15 auth + 54 admin).
 
 | # | Method | Path | Auth | Notes |
 |---|---|---|---|---|
@@ -131,6 +132,7 @@ The gateway calls the sidecar's `/health`, `/props`, `/slots`, `/metrics`, `/tok
 | 78 | GET | `/admin/stats` | admin | dashboard numbers |
 | 79 | POST | `/admin/users/{user_id}/anonymise` | admin | erasure |
 | 80–88 | | `/admin/catalog…` | admin | 9; model catalog (1.K), flags `models.catalog.enabled`, `models.ollama.import_enabled` |
+| 89 | GET | `/docs/{path}` | none | embedded documentation site (static pages and the search index); flag `features.docs`. See § Documentation site |
 
 Not in Phase 1 (deliberately): session listing, organisations, `/v1/messages` (Anthropic), Files/Batch APIs.
 
@@ -632,6 +634,15 @@ A **variant** is one installable model: a single `.gguf` file, or a split model 
 `auth.login.success`, `auth.login.failure`, `auth.logout`, `auth.refresh.reuse_detected`, `user.signup`, `user.signup_existing`, `user.create`, `user.admin_created`, `user.update`, `user.delete`, `user.anonymise`, `user.email_verified`, `user.password_reset`, `user.password_changed`, `user.sessions_revoked`, `api_key.create`, `api_key.revoke`, `invite.create`, `invite.revoke`, `invite.redeem`, `waitlist.join`, `waitlist.approve`, `waitlist.deny`, `device.approve`, `device.deny`, `device.token_issued`, `model.create`, `model.update`, `model.delete`, `model.load`, `model.unload`, `model.alias.set`, `model.alias.delete`, `plan.create`, `plan.update`, `plan.delete`, `flag.override.set`, `flag.override.clear`, `flag.rule.create`, `flag.rule.update`, `flag.rule.delete`, `catalog.download.start`, `catalog.download.cancel`, `catalog.ollama.import`.
 `user.admin_created` is an **alert**: it is written whenever a user becomes admin by any route (sign-up with an admin invite, create, update, CLI), logged at `warn`, and mailed to every other active, verified admin (R4-3).
 `details` never contains passwords, tokens, keys, codes or prompt text. Login failures record the normalized email only when an account with that email exists (otherwise `"email": null`), so unknown addresses are not collected.
+
+## Documentation site
+
+Served from `/docs` (a fixed path: the site is built for it), public, no sign-in, flag `features.docs` (default on; off → every `/docs` path answers 404 `not_found` in the error format). The pages come from `docs/site` (Astro Starlight), embedded in the binary at build time like the SPA; without a build `/docs/` serves a placeholder page.
+
+- `GET /docs` → 302 to `/docs/`. `GET /docs/<page>` (no trailing slash) → 308 to `./<page>/` when that page exists. `GET /docs/<page>/` → the page. Anything else → 404 with the site's own HTML 404 page.
+- Cache: `/docs/_astro/*`, `/docs/pagefind/fragment/*` and `/docs/pagefind/index/*` (content-hashed names) are `public, max-age=31536000, immutable`; everything else `no-cache`.
+- Search runs in the browser from `/docs/pagefind/`; nothing is sent to the server but file requests.
+- Links between the console and the docs are same-origin paths (`/docs/...`, and `/` back to the console).
 
 ## Browser pages (SPA, not JSON)
 

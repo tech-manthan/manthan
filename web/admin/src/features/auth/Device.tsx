@@ -2,6 +2,8 @@
 // The code is pre-filled for members only; an admin must type the code shown on their device
 // (R4-2). The phishing warning is always shown (GAP-07).
 import { useState, type FormEvent } from 'react';
+import { LearnMore } from '../../components/DocsLink';
+import { DOCS } from '../../lib/docsLinks';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { Ban, Check } from 'lucide-react';
 import { ep } from '../../lib/api/endpoints';
@@ -207,7 +209,8 @@ export function Device() {
             Signed in as <strong>{user?.display_name || user?.email}</strong>. Not you?{' '}
             <button type="button" className="link" onClick={() => void switchAccount()}>
               Switch account
-            </button>
+            </button>{' '}
+            <LearnMore to={DOCS.device} />
           </p>
         </div>
         {warning}

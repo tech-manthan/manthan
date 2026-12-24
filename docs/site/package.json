@@ -1,0 +1,33 @@
+{
+  "name": "manthan-docs",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Manthan user documentation (Astro Starlight), served by the gateway at /docs",
+  "type": "module",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=20.19"
+  },
+  "scripts": {
+    "brand": "node scripts/copy-brand.mjs",
+    "dev": "npm run brand && astro dev",
+    "build": "npm run brand && astro build && node scripts/externalize.mjs && node scripts/check-dist.mjs",
+    "preview": "astro preview --host 127.0.0.1",
+    "lint": "node scripts/check-source.mjs",
+    "links": "node scripts/check-links.mjs",
+    "licenses": "node scripts/check-licenses.mjs",
+    "ci": "npm run lint && npm run build && npm run links && npm run licenses"
+  },
+  "dependencies": {
+    "@astrojs/starlight": "^0.43.4",
+    "@fontsource/ibm-plex-mono": "^5.3.2",
+    "@fontsource/ibm-plex-sans": "^5.3.1",
+    "astro": "^7.5.3"
+  },
+  "overrides": {
+    "sharp": "$sharp"
+  },
+  "devDependencies": {
+    "sharp": "file:stubs/sharp"
+  }
+}
