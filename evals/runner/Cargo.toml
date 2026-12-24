@@ -1,53 +1,34 @@
 [package]
 name = "manthan-evals"
 description = "The agent eval runner: runs each task of evals/tasks in a fresh copy of its sample repo and reports pass rate, tokens, time and tool-call errors."
-version = "0.0.0"
-edition = "2024"
-rust-version = "1.94"
-license = "LicenseRef-Proprietary"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
 publish = false
-
-# A workspace of its own until the coordinator adds `evals/runner` to the root workspace
-# (docs/phases/requests.md): then delete this table and this crate's Cargo.lock, and switch the
-# dependencies and lints below to `workspace = true`.
-[workspace]
 
 [[bin]]
 name = "manthan-eval"
 path = "src/main.rs"
 
 [dependencies]
-manthan-agent-core = { path = "../../crates/manthan-agent-core" }
-manthan-agent-protocol = { path = "../../crates/manthan-agent-protocol" }
-manthan-permissions = { path = "../../crates/manthan-permissions" }
-manthan-providers = { path = "../../crates/manthan-providers" }
-manthan-store = { path = "../../crates/manthan-store" }
-clap = { version = "4.6.10", features = ["derive", "env"] }
-async-trait = "0.1.92"
-futures = "0.3.34"
-serde = { version = "1.0.230", features = ["derive"] }
-serde_json = "1.0.157"
-thiserror = "2.0.21"
-tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros", "sync", "time", "net", "signal", "process", "fs", "io-util"] }
-toml = "0.8.23"
-url = { version = "2.5.9", features = ["serde"] }
+manthan-agent-core = { workspace = true }
+manthan-agent-protocol = { workspace = true }
+manthan-permissions = { workspace = true }
+manthan-providers = { workspace = true }
+manthan-store = { workspace = true }
+clap = { workspace = true }
+async-trait = { workspace = true }
+futures = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+toml = { workspace = true }
+url = { workspace = true }
 
 [dev-dependencies]
-pretty_assertions = "1.4.1"
+pretty_assertions = { workspace = true }
 
-[lints.rust]
-unsafe_code = "forbid"
-missing_docs = "warn"
-
-[lints.clippy]
-pedantic = { level = "warn", priority = -1 }
-module_name_repetitions = "allow"
-missing_errors_doc = "allow"
-must_use_candidate = "allow"
-doc_markdown = "allow"
-
-[profile.dev]
-debug = "line-tables-only"
-
-[profile.dev.package."*"]
-debug = false
+[lints]
+workspace = true

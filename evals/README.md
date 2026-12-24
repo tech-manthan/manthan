@@ -54,8 +54,8 @@ reports the model's context window through `/v1/models`. For a bare OpenAI-compa
 (llama-server, vLLM, Ollama) use the default `--provider-kind openai-compatible` and give the
 window yourself, e.g. `--context-window 32768`; leave out `--api-key-env` when it has no auth.
 
-Until the `just eval` recipe exists (docs/phases/requests.md), use `evals/run.sh` with the same
-arguments: `evals/run.sh --model qwen3-4b --provider-kind manthan-server --base-url ... --api-key-env ... --baseline`.
+Run it with `just eval` (or `evals/run.sh`, which takes the same
+arguments): `just eval --model qwen3-4b --provider-kind manthan-server --base-url ... --api-key-env ... --baseline`.
 
 The same settings can come from the environment: `MANTHAN_EVAL_MODEL`, `MANTHAN_EVAL_BASE_URL`,
 `MANTHAN_EVAL_PROVIDER_KIND`, `MANTHAN_EVAL_API_KEY_ENV`, `MANTHAN_EVAL_CONTEXT_WINDOW`.
@@ -141,8 +141,8 @@ pass fails the task.
 
 ## Checking the runner
 
-`evals/check.sh` runs formatting, clippy (warnings as errors), the tests and cargo-deny for the
-runner. The tests include `tests/checkers.rs` (every checker against its reference solutions) and
+The runner is a workspace crate (`manthan-evals`), so `just check` covers it: formatting, clippy
+(warnings as errors), the tests and cargo-deny. The tests include `tests/checkers.rs` (every checker against its reference solutions) and
 `tests/mock_run.rs`: the `manthan-eval` binary against a scripted OpenAI-compatible server on
 127.0.0.1 that solves three tasks and fails a fourth, checking pass rate, token and tool-call
 counts, the tool-call error, the API key read from the named variable, and the JSON, markdown and

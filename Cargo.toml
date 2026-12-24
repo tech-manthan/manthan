@@ -21,6 +21,7 @@ members = [
     "crates/manthan-agent-core",
     "crates/manthan-cli",
     "tests/e2e",
+    "evals/runner",
 ]
 
 [workspace.package]

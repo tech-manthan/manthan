@@ -2241,6 +2241,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "manthan-evals"
+version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "clap",
+ "futures",
+ "manthan-agent-core",
+ "manthan-agent-protocol",
+ "manthan-permissions",
+ "manthan-providers",
+ "manthan-store",
+ "pretty_assertions",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "toml",
+ "url",
+]
+
+[[package]]
 name = "manthan-flags"
 version = "0.0.0"
 dependencies = [

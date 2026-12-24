@@ -44,11 +44,15 @@ migrate:
 diagrams +FILES:
     python3 scripts/render_diagrams.py "$@"
 
+# Agent evals against a model: `just eval --model <id> --base-url <url> [--api-key-env VAR]`; see evals/README.md.
+eval *ARGS:
+    evals/run.sh {{ARGS}}
+
 # Build the admin UI (web/admin) into web/admin/dist, which the gateway embeds.
 web:
     if [ -f web/admin/package.json ]; then cd web/admin && npm ci --ignore-scripts && npm run build; else echo "web/admin not created yet (Phase 1)"; fi
 
-# Admin UI checks as CI runs them: source lint, svelte-check, vitest, build + bundle check, licences.
+# Admin UI checks as CI runs them: source lint, typecheck, vitest, build + bundle check, licences.
 web-check:
     cd web/admin && npm ci --ignore-scripts && npm run ci
 
