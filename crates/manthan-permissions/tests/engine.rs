@@ -1598,6 +1598,18 @@ fn approvals_once_session_always_deny_edit() {
         file["permissions"]["allow"],
         serde_json::json!(["Bash(cargo test:*)"])
     );
+    // The rule writer leaves the file owner-only and no temporary files behind.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&settings).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600, "{mode:o}");
+        let names: Vec<_> = std::fs::read_dir(settings.parent().unwrap())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(names, [std::ffi::OsString::from("settings.json")]);
+    }
     let e3 = RuleEngine::load(env.opts(false), CliRules::default(), OrgPolicy::default()).unwrap();
     assert_eq!(outcome(&e3.check(&req2)), Allow);
     assert!(
