@@ -217,6 +217,7 @@ impl Http {
                     let text = read_capped(response, MAX_ERROR_BODY)
                         .await
                         .unwrap_or_default();
+                    let text = redact(&text, self.secret(token.as_ref()));
                     failure_from_response(status, &headers, &text, model)
                 }
             };
@@ -239,6 +240,15 @@ impl Http {
         }
     }
 
+    /// The credential this client sends, if any (`token` is a token source's current value).
+    fn secret<'a>(&'a self, token: Option<&'a Secret>) -> Option<&'a str> {
+        match &self.auth {
+            Auth::Bearer(key) | Auth::XApiKey(key) => Some(key.expose()),
+            Auth::Source(_) => token.map(Secret::expose),
+            Auth::None => None,
+        }
+    }
+
     /// Sends and parses a JSON response body.
     pub(crate) async fn json<T: serde::de::DeserializeOwned>(
         &self,
@@ -251,6 +261,21 @@ impl Http {
         let text = read_capped(response, MAX_JSON_BODY).await?;
         serde_json::from_str(&text)
             .map_err(|e| ProviderError::Protocol(format!("invalid JSON from {path}: {e}")))
+    }
+}
+
+/// Shortest credential that is redacted from error bodies; shorter values (test keys like `k`)
+/// would mangle ordinary words and are no real secret.
+const MIN_REDACTED_LEN: usize = 8;
+
+/// `text` with every occurrence of `secret` replaced by `***` (servers sometimes echo the
+/// credential they rejected).
+fn redact(text: &str, secret: Option<&str>) -> String {
+    match secret {
+        Some(secret) if secret.len() >= MIN_REDACTED_LEN && text.contains(secret) => {
+            text.replace(secret, "***")
+        }
+        _ => text.to_owned(),
     }
 }
 

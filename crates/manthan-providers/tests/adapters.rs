@@ -466,6 +466,27 @@ async fn a_long_retry_after_fails_at_once_with_the_wait() {
     assert_eq!(server.requests().len(), 1);
 }
 
+/// Some servers echo the credential they rejected; it must not reach the error (which is logged
+/// and shown to the user).
+#[tokio::test]
+async fn an_echoed_key_is_redacted_from_errors() {
+    let secret = "sk-live-0123456789abcdef";
+    let body = format!(
+        r#"{{"error":{{"message":"Invalid API key: {secret}","type":"authentication_error"}}}}"#
+    );
+    for kind in ["openai", "anthropic"] {
+        let server = MockServer::start(vec![Reply::json(401, &body)]).await;
+        let provider = build(kind, &config(kind, &server, json!({})), &key(secret)).unwrap();
+        let err = collect(provider.as_ref(), request("m")).await.unwrap_err();
+        assert_eq!(
+            err,
+            ProviderError::Auth("Invalid API key: ***".into()),
+            "{kind}"
+        );
+        assert!(!format!("{err:?} {err}").contains(secret));
+    }
+}
+
 #[tokio::test]
 async fn errors_that_retrying_cannot_fix_are_not_retried() {
     let cases = [
