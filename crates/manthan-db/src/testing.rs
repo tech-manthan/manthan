@@ -1008,6 +1008,15 @@ impl InviteRepo for MemoryDb {
             Ok(rows)
         })
     }
+
+    async fn spend(&self, id: Uuid, now: UnixMillis) -> Result<()> {
+        self.write(|s| {
+            let row = (s.invites.iter_mut())
+                .find(|i| i.id == id && i.status(now) == InviteStatus::Active);
+            row.ok_or(RepoError::Conflict("invite"))?.uses_count += 1;
+            Ok(())
+        })
+    }
 }
 
 #[async_trait]

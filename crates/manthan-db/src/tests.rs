@@ -109,6 +109,7 @@ macro_rules! suite {
 suite!(
     "current_thread",
     suite::user_create_redeems_the_invite_or_changes_nothing,
+    suite::invite_spend_counts_a_use_without_a_redemption,
     suite::email_is_unique_until_the_user_is_deleted,
     suite::credentials_of_deleted_or_disabled_user_do_not_resolve,
     suite::rotate_allows_one_child_and_copies_the_family_facts,
