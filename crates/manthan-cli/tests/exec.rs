@@ -209,3 +209,52 @@ async fn no_model_is_a_config_error() {
     assert_eq!(out.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&out.stderr).contains("no model selected"));
 }
+
+/// Ctrl-C while the model has not answered yet: the turn is interrupted at once (not after
+/// the provider's timeout), `--output json` still prints one valid object, exit code 130.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ctrl_c_interrupts_a_hanging_request() {
+    // A server that accepts connections and never answers.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let hold = tokio::spawn(async move {
+        let mut open = Vec::new();
+        while let Ok((socket, _)) = listener.accept().await {
+            open.push(socket);
+        }
+    });
+    let home = TempDir::new("exec-sigint-home");
+    let repo = TempDir::new("exec-sigint-repo");
+    std::fs::create_dir_all(home.0.join(".manthan")).unwrap();
+    std::fs::write(home.0.join(".manthan/config.toml"), local_config(&url)).unwrap();
+    std::fs::create_dir_all(repo.0.join(".git")).unwrap();
+    let child = tokio::process::Command::new(env!("CARGO_BIN_EXE_manthan"))
+        .args(["exec", "--output", "json", "say hi"])
+        .current_dir(&repo.0)
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .env("HOME", &home.0)
+        .env("MANTHAN_CLI_HOME", home.0.join(".manthan"))
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let pid = child.id().unwrap().to_string();
+    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+    let sent = std::process::Command::new("kill")
+        .args(["-INT", &pid])
+        .status()
+        .unwrap();
+    assert!(sent.success());
+    let out = tokio::time::timeout(std::time::Duration::from_secs(5), child.wait_with_output())
+        .await
+        .expect("exec did not stop within 5 s of Ctrl-C")
+        .unwrap();
+    hold.abort();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(130), "{stderr}");
+    let value: Value = serde_json::from_slice(&out.stdout)
+        .unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&out.stdout)));
+    assert_eq!(value["status"], "interrupted", "{value}");
+}
