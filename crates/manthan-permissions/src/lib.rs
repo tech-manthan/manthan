@@ -33,6 +33,15 @@ pub use engine::{
 };
 pub use settings::{PermissionSettings, SettingsFile, SettingsLayer};
 
+/// The built-in sensitive-path deny rules (`Read(...)` patterns) for this user home and
+/// Manthan home, e.g. for tools that walk directories and want to skip them (request 97).
+pub fn builtin_sensitive_rules(
+    user_home: Option<&std::path::Path>,
+    manthan_home: &std::path::Path,
+) -> Vec<String> {
+    sensitive::patterns(user_home, manthan_home)
+}
+
 /// One tool call to check.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PermissionRequest {
