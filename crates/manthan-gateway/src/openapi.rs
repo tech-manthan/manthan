@@ -68,7 +68,12 @@ pub const ENDPOINTS: &[(&str, &str, Auth, &str)] = &[
         Auth::JwtUnlessPublic,
         "This document",
     ),
-    ("GET", "/", Auth::None, "Redirect to the admin UI"),
+    (
+        "GET",
+        "/",
+        Auth::None,
+        "Front page, or redirect to the admin UI",
+    ),
     (
         "GET",
         "{ui.base_path}/{path}",
@@ -115,6 +120,7 @@ pub const ENDPOINTS: &[(&str, &str, Auth, &str)] = &[
         "Revoke an invite",
     ),
     ("GET", "/auth/config", Auth::None, "Public sign-up settings"),
+    ("GET", "/public/info", Auth::None, "Front page data"),
     ("POST", "/auth/signup", Auth::None, "Sign up"),
     ("POST", "/auth/login", Auth::None, "Log in"),
     ("POST", "/auth/logout", Auth::CookieOrBody, "Log out"),
@@ -514,6 +520,7 @@ fn bodies(verb: &str, path: &str, s: &mut Schemas) -> Bodies {
         ApiKey, CreateApiKeyRequest, CreateInviteRequest, CreatedApiKey, CreatedInvite, Invite,
         Plan, User,
     };
+    use manthan_protocol::manthan::public::PublicInfo;
     use manthan_protocol::openai::chat::{
         ChatCompletion, ChatCompletionChunk, ChatCompletionRequest,
     };
@@ -550,6 +557,7 @@ fn bodies(verb: &str, path: &str, s: &mut Schemas) -> Bodies {
             .request(s.of::<CreateInviteRequest>())
             .json("201", s.of::<CreatedInvite>()),
         ("GET", "/auth/config") => b.json("200", s.of::<AuthConfig>()),
+        ("GET", "/public/info") => b.json("200", s.of::<PublicInfo>()),
         ("POST", "/auth/signup") => b
             .request(s.of::<SignupRequest>())
             .json("201", s.of::<TokenResponse>())

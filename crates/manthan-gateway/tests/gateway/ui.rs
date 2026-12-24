@@ -1,4 +1,4 @@
-//! The embedded SPA, the `/` redirect and `/openapi.json`.
+//! The embedded SPA, the `/` redirect and `/openapi.json`. The front page at `/` is in `public.rs`.
 
 use std::collections::BTreeSet;
 
@@ -101,6 +101,8 @@ async fn spa_and_api_forbid_framing() {
 #[tokio::test]
 async fn root_redirects_to_the_ui_while_the_flag_is_on() {
     let app = app();
+    // Without the front page (tests/gateway/public.rs covers it with the flag on).
+    app.flags.set("features.front_page", json!(false));
     let response = send(&app.state, get("/", None)).await;
     assert_eq!(response.status(), StatusCode::FOUND);
     assert_eq!(response.headers()["location"], "/ui/");
@@ -178,7 +180,7 @@ fn spec_endpoints() -> BTreeSet<(String, String)> {
 #[tokio::test]
 async fn openapi_routes_equal_the_api_spec() {
     let spec = spec_endpoints();
-    assert_eq!(spec.len(), 91, "api.md lists 91 endpoints");
+    assert_eq!(spec.len(), 92, "api.md lists 92 endpoints");
     let table: BTreeSet<_> = ENDPOINTS
         .iter()
         .map(|(m, p, ..)| ((*m).to_owned(), (*p).to_owned()))
