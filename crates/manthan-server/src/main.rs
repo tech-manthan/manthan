@@ -4,7 +4,7 @@ use std::process::ExitCode;
 
 use clap::Parser as _;
 use manthan_server::boot::Error;
-use manthan_server::cli::{Cli, Command, ConfigCommand, ServiceCommand};
+use manthan_server::cli::{Cli, Command, ConfigCommand, DocsCommand, ServiceCommand};
 use manthan_server::{commands, load, overrides, serve};
 use manthan_telemetry::Telemetry;
 
@@ -44,6 +44,9 @@ async fn run(cli: Cli) -> Result<(), Error> {
     let path = cli.config;
     match cli.command {
         Command::Version => commands::version(&mut out),
+        Command::Docs(DocsCommand::Gen { dir, check }) => {
+            manthan_server::docs_gen::run(&dir, check, &mut out)
+        }
         Command::Serve(args) => {
             Box::pin(serve::serve_until(
                 path,
