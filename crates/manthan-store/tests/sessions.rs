@@ -738,3 +738,98 @@ async fn the_database_reopens_with_its_data() {
     assert!(reopened.get(id).await.unwrap().is_some());
     assert_eq!(reopened.search("persisted", all(0)).await.unwrap().len(), 1);
 }
+
+#[tokio::test]
+async fn a_torn_tail_left_by_another_writer_is_repaired_by_a_store_that_already_appended() {
+    let f = fixture().await;
+    let (id, items) = f.session_with_turns(1, &[("a", "b")]).await;
+    let path = file_of(&f, id).await;
+    // Another process (or a failed write of this one) leaves half a line behind.
+    let mut file = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&path)
+        .unwrap();
+    std::io::Write::write_all(&mut file, br#"{"type":"item","item":{"id":"item_01"#).unwrap();
+    drop(file);
+
+    let next = assistant_item(TurnId::new_v7(), "after the other writer");
+    f.transcripts
+        .append(id, &[TranscriptEntry::Item { item: next.clone() }])
+        .await
+        .unwrap();
+    let loaded = JsonlTranscriptStore::new(f.home.clone())
+        .load(id)
+        .await
+        .unwrap();
+    assert_eq!(items_of(&loaded), [items, vec![next]].concat());
+}
+
+#[tokio::test]
+async fn appends_wait_for_another_processs_lock_on_the_transcript() {
+    let f = fixture().await;
+    let (id, _) = f.session_with_turns(1, &[("a", "b")]).await;
+    let path = file_of(&f, id).await;
+    let other = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&path)
+        .unwrap();
+    other.lock().unwrap();
+
+    let store = f.transcripts.clone();
+    let item = assistant_item(TurnId::new_v7(), "waits");
+    let append =
+        tokio::spawn(async move { store.append(id, &[TranscriptEntry::Item { item }]).await });
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert!(!append.is_finished(), "the append ignored the lock");
+    other.unlock().unwrap();
+    append.await.unwrap().unwrap();
+    assert_eq!(f.transcripts.load(id).await.unwrap().len(), 6);
+}
+
+#[tokio::test]
+async fn a_second_thread_header_is_refused() {
+    let f = fixture().await;
+    let (id, _) = f.session_with_turns(1, &[("a", "b")]).await;
+    let err = f.transcripts.append(id, &[f.header(id)]).await.unwrap_err();
+    assert!(matches!(err, StoreError::Corrupt { .. }), "{err}");
+    let fresh = ThreadId::new_v7();
+    let err = f
+        .transcripts
+        .append(fresh, &[f.header(fresh), f.header(fresh)])
+        .await
+        .unwrap_err();
+    assert!(matches!(err, StoreError::Corrupt { .. }), "{err}");
+    // A batch without a header cannot start a transcript.
+    let item = assistant_item(TurnId::new_v7(), "x");
+    let err = f
+        .transcripts
+        .append(fresh, &[TranscriptEntry::Item { item }])
+        .await
+        .unwrap_err();
+    assert!(matches!(err, StoreError::NotFound(_)), "{err}");
+    assert_eq!(f.transcripts.load(id).await.unwrap().len(), 5);
+}
+
+#[tokio::test]
+async fn a_torn_line_longer_than_the_scan_chunk_is_cut_whole() {
+    let f = fixture().await;
+    let (id, items) = f.session_with_turns(1, &[("a", "b")]).await;
+    let path = file_of(&f, id).await;
+    let whole = std::fs::read(&path).unwrap();
+    let mut torn = whole.clone();
+    torn.extend_from_slice(br#"{"type":"item","item":{"text":""#);
+    torn.extend(std::iter::repeat_n(b'x', 300 * 1024));
+    std::fs::write(&path, &torn).unwrap();
+    let next = assistant_item(TurnId::new_v7(), "next");
+    let fresh = JsonlTranscriptStore::new(f.home.clone());
+    fresh
+        .append(id, &[TranscriptEntry::Item { item: next.clone() }])
+        .await
+        .unwrap();
+    assert_eq!(
+        items_of(&fresh.load(id).await.unwrap()),
+        [items, vec![next]].concat()
+    );
+    assert!(std::fs::read(&path).unwrap().starts_with(&whole));
+}

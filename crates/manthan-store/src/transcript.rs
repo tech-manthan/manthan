@@ -80,15 +80,17 @@ pub trait TranscriptStore: Send + Sync + 'static {
 struct FileState {
     /// Where the file is, once found or created.
     path: Option<PathBuf>,
-    /// The torn-tail repair and the permission check ran for `path`.
+    /// The permission check ran for `path`.
     checked: bool,
 }
 
 /// Transcripts as JSONL files under `projects/<key>/sessions/<thread-id>.jsonl`.
 ///
-/// Appends to one thread are serialised inside the process, and each batch is one `write` in
-/// append mode, so concurrent appends never interleave lines. Files and the directories this
-/// creates are owner-only. Clones share their state.
+/// Appends to one thread are serialised inside the process, and across processes by an
+/// exclusive lock on the file; each batch is one `write`, after a torn tail (from a crash or a
+/// failed write) is repaired, so lines never interleave or run into each other. Loads take a
+/// shared lock. Files and the directories this creates are owner-only. Clones share their
+/// state.
 #[derive(Clone)]
 pub struct JsonlTranscriptStore {
     home: ManthanHome,
@@ -197,64 +199,132 @@ fn encode(entries: &[TranscriptEntry]) -> Result<Vec<u8>, StoreError> {
     Ok(buf)
 }
 
-/// A crash can leave the last line without its newline. Before appending after it: keep it
-/// (add the newline) when it is a whole entry, else cut it off, so the next line starts clean.
-fn repair_tail(file: &mut std::fs::File, path: &Path) -> Result<(), StoreError> {
+/// Bytes read at a time while looking for the start of a torn last line.
+const TAIL_CHUNK: u64 = 64 * 1024;
+
+/// Takes an advisory lock on `file` (exclusive for writers, shared for readers), held until
+/// the handle is closed, so a second `manthan` process on the same session never repairs or
+/// reads the tail while this one writes it. A file system without locks is used unlocked.
+fn lock(file: &std::fs::File, path: &Path, exclusive: bool) -> Result<(), StoreError> {
+    let locked = if exclusive {
+        file.lock()
+    } else {
+        file.lock_shared()
+    };
+    match locked {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::Unsupported => {
+            tracing::warn!(path = %path.display(), "file locks unsupported; transcript unlocked");
+            Ok(())
+        }
+        Err(e) => Err(io_error(path)(e)),
+    }
+}
+
+/// A crash (or a failed write) can leave the last line without its newline. Before appending
+/// after it: keep it (add the newline) when it is a whole JSON object, else cut it off, so the
+/// next line starts clean. Reads only the last line. Returns the length afterwards.
+fn repair_tail(file: &mut std::fs::File, path: &Path) -> Result<u64, StoreError> {
     let len = file.metadata().map_err(io_error(path))?.len();
     if len == 0 {
-        return Ok(());
+        return Ok(0);
     }
-    let mut content = Vec::new();
-    file.seek(SeekFrom::Start(0)).map_err(io_error(path))?;
-    file.read_to_end(&mut content).map_err(io_error(path))?;
-    if content.last() == Some(&b'\n') {
-        return Ok(());
+    let mut last = [0u8];
+    file.seek(SeekFrom::Start(len - 1))
+        .map_err(io_error(path))?;
+    file.read_exact(&mut last).map_err(io_error(path))?;
+    if last[0] == b'\n' {
+        return Ok(len);
     }
-    let start = content
-        .iter()
-        .rposition(|&b| b == b'\n')
-        .map_or(0, |i| i + 1);
-    let tail = &content[start..];
-    if serde_json::from_slice::<TranscriptEntry>(tail).is_ok() {
+    let mut start = 0;
+    let mut end = len;
+    let mut chunk = Vec::new();
+    while end > 0 {
+        let from = end.saturating_sub(TAIL_CHUNK);
+        chunk.clear();
+        file.seek(SeekFrom::Start(from)).map_err(io_error(path))?;
+        (&mut *file)
+            .take(end - from)
+            .read_to_end(&mut chunk)
+            .map_err(io_error(path))?;
+        if let Some(i) = chunk.iter().rposition(|&b| b == b'\n') {
+            start = from + i as u64 + 1;
+            break;
+        }
+        end = from;
+    }
+    let mut tail = Vec::new();
+    file.seek(SeekFrom::Start(start)).map_err(io_error(path))?;
+    file.read_to_end(&mut tail).map_err(io_error(path))?;
+    // Any whole object is kept, also one this version does not know (a newer `manthan`'s).
+    if serde_json::from_slice::<serde_json::Value>(&tail).is_ok_and(|v| v.is_object()) {
         file.seek(SeekFrom::End(0)).map_err(io_error(path))?;
         file.write_all(b"\n").map_err(io_error(path))?;
+        Ok(len + 1)
     } else {
         tracing::warn!(
             path = %path.display(),
             bytes = tail.len(),
             "transcript ends in a torn line; cutting it off before appending"
         );
-        file.set_len(start as u64).map_err(io_error(path))?;
+        file.set_len(start).map_err(io_error(path))?;
+        Ok(start)
     }
-    Ok(())
 }
 
-/// Opens (creating owner-only) and appends `buf` in one write.
-fn append_file(path: &Path, buf: &[u8], check: bool, sync: bool) -> Result<(), StoreError> {
+/// Opens (creating owner-only) and appends `buf` in one write, under an exclusive lock, after
+/// repairing a torn tail. `header`: `buf` starts with the thread header, so the file must be
+/// empty; otherwise it must not be. A failed write is rolled back.
+fn append_file(
+    path: &Path,
+    buf: &[u8],
+    header: bool,
+    check: bool,
+    sync: bool,
+) -> Result<(), StoreError> {
     if let Some(dir) = path.parent() {
         manthan_os::fs::create_private_dir_all(dir).map_err(io_error(dir))?;
     }
-    if check && path.exists() {
-        if !manthan_os::fs::is_private(path).map_err(io_error(path))? {
-            manthan_os::fs::restrict_file(path).map_err(io_error(path))?;
-        }
-        // A plain read-write handle: truncating needs write access, which append-only
-        // handles lack on Windows.
-        let mut file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(path)
-            .map_err(io_error(path))?;
-        repair_tail(&mut file, path)?;
+    if check && path.exists() && !manthan_os::fs::is_private(path).map_err(io_error(path))? {
+        manthan_os::fs::restrict_file(path).map_err(io_error(path))?;
     }
+    // A plain read-write handle, not an append-only one: repairing truncates, which needs
+    // write access that append-only handles lack on Windows; the lock makes the seek to the
+    // end safe.
     let mut options = OpenOptions::new();
-    options.append(true).create(true);
+    options.read(true).write(true).create(true);
     let mut file = manthan_os::fs::open_private(&mut options, path).map_err(io_error(path))?;
-    file.write_all(buf).map_err(io_error(path))?;
+    lock(&file, path, true)?;
+    let len = repair_tail(&mut file, path)?;
+    if header != (len == 0) {
+        return Err(StoreError::Corrupt {
+            what: path.display().to_string(),
+            message: if header {
+                "the transcript has a thread header already".into()
+            } else {
+                "the transcript has no thread header".into()
+            },
+        });
+    }
+    file.seek(SeekFrom::End(0)).map_err(io_error(path))?;
+    if let Err(e) = file.write_all(buf) {
+        // Do not leave half a batch for the next line to run into.
+        let _ = file.set_len(len);
+        return Err(io_error(path)(e));
+    }
     if sync {
         file.sync_data().map_err(io_error(path))?;
     }
     Ok(())
+}
+
+/// Reads a whole transcript under a shared lock (never in the middle of another append).
+fn read_file(path: &Path) -> Result<Vec<u8>, StoreError> {
+    let mut file = std::fs::File::open(path).map_err(io_error(path))?;
+    lock(&file, path, false)?;
+    let mut content = Vec::new();
+    file.read_to_end(&mut content).map_err(io_error(path))?;
+    Ok(content)
 }
 
 /// Parses a transcript. A last line that does not parse (a torn write) is skipped with a
@@ -306,16 +376,21 @@ impl TranscriptStore for JsonlTranscriptStore {
         if entries.is_empty() {
             return Ok(());
         }
-        for entry in entries {
+        for (n, entry) in entries.iter().enumerate() {
             if let TranscriptEntry::Thread { thread: header } = entry
-                && header.id != thread
+                && (n > 0 || header.id != thread)
             {
                 return Err(StoreError::Corrupt {
                     what: "transcript entry".into(),
-                    message: format!("header of {} appended to {thread}", header.id),
+                    message: format!(
+                        "header of {} appended to {thread} (a header comes first, once, with \
+                         its own id)",
+                        header.id
+                    ),
                 });
             }
         }
+        let header = matches!(entries[0], TranscriptEntry::Thread { .. });
         let state = self.state(thread);
         let mut state = state.lock().await;
         let path = if let Some(path) = self.locate(thread, &mut state).await? {
@@ -324,17 +399,20 @@ impl TranscriptStore for JsonlTranscriptStore {
             let TranscriptEntry::Thread { thread: header } = &entries[0] else {
                 return Err(StoreError::NotFound(thread));
             };
-            let key = ProjectKey::for_root(&header.project_root);
-            self.home.ensure()?;
-            let path = self.home.transcript_file(&key, thread);
-            state.path = Some(path.clone());
-            path
+            let home = self.home.clone();
+            let root = header.project_root.clone();
+            blocking(move || {
+                home.ensure()?;
+                Ok(home.transcript_file(&ProjectKey::for_root(&root), thread))
+            })
+            .await?
         };
         let buf = encode(entries)?;
         let check = !state.checked;
         let sync = self.sync;
         let file = path.clone();
-        blocking(move || append_file(&file, &buf, check, sync)).await?;
+        blocking(move || append_file(&file, &buf, header, check, sync)).await?;
+        state.path = Some(path);
         state.checked = true;
         Ok(())
     }
@@ -347,7 +425,7 @@ impl TranscriptStore for JsonlTranscriptStore {
             .await?
             .ok_or(StoreError::NotFound(thread))?;
         blocking(move || {
-            let content = std::fs::read(&path).map_err(io_error(&path))?;
+            let content = read_file(&path)?;
             parse(&path, &content)
         })
         .await
