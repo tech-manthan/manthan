@@ -372,7 +372,7 @@ async fn perform(s: &mut Session, app: &mut App, action: Action) {
                     input: user_input(&text),
                 },
             )
-            .await
+            .await;
         }
         Action::Interrupt => {
             if let Some(thread) = &s.thread {
