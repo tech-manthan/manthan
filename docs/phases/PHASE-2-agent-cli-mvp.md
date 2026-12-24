@@ -60,12 +60,12 @@ flowchart TB
 - [ ] Golden tests per tool, including tricky edit cases (CRLF, tabs, unicode, non-unique match).
 
 ### 2.C Permissions — owns `crates/manthan-permissions`
-- [ ] Modes: `plan`, `default`, `accept-edits`, `bypass` (bypass refused unless `MANTHAN_ALLOW_BYPASS=1`; auto mode needs the sandbox, so it comes in Phase 4).
-- [ ] Rules: allow/deny with patterns `Bash(npm test:*)`, `Edit(src/**)`, `Read(./.env)`, `WebFetch(domain:x)`; deny beats allow; user + project + local settings files (`~/.manthan/settings.json`, `.manthan/settings.json`, `.manthan/settings.local.json`).
-- [ ] Shell command parsing (e.g. `tree-sitter-bash` or a shell lexer): each sub-command of `a && b | c` checked separately; `cd` outside project noticed.
-- [ ] Default sensitive-path denies (`.env*`, `~/.ssh`, keychains).
-- [ ] Approval answers: once / session / always-in-project (writes rule) / deny with note / edit-then-allow.
-- [ ] Table-driven tests: hundreds of command/rule combinations.
+- [x] Modes: `plan`, `default`, `accept-edits`, `bypass` (bypass refused unless `MANTHAN_CLI_ALLOW_BYPASS=1`, request 91, and the server flag allows it; auto mode needs the sandbox, so it comes in Phase 4). (dd7c62b, e946d27)
+- [x] Rules: allow/ask/deny with patterns `Bash(npm test:*)`, `Edit(src/**)`, `Read(./.env)`, `WebFetch(domain:x)`; deny beats allow; user + project + local settings files (`~/.manthan/settings.json`, `.manthan/settings.json`, `.manthan/settings.local.json`), Manthan home from `MANTHAN_CLI_HOME`. (dd7c62b, e946d27)
+- [x] Shell command parsing with `tree-sitter-bash`: each sub-command of `a && b | c`, `;`, `$(...)`, backticks, subshells, groups and control flow checked separately; redirections are writes; `cd` outside the project noticed; wrappers (`env`, `sudo`, `xargs`, `sh -c`, `eval`, `nohup`, `timeout`, `command`, `exec`, `find -exec`, ...) unwrapped; anything not understood asks. (dd7c62b, e946d27)
+- [x] Default sensitive-path denies (`.env*`, `~/.ssh`, keys, keychains, credential files); only an allow rule naming the exact path overrides one. (dd7c62b, e946d27)
+- [x] Approval answers: once / session / always-in-project (writes rule to `ALWAYS_ALLOW_LAYER`, request 93 open) / deny with note / edit-then-allow. (dd7c62b, e946d27)
+- [x] Table-driven tests: over a thousand command/rule/mode combinations, adversarial for exit criterion 2 (`tests/engine.rs`). (e946d27) Open follow-ups: requests 96 (spec notes), 97 (persistent-shell state, recursive searches).
 
 ### 2.D Store + memory files — owns `crates/manthan-store`
 - [ ] Sessions table + JSONL transcript per session under `~/.manthan/projects/<repo-hash>/sessions/`.
