@@ -2420,6 +2420,7 @@ version = "0.0.0"
 dependencies = [
  "async-trait",
  "manthan-agent-protocol",
+ "manthan-os",
  "pretty_assertions",
  "serde",
  "serde_json",

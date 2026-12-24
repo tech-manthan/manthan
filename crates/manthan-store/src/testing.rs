@@ -92,7 +92,9 @@ impl SessionStore for MemoryStore {
             .cloned()
             .collect();
         rows.sort_by_key(|m| std::cmp::Reverse(m.updated_at));
-        rows.truncate(filter.limit as usize);
+        if filter.limit > 0 {
+            rows.truncate(filter.limit as usize);
+        }
         Ok(rows)
     }
 
@@ -175,7 +177,11 @@ impl SessionStore for MemoryStore {
                     }
                 })
             })
-            .take(filter.limit as usize)
+            .take(if filter.limit == 0 {
+                usize::MAX
+            } else {
+                filter.limit as usize
+            })
             .collect();
         Ok(hits)
     }
