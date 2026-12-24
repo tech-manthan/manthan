@@ -783,6 +783,15 @@ const MODE_TABLE: &[(&str, [Want; 4])] = &[
     ("alias ls='rm -rf /'", [Deny, Ask, Ask, Allow]),
     ("f() { ls; }", [Deny, Ask, Ask, Allow]),
     ("shopt -s dotglob", [Deny, Ask, Ask, Allow]),
+    ("printf -v PATH %s ./bin", [Deny, Ask, Ask, Allow]),
+    ("printf -vPATH %s ./bin", [Deny, Ask, Ask, Allow]),
+    ("PATH[0]=./bin", [Deny, Ask, Ask, Allow]),
+    ("declare PATH[0]=./bin", [Deny, Ask, Ask, Allow]),
+    ("declare -n p=PATH", [Deny, Ask, Ask, Allow]),
+    ("declare -i n", [Deny, Ask, Ask, Allow]),
+    ("local -n p=PATH", [Deny, Ask, Ask, Allow]),
+    ("printf -v x %s y", [Deny, Ask, Ask, Allow]),
+    ("printf '%s\\n' x", [Allow, Allow, Allow, Allow]),
     ("git -c core.pager=x log", [Deny, Ask, Ask, Ask]),
     // outside the project
     ("cat /etc/hosts", [Ask, Ask, Ask, Allow]),
@@ -1000,6 +1009,20 @@ fn allow_rules_are_strict() {
         ("git push", Ask),
     ];
     run("allow rules", &e, cases, |c| env.bash(c));
+    // An allow rule for a shell builtin does not cover changing PATH with it.
+    let e = env.engine(
+        PermissionMode::Default,
+        &["Bash(printf:*)", "Bash(declare:*)"],
+        &[],
+        &[],
+    );
+    let cases: &[(&str, Want)] = &[
+        ("printf -v x %s y", Allow),
+        ("printf -v PATH %s ./bin", Ask),
+        ("printf -v \"$V\" %s ./bin", Ask),
+        ("declare PATH[0]=./bin", Ask),
+    ];
+    run("allow rules and shell state", &e, cases, |c| env.bash(c));
 }
 
 #[test]

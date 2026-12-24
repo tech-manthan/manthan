@@ -368,6 +368,9 @@ impl Analyzer<'_> {
             if let Some(r) = class.risky {
                 sc.risky.get_or_insert(r);
             }
+            if let Some(r) = class.env_risky {
+                sc.env_risky.get_or_insert(r);
+            }
             if let Some(o) = class.opaque {
                 sc.opaque.get_or_insert(o);
             }
@@ -676,6 +679,8 @@ pub(crate) fn dangerous_var(name: &str) -> bool {
         "CARGO_TARGET_",
         "npm_config_",
     ];
+    // `PATH[0]=x` and `PATH+=x` set `PATH` too.
+    let name = name.split(['[', '+']).next().unwrap_or(name);
     NAMES.contains(&name) || PREFIXES.iter().any(|p| name.starts_with(p))
 }
 
@@ -707,6 +712,7 @@ struct Class {
     urls: Vec<String>,
     cd: Option<Word>,
     risky: Option<String>,
+    env_risky: Option<String>,
     opaque: Option<String>,
 }
 
@@ -858,7 +864,7 @@ fn classify(words: &[Word]) -> Class {
             if args.iter().any(|w| {
                 w.lit()
                     .is_some_and(|s| dangerous_var(s.split('=').next().unwrap_or(s)))
-                    || matches!(w.lit(), Some(s) if s.starts_with('-') && s.contains('f'))
+                    || matches!(w.lit(), Some(s) if s.starts_with('-') && s.contains(['f', 'n', 'i']))
             }) {
                 c.risky = Some(format!(
                     "`{name}` changes a variable or function programs use"
@@ -909,6 +915,24 @@ fn classify(words: &[Word]) -> Class {
             c.read_only = args.is_empty();
         }
         "git" => git(args, &mut c),
+        "printf"
+            if args
+                .iter()
+                .any(|w| w.lit().is_some_and(|s| s.starts_with("-v"))) =>
+        {
+            // `printf -v PATH ...` assigns a variable in the (persistent) shell.
+            c.no_file = true;
+            c.risky = Some("`printf -v` sets a shell variable".to_owned());
+            let var = args.iter().enumerate().find_map(|(i, w)| match w.lit() {
+                Some("-v") => Some(args.get(i + 1).and_then(Word::lit)),
+                Some(s) if s.starts_with("-v") => Some(Some(&s[2..])),
+                _ => None,
+            });
+            if var.flatten().is_none_or(dangerous_var) {
+                c.env_risky =
+                    Some("`printf -v` sets a variable that changes what programs run".to_owned());
+            }
+        }
         _ if NO_FILE.contains(&name) => {
             c.read_only = true;
             c.no_file = true;
