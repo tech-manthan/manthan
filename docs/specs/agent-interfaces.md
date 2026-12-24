@@ -284,6 +284,17 @@ status`, `manthan resume [<thread-id>]`, `manthan sessions list|search <query>`.
 `exec` come from rules and flags only (an `Ask` is a deny with a note). The CLI fetches
 client-visible flags from `GET /v1/flags` at login and every `server.flags_refresh_secs`.
 
+TUI answer keys (findings F6/F7, 2026-12-24): in the approval prompt only an unmodified `y`
+allows once (`s` session, `a` always, `n`/Esc deny, `d` deny with a note, `e` edit; Ctrl+C
+interrupts); Enter and Ctrl/Alt-modified letters answer nothing, and Enter shows "press y to
+allow, n to deny". At "Trust this folder?" only an unmodified `y` trusts; `n`, Esc, Ctrl+C and
+Ctrl+D are "don't trust" (stored like `n`). When the project's settings are not trusted, `a` is
+recorded as `allow_session`, nothing is written, and the prompt says "This folder isn't
+trusted, so 'always in this project' will last for this session only." In a trusted root with
+no stored answer (no settings files yet, or `--trust-project`), writing the first "always" rule
+to `.manthan/settings.local.json` also stores "trusted" for the root, so the user's own rule
+does not cause a trust question next time.
+
 ## Config and settings files
 
 Every setting below is configurable; none has a built-in endpoint, port or model.
