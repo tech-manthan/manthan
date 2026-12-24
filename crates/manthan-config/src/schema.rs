@@ -294,12 +294,54 @@ impl Default for DeviceFlowConfig {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct EmailConfig {
     pub mailer: MailerKind,
     pub from: String,
+    pub reply_to: String,
+    pub product_name: String,
+    pub accent: String,
+    #[serde(with = "crate::duration")]
+    pub send_timeout: Duration,
+    pub retry: EmailRetryConfig,
     pub smtp: SmtpConfig,
+}
+
+impl Default for EmailConfig {
+    fn default() -> Self {
+        Self {
+            mailer: MailerKind::default(),
+            from: String::new(),
+            reply_to: String::new(),
+            product_name: "Manthan".to_owned(),
+            accent: "#FF5B1F".to_owned(),
+            send_timeout: Duration::from_mins(1),
+            retry: EmailRetryConfig::default(),
+            smtp: SmtpConfig::default(),
+        }
+    }
+}
+
+/// `[email.retry]`: transient failures (no connection, timeouts, 4xx answers) are tried again.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct EmailRetryConfig {
+    pub attempts: u32,
+    #[serde(with = "crate::duration")]
+    pub initial_backoff: Duration,
+    #[serde(with = "crate::duration")]
+    pub max_backoff: Duration,
+}
+
+impl Default for EmailRetryConfig {
+    fn default() -> Self {
+        Self {
+            attempts: 4,
+            initial_backoff: Duration::from_secs(5),
+            max_backoff: Duration::from_mins(2),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

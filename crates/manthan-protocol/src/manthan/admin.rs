@@ -464,3 +464,90 @@ pub struct UserCounts {
     /// Users with a request today.
     pub active_today: u64,
 }
+
+/// Why a mail was not delivered: a class, never the server's own words (they may quote the
+/// recipient).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum EmailErrorClass {
+    /// The mail server could not be reached.
+    Connect,
+    /// The mail server did not answer in time.
+    Timeout,
+    /// TLS could not be negotiated or the certificate was not trusted.
+    Tls,
+    /// The username or password was refused.
+    Auth,
+    /// A temporary refusal (4xx): tried again later.
+    Temporary,
+    /// A permanent refusal (5xx), e.g. an unverified sender or recipient.
+    Rejected,
+    /// The message could not be built, e.g. an invalid recipient address.
+    Invalid,
+}
+
+/// `GET /admin/email/status`. Never carries the SMTP password.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct EmailStatus {
+    /// `log` or `smtp` (`email.mailer`).
+    pub mailer: String,
+    /// `email.from`.
+    pub from: String,
+    /// `email.reply_to`, if set.
+    #[serde(default)]
+    pub reply_to: Option<String>,
+    /// SMTP host (`smtp` only).
+    #[serde(default)]
+    pub host: Option<String>,
+    /// SMTP port (`smtp` only).
+    #[serde(default)]
+    pub port: Option<u16>,
+    /// `starttls`, `tls` or `none` (`smtp` only).
+    #[serde(default)]
+    pub tls: Option<String>,
+    /// Whether a username (and so a password) is configured.
+    pub authenticated: bool,
+    /// Flag `email.html`: mails carry an HTML part.
+    pub html: bool,
+    /// Mails delivered since the server started.
+    pub sent: u64,
+    /// Mails given up on since the server started.
+    pub failed: u64,
+    /// Unix seconds of the last delivery.
+    #[serde(default)]
+    pub last_success_at: Option<i64>,
+    /// Unix seconds of the last failed attempt.
+    #[serde(default)]
+    pub last_failure_at: Option<i64>,
+    /// Class of the last failed attempt.
+    #[serde(default)]
+    pub last_error: Option<EmailErrorClass>,
+}
+
+/// `POST /admin/email/test`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct EmailTestRequest {
+    /// Recipient; default the signed-in admin's own address.
+    #[serde(default)]
+    pub to: Option<String>,
+}
+
+/// Answer of `POST /admin/email/test`: whether the mail server accepted the message.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct EmailTestResult {
+    /// The mail server accepted it (`log`: it was written to `mail.log`).
+    pub sent: bool,
+    /// The recipient.
+    pub to: String,
+    /// Why it was not sent.
+    #[serde(default)]
+    pub error: Option<EmailErrorClass>,
+    /// What to check, in words, when it was not sent.
+    #[serde(default)]
+    pub hint: Option<String>,
+}

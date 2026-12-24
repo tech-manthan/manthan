@@ -117,9 +117,16 @@ If `public_url` is empty, `serve` uses `http://<server.bind>` and logs a warning
 | Key | Type | Default | Env | Description |
 |---|---|---|---|---|
 | `email.mailer` | enum `log` \| `smtp` | `"log"` | `MANTHAN_EMAIL__MAILER` | `log` appends each message (with its link) to `{data.dir}/mail.log` (mode 0600), **not** to the main log, for development (GAP-18). `doctor` warns when `log` is used with a tunnel provider. **Switching to `smtp` with real recipients needs the user's approval** (CLAUDE.md) |
-| `email.from` | string | `""` | `MANTHAN_EMAIL__FROM` | `Name <addr>`; required for `smtp` |
-| `email.smtp.host` | string | `""` | `MANTHAN_EMAIL__SMTP__HOST` | |
-| `email.smtp.port` | int | `587` | `MANTHAN_EMAIL__SMTP__PORT` | |
+| `email.from` | string | `""` | `MANTHAN_EMAIL__FROM` | Sender, `Name <addr>` or `addr`; required for `smtp`. Checked at startup. The address's domain is also the domain of every `Message-ID`, so use a domain you have verified with your provider (SPF, DKIM) |
+| `email.reply_to` | string | `""` | `MANTHAN_EMAIL__REPLY_TO` | Optional `Reply-To`, `Name <addr>` or `addr`, for a mailbox that people read. Empty: no `Reply-To` |
+| `email.product_name` | string | `"Manthan"` | `MANTHAN_EMAIL__PRODUCT_NAME` | Name in subjects, texts and the wordmark of the HTML part. 1–60 characters |
+| `email.accent` | string | `"#FF5B1F"` | `MANTHAN_EMAIL__ACCENT` | `#rrggbb`: the thin rule at the top of the HTML part (the only use of colour) |
+| `email.send_timeout` | duration | `"60s"` | `MANTHAN_EMAIL__SEND_TIMEOUT` | Longest time one delivery attempt may take, connection included |
+| `email.retry.attempts` | int | `4` | `MANTHAN_EMAIL__RETRY__ATTEMPTS` | Tries per mail, the first included (1–10). Only transient failures are tried again: no connection, a timeout, or a 4xx answer. A 5xx answer (rejected recipient, wrong password) is never retried |
+| `email.retry.initial_backoff` | duration | `"5s"` | `MANTHAN_EMAIL__RETRY__INITIAL_BACKOFF` | Wait before the second try; doubled for each further try |
+| `email.retry.max_backoff` | duration | `"2m"` | `MANTHAN_EMAIL__RETRY__MAX_BACKOFF` | Longest wait between tries; not shorter than `initial_backoff` |
+| `email.smtp.host` | string | `""` | `MANTHAN_EMAIL__SMTP__HOST` | Provider's SMTP host, e.g. `email-smtp.<region>.amazonaws.com` for Amazon SES |
+| `email.smtp.port` | int | `587` | `MANTHAN_EMAIL__SMTP__PORT` | `587` with `starttls`, `465` with `tls` |
 | `email.smtp.tls` | enum `starttls` \| `tls` \| `none` | `"starttls"` | `MANTHAN_EMAIL__SMTP__TLS` | `none` only allowed for loopback hosts |
 | `email.smtp.username` | string | `""` | `MANTHAN_EMAIL__SMTP__USERNAME` | |
 | `email.smtp.password` | string (**secret**) | — | `MANTHAN_EMAIL__SMTP__PASSWORD` / `…__PASSWORD_FILE` | |
