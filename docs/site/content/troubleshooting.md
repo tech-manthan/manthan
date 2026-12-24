@@ -115,6 +115,13 @@ Every response carries `x-request-id`; give it to your admin when you report a p
 ## Sign-in problems
 
 - **"Invalid email or password."** for a correct password: the account may be disabled.
+  Right after sign-up it means the address is not confirmed yet: open the link in the "Confirm
+  your email address" mail first. Lost it? Use **Forgot password**: a reset also confirms the
+  address.
+- **Sign-up said "Check your email" but no confirmation link came**: if the address already has
+  an account, the mail says "Someone tried to sign up with this address" instead; sign in or reset
+  the password. At most 3 of these go to one address per day. See
+  [Invites and sign-up](../admin/invites-and-signup/#sign-up-does-not-reveal-existing-accounts).
 - **`429 too_many_attempts`**: too many failures; wait for `Retry-After`
   ([Sign-in and security](../admin/sign-in/#throttling)).
 - **No mail arrived**: with `email.mailer = "log"` nothing is sent; look in `mail.log` in the

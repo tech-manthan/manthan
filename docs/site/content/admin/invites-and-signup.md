@@ -31,6 +31,27 @@ models or make keys), `auth.signup.email_domains_allow` and `auth.signup.email_d
 (lists of domains, for example `["example.test"]` to admit only your company), and
 `auth.signup.per_ip_limit` (default 5 attempts per IP per hour).
 
+## Sign-up does not reveal existing accounts
+
+With the flag `auth.signup.hide_existing_accounts` (default on), sign-up never tells anyone
+whether an email address already has an account:
+
+- Every sign-up answers "Check your email", for a new address and for one that has an account.
+  Nobody is signed in by it.
+- A **new** address gets a link to confirm it. The person signs in after following the link;
+  until then, signing in answers "Invalid email or password." Accounts that you make on
+  **People** or with `admin create-user` are not affected.
+- An address that **already has an account** is left alone. Its owner gets the mail "Someone
+  tried to sign up with this address", with links to the sign-in and forgot-password pages of
+  this server (built from `exposure.public_url`). At most 3 such mails go to one address per day.
+- An invite used with an address that already has an account counts as used, as it would for a
+  new account, and its owner gets that mail. If the invite was meant for them, they simply sign in.
+- The audit log records each such attempt as `user.signup_existing`, without the password.
+
+Turn the flag off to get the old behaviour back: sign-up signs the new person in at once, and an
+address that has an account is refused with `409 email_taken`. That tells anyone who tries which
+addresses have accounts, so leave it on when the server is public.
+
 ## Invite someone
 
 **In the console:** **People** → **Invite people**. Enter one or more email addresses (one
