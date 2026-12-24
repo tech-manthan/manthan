@@ -710,7 +710,6 @@ dialog.dlg > .dlg-body {
 .brand img {
   width: 28px;
   height: 28px;
-  display: block;
 }
 
 .mark-dark {
@@ -725,11 +724,14 @@ dialog.dlg > .dlg-body {
   display: block;
 }
 
-.plate .mark-light {
+/* Dark surfaces (the plate, the sign-in panel) always use the on-dark mark. */
+.plate .mark-light,
+.split-panel .mark-light {
   display: none;
 }
 
-.plate .mark-dark {
+.plate .mark-dark,
+.split-panel .mark-dark {
   display: block;
 }
 
