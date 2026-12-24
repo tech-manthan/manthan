@@ -29,6 +29,14 @@ pub struct LoginOptions {
     pub config_path: PathBuf,
     /// Added to the poll interval on `slow_down` (RFC 8628: 5 s).
     pub slow_down_step: Duration,
+    /// The shortest poll interval, whatever the server says (an `interval` of 0 would
+    /// otherwise poll in a tight loop).
+    pub min_interval: Duration,
+}
+
+/// The first poll interval: the server's `interval`, at least `floor`.
+pub fn poll_interval(server_secs: u64, floor: Duration) -> Duration {
+    Duration::from_secs(server_secs).max(floor)
 }
 
 /// What a login did.
@@ -74,7 +82,7 @@ pub async fn login(
     );
 
     let deadline = tokio::time::Instant::now() + Duration::from_secs(code.expires_in.max(1));
-    let mut interval = Duration::from_secs(code.interval);
+    let mut interval = poll_interval(code.interval, options.min_interval);
     let token = loop {
         tokio::time::sleep(interval).await;
         if tokio::time::Instant::now() > deadline {
@@ -282,4 +290,21 @@ pub fn status(
         ));
     }
     Ok(lines)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn poll_interval_has_a_floor() {
+        let floor = Duration::from_secs(1);
+        for (server, want) in [(0, 1), (1, 1), (5, 5), (30, 30)] {
+            assert_eq!(
+                poll_interval(server, floor),
+                Duration::from_secs(want),
+                "server interval {server}"
+            );
+        }
+    }
 }

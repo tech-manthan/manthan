@@ -54,6 +54,7 @@ fn options(server: &MockServer, home: &TempDir, model: Option<&str>) -> LoginOpt
         model: model.map(str::to_owned),
         config_path: home.0.join("config.toml"),
         slow_down_step: Duration::from_millis(10),
+        min_interval: Duration::ZERO,
     }
 }
 
@@ -200,6 +201,7 @@ async fn unreachable_server_says_so() {
         model: None,
         config_path: home.0.join("config.toml"),
         slow_down_step: Duration::from_millis(10),
+        min_interval: Duration::ZERO,
     };
     let err = login(
         &home.0,

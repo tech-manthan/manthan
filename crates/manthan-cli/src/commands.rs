@@ -151,6 +151,7 @@ async fn dispatch(cli: Cli, started: Instant) -> Result<i32, CliError> {
                 model: ctx.global.model.clone(),
                 config_path: ctx.config_path.clone(),
                 slow_down_step: std::time::Duration::from_secs(5),
+                min_interval: std::time::Duration::from_secs(1),
             };
             ctx.home.ensure()?;
             let mut out = std::io::stdout();
