@@ -484,7 +484,7 @@ async fn a_huge_error_body_still_classifies() {
 /// and shown to the user).
 #[tokio::test]
 async fn an_echoed_key_is_redacted_from_errors() {
-    let secret = "sk-live-0123456789abcdef";
+    let secret = "sk-live-0123456789abcdef"; // gitleaks:allow (fake key, test fixture)
     let body = format!(
         r#"{{"error":{{"message":"Invalid API key: {secret}","type":"authentication_error"}}}}"#
     );
