@@ -14,8 +14,8 @@ use manthan_db::{ClientKind, PlanLimits};
 use manthan_protocol::error::{DeviceTokenError, DeviceTokenErrorCode, ErrorCode};
 use manthan_protocol::ids::{ApiKeyId, InviteId, PlanId, UserId, WaitlistId};
 use manthan_protocol::manthan::admin::{
-    AdminUser, CreateUserRequest, UpdateUserRequest, WaitlistDecisionRequest, WaitlistEntry,
-    WaitlistStatus,
+    AdminUser, CreateUserRequest, EmailStatus, EmailTestRequest, EmailTestResult,
+    UpdateUserRequest, WaitlistDecisionRequest, WaitlistEntry, WaitlistStatus,
 };
 use manthan_protocol::manthan::auth::{
     ChangePasswordRequest, DeviceApproveRequest, DeviceApproveResponse, DeviceCodeRequest,
@@ -546,6 +546,42 @@ impl Accounts for StaticAuth {
     ) -> Result<(), AuthError> {
         self.known(id)?;
         self.outcome(())
+    }
+
+    async fn email_status(&self, _caller: &Caller) -> Result<EmailStatus, AuthError> {
+        self.outcome(EmailStatus {
+            mailer: "log".to_owned(),
+            from: "Manthan <no-reply@example.test>".to_owned(),
+            reply_to: None,
+            host: None,
+            port: None,
+            tls: None,
+            authenticated: false,
+            html: true,
+            sent: 0,
+            failed: 0,
+            last_success_at: None,
+            last_failure_at: None,
+            last_error: None,
+        })
+    }
+
+    async fn send_test_email(
+        &self,
+        caller: &Caller,
+        req: EmailTestRequest,
+        _meta: &RequestMeta,
+    ) -> Result<EmailTestResult, AuthError> {
+        let own = match caller {
+            Caller::User(who) => who.user.email.clone(),
+            Caller::Cli | Caller::System => String::new(),
+        };
+        self.outcome(EmailTestResult {
+            sent: true,
+            to: req.to.unwrap_or(own),
+            error: None,
+            hint: None,
+        })
     }
 
     async fn user_view(&self, id: UserId) -> Result<User, AuthError> {

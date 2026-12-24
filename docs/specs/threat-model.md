@@ -107,9 +107,10 @@ Severity = likelihood × impact for a Mac on a public `*.ts.net` URL with 2–4 
 | T-LOCAL-03 | Another local user poses as the tunnel | Med | Loopback is trusted, so they can forge any client IP | Unix socket 0600 or `server.proxy_secret_file` (config.md) | `forwarded_header_ignored_without_proxy_secret` |
 | T-EGR-01 | Mail channel leaks tokens / header injection | Med | `log` mailer prints live reset links | GAP-18, GAP-22 | `log_mailer_writes_owner_only_mail_file` |
 | T-EGR-02 | CAPTCHA verification bypass | Low | Off by default | server-side verify, fail closed | `captcha_verifier_fails_closed_on_network_error` |
+| T-EGR-03 | HTML mail carries injected markup or tracking; test mail used as a relay | Med | Key names and addresses reach the HTML part; an admin route sends mail to any address | every value escaped, only `http(s)` links, no remote images, fonts or pixels; `POST /admin/email/test` admin only, `email.test.per_hour`, audited `email.test`; logs and answers carry an error class, never the server's words | `values_are_escaped_and_the_brand_is_used`, `test_mails_are_admin_only_rate_limited_and_checked` |
 | T-SUP-01 | Developer tooling runs attacker input | Med | Symlinked `.part`, crafted directory names, unpinned tools | checks in `scripts/`, `lefthook.yml`, `justfile`; pinned versions; `deny.toml` build-script list | `scripts/test-tooling.sh` |
 
-**Counts:** 86 threats. High 26, Med 42, Low 18. The Phase 0 red team ([report](../phases/reports/PHASE-0-redteam.md)) added T-AUTH-08, T-SESS-06, T-SIDE-08, T-SIDE-09, T-DATA-07, T-LOCAL-03 and T-SUP-01 and raised T-DEV-01 and T-SIGN-05.
+**Counts:** 87 threats. High 26, Med 43, Low 18. The Phase 0 red team ([report](../phases/reports/PHASE-0-redteam.md)) added T-AUTH-08, T-SESS-06, T-SIDE-08, T-SIDE-09, T-DATA-07, T-LOCAL-03 and T-SUP-01 and raised T-DEV-01 and T-SIGN-05.
 
 ## Assets
 
@@ -252,7 +253,7 @@ Each table lists the threat IDs that apply to that boundary under each STRIDE le
 
 | S | T | R | I | D | E |
 |---|---|---|---|---|---|
-| T-EGR-02 | T-EGR-01 | — | T-EGR-01, T-SSRF-04 | — | — |
+| T-EGR-02 | T-EGR-01, T-EGR-03 | — | T-EGR-01, T-EGR-03, T-SSRF-04 | — | — |
 
 ---
 

@@ -2,7 +2,7 @@
 title: Sign-in and security
 description: How sign-in, sessions, login throttling, CAPTCHA and device login work, and the settings that control them.
 sidebar:
-  order: 8
+  order: 10
 ---
 
 This page explains how people sign in and how the server protects accounts, so you can tune it

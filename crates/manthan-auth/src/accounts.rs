@@ -2,7 +2,8 @@ use async_trait::async_trait;
 use manthan_db::Actor;
 use manthan_protocol::ids::{ApiKeyId, InviteId, UserId, WaitlistId};
 use manthan_protocol::manthan::admin::{
-    AdminUser, CreateUserRequest, UpdateUserRequest, WaitlistDecisionRequest, WaitlistEntry,
+    AdminUser, CreateUserRequest, EmailStatus, EmailTestRequest, EmailTestResult,
+    UpdateUserRequest, WaitlistDecisionRequest, WaitlistEntry,
 };
 use manthan_protocol::manthan::auth::WaitlistRequest;
 use manthan_protocol::manthan::me::{
@@ -140,6 +141,18 @@ pub trait Accounts: Send + Sync + 'static {
         id: UserId,
         meta: &RequestMeta,
     ) -> Result<(), AuthError>;
+
+    /// `GET /admin/email/status`: the mailer in use and how delivery went since the start.
+    async fn email_status(&self, caller: &Caller) -> Result<EmailStatus, AuthError>;
+
+    /// `POST /admin/email/test`: one mail now, without retries; whether it was accepted.
+    /// `too_many_attempts` past flag `email.test.per_hour`. Audited `email.test`.
+    async fn send_test_email(
+        &self,
+        caller: &Caller,
+        req: EmailTestRequest,
+        meta: &RequestMeta,
+    ) -> Result<EmailTestResult, AuthError>;
 
     /// The user object of `GET /v1/me`, with plan caps and today's usage.
     async fn user_view(&self, id: UserId) -> Result<User, AuthError>;

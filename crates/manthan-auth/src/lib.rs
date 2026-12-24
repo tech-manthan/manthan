@@ -33,15 +33,18 @@ pub use auth::{
 pub use cache::{CredentialCache, TtlCredentialCache};
 pub use captcha::{CaptchaError, CaptchaVerifier, TurnstileVerifier};
 pub use credentials::{AccessClaims, PasswordCheck, PasswordHasher, TokenService};
+pub use emails::Brand;
 pub use jwt::{JwtService, SetupError};
 pub use limiter::{
     AttemptDecision, AttemptKey, AttemptLimiter, AttemptPolicy, MemoryAttemptLimiter, ip_key,
 };
-pub use mail::{EmailKind, EmailMessage, LogMailer, MailError, Mailer};
+pub use mail::{EmailKind, EmailMessage, LogMailer, MailError, Mailer, class_hint, class_label};
+pub use outbox::{Delivery, MailHealth};
 pub use password::Argon2Hasher;
 pub use secrets::ct_eq;
 pub use service::{
-    AuthDeps, AuthService, AuthSettings, api_key_view, invite_view, require_admin, waitlist_view,
+    AuthDeps, AuthService, AuthSettings, MailSettings, api_key_view, invite_view, require_admin,
+    waitlist_view,
 };
 pub use sessions::{FamilyState, SessionRegistry};
 pub use smtp::SmtpMailer;

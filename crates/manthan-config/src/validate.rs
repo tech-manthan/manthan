@@ -87,6 +87,8 @@ fn check_ranges(c: &Config, f: &mut Findings) {
             c.auth.password.hash_queue_timeout,
         ),
         ("email.smtp.timeout", c.email.smtp.timeout),
+        ("email.send_timeout", c.email.send_timeout),
+        ("email.retry.initial_backoff", c.email.retry.initial_backoff),
         (
             "backends.llama_server.startup_timeout",
             llama.startup_timeout,
@@ -282,12 +284,82 @@ fn require_file(path: &Path, key: &str, f: &mut Findings) {
     }
 }
 
+/// `Name <local@domain>` or `local@domain`: the address part, if the text is one.
+#[must_use]
+pub fn mailbox_address(text: &str) -> Option<&str> {
+    let text = text.trim();
+    let address = match text.rsplit_once('<') {
+        Some((name, rest)) => {
+            let address = rest.strip_suffix('>')?;
+            // Quotes and angle brackets in the name would need RFC 5322 quoting.
+            if name.contains(['<', '>', '"']) {
+                return None;
+            }
+            address
+        }
+        None => text,
+    };
+    let (local, domain) = address.rsplit_once('@')?;
+    let atom = |b: u8| b.is_ascii_alphanumeric() || b"!#$%&'*+-/=?^_`{|}~.".contains(&b);
+    let label = |l: &str| {
+        !l.is_empty()
+            && !l.starts_with('-')
+            && !l.ends_with('-')
+            && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    };
+    let valid = !local.is_empty()
+        && local.len() <= 64
+        && local.bytes().all(atom)
+        && domain.contains('.')
+        && domain.split('.').all(label);
+    valid.then_some(address)
+}
+
+/// `#rrggbb`.
+fn is_hex_colour(text: &str) -> bool {
+    text.len() == 7 && text.starts_with('#') && text[1..].bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 fn check_email(c: &Config, f: &mut Findings) {
     let (email, smtp) = (&c.email, &c.email.smtp);
     f.require(
         !email.from.chars().any(char::is_control),
         "email.from",
         "must not contain control characters",
+    );
+    f.require(
+        email.from.is_empty() || mailbox_address(&email.from).is_some(),
+        "email.from",
+        "must be `Name <address>` or an address, e.g. `Manthan <no-reply@example.com>`",
+    );
+    f.require(
+        email.reply_to.is_empty()
+            || (!email.reply_to.chars().any(char::is_control)
+                && mailbox_address(&email.reply_to).is_some()),
+        "email.reply_to",
+        "must be `Name <address>` or an address",
+    );
+    let name = email.product_name.trim();
+    f.require(
+        !name.is_empty() && name.chars().count() <= 60 && !name.chars().any(char::is_control),
+        "email.product_name",
+        "must be 1-60 characters without control characters",
+    );
+    f.require(
+        is_hex_colour(&email.accent),
+        "email.accent",
+        "must be a colour like `#FF5B1F`",
+    );
+    let retry = &email.retry;
+    f.require(
+        (1..=10).contains(&retry.attempts),
+        "email.retry.attempts",
+        "must be between 1 and 10",
+    );
+    f.require(
+        retry.max_backoff >= retry.initial_backoff,
+        "email.retry.max_backoff",
+        "must not be shorter than email.retry.initial_backoff",
     );
     let loopback = is_localhost(&smtp.host)
         || smtp
@@ -301,7 +373,7 @@ fn check_email(c: &Config, f: &mut Findings) {
     );
     if email.mailer == MailerKind::Smtp {
         f.require(
-            email.from.contains('@'),
+            !email.from.is_empty(),
             "email.from",
             "is required for smtp: `Name <addr>`",
         );

@@ -205,16 +205,26 @@ pub struct EmailMessage {
     pub html_body: Option<String>,
     pub kind: EmailKind,            // for logs/metrics, never the link itself
 }
-pub enum EmailKind { VerifyEmail, PasswordReset, Invite, WaitlistApproved, ApiKeyCreated, AdminCreated }
+pub enum EmailKind { VerifyEmail, PasswordReset, Invite, WaitlistApproved, ApiKeyCreated, AdminCreated, SignupExisting, Test }
 
 #[async_trait]
 pub trait Mailer: Send + Sync + 'static {
     async fn send(&self, message: EmailMessage) -> Result<(), MailError>;
 }
 #[derive(thiserror::Error, Debug)]
-pub enum MailError { #[error("transport: {0}")] Transport(String), #[error("rejected: {0}")] Rejected(String) }
+// Our own words only: the server's text may quote the recipient. `class()` maps each to the
+// protocol's `EmailErrorClass`; `is_transient()` is true for Transport, Timeout and Temporary.
+pub enum MailError {
+    Transport(String), // no connection
+    Timeout,
+    Tls(String),
+    Auth(String),      // 530/534/535/538
+    Temporary(String), // other 4xx: retried
+    Rejected(String),  // 5xx: never retried
+    Invalid(String),   // the message could not be built
+}
 ```
-Implementations: `LogMailer` (development; appends the message, with its link, to `{data.dir}/mail.log` (mode 0600), never to the main log (GAP-18)), `SmtpMailer` (lettre), and `RecordingMailer` (testing; keeps the messages in memory). A send failure never fails the request that triggered it (sign-up still succeeds); it is logged, and the user can resend.
+Implementations: `LogMailer` (development; appends the message, with its link, to `{data.dir}/mail.log` (mode 0600), never to the main log (GAP-18)), `SmtpMailer` (lettre), and `RecordingMailer` (testing; keeps the messages in memory). A send failure never fails the request that triggered it (sign-up still succeeds); it is logged, and the user can resend. The outbox tries transient failures again with exponential backoff (`[email.retry]`), each attempt bounded by `email.send_timeout`; `SmtpMailer` sets `Message-ID` on the `From` domain, `Auto-Submitted: auto-generated` and the optional `Reply-To`, and has `verify()` (connect, TLS, AUTH, no mail) for `doctor`.
 
 ## `CaptchaVerifier` (crate `manthan-auth`)
 

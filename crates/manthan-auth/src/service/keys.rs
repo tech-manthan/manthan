@@ -16,7 +16,7 @@ use uuid::Uuid;
 use super::{Account, DAY, Inner, Session, ip_text, require_own_session, require_session};
 use crate::secrets::{API_KEY_PREFIX, api_key_lookup, new_api_key, sha256_hex};
 use crate::text::{free_text, utc};
-use crate::{AuthError, Caller, RequestMeta, emails};
+use crate::{AuthError, Caller, RequestMeta};
 
 const MAX_NAME: usize = 100;
 /// A century; keeps expiry times inside what the database accepts.
@@ -223,12 +223,15 @@ impl Inner {
         meta: &RequestMeta,
     ) -> Result<(), AuthError> {
         let when = utc(key.created_at);
-        self.outbox.send(emails::api_key_created(
+        let hint = format!("{API_KEY_PREFIX}{}...", key.prefix);
+        let mail = self.letters().api_key_created(
             &owner.row.email,
-            key,
+            &key.name,
+            &hint,
             &when,
             &ip_text(meta),
-        ));
+        );
+        self.outbox.send(mail);
         self.record(
             meta,
             caller.actor(),

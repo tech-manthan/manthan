@@ -3,14 +3,16 @@
 //! Read-only by design: the database is opened with SQLite `mode=ro` (or a plain read on
 //! Postgres), no migration runs, nothing is created, started or stopped. The only programs run
 //! are `llama-server --version` and the exposure client's status command. The network checks
-//! (public URL, SSE) have timeouts, and are skipped with a reason under `--offline` or when
+//! (public URL, SSE, SMTP) have timeouts, and are skipped with a reason under `--offline` or when
 //! they do not apply. The SSE check sends one small chat completion with an API key read from an
-//! environment variable or a file; the key is never printed.
+//! environment variable or a file; the key is never printed. The SMTP check connects,
+//! negotiates TLS and authenticates, but sends no mail.
 //!
 //! Every check yields one or more [`Finding`]s: ok, warn, fail or skip, a one-line detail and,
 //! when something is wrong, a one-line fix hint. Any fail makes the command exit non-zero.
 
 mod local;
+mod mail;
 mod remote;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -38,6 +40,7 @@ pub const CHECKS: &[&str] = &[
     "exposure",
     "public-url",
     "sse",
+    "smtp",
 ];
 
 /// Default environment variable for the SSE check's API key. `MANTHAN_DOCTOR_*` is reserved for
@@ -332,6 +335,7 @@ pub async fn run(
         "sse",
         remote::sse(&mut report, loaded, &state, options).await
     );
+    step!("smtp", mail::smtp(&mut report, loaded, options).await);
     state.close().await;
     report
 }

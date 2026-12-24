@@ -531,6 +531,40 @@ fn values_outside_the_rules_are_rejected() {
 }
 
 #[test]
+fn email_sender_branding_and_retry_are_validated() {
+    for (toml, key) in [
+        ("[email]\nfrom = \"no address\"", "email.from"),
+        ("[email]\nfrom = \"Manthan <a@b>\"", "email.from"),
+        (
+            "[email]\nfrom = \"Ma<nthan <a@example.test>\"",
+            "email.from",
+        ),
+        ("[email]\nreply_to = \"help\"", "email.reply_to"),
+        ("[email]\nproduct_name = \"\"", "email.product_name"),
+        ("[email]\naccent = \"orange\"", "email.accent"),
+        ("[email]\naccent = \"#FF5B1\"", "email.accent"),
+        ("[email]\nsend_timeout = \"0s\"", "email.send_timeout"),
+        ("[email.retry]\nattempts = 0", "email.retry.attempts"),
+        ("[email.retry]\nattempts = 11", "email.retry.attempts"),
+        (
+            "[email.retry]\ninitial_backoff = \"10s\"\nmax_backoff = \"5s\"",
+            "email.retry.max_backoff",
+        ),
+    ] {
+        Setup::new(toml).rejects(key);
+    }
+    let good = "[email]\nfrom = \"Manthan <no-reply@example.test>\"\n\
+                reply_to = \"help@example.test\"\nproduct_name = \"Acme AI\"\n\
+                accent = \"#0a7cff\"\n[email.retry]\nattempts = 1\n";
+    let loaded = Setup::new(good).load().unwrap();
+    assert_eq!(loaded.config.email.product_name, "Acme AI");
+    assert_eq!(
+        manthan_config::mailbox_address("Manthan <no-reply@example.test>"),
+        Some("no-reply@example.test")
+    );
+}
+
+#[test]
 fn models_are_validated_field_by_field() {
     let llama = "[[models]]\nname = \"m\"\nbackend = \"llama_server\"\npath = \"m.gguf\"\n";
     Setup::new(llama).load().unwrap();

@@ -19,7 +19,6 @@ use uuid::Uuid;
 use super::login::client_kind;
 use super::{Account, DAY, Inner, MAX_DISPLAY_NAME, ip_subject, ip_text, optional};
 use crate::bounded::lock;
-use crate::emails;
 use crate::outbox::Producer;
 use crate::secrets::sha256_hex;
 use crate::text::{Email, free_text};
@@ -312,7 +311,9 @@ impl Inner {
                 return;
             }
             let (sign_in, forgot) = (inner.link("/login"), inner.link("/forgot-password"));
-            let message = emails::signup_existing(&owner.email, &sign_in, &forgot);
+            let message = inner
+                .letters()
+                .signup_existing(&owner.email, &sign_in, &forgot);
             inner.outbox.deliver(message).await;
         });
     }

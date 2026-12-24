@@ -124,6 +124,8 @@ pub const ROUTES: &[&str] = &[
     "/admin/usage/events",
     "/admin/audit",
     "/admin/stats",
+    "/admin/email/status",
+    "/admin/email/test",
     "/admin/catalog/curated",
     "/admin/catalog/search",
     "/admin/catalog/repos/{owner}/{repo}/files",
@@ -187,7 +189,7 @@ pub fn router(state: AppState) -> Router {
         .with_state(state)
 }
 
-/// `/admin/*` (api.md rows 35–79).
+/// `/admin/*` (api.md rows 35–88, 90–91).
 fn admin_routes() -> Router<AppState> {
     Router::new()
         .route("/admin/users", get(admin::users).post(admin::create_user))
@@ -276,4 +278,6 @@ fn admin_routes() -> Router<AppState> {
         .route("/admin/usage/events", get(admin::usage_events))
         .route("/admin/audit", get(admin::audit_log))
         .route("/admin/stats", get(admin::stats))
+        .route("/admin/email/status", get(admin::email_status))
+        .route("/admin/email/test", post(admin::email_test))
 }

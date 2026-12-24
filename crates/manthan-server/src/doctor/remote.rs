@@ -345,7 +345,11 @@ fn chain(error: &dyn std::error::Error) -> String {
     text
 }
 
-fn network_skip(report: &mut Report, check: &'static str, options: &DoctorOptions) -> bool {
+pub(super) fn network_skip(
+    report: &mut Report,
+    check: &'static str,
+    options: &DoctorOptions,
+) -> bool {
     if options.offline {
         report.skip(check, "--offline");
         return true;

@@ -2,7 +2,7 @@
 title: Upgrades
 description: Upgrade Manthan Server to a new build safely.
 sidebar:
-  order: 11
+  order: 13
 ---
 
 This page shows how to move to a new version of Manthan Server without losing data.

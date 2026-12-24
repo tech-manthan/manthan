@@ -173,6 +173,13 @@ Prompt logging and data retention.
 <tr data-cv="0" data-rr="0" data-target="0"><th scope="row"><a class="ref-key" id="privacy.audit_retention_days" href="#privacy.audit_retention_days">privacy.audit_retention_days</a></th><td class="ref-type">int 30–3650</td><td><code class="ref-default">365</code></td><td class="ref-muted">global</td><td><span class="ref-no">No</span></td><td><span class="ref-no">No</span></td><td>Delete audit_log entries older than this</td></tr>
 </tbody></table></div>
 
+## `email.*`
+
+<div class="ref-scroll"><table class="ref-table" data-ref="flags"><thead><tr><th scope="col">Key</th><th scope="col">Type</th><th scope="col">Default</th><th scope="col">Targeting</th><th scope="col">Clients</th><th scope="col">Restart</th><th scope="col">Description</th></tr></thead><tbody>
+<tr data-cv="0" data-rr="0" data-target="0"><th scope="row"><a class="ref-key" id="email.html" href="#email.html">email.html</a></th><td class="ref-type">bool</td><td><code class="ref-default">true</code></td><td class="ref-muted">global</td><td><span class="ref-no">No</span></td><td><span class="ref-no">No</span></td><td>Every mail carries a branded HTML part next to its plain text (same content, no remote images or tracking). Off: plain text only</td></tr>
+<tr data-cv="0" data-rr="0" data-target="0"><th scope="row"><a class="ref-key" id="email.test.per_hour" href="#email.test.per_hour">email.test.per_hour</a></th><td class="ref-type">int 1–100</td><td><code class="ref-default">5</code></td><td class="ref-muted">global</td><td><span class="ref-no">No</span></td><td><span class="ref-no">No</span></td><td>Test mails (POST /admin/email/test) one admin may send per hour; more is 429 too_many_attempts</td></tr>
+</tbody></table></div>
+
 ## Per-model flags
 
 Every registered model gets these keys, with `<name>` its model name, for example `models.my-model.enabled`. Their default is the model's own definition.

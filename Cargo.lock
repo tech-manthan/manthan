@@ -2081,6 +2081,7 @@ dependencies = [
  "manthan-os",
  "manthan-protocol",
  "manthan-telemetry",
+ "metrics",
  "pretty_assertions",
  "rand 0.10.5",
  "reqwest",

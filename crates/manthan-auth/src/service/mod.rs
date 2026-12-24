@@ -5,6 +5,7 @@
 //! from an old password or session survives the revocation.
 
 mod device;
+mod email;
 mod invites;
 mod keys;
 mod login;
@@ -24,7 +25,7 @@ use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use manthan_config::Config;
+use manthan_config::{Config, EmailConfig, MailerKind, SmtpTls};
 use manthan_db::{Actor, ClientKind, Outcome, PlanLimits, PlanRow, RepoError, Repos, UserRow};
 use manthan_flags::{EvalContext, Flags, FlagsExt as _};
 use manthan_protocol::error::ErrorCode;
@@ -39,7 +40,8 @@ use url::Url;
 use uuid::Uuid;
 
 use crate::bounded::{BoundedMap, KeyedLocks, lock};
-use crate::outbox::Outbox;
+use crate::emails::{Brand, Composer};
+use crate::outbox::{Delivery, Outbox};
 use crate::text::clip;
 use crate::{
     AttemptDecision, AttemptKey, AttemptLimiter, AttemptPolicy, AuthError, AuthMethod,
@@ -67,6 +69,63 @@ pub struct AuthSettings {
     pub device_client_ids: Vec<String>,
     /// `auth.password.hash_queue_timeout`: also how long a login waits for its turn.
     pub login_queue_timeout: Duration,
+    /// `[email]`: branding, delivery and what the status endpoint shows.
+    pub mail: MailSettings,
+}
+
+/// The parts of `[email]` that the auth service uses. Never holds the SMTP password.
+#[derive(Clone, Debug)]
+pub struct MailSettings {
+    /// Product name and accent of the mails.
+    pub brand: Brand,
+    /// Timeout and retries.
+    pub delivery: Delivery,
+    /// `email.mailer`: `log` or `smtp`.
+    pub mailer: String,
+    /// `email.from`.
+    pub from: String,
+    /// `email.reply_to`, if set.
+    pub reply_to: Option<String>,
+    /// SMTP host, port and TLS mode (`smtp` only).
+    pub smtp: Option<(String, u16, String)>,
+    /// A username is configured.
+    pub authenticated: bool,
+}
+
+impl Default for MailSettings {
+    fn default() -> Self {
+        Self::from_config(&EmailConfig::default())
+    }
+}
+
+impl MailSettings {
+    /// From `[email]`.
+    pub fn from_config(email: &EmailConfig) -> Self {
+        let smtp = (email.mailer == MailerKind::Smtp).then(|| {
+            let tls = match email.smtp.tls {
+                SmtpTls::Starttls => "starttls",
+                SmtpTls::Tls => "tls",
+                SmtpTls::None => "none",
+            };
+            (email.smtp.host.clone(), email.smtp.port, tls.to_owned())
+        });
+        Self {
+            brand: Brand {
+                product_name: email.product_name.trim().to_owned(),
+                accent: email.accent.clone(),
+            },
+            delivery: Delivery::from_config(email),
+            mailer: match email.mailer {
+                MailerKind::Log => "log",
+                MailerKind::Smtp => "smtp",
+            }
+            .to_owned(),
+            from: email.from.trim().to_owned(),
+            reply_to: Some(email.reply_to.trim().to_owned()).filter(|r| !r.is_empty()),
+            authenticated: smtp.is_some() && !email.smtp.username.is_empty(),
+            smtp,
+        }
+    }
 }
 
 impl AuthSettings {
@@ -77,6 +136,7 @@ impl AuthSettings {
             ui_base_path: config.ui.base_path.clone(),
             device_client_ids: config.auth.device_flow.client_ids.clone(),
             login_queue_timeout: config.auth.password.hash_queue_timeout,
+            mail: MailSettings::from_config(&config.email),
         }
     }
 }
@@ -152,7 +212,11 @@ impl AuthService {
     /// Wires the service up. Does no work yet.
     pub fn new(deps: AuthDeps) -> Self {
         Self(Arc::new(Inner {
-            outbox: Outbox::new(deps.mailer),
+            outbox: Outbox::new(
+                deps.mailer,
+                Arc::clone(&deps.clock),
+                deps.settings.mail.delivery,
+            ),
             repos: deps.repos,
             flags: deps.flags,
             audit: deps.audit,
@@ -307,6 +371,12 @@ fn ip_subject(meta: &RequestMeta) -> String {
 impl Inner {
     fn now(&self) -> UnixMillis {
         self.clock.now()
+    }
+
+    /// The mail templates with the configured brand and flag `email.html`.
+    fn letters(&self) -> Composer<'_> {
+        let html = self.flags.email_html(&EvalContext::default());
+        Composer::new(&self.settings.mail.brand, html)
     }
 
     /// Writes one audit entry. `details` never holds secrets.

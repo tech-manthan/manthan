@@ -61,6 +61,8 @@ and backends record the queue and cancel metrics through the `metrics` macros):
 | `manthan_rate_limited_total` | counter | `model` (`none` before a model is known), `code` |
 | `manthan_auth_failures_total` | counter | `code` |
 | `manthan_usage_events_dropped_total`, `manthan_audit_failures_total` | counter | none |
+| `manthan_mail_sent_total` | counter | none |
+| `manthan_mail_failed_total` | counter | `reason` (`connect`, `timeout`, `tls`, `auth`, `temporary`, `rejected`, `invalid`); counted once per mail given up on, after its retries |
 
 `route` is the matched route template and `model` a configured model name: anything else
 (unknown paths, model names a client made up) is labelled `other`, so clients cannot grow the

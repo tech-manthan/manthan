@@ -1,0 +1,11 @@
+Someone tried to sign up for Manthan with this email address, which already has an account. Nothing about your account was changed.
+
+If it was you, sign in here:
+
+https://manthan.example.test/ui/login
+
+Forgot your password? Choose a new one here:
+
+https://manthan.example.test/ui/forgot-password
+
+If it was not you, you can ignore this message.

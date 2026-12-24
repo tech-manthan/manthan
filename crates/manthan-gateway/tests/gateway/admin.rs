@@ -292,3 +292,40 @@ async fn admin_model_sizes_and_hashes_are_checked_on_patch_and_create() {
     .await;
     assert_eq!(response.status(), StatusCode::OK);
 }
+
+/// Request 128: email status and test mail are admin routes; the status never names a password.
+#[tokio::test]
+async fn email_status_and_test_are_admin_only() {
+    let app = app();
+    for (method, path) in [
+        ("GET", "/admin/email/status"),
+        ("POST", "/admin/email/test"),
+    ] {
+        let response = send(&app.state, json_req(method, path, Some(MEMBER), &json!({}))).await;
+        assert_eq!(error(response).await.0, StatusCode::FORBIDDEN, "{path}");
+        let response = send(&app.state, json_req(method, path, Some(KEY), &json!({}))).await;
+        assert_eq!(error(response).await.0, StatusCode::FORBIDDEN, "{path}");
+    }
+    let status = send(&app.state, get("/admin/email/status", Some(ADMIN))).await;
+    assert_eq!(status.status(), StatusCode::OK);
+    let status = json(status).await;
+    assert_eq!(status["mailer"], "log");
+    assert!(status.get("password").is_none());
+    let body = json!({"to": "ops@example.test"});
+    let sent = send(
+        &app.state,
+        json_req("POST", "/admin/email/test", Some(ADMIN), &body),
+    )
+    .await;
+    assert_eq!(sent.status(), StatusCode::OK);
+    let sent = json(sent).await;
+    assert_eq!(sent["sent"], true);
+    assert_eq!(sent["to"], "ops@example.test");
+    let unknown = json!({"to": "ops@example.test", "cc": "x@example.test"});
+    let refused = send(
+        &app.state,
+        json_req("POST", "/admin/email/test", Some(ADMIN), &unknown),
+    )
+    .await;
+    assert_eq!(error(refused).await.0, StatusCode::BAD_REQUEST);
+}

@@ -3,6 +3,7 @@ use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
+use manthan_protocol::manthan::admin::EmailErrorClass;
 
 /// One outgoing mail to a single recipient. `Debug` leaves out the bodies, which hold links.
 #[derive(Clone, PartialEq, Eq)]
@@ -45,6 +46,8 @@ pub enum EmailKind {
     AdminCreated,
     /// Tells an account owner that someone tried to sign up with their address (request 10).
     SignupExisting,
+    /// A test message an admin asked for (`POST /admin/email/test`).
+    Test,
 }
 
 /// Sends mail. A failure never fails the request that triggered it.
@@ -54,15 +57,106 @@ pub trait Mailer: Send + Sync + 'static {
     async fn send(&self, message: EmailMessage) -> Result<(), MailError>;
 }
 
-/// Why a mail was not sent.
+/// Why a mail was not sent. The texts are ours, never the server's words, which may quote the
+/// recipient.
 #[derive(thiserror::Error, Clone, Debug, PartialEq, Eq)]
 pub enum MailError {
     /// The server could not be reached.
     #[error("transport: {0}")]
     Transport(String),
-    /// The server refused the message.
+    /// The server did not answer in time.
+    #[error("timeout")]
+    Timeout,
+    /// TLS could not be negotiated.
+    #[error("tls: {0}")]
+    Tls(String),
+    /// The server refused the credentials.
+    #[error("authentication refused: {0}")]
+    Auth(String),
+    /// The server refused for now (4xx).
+    #[error("deferred: {0}")]
+    Temporary(String),
+    /// The server refused the message (5xx).
     #[error("rejected: {0}")]
     Rejected(String),
+    /// The message could not be built.
+    #[error("invalid: {0}")]
+    Invalid(String),
+}
+
+impl MailError {
+    /// The class shown to admins and used as the metrics label.
+    #[must_use]
+    pub const fn class(&self) -> EmailErrorClass {
+        match self {
+            Self::Transport(_) => EmailErrorClass::Connect,
+            Self::Timeout => EmailErrorClass::Timeout,
+            Self::Tls(_) => EmailErrorClass::Tls,
+            Self::Auth(_) => EmailErrorClass::Auth,
+            Self::Temporary(_) => EmailErrorClass::Temporary,
+            Self::Rejected(_) => EmailErrorClass::Rejected,
+            Self::Invalid(_) => EmailErrorClass::Invalid,
+        }
+    }
+
+    /// Worth trying again later: no connection, a timeout or a 4xx answer. A 5xx answer, a TLS
+    /// or credential problem needs a person.
+    #[must_use]
+    pub const fn is_transient(&self) -> bool {
+        matches!(
+            self,
+            Self::Transport(_) | Self::Timeout | Self::Temporary(_)
+        )
+    }
+}
+
+/// The metrics label of a class.
+#[must_use]
+pub const fn class_label(class: EmailErrorClass) -> &'static str {
+    match class {
+        EmailErrorClass::Connect => "connect",
+        EmailErrorClass::Timeout => "timeout",
+        EmailErrorClass::Tls => "tls",
+        EmailErrorClass::Auth => "auth",
+        EmailErrorClass::Temporary => "temporary",
+        EmailErrorClass::Rejected => "rejected",
+        EmailErrorClass::Invalid => "invalid",
+    }
+}
+
+/// What to check when a mail of this class failed, for admins and `doctor`.
+#[must_use]
+pub const fn class_hint(class: EmailErrorClass) -> &'static str {
+    match class {
+        EmailErrorClass::Connect => {
+            "The mail server could not be reached. Check email.smtp.host and email.smtp.port, \
+             and that this machine may connect out on that port (many networks block port 25; \
+             use 587)."
+        }
+        EmailErrorClass::Timeout => {
+            "The mail server did not answer in time. Check the host and port, or raise \
+             email.smtp.timeout."
+        }
+        EmailErrorClass::Tls => {
+            "TLS failed. Use tls = \"starttls\" with port 587, or tls = \"tls\" with port 465, \
+             and check that the host name matches the server's certificate."
+        }
+        EmailErrorClass::Auth => {
+            "The mail server refused the username or password. Check email.smtp.username and \
+             the password (for Amazon SES: SMTP credentials of the same region, not an AWS \
+             access key)."
+        }
+        EmailErrorClass::Temporary => {
+            "The mail server refused for now (a 4xx answer). It is tried again; if it keeps \
+             happening, check the provider's sending limits."
+        }
+        EmailErrorClass::Rejected => {
+            "The mail server refused the message (a 5xx answer). Check that the From address or \
+             its domain is verified with your provider, and, in a sandbox (Amazon SES), that \
+             the recipient is verified too."
+        }
+        EmailErrorClass::Invalid => "The message could not be built: check the recipient address.",
+    }
 }
 
 /// Development mailer: appends each message, with its link, to a file that only the owner can read

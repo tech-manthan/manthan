@@ -30,6 +30,7 @@ export const qk = {
   keys: ['me', 'api-keys'] as const,
   myInvites: ['me', 'invites'] as const,
   stats: ['admin', 'stats'] as const,
+  emailStatus: ['admin', 'email', 'status'] as const,
   models: ['admin', 'models'] as const,
   usageToday: ['admin', 'usage', 'today'] as const,
   auditToday: ['admin', 'audit', 'today'] as const,

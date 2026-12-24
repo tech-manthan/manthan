@@ -451,6 +451,16 @@ async fn every_admin_mutation_writes_audit_entry() {
         "flag.rule.delete"
     ));
 
+    // A test mail (log mailer: written to mail.log, nothing leaves the machine).
+    let r = go!(write(
+        Method::POST,
+        "/admin/email/test",
+        "/admin/email/test",
+        Some(json!({})),
+        "email.test"
+    ));
+    assert_eq!(r.body["sent"], true, "{}", r.text);
+
     // Deletion and erasure last.
     go!(write(
         Method::DELETE,

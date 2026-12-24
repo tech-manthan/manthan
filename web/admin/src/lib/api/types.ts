@@ -318,6 +318,34 @@ export interface AdminStats {
   uptime_s: number;
 }
 
+/** Why a mail was not delivered (api.md § EmailErrorClass). */
+export type EmailErrorClass = 'connect' | 'timeout' | 'tls' | 'auth' | 'temporary' | 'rejected' | 'invalid';
+
+/** `GET /admin/email/status` (api.md row 90). Never carries the SMTP password. */
+export interface EmailStatus {
+  mailer: string;
+  from: string;
+  reply_to?: string | null;
+  host?: string | null;
+  port?: number | null;
+  tls?: string | null;
+  authenticated: boolean;
+  html: boolean;
+  sent: number;
+  failed: number;
+  last_success_at?: number | null;
+  last_failure_at?: number | null;
+  last_error?: EmailErrorClass | null;
+}
+
+/** `POST /admin/email/test` (api.md row 91). */
+export interface EmailTestResult {
+  sent: boolean;
+  to: string;
+  error?: EmailErrorClass | null;
+  hint?: string | null;
+}
+
 export interface PlanFields {
   display_name: string;
   description?: string;

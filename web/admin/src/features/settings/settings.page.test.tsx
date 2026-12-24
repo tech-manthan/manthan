@@ -168,4 +168,68 @@ describe('settings', () => {
     await waitFor(() => expect(document.documentElement.style.getPropertyValue('--accent')).toBe('#FF5B1F'));
     expectAccessible();
   });
+
+  const smtpStatus = {
+    mailer: 'smtp', from: 'Manthan <no-reply@example.test>', reply_to: null, host: 'smtp.example.test', port: 587, tls: 'starttls',
+    authenticated: true, html: true, sent: 3, failed: 1, last_success_at: 1797638400, last_failure_at: 1797638500, last_error: 'auth',
+  };
+
+  it('shows the mailer and sends a test email to yourself', async () => {
+    const { calls } = await renderApp('/admin/settings/email', {
+      user: me,
+      handler: server((c) => {
+        if (c.path === '/admin/email/status') return [200, smtpStatus];
+        if (c.path === '/admin/email/test') return [200, { sent: true, to: 'me@x.test', error: null, hint: null }];
+        return undefined;
+      }),
+    });
+    expect(await screen.findByText('smtp.example.test:587')).toBeTruthy();
+    expect(screen.getByText('3 sent, 1 failed')).toBeTruthy();
+    expect(screen.getByText(/refused the username or password/)).toBeTruthy();
+    expect(document.body.textContent).not.toContain('password":');
+    await userEvent.click(screen.getByRole('button', { name: 'Send test email' }));
+    expect((await screen.findByText(/accepted a test message/)).textContent).toContain('me@x.test');
+    const sent = calls.find((c) => c.path === '/admin/email/test');
+    expect(sent).toMatchObject({ method: 'POST', body: {} });
+    expectAccessible();
+  });
+
+  it('explains a refused test email and checks the address first', async () => {
+    const { calls } = await renderApp('/admin/settings/email', {
+      user: me,
+      handler: server((c) => {
+        if (c.path === '/admin/email/status') return [200, smtpStatus];
+        if (c.path === '/admin/email/test') {
+          return [200, { sent: false, to: 'ops@example.test', error: 'rejected', hint: 'Check that the From address is verified.' }];
+        }
+        return undefined;
+      }),
+    });
+    const input = await screen.findByLabelText('Send to');
+    await userEvent.type(input, 'not an address');
+    await userEvent.click(screen.getByRole('button', { name: 'Send test email' }));
+    expect(await screen.findByText(/Enter an email address/)).toBeTruthy();
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(calls.some((c) => c.path === '/admin/email/test')).toBe(false);
+    await userEvent.clear(input);
+    await userEvent.type(input, 'ops@example.test');
+    await userEvent.click(screen.getByRole('button', { name: 'Send test email' }));
+    const alert = await screen.findByText(/refused the message/);
+    expect(alert.textContent).toContain('Check that the From address is verified.');
+    expect(calls.find((c) => c.path === '/admin/email/test')).toMatchObject({ body: { to: 'ops@example.test' } });
+  });
+
+  it('says the log mailer sends nothing', async () => {
+    await renderApp('/admin/settings/email', {
+      user: me,
+      handler: server((c) => {
+        if (c.path === '/admin/email/status') return [200, { ...smtpStatus, mailer: 'log', host: null, port: null, tls: null, last_failure_at: null, last_error: null }];
+        if (c.path === '/admin/email/test') return [200, { sent: true, to: 'me@x.test' }];
+        return undefined;
+      }),
+    });
+    expect(await screen.findByText(/nothing is sent/)).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Send test email' }));
+    expect((await screen.findByText(/The log mailer sends nothing/)).textContent).toContain('me@x.test');
+  });
 });

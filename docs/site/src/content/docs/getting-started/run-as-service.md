@@ -2,7 +2,7 @@
 title: Run as a service
 description: Start Manthan Server automatically with launchd on macOS, systemd on Linux or the Service Control Manager on Windows.
 sidebar:
-  order: 10
+  order: 11
 ---
 
 By the end of this page the server will start on its own, restart after a crash, and log to a

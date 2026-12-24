@@ -85,7 +85,7 @@ const HISTOGRAMS: [(&str, &[f64], &str); 7] = [
         "Time a model took to load.",
     ),
 ];
-const COUNTERS: [(&str, &str); 10] = [
+const COUNTERS: [(&str, &str); 12] = [
     (
         "manthan_http_requests_total",
         "HTTP requests by route and status.",
@@ -116,6 +116,11 @@ const COUNTERS: [(&str, &str); 10] = [
     (
         "manthan_audit_failures_total",
         "Audit entries that were not stored.",
+    ),
+    ("manthan_mail_sent_total", "Mails the mail server accepted."),
+    (
+        "manthan_mail_failed_total",
+        "Mails given up on, by reason (connect, timeout, tls, auth, temporary, rejected, invalid).",
     ),
 ];
 const GAUGES: [(&str, &str); 4] = [

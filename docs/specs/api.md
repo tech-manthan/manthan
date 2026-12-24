@@ -83,7 +83,7 @@ The gateway calls the sidecar's `/health`, `/props`, `/slots`, `/metrics`, `/tok
 
 ## Endpoint index
 
-**89 endpoints** in total (7 health/meta/UI/docs + 5 OpenAI + 1 flags + 7 me + 15 auth + 54 admin).
+**91 endpoints** in total (7 health/meta/UI/docs + 5 OpenAI + 1 flags + 7 me + 15 auth + 56 admin).
 
 | # | Method | Path | Auth | Notes |
 |---|---|---|---|---|
@@ -133,6 +133,8 @@ The gateway calls the sidecar's `/health`, `/props`, `/slots`, `/metrics`, `/tok
 | 79 | POST | `/admin/users/{user_id}/anonymise` | admin | erasure |
 | 80–88 | | `/admin/catalog…` | admin | 9; model catalog (1.K), flags `models.catalog.enabled`, `models.ollama.import_enabled` |
 | 89 | GET | `/docs/{path}` | none | embedded documentation site (static pages and the search index); flag `features.docs`. See § Documentation site |
+| 90 | GET | `/admin/email/status` | admin | mailer in use and delivery health (request 128) |
+| 91 | POST | `/admin/email/test` | admin | send a test mail; flag `email.test.per_hour` |
 
 Not in Phase 1 (deliberately): session listing, organisations, `/v1/messages` (Anthropic), Files/Batch APIs.
 
@@ -536,8 +538,12 @@ Shared objects:
 | 77 | GET | `/admin/audit` | query `actor`, `action` (prefix match), `target_kind`, `target_id`, `from`, `to`, pagination | list of `{id "aud_…", occurred_at, actor_kind, actor_user_id, actor_api_key_id, action, target_kind, target_id, outcome, ip, user_agent, request_id, details}` | |
 | 78 | GET | `/admin/stats` | | `{"models":{"ready":1,"loading":0,"total":2},"active_streams":3,"queued":1,"tokens_today":120345,"requests_today":402,"users":{"total":12,"active_today":4},"checks":{"database":"ok","models":"ok"},"version":"0.1.0","uptime_s":3600}` | dashboard |
 | 79 | POST | `/admin/users/{user_id}/anonymise` | | 204 | erasure (db-schema.md § users): an active user is soft-deleted first (sessions and keys revoked, audited `user.delete`), then email, name, password and other personal data are removed; usage and invite redemptions stay. 404; 422 `invalid_state_change` for yourself or the last active admin. Audited `user.anonymise`. Cannot be undone, so the SPA asks twice and names the address |
+| 90 | GET | `/admin/email/status` | | `{"mailer":"smtp","from":"Manthan <no-reply@example.com>","reply_to":null,"host":"email-smtp.eu-west-1.amazonaws.com","port":587,"tls":"starttls","authenticated":true,"html":true,"sent":12,"failed":0,"last_success_at":1797638400,"last_failure_at":null,"last_error":null}` | from `[email]` and the counts since the server started. `host`, `port`, `tls` are null for the `log` mailer. Never carries the password or a recipient. `last_error` is an EmailErrorClass |
+| 91 | POST | `/admin/email/test` | `{"to"?: "addr"}` (default: the signed-in admin's address) | `{"sent":true,"to":"addr","error":null,"hint":null}`; when the mail server refused: `{"sent":false,"to":"addr","error":"auth","hint":"The mail server refused the username or password. …"}` | One attempt now, no retries, within `email.send_timeout`. 400 `invalid_email` (`param: to`); 429 `too_many_attempts` past flag `email.test.per_hour` per admin; device-flow sessions refused like every admin route; audited `email.test` with `{"sent","error","to_self"}` (never the address). `log` mailer: written to `mail.log`, `sent: true` |
 
 ¹ **SSRF:** an `openai_compat` model has an outbound `url`. In Phase 1, such models can only be defined in `manthan.toml` (operator-controlled), never through the API: `POST /admin/models` with `backend = openai_compat` → 400 `invalid_body` (`param: backend`), and PATCH cannot change `url`.
+
+**EmailErrorClass** (rows 90–91): `connect` (unreachable), `timeout`, `tls`, `auth` (530/534/535/538), `temporary` (other 4xx; mail is retried), `rejected` (5xx; never retried), `invalid` (the message could not be built). The mail server's own words are never returned or logged: they may quote the recipient.
 
 **FlagView**:
 ```json
@@ -631,7 +637,7 @@ A **variant** is one installable model: a single `.gguf` file, or a split model 
 
 ## Audit actions
 
-`auth.login.success`, `auth.login.failure`, `auth.logout`, `auth.refresh.reuse_detected`, `user.signup`, `user.signup_existing`, `user.create`, `user.admin_created`, `user.update`, `user.delete`, `user.anonymise`, `user.email_verified`, `user.password_reset`, `user.password_changed`, `user.sessions_revoked`, `api_key.create`, `api_key.revoke`, `invite.create`, `invite.revoke`, `invite.redeem`, `waitlist.join`, `waitlist.approve`, `waitlist.deny`, `device.approve`, `device.deny`, `device.token_issued`, `model.create`, `model.update`, `model.delete`, `model.load`, `model.unload`, `model.alias.set`, `model.alias.delete`, `plan.create`, `plan.update`, `plan.delete`, `flag.override.set`, `flag.override.clear`, `flag.rule.create`, `flag.rule.update`, `flag.rule.delete`, `catalog.download.start`, `catalog.download.cancel`, `catalog.ollama.import`.
+`auth.login.success`, `auth.login.failure`, `auth.logout`, `auth.refresh.reuse_detected`, `user.signup`, `user.signup_existing`, `user.create`, `user.admin_created`, `user.update`, `user.delete`, `user.anonymise`, `user.email_verified`, `user.password_reset`, `user.password_changed`, `user.sessions_revoked`, `api_key.create`, `api_key.revoke`, `invite.create`, `invite.revoke`, `invite.redeem`, `waitlist.join`, `waitlist.approve`, `waitlist.deny`, `device.approve`, `device.deny`, `device.token_issued`, `model.create`, `model.update`, `model.delete`, `model.load`, `model.unload`, `model.alias.set`, `model.alias.delete`, `plan.create`, `plan.update`, `plan.delete`, `flag.override.set`, `flag.override.clear`, `flag.rule.create`, `flag.rule.update`, `flag.rule.delete`, `catalog.download.start`, `catalog.download.cancel`, `catalog.ollama.import`, `email.test`.
 `user.admin_created` is an **alert**: it is written whenever a user becomes admin by any route (sign-up with an admin invite, create, update, CLI), logged at `warn`, and mailed to every other active, verified admin (R4-3).
 `details` never contains passwords, tokens, keys, codes or prompt text. Login failures record the normalized email only when an account with that email exists (otherwise `"email": null`), so unknown addresses are not collected.
 
