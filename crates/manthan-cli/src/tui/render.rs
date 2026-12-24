@@ -1,0 +1,438 @@
+//! Drawing the [`App`]: transcript (markdown, tool calls with diffs), approval prompt, input
+//! box and status line with the mode, model and token meter.
+
+use manthan_agent_protocol::{ApprovalDetail, PermissionMode, TodoStatus};
+use ratatui::Frame;
+use ratatui::layout::{Constraint, Layout, Position, Rect};
+use ratatui::style::Style;
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block as Border, Borders, Clear, Paragraph};
+
+use super::app::{App, Block, EditKind, ToolBlock};
+use super::format::{meter, tokens};
+use super::markdown;
+use super::theme::Theme;
+use super::wrap::{wrap, wrap_all};
+
+/// Most diff lines shown inline under a tool call.
+const DIFF_LINES: usize = 40;
+/// Most output lines shown under a tool call (the tail).
+const OUTPUT_LINES: usize = 6;
+
+/// Draws the whole UI.
+pub fn draw(frame: &mut Frame<'_>, app: &App) {
+    let theme = Theme::new(app.color);
+    let area = frame.area();
+    let width = area.width.saturating_sub(2).max(10) as usize;
+    let input_lines = wrap_all(&input_lines(app, &theme), width).len().clamp(1, 6);
+    let prompt = prompt_lines(app, &theme, width);
+    let prompt_height = if prompt.is_empty() {
+        0
+    } else {
+        u16::try_from(prompt.len() + 2)
+            .unwrap_or(u16::MAX)
+            .min(area.height.saturating_mul(2) / 3)
+    };
+    let [body, prompt_area, input_area, status_area] = Layout::vertical([
+        Constraint::Min(1),
+        Constraint::Length(prompt_height),
+        Constraint::Length(u16::try_from(input_lines).unwrap_or(1) + 2),
+        Constraint::Length(1),
+    ])
+    .areas(area);
+
+    draw_transcript(frame, app, &theme, body);
+    if prompt_height > 0 {
+        let title = if app.trust_prompt.is_some() {
+            " Trust this folder? ".to_owned()
+        } else {
+            app.approval.as_ref().map_or_else(String::new, |a| {
+                format!(" Allow {}? ", a.request.prompt.tool)
+            })
+        };
+        frame.render_widget(Clear, prompt_area);
+        frame.render_widget(
+            Paragraph::new(prompt).block(
+                Border::default()
+                    .borders(Borders::ALL)
+                    .border_style(theme.warning)
+                    .title(Span::styled(title, theme.accent)),
+            ),
+            prompt_area,
+        );
+    }
+    draw_input(frame, app, &theme, input_area);
+    frame.render_widget(Paragraph::new(status_line(app, &theme)), status_area);
+}
+
+fn draw_transcript(frame: &mut Frame<'_>, app: &App, theme: &Theme, area: Rect) {
+    let width = area.width.max(1) as usize;
+    let mut lines = Vec::new();
+    if app.blocks.is_empty() {
+        lines.push(Line::from(vec![
+            Span::styled("Manthan", theme.accent),
+            Span::styled(format!("  {}", app.project), theme.dim),
+        ]));
+        lines.push(Line::from(Span::styled(
+            if app.starting {
+                "starting…"
+            } else {
+                "Type a task and press Enter. /help lists commands and keys."
+            },
+            theme.dim,
+        )));
+    }
+    for block in &app.blocks {
+        lines.extend(block_lines(block, app, theme));
+    }
+    let wrapped = wrap_all(&lines, width);
+    let height = area.height as usize;
+    let max_scroll = wrapped.len().saturating_sub(height);
+    let scroll = app.scroll.min(max_scroll);
+    let end = wrapped.len() - scroll;
+    let start = end.saturating_sub(height);
+    let visible: Vec<Line<'static>> = wrapped[start..end].to_vec();
+    frame.render_widget(Paragraph::new(visible), area);
+}
+
+/// The transcript lines of one block (unwrapped).
+pub fn block_lines(block: &Block, app: &App, theme: &Theme) -> Vec<Line<'static>> {
+    let mut lines = Vec::new();
+    match block {
+        Block::User(text) => {
+            for (i, l) in text.lines().enumerate() {
+                let mark = if i == 0 { "› " } else { "  " };
+                lines.push(Line::from(vec![
+                    Span::styled(mark, theme.user),
+                    Span::styled(l.to_owned(), theme.user),
+                ]));
+            }
+            lines.push(Line::default());
+        }
+        Block::Assistant { text, .. } => {
+            lines.extend(markdown::render(text, theme));
+            lines.push(Line::default());
+        }
+        Block::Reasoning { text, .. } => {
+            if app.show_reasoning && !text.trim().is_empty() {
+                for l in text.lines() {
+                    lines.push(Line::from(Span::styled(format!("  {l}"), theme.reasoning)));
+                }
+                lines.push(Line::default());
+            }
+        }
+        Block::Tool(tool) => lines.extend(tool_lines(tool, theme)),
+        Block::Notice(text) => lines.push(Line::from(Span::styled(
+            format!("  · {text}"),
+            theme.notice,
+        ))),
+        Block::Warning(text) => {
+            lines.push(Line::from(Span::styled(format!("! {text}"), theme.warning)));
+        }
+        Block::Error(text) => {
+            lines.push(Line::from(Span::styled(format!("✗ {text}"), theme.error)));
+        }
+        Block::Panel { title, lines: body } => {
+            lines.push(Line::from(Span::styled(title.clone(), theme.heading)));
+            for l in body {
+                lines.push(Line::from(Span::raw(format!("  {l}"))));
+            }
+            lines.push(Line::default());
+        }
+    }
+    lines
+}
+
+fn tool_lines(tool: &ToolBlock, theme: &Theme) -> Vec<Line<'static>> {
+    let mut lines = Vec::new();
+    let (mark, style) = if !tool.done {
+        ("◌ ", theme.tool)
+    } else if tool.is_error {
+        ("✗ ", theme.error)
+    } else {
+        ("● ", theme.tool)
+    };
+    lines.push(Line::from(vec![
+        Span::styled(mark, style),
+        Span::styled(tool.summary.clone(), theme.tool),
+    ]));
+    if let Some(diff) = &tool.diff {
+        lines.extend(diff_lines(diff, theme, DIFF_LINES, "  "));
+    }
+    let output = tool.output.trim_end();
+    if !output.is_empty() && tool.tool != "edit" && tool.tool != "write" {
+        let all: Vec<&str> = output.lines().collect();
+        let skip = all.len().saturating_sub(OUTPUT_LINES);
+        if skip > 0 {
+            lines.push(Line::from(Span::styled(
+                format!("  │ … {skip} more lines"),
+                theme.dim,
+            )));
+        }
+        let style = if tool.is_error {
+            theme.error
+        } else {
+            theme.dim
+        };
+        for l in &all[skip..] {
+            lines.push(Line::from(Span::styled(format!("  │ {l}"), style)));
+        }
+    } else if tool.is_error && !output.is_empty() {
+        for l in output.lines().take(OUTPUT_LINES) {
+            lines.push(Line::from(Span::styled(format!("  │ {l}"), theme.error)));
+        }
+    }
+    lines.push(Line::default());
+    lines
+}
+
+/// A unified diff, coloured per line, at most `max` lines.
+pub fn diff_lines(diff: &str, theme: &Theme, max: usize, indent: &str) -> Vec<Line<'static>> {
+    let all: Vec<&str> = diff.lines().collect();
+    let mut lines: Vec<Line<'static>> = all
+        .iter()
+        .take(max)
+        .map(|l| {
+            let style = if l.starts_with("+++") || l.starts_with("---") {
+                theme.dim
+            } else if l.starts_with('+') {
+                theme.added
+            } else if l.starts_with('-') {
+                theme.removed
+            } else if l.starts_with("@@") {
+                theme.hunk
+            } else {
+                theme.dim
+            };
+            Line::from(Span::styled(format!("{indent}{l}"), style))
+        })
+        .collect();
+    if all.len() > max {
+        lines.push(Line::from(Span::styled(
+            format!("{indent}… {} more diff lines", all.len() - max),
+            theme.dim,
+        )));
+    }
+    lines
+}
+
+/// The lines of the approval or trust prompt (empty when none is open).
+pub fn prompt_lines(app: &App, theme: &Theme, width: usize) -> Vec<Line<'static>> {
+    if let Some(root) = &app.trust_prompt {
+        let text = [
+            format!(
+                "{} has its own Manthan settings (.manthan/settings*.json).",
+                root.display()
+            ),
+            "Trusted settings may allow commands and edits without asking.".to_owned(),
+            "Untrusted settings can only tighten: deny/ask rules and plan mode.".to_owned(),
+        ];
+        let mut lines: Vec<Line<'static>> =
+            text.into_iter().map(|t| Line::from(Span::raw(t))).collect();
+        lines.push(Line::from(vec![
+            Span::styled("[y]", theme.accent),
+            Span::raw(" trust   "),
+            Span::styled("[n]", theme.accent),
+            Span::raw(" don't trust"),
+        ]));
+        return wrap_all(&lines, width);
+    }
+    let Some(approval) = &app.approval else {
+        return Vec::new();
+    };
+    let prompt = &approval.request.prompt;
+    let mut lines = vec![Line::from(Span::styled(prompt.summary.clone(), theme.tool))];
+    if !prompt.reason.is_empty() {
+        lines.push(Line::from(Span::styled(prompt.reason.clone(), theme.dim)));
+    }
+    match &prompt.detail {
+        ApprovalDetail::Command { command, cwd } => {
+            for (i, l) in command.lines().enumerate() {
+                let mark = if i == 0 { "$ " } else { "  " };
+                lines.push(Line::from(Span::styled(format!("{mark}{l}"), theme.code)));
+            }
+            lines.push(Line::from(Span::styled(
+                format!("in {}", cwd.display()),
+                theme.dim,
+            )));
+        }
+        ApprovalDetail::FileChange { path, diff } => {
+            lines.push(Line::from(Span::raw(path.display().to_string())));
+            lines.extend(diff_lines(diff, theme, 30, ""));
+        }
+        ApprovalDetail::Fetch { url } => {
+            lines.push(Line::from(vec![
+                Span::raw("URL: "),
+                Span::styled(url.clone(), theme.link),
+            ]));
+        }
+        ApprovalDetail::Input { input } => {
+            let text = serde_json::to_string_pretty(input).unwrap_or_default();
+            for l in text.lines().take(20) {
+                lines.push(Line::from(Span::styled(l.to_owned(), theme.code)));
+            }
+        }
+        _ => {}
+    }
+    if let Some((kind, buffer)) = &approval.editing {
+        let label = match kind {
+            EditKind::Command => "command: ",
+            EditKind::Json => "input JSON: ",
+            EditKind::Note => "note for the model: ",
+        };
+        lines.push(Line::from(vec![
+            Span::styled(label, theme.accent),
+            Span::raw(buffer.clone()),
+            Span::styled("▏", theme.accent),
+        ]));
+        lines.push(Line::from(Span::styled(
+            "Enter to send, Esc to go back",
+            theme.dim,
+        )));
+    } else {
+        let rule = prompt.suggested_rules.join(", ");
+        let mut keys = vec![Span::styled("[y]", theme.accent), Span::raw(" once  ")];
+        if !rule.is_empty() {
+            keys.extend([
+                Span::styled("[s]", theme.accent),
+                Span::raw(format!(" session ({rule})  ")),
+                Span::styled("[a]", theme.accent),
+                Span::raw(" always in project  "),
+            ]);
+        }
+        keys.extend([
+            Span::styled("[n]", theme.accent),
+            Span::raw(" deny  "),
+            Span::styled("[d]", theme.accent),
+            Span::raw(" deny with note  "),
+            Span::styled("[e]", theme.accent),
+            Span::raw(" edit"),
+        ]);
+        lines.push(Line::from(keys));
+    }
+    if let Some(error) = &approval.error {
+        lines.push(Line::from(Span::styled(error.clone(), theme.error)));
+    }
+    wrap_all(&lines, width)
+}
+
+fn input_lines(app: &App, theme: &Theme) -> Vec<Line<'static>> {
+    if app.input.is_empty() {
+        let hint = if app.running {
+            "working… Esc to interrupt, Enter adds to the turn"
+        } else {
+            "Ask Manthan to do something  (/help)"
+        };
+        return vec![Line::from(Span::styled(hint, theme.dim))];
+    }
+    app.input
+        .split('\n')
+        .map(|l| Line::from(Span::raw(l.to_owned())))
+        .collect()
+}
+
+fn draw_input(frame: &mut Frame<'_>, app: &App, theme: &Theme, area: Rect) {
+    let width = area.width.saturating_sub(2).max(1) as usize;
+    let lines = wrap_all(&input_lines(app, theme), width);
+    let inner_height = area.height.saturating_sub(2) as usize;
+    let skip = lines.len().saturating_sub(inner_height);
+    let border_style = if app.running { theme.dim } else { theme.accent };
+    frame.render_widget(
+        Paragraph::new(lines[skip..].to_vec()).block(
+            Border::default()
+                .borders(Borders::TOP | Borders::BOTTOM)
+                .border_style(border_style),
+        ),
+        Rect {
+            x: area.x + 1,
+            width: area.width.saturating_sub(1),
+            ..area
+        },
+    );
+    if app.approval.is_none() && app.trust_prompt.is_none() {
+        // Cursor: position within the (unwrapped-by-newline) input.
+        let before: String = app.input.chars().take(app.cursor).collect();
+        let row_text: Vec<&str> = before.split('\n').collect();
+        let last = row_text.last().copied().unwrap_or_default();
+        let mut row = 0usize;
+        for l in &row_text[..row_text.len() - 1] {
+            row += wrap(&Line::from(l.to_string()), width).len();
+        }
+        let col_width = Span::raw(last.to_owned()).width();
+        row += col_width / width;
+        let col = col_width % width;
+        let row = row.saturating_sub(skip);
+        let y = area.y + 1 + u16::try_from(row).unwrap_or(0);
+        let x = area.x + 1 + u16::try_from(col).unwrap_or(0);
+        if y < area.y + area.height.saturating_sub(1) {
+            frame.set_cursor_position(Position { x, y });
+        }
+    }
+}
+
+/// The status line: mode, model, token meter, turn tokens, state, plan progress.
+pub fn status_line(app: &App, theme: &Theme) -> Line<'static> {
+    let mode_style = match app.mode {
+        PermissionMode::Plan => theme.hunk,
+        PermissionMode::Default => theme.dim,
+        PermissionMode::AcceptEdits => theme.added,
+        PermissionMode::Bypass => theme.error,
+    };
+    let mode = match app.mode {
+        PermissionMode::Plan => "plan",
+        PermissionMode::Default => "default",
+        PermissionMode::AcceptEdits => "accept-edits",
+        PermissionMode::Bypass => "bypass",
+    };
+    let mut spans = vec![
+        Span::styled(
+            format!(" {mode} "),
+            mode_style.patch(Style::default().reversed()),
+        ),
+        Span::styled(" (shift+tab) ", theme.dim),
+        Span::raw(
+            app.model
+                .as_ref()
+                .map_or_else(|| "no model".to_owned(), crate::config::model_label),
+        ),
+    ];
+    if let Some(context) = &app.context {
+        let percent = super::format::percent(context);
+        let style = if percent >= 85 {
+            theme.error
+        } else if percent >= 60 {
+            theme.warning
+        } else {
+            theme.dim
+        };
+        spans.push(Span::styled(format!("  {}", meter(context)), style));
+    }
+    let used = app.turn_usage.input_tokens + app.turn_usage.output_tokens;
+    if used > 0 {
+        spans.push(Span::styled(
+            format!(
+                "  turn ↑{} ↓{}",
+                tokens(app.turn_usage.input_tokens),
+                tokens(app.turn_usage.output_tokens)
+            ),
+            theme.dim,
+        ));
+    }
+    if !app.todos.is_empty() {
+        let done = app
+            .todos
+            .iter()
+            .filter(|t| t.status == TodoStatus::Completed)
+            .count();
+        spans.push(Span::styled(
+            format!("  plan {done}/{}", app.todos.len()),
+            theme.dim,
+        ));
+    }
+    if app.running {
+        spans.push(Span::styled("  working… (esc)", theme.warning));
+    } else if app.starting {
+        spans.push(Span::styled("  starting…", theme.dim));
+    }
+    Line::from(spans)
+}

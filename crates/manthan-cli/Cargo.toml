@@ -7,12 +7,23 @@ rust-version.workspace = true
 license.workspace = true
 publish = false
 
+[lib]
+name = "manthan_cli"
+path = "src/lib.rs"
+
 [[bin]]
 name = "manthan"
 path = "src/main.rs"
 
 [dependencies]
 manthan-agent-core = { workspace = true }
+# The parts the CLI builds for the core (agent-interfaces.md § Crate homes: "agent-core and any
+# agent crate below it, to build the parts").
+manthan-agent-protocol = { workspace = true }
+manthan-providers = { workspace = true }
+manthan-permissions = { workspace = true }
+manthan-store = { workspace = true }
+async-trait = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
@@ -32,6 +43,11 @@ similar = { workspace = true }
 
 [dev-dependencies]
 manthan-agent-core = { workspace = true, features = ["test-util"] }
+manthan-providers = { workspace = true, features = ["test-util"] }
+manthan-permissions = { workspace = true, features = ["test-util"] }
+manthan-store = { workspace = true, features = ["test-util"] }
+pretty_assertions = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true

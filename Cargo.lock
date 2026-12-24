@@ -2161,11 +2161,17 @@ dependencies = [
 name = "manthan-cli"
 version = "0.0.0"
 dependencies = [
+ "async-trait",
  "clap",
  "crossterm",
  "figment",
  "futures",
  "manthan-agent-core",
+ "manthan-agent-protocol",
+ "manthan-permissions",
+ "manthan-providers",
+ "manthan-store",
+ "pretty_assertions",
  "pulldown-cmark",
  "ratatui",
  "reqwest",
