@@ -7,6 +7,7 @@
 //! assignments, its redirections and the directories it may run in (`cd` is followed). Anything
 //! the grammar does not accept is reported as an error, which the engine turns into "ask".
 
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
 
 use tree_sitter::{Node, Parser};
@@ -17,6 +18,9 @@ pub(crate) const MAX_COMMAND_BYTES: usize = 64 * 1024;
 pub(crate) const MAX_DEPTH: usize = 6;
 /// More possible working directories than this make the directory unknown.
 const MAX_CWDS: usize = 8;
+/// Deepest syntax nesting (subshells, substitutions, lists, words) that is walked; deeper
+/// input is not understood (the engine asks) instead of overflowing the stack.
+pub(crate) const MAX_NESTING: usize = 200;
 
 /// One shell word after quote removal.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -177,12 +181,17 @@ pub(crate) fn parse(command: &str, cwd: &CwdSet, env: &ShellEnv) -> Parsed {
         env,
         out: Vec::new(),
         error: None,
+        depth: Cell::new(0),
+        too_deep: Cell::new(false),
     };
     if root.has_error() {
         walker.error = Some("the command is not valid shell syntax".to_owned());
     }
     let mut cwd = cwd.clone();
     walker.statement(root, &mut cwd, &[]);
+    if walker.too_deep.get() {
+        walker.error = Some("the command is nested too deeply".to_owned());
+    }
     Parsed {
         commands: walker.out,
         error: walker.error,
@@ -194,9 +203,27 @@ struct Walker<'a> {
     env: &'a ShellEnv,
     out: Vec<RawCommand>,
     error: Option<String>,
+    /// Current recursion depth (see [`MAX_NESTING`]).
+    depth: Cell<usize>,
+    /// [`MAX_NESTING`] was reached somewhere.
+    too_deep: Cell<bool>,
 }
 
 impl Walker<'_> {
+    /// Enters one level of recursion; `false` (and the walk stops there) when too deep.
+    fn enter(&self) -> bool {
+        if self.depth.get() >= MAX_NESTING {
+            self.too_deep.set(true);
+            return false;
+        }
+        self.depth.set(self.depth.get() + 1);
+        true
+    }
+
+    fn leave(&self) {
+        self.depth.set(self.depth.get().saturating_sub(1));
+    }
+
     fn text(&self, node: Node<'_>) -> &str {
         node.utf8_text(self.src.as_bytes()).unwrap_or("")
     }
@@ -209,6 +236,14 @@ impl Walker<'_> {
 
     /// Walks a statement-like node in the current scope.
     fn statement(&mut self, node: Node<'_>, cwd: &mut CwdSet, redirects: &[Redirect]) {
+        if !self.enter() {
+            return;
+        }
+        self.statement_inner(node, cwd, redirects);
+        self.leave();
+    }
+
+    fn statement_inner(&mut self, node: Node<'_>, cwd: &mut CwdSet, redirects: &[Redirect]) {
         match node.kind() {
             "comment" | "heredoc_start" | "heredoc_end" | "heredoc_content" => {}
             "ERROR" => self.fail("the command is not valid shell syntax"),
@@ -272,6 +307,14 @@ impl Walker<'_> {
 
     /// Finds substitutions inside a word-like node (each runs as its own command).
     fn nested(&mut self, node: Node<'_>, cwd: &CwdSet) {
+        if !self.enter() {
+            return;
+        }
+        self.nested_inner(node, cwd);
+        self.leave();
+    }
+
+    fn nested_inner(&mut self, node: Node<'_>, cwd: &CwdSet) {
         match node.kind() {
             "command_substitution" | "process_substitution" => {
                 let mut inner = cwd.clone();
@@ -530,6 +573,15 @@ impl Walker<'_> {
     }
 
     fn word_into(&self, node: Node<'_>, cwd: &CwdSet, b: &mut WordBuilder, first: bool) {
+        if !self.enter() {
+            b.dynamic();
+            return;
+        }
+        self.word_into_inner(node, cwd, b, first);
+        self.leave();
+    }
+
+    fn word_into_inner(&self, node: Node<'_>, cwd: &CwdSet, b: &mut WordBuilder, first: bool) {
         let text = self.text(node);
         match node.kind() {
             "word" => b.unquoted(text, first, self.env.home.as_deref()),

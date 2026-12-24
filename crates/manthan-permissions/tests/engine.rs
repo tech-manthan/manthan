@@ -1564,3 +1564,31 @@ fn never_reads_the_real_home() {
     assert!(!env.home.starts_with(&real) || real.as_os_str().is_empty() || env.home != real);
     assert!(Path::new(&env.mhome).starts_with(&env.home));
 }
+
+/// Deeply nested or very long input must neither overflow the stack (which aborts the whole
+/// agent) nor be allowed. Runs on a thread with a small stack, like a runtime worker.
+#[test]
+fn deep_nesting_is_not_a_crash() {
+    let env = Env::new();
+    let e = std::sync::Arc::new(env.engine(PermissionMode::Default, &[], &[], &["Bash(rm:*)"]));
+    let n = 15_000;
+    let inputs = [
+        format!("{}rm x{}", "(".repeat(n), ")".repeat(n)),
+        format!("echo {}rm x{}", "$(".repeat(n / 2), ")".repeat(n / 2)),
+        format!("ls{} && rm x", " && ls".repeat(n / 2)),
+        format!("echo {}x{}", "\"$(echo ".repeat(n / 8), ")\"".repeat(n / 8)),
+        format!("echo $(({}1{}))", "(".repeat(n), ")".repeat(n)),
+        format!("find .{} rm x", " -exec find .".repeat(n / 16)),
+    ];
+    for cmd in inputs {
+        let e2 = e.clone();
+        let req = env.bash(&cmd);
+        let got = std::thread::Builder::new()
+            .stack_size(2 * 1024 * 1024)
+            .spawn(move || outcome(&e2.check(&req)))
+            .unwrap()
+            .join()
+            .unwrap();
+        assert_ne!(got, Allow, "{}...", &cmd[..40.min(cmd.len())]);
+    }
+}

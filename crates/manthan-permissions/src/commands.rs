@@ -380,6 +380,11 @@ impl Analyzer<'_> {
 
     /// `find ... -exec cmd {} ;`: the command runs once per file.
     fn find_exec(&mut self, args: &[Word], cwd: &CwdSet, depth: usize) {
+        if depth + 1 >= shell::MAX_DEPTH {
+            self.error
+                .get_or_insert_with(|| "commands are nested too deeply".to_owned());
+            return;
+        }
         let mut i = 0;
         while i < args.len() {
             if matches!(args[i].lit(), Some("-exec" | "-execdir" | "-ok" | "-okdir")) {
