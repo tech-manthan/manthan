@@ -1,0 +1,1 @@
+Keep a plan for a multi-step task. Send the whole list every time (it replaces the previous one). Mark one item `in_progress` while you work on it and `completed` as soon as it is done. Use it for tasks with three or more steps; skip it for simple requests.

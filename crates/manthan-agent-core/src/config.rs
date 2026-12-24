@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use manthan_agent_protocol::ModelRef;
-use manthan_providers::ProviderConfig;
+use manthan_providers::{ProviderConfig, ReasoningEffort};
 use manthan_tools::ToolsConfig;
 use serde::{Deserialize, Serialize};
 use url::Url;
@@ -22,8 +22,69 @@ pub struct AgentConfig {
     pub context: ContextConfig,
     /// Tool limits.
     pub tools: ToolsConfig,
+    /// The agent loop.
+    pub agent: LoopConfig,
+    /// Session store.
+    pub store: StoreConfig,
     /// Terminal UI.
     pub ui: UiConfig,
+}
+
+/// `[agent]`: the loop.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct LoopConfig {
+    /// Most model calls in one turn; the turn ends with a warning after that.
+    pub max_steps: u32,
+    /// Extra attempts of a model call that failed with a transient error (unavailable, rate
+    /// limited, broken stream) before anything of it was shown. The provider retries 429/5xx
+    /// itself first.
+    pub stream_retries: u32,
+    /// Wait before the first such retry, in milliseconds; doubles per attempt.
+    pub retry_backoff_ms: u64,
+    /// Output cap per model call (`None`: the model's own).
+    pub max_output_tokens: Option<u64>,
+    /// Reasoning effort for models that reason (`None`: the provider default).
+    pub reasoning: Option<ReasoningEffort>,
+    /// Run the read-only calls of one response in parallel (`false`: one after another).
+    pub parallel_reads: bool,
+    /// Summarise older turns automatically above `context.compact_percent`.
+    pub auto_compact: bool,
+    /// After an interrupt, wait this long (milliseconds) for a running tool to stop before
+    /// giving up on it.
+    pub cancel_grace_ms: u64,
+}
+
+impl Default for LoopConfig {
+    fn default() -> Self {
+        Self {
+            max_steps: 200,
+            stream_retries: 2,
+            retry_backoff_ms: 1_000,
+            max_output_tokens: None,
+            reasoning: None,
+            parallel_reads: true,
+            auto_compact: true,
+            cancel_grace_ms: 2_000,
+        }
+    }
+}
+
+/// `[store]`: sessions and transcripts.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct StoreConfig {
+    /// `fsync` each transcript append (`false`: survives a crash of the process, not of the
+    /// machine).
+    pub sync_transcripts: bool,
+}
+
+impl Default for StoreConfig {
+    fn default() -> Self {
+        Self {
+            sync_transcripts: true,
+        }
+    }
 }
 
 /// `[server]`: the Manthan Server for `manthan login` and client-visible flags.
@@ -50,6 +111,12 @@ pub struct ContextConfig {
     pub keep_recent_turns: u32,
     /// Most `@path` import depth in memory files.
     pub max_import_depth: u32,
+    /// Largest memory file (with its imports expanded), in bytes.
+    pub max_memory_bytes: u64,
+    /// Output cap of the compaction summary, in tokens.
+    pub summary_max_tokens: u64,
+    /// Load a directory's `AGENTS.md` when a tool first touches a file in it.
+    pub directory_memory: bool,
 }
 
 impl Default for ContextConfig {
@@ -60,6 +127,9 @@ impl Default for ContextConfig {
             reserve_output_tokens: 4_096,
             keep_recent_turns: 2,
             max_import_depth: 5,
+            max_memory_bytes: 128 * 1024,
+            summary_max_tokens: 2_048,
+            directory_memory: true,
         }
     }
 }
@@ -80,5 +150,35 @@ impl Default for UiConfig {
             show_reasoning: true,
             color: true,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_match_the_store_and_unknown_keys_fail() {
+        let config = AgentConfig::default();
+        assert_eq!(
+            config.context.max_memory_bytes,
+            manthan_store::DEFAULT_MAX_MEMORY_BYTES as u64
+        );
+        assert!(config.store.sync_transcripts);
+        assert_eq!(config.context.compact_percent, 85);
+
+        let parsed: AgentConfig = serde_json::from_value(serde_json::json!({
+            "context": {"max_memory_bytes": 1024, "compact_percent": 70},
+            "store": {"sync_transcripts": false},
+            "agent": {"max_steps": 5, "reasoning": "high"},
+        }))
+        .unwrap();
+        assert_eq!(parsed.context.max_memory_bytes, 1024);
+        assert_eq!(parsed.context.compact_percent, 70);
+        assert!(!parsed.store.sync_transcripts);
+        assert_eq!(parsed.agent.max_steps, 5);
+        assert_eq!(parsed.agent.reasoning, Some(ReasoningEffort::High));
+        let bogus = serde_json::json!({"agent": {"bogus": 1}});
+        assert!(serde_json::from_value::<AgentConfig>(bogus).is_err());
     }
 }

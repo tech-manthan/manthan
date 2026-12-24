@@ -8,6 +8,7 @@
 //! Contract: `docs/specs/agent-interfaces.md` § Agent core.
 
 pub mod config;
+pub mod prompts;
 #[cfg(any(test, feature = "test-util"))]
 pub mod testing;
 
@@ -25,7 +26,7 @@ use manthan_providers::ModelProvider;
 use manthan_store::{ManthanHome, MemoryLoader, SessionStore, TranscriptStore};
 use manthan_tools::Tool;
 
-pub use config::{AgentConfig, ContextConfig};
+pub use config::{AgentConfig, ContextConfig, LoopConfig, StoreConfig};
 
 /// Everything the engine uses, injected.
 #[derive(Clone)]
