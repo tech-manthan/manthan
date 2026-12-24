@@ -44,3 +44,7 @@ it to the server or to other sites.
 
 Link lifetimes: email verification `auth.email_verification.token_ttl` (24h), password reset
 `auth.password.reset_token_ttl` (1h), invites as set when created.
+
+**Settings** → **Email** in the admin console explains which mailer is in use and changes the
+two link lifetimes. The mailer itself (`[email]`) is set in the config file. The console cannot
+send a test message yet.

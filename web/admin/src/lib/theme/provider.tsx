@@ -14,9 +14,12 @@ export interface ThemeInfo {
   mode: 'light' | 'dark';
   /** True when the server supplied a theme (white-label set up). */
   custom: boolean;
+  /** Appearance editor: show a theme in this tab only (until reload), or null to stop. */
+  setPreview: (t: Theme | null) => void;
+  previewing: boolean;
 }
 
-const Ctx = createContext<ThemeInfo>({ theme: DEFAULT_THEME, mode: 'light', custom: false });
+const Ctx = createContext<ThemeInfo>({ theme: DEFAULT_THEME, mode: 'light', custom: false, setPreview: () => {}, previewing: false });
 
 function prefersDark(): boolean {
   return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches;
@@ -25,7 +28,9 @@ function prefersDark(): boolean {
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const cfg = useQuery({ queryKey: qk.authConfig, queryFn: () => ep.authConfig(), staleTime: 60_000 });
   const raw = cfg.data?.theme;
-  const theme = useMemo(() => parseTheme(raw), [raw]);
+  const server = useMemo(() => parseTheme(raw), [raw]);
+  const [preview, setPreview] = useState<Theme | null>(null);
+  const theme = preview ?? server;
   const [dark, setDark] = useState(prefersDark);
 
   useEffect(() => {
@@ -39,7 +44,10 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const [mode, setMode] = useState<'light' | 'dark'>('light');
   useEffect(() => setMode(applyTheme(theme, { prefersDark: dark })), [theme, dark]);
 
-  const value = useMemo(() => ({ theme, mode, custom: raw !== undefined && raw !== null }), [theme, mode, raw]);
+  const value = useMemo(
+    () => ({ theme, mode, custom: raw !== undefined && raw !== null, setPreview, previewing: preview !== null }),
+    [theme, mode, raw, preview],
+  );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

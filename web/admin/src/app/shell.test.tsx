@@ -47,9 +47,10 @@ describe('app shell', () => {
     expect(await screen.findByRole('heading', { name: /admins/i })).toBeTruthy();
   });
 
-  it('shows sections of the next release as coming soon', async () => {
-    await renderApp('/admin/models', { user: makeUser('admin') });
-    expect(await screen.findByTestId('coming-soon')).toBeTruthy();
+  it('loads each admin section on first visit, with its tabs', async () => {
+    await renderApp('/admin/models', { user: makeUser('admin'), handler: quiet });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Models' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'On this server', current: 'page' })).toBeTruthy();
   });
 
   it('moves old admin paths to their new place', async () => {

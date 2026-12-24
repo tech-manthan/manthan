@@ -63,10 +63,11 @@ an orange lamp for live state, IBM Plex, light and dark) and decided that:
 - One component model for the server UI, the extension webviews and the editor.
 - The bundle is larger than Svelte's (React + router + query ≈ 90 kB gzip more); acceptable for
   an admin UI served from the same machine.
-- **Licence exception pending (request 121):** `isbot` (Unlicense) comes with TanStack Router
-  (`@tanstack/router-core`) and is imported only by its SSR streaming module, so it is not in the
-  client bundle. `check-licenses.mjs` lists it as *pending approval* and the bundle check fails if
-  it ever reaches `dist/`; the user decides whether to accept it.
+- **Licence exception (request 121, approved by the user 2026-12-24):** `isbot` (Unlicense, a
+  public-domain dedication) comes with TanStack Router (`@tanstack/router-core`) and is imported
+  only by its SSR streaming module, so it is not in the client bundle. `check-licenses.mjs` allows
+  the Unlicense for the package `isbot` only, and the bundle check still fails if its code ever
+  reaches `dist/`.
 - **Licence exception:** `@fontsource/*` packages are OFL-1.1, which is not on the ADR-0015 list.
   OFL-1.1 is a font licence that allows bundling and redistribution with software; it is accepted
   for packages under `@fontsource/` only, and `scripts/check-licenses.mjs` enforces that scope.

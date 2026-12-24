@@ -12,9 +12,13 @@ interface DialogProps {
   children: ReactNode;
   /** Escape and the close button do nothing while true (e.g. a key shown once, not yet saved). */
   locked?: boolean;
+  /** `drawer` slides in from the right edge (person details, event details). */
+  variant?: 'dialog' | 'drawer';
+  /** A wider dialog (install form, plan editor). */
+  wide?: boolean;
 }
 
-export function Dialog({ open, onClose, title, description, children, locked }: DialogProps) {
+export function Dialog({ open, onClose, title, description, children, locked, variant = 'dialog', wide }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId().replace(/:/g, '');
 
@@ -33,7 +37,7 @@ export function Dialog({ open, onClose, title, description, children, locked }: 
   return (
     <dialog
       ref={ref}
-      className="dlg"
+      className={`dlg${variant === 'drawer' ? ' drawer' : ''}${wide ? ' wide' : ''}`}
       aria-labelledby={`${id}-t`}
       aria-describedby={description ? `${id}-d` : undefined}
       onCancel={(e) => {

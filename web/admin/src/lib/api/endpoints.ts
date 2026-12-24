@@ -6,7 +6,7 @@ import type {
   OllamaImportRequest, OllamaListing, AdminUser, ApiKey, AuditEntry, AuthConfig, CreateApiKeyRequest,
   CreatedApiKey, CreatedInvite, CreateModelRequest, CreatePlanRequest, CreateUserRequest, ModelAlias, PlanFields,
   UsageBucket, UsageEvent, UsageGroupBy, CreateInviteRequest, DeviceLookup, FlagExplanation, FlagRule,
-  FlagView, Invite, Json, ListPage, Plan, Role, RuleRequest, TokenResponse, User, UserStatus,
+  FlagView, Invite, Json, ListPage, LoadMode, Plan, Role, RuleRequest, TokenResponse, User, UserStatus,
   WaitlistEntry,
 } from './types';
 
@@ -107,6 +107,9 @@ export function endpoints(c: ApiClient = api) {
     ) => patch<AdminUser>(`/admin/users/${enc(id)}`, body),
     revokeSessions: (id: string) => post<{ revoked: number }>(`/admin/users/${enc(id)}/revoke-sessions`),
     sendPasswordReset: (id: string) => post<unknown>(`/admin/users/${enc(id)}/password-reset`),
+    userKeys: (id: string, p: Page = {}) => get<ListPage<ApiKey>>(`/admin/users/${enc(id)}/api-keys`, { ...p }),
+    adminRevokeKey: (id: string) => del(`/admin/api-keys/${enc(id)}`),
+    anonymiseUser: (id: string) => post<void>(`/admin/users/${enc(id)}/anonymise`),
 
     // Admin: invites (44–47)
     invites: (q: { status?: string } & Page = {}) => get<ListPage<Invite>>('/admin/invites', q),
@@ -133,7 +136,7 @@ export function endpoints(c: ApiClient = api) {
 
     // Admin: models (51–57)
     models: () => get<ListPage<AdminModel>>('/admin/models'),
-    updateModel: (id: string, body: { enabled?: boolean }) => patch<AdminModel>(`/admin/models/${enc(id)}`, body),
+    updateModel: (id: string, body: { enabled?: boolean; load_mode?: LoadMode; idle_unload?: string }) => patch<AdminModel>(`/admin/models/${enc(id)}`, body),
     loadModel: (id: string) => post<AdminModel>(`/admin/models/${enc(id)}/load`),
     unloadModel: (id: string, force: boolean) => post<AdminModel>(`/admin/models/${enc(id)}/unload`, { force }),
 

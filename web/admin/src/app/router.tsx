@@ -3,22 +3,27 @@
 // working; old admin paths redirect to their new homes.
 import { useEffect, useRef } from 'react';
 import {
-  createRootRoute, createRoute, createRouter, Outlet, redirect, useRouter, type RouterHistory,
+  createRootRoute, createRoute, createRouter, lazyRouteComponent, Outlet, redirect, useRouter, type RouterHistory,
 } from '@tanstack/react-router';
 import { base } from '../lib/base';
 import { useSession } from '../lib/session';
 import { homeFor, requireUser } from './guards';
 import { AppShell } from './shell/AppShell';
-import { AdminsOnly, ComingSoon, NotFound } from './shell/states';
-import { SOON } from './sections';
+import { AdminsOnly, NotFound } from './shell/states';
 import { SignIn } from '../features/auth/SignIn';
-import { SignUp } from '../features/auth/SignUp';
-import { VerifyEmail } from '../features/auth/VerifyEmail';
-import { ForgotPassword, ResetPassword } from '../features/auth/Password';
-import { Device } from '../features/auth/Device';
-import { Overview } from '../features/overview/Overview';
-import { Account } from '../features/account/Account';
-import { Keys } from '../features/keys/Keys';
+
+// Pages load on first visit (route-level code splitting). Sign-in stays in the main bundle: it is
+// the first page most visits need.
+const page = {
+  signUp: lazyRouteComponent(() => import('../features/auth/SignUp'), 'SignUp'),
+  verify: lazyRouteComponent(() => import('../features/auth/VerifyEmail'), 'VerifyEmail'),
+  forgot: lazyRouteComponent(() => import('../features/auth/Password'), 'ForgotPassword'),
+  reset: lazyRouteComponent(() => import('../features/auth/Password'), 'ResetPassword'),
+  device: lazyRouteComponent(() => import('../features/auth/Device'), 'Device'),
+  overview: lazyRouteComponent(() => import('../features/overview/Overview'), 'Overview'),
+  account: lazyRouteComponent(() => import('../features/account/Account'), 'Account'),
+  keys: lazyRouteComponent(() => import('../features/keys/Keys'), 'Keys'),
+};
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : typeof v === 'number' ? String(v) : undefined);
 
@@ -83,10 +88,10 @@ const loginRoute = createRoute({
   validateSearch: (s: Record<string, unknown>): { next?: string } => ({ next: str(s.next) }),
   component: SignIn,
 });
-const signupRoute = createRoute({ getParentRoute: () => rootRoute, path: 'signup', component: SignUp });
-const verifyRoute = createRoute({ getParentRoute: () => rootRoute, path: 'verify-email', component: VerifyEmail });
-const forgotRoute = createRoute({ getParentRoute: () => rootRoute, path: 'forgot-password', component: ForgotPassword });
-const resetRoute = createRoute({ getParentRoute: () => rootRoute, path: 'reset-password', component: ResetPassword });
+const signupRoute = createRoute({ getParentRoute: () => rootRoute, path: 'signup', component: page.signUp });
+const verifyRoute = createRoute({ getParentRoute: () => rootRoute, path: 'verify-email', component: page.verify });
+const forgotRoute = createRoute({ getParentRoute: () => rootRoute, path: 'forgot-password', component: page.forgot });
+const resetRoute = createRoute({ getParentRoute: () => rootRoute, path: 'reset-password', component: page.reset });
 
 // Signed in, focused (no shell): the CLI device sign-in.
 const deviceRoute = createRoute({
@@ -94,7 +99,7 @@ const deviceRoute = createRoute({
   path: 'device',
   beforeLoad: requireUser,
   validateSearch: (s: Record<string, unknown>): { user_code?: string } => ({ user_code: str(s.user_code) }),
-  component: Device,
+  component: page.device,
 });
 
 // Signed in, inside the shell.
@@ -103,9 +108,9 @@ const accountRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: 'account',
   validateSearch: (s: Record<string, unknown>): { welcome?: string } => ({ welcome: str(s.welcome) }),
-  component: Account,
+  component: page.account,
 });
-const keysRoute = createRoute({ getParentRoute: () => shellRoute, path: 'keys', component: Keys });
+const keysRoute = createRoute({ getParentRoute: () => shellRoute, path: 'keys', component: page.keys });
 
 function AdminLayout() {
   const { user } = useSession();
@@ -113,11 +118,25 @@ function AdminLayout() {
 }
 const adminRoute = createRoute({ getParentRoute: () => shellRoute, path: 'admin', component: AdminLayout });
 
-const soon = (key: keyof typeof SOON) => {
-  const s = SOON[key]!;
-  return () => <ComingSoon section={s.section} heading={s.heading} />;
+// Admin pages: members and the sign-in pages never download them.
+const lazy = {
+  models: lazyRouteComponent(() => import('../features/ai-models/Models'), 'Models'),
+  catalog: lazyRouteComponent(() => import('../features/ai-models/Catalog'), 'Catalog'),
+  usage: lazyRouteComponent(() => import('../features/usage/Usage'), 'Usage'),
+  people: lazyRouteComponent(() => import('../features/people/People'), 'People'),
+  invites: lazyRouteComponent(() => import('../features/people/Invites'), 'Invites'),
+  plans: lazyRouteComponent(() => import('../features/people/Plans'), 'Plans'),
+  general: lazyRouteComponent(() => import('../features/settings/General'), 'General'),
+  signIn: lazyRouteComponent(() => import('../features/settings/SignInMethods'), 'SignInMethods'),
+  email: lazyRouteComponent(() => import('../features/settings/Email'), 'Email'),
+  appearance: lazyRouteComponent(() => import('../features/settings/Appearance'), 'Appearance'),
+  flags: lazyRouteComponent(() => import('../features/settings/Flags'), 'Flags'),
+  flag: lazyRouteComponent(() => import('../features/settings/FlagDetail'), 'FlagDetail'),
+  audit: lazyRouteComponent(() => import('../features/settings/Audit'), 'Audit'),
 };
-const admin = <P extends string>(path: P, component: () => React.ReactNode) => createRoute({ getParentRoute: () => adminRoute, path, component });
+
+const admin = <P extends string>(path: P, component: Parameters<typeof createRoute>[0]['component']) =>
+  createRoute({ getParentRoute: () => adminRoute, path, component });
 const moved = <P extends string>(path: P, to: string) =>
   createRoute({
     getParentRoute: () => adminRoute,
@@ -127,7 +146,7 @@ const moved = <P extends string>(path: P, to: string) =>
     },
   });
 
-const flagRoute = createRoute({ getParentRoute: () => adminRoute, path: 'settings/flags/$key', component: soon('flags') });
+const flagRoute = createRoute({ getParentRoute: () => adminRoute, path: 'settings/flags/$key', component: lazy.flag });
 const oldFlagRoute = createRoute({
   getParentRoute: () => adminRoute,
   path: 'flags/$key',
@@ -138,20 +157,20 @@ const oldFlagRoute = createRoute({
 
 const adminChildren = [
   // The admin index is the Overview.
-  admin('/', Overview),
-  admin('models', soon('models')),
-  admin('models/catalog', soon('catalog')),
-  admin('usage', soon('usage')),
-  admin('people', soon('people')),
-  admin('people/invites', soon('invites')),
-  admin('people/plans', soon('plans')),
-  admin('settings', soon('general')),
-  admin('settings/sign-in', soon('signIn')),
-  admin('settings/email', soon('email')),
-  admin('settings/appearance', soon('appearance')),
-  admin('settings/flags', soon('flags')),
+  admin('/', page.overview),
+  admin('models', lazy.models),
+  admin('models/catalog', lazy.catalog),
+  admin('usage', lazy.usage),
+  admin('people', lazy.people),
+  admin('people/invites', lazy.invites),
+  admin('people/plans', lazy.plans),
+  admin('settings', lazy.general),
+  admin('settings/sign-in', lazy.signIn),
+  admin('settings/email', lazy.email),
+  admin('settings/appearance', lazy.appearance),
+  admin('settings/flags', lazy.flags),
   flagRoute,
-  admin('settings/audit', soon('audit')),
+  admin('settings/audit', lazy.audit),
   // Paths of the Phase 1 UI (docs/specs/api.md § Browser pages).
   moved('users', '/admin/people'),
   moved('invites', '/admin/people/invites'),

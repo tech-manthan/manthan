@@ -36,8 +36,11 @@ Built-in plans can be edited but not deleted. New open sign-ups get the plan nam
 
 ## Create or change a plan
 
-**Plans** in the admin console → **New plan**, or **Edit** on a row. Changes apply from the next
-request. Move people between plans on **Users**. A plan that people or unexpired invites use
+**People** → **Plans** in the admin console shows the plans side by side; **New plan**, or
+**Edit** on a plan. A limit of 0 blocks model requests (shown as "None"); leave a limit empty
+for no limit. Changes apply from the next request. Move people between plans on **People**.
+The same page sets the plans for invited people (`plans.invited`) and for open sign-up
+(`plans.open_signup`). A plan that people or unexpired invites use
 cannot be deleted.
 
 ## Global caps

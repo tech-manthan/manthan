@@ -1,12 +1,10 @@
-// Whole-page states: not found, admins only, loading, and "coming in this release" for the
-// pages that milestone 2 builds.
+// Whole-page states: not found, admins only, loading.
 import { Link, useRouterState } from '@tanstack/react-router';
 import { Lamp } from '../../components/ui/lamp';
 import { Skeleton } from '../../components/ui/skeleton';
 import { Mark } from '../../components/Mark';
 import { useSession } from '../../lib/session';
 import { base } from '../../lib/base';
-import { PageHead, RouteTabs, SideNav, type TabLink } from './PageHead';
 
 export function NotFound() {
   const path = useRouterState({ select: (s) => s.location.pathname });
@@ -94,43 +92,5 @@ export function PageLoading({ label }: { label: string }) {
         Asking the server for the latest numbers
       </p>
     </div>
-  );
-}
-
-export interface SoonSection {
-  title: string;
-  sub: string;
-  tabs?: { label: string; items: TabLink[] };
-  side?: { label: string; items: TabLink[] };
-  /** What the page will do, in a sentence or two. */
-  what: string;
-}
-
-/** A page that is designed and coming in this release (milestone 2), with its navigation. */
-export function ComingSoon({ section, heading }: { section: SoonSection; heading: string }) {
-  const body = (
-    <section className="state" aria-labelledby="soon-h" data-testid="coming-soon">
-      <span className="chip">
-        <Lamp state="off" small />
-        Coming in this release
-      </span>
-      <h2 id="soon-h">{heading}</h2>
-      <p>{section.what}</p>
-      <p>Until then, the same settings are available through the admin API and the config file.</p>
-    </section>
-  );
-  return (
-    <>
-      <PageHead title={section.title} sub={section.sub} />
-      {section.tabs ? <RouteTabs label={section.tabs.label} tabs={section.tabs.items} /> : null}
-      {section.side ? (
-        <div className="cols">
-          <SideNav label={section.side.label} items={section.side.items} />
-          <div className="main-col">{body}</div>
-        </div>
-      ) : (
-        body
-      )}
-    </>
   );
 }

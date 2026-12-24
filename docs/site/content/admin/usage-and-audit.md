@@ -9,10 +9,12 @@ This page shows where to see how the server is used and what admins and users ch
 
 ## Usage
 
-**Usage** in the admin console shows requests and tokens over a date range, grouped by day,
-user, model or API key, with errors, cancelled and rejected requests. Below the totals is the list
-of single requests: user, key, model, status, tokens, time in queue, time to first token and
-duration.
+**Usage** in the admin console shows today, the last 7 or 30 days, or dates you choose
+(optionally for one model or one person): total tokens, requests, the typical answer time and
+the share that failed, a chart by day (days are UTC, like the daily limits), and tables by
+model and by person with each person's daily limit. People at their limit are named with a
+link to **Plans**. Below is the list of single requests (person, model, status, tokens, time to
+first token, duration) with **Load more**, and **Download CSV**.
 
 The same data is at `GET /admin/usage` (grouped, up to 366 days) and `GET /admin/usage/events`.
 Usage records are kept for `privacy.usage_retention_days` (default 90) days.
@@ -21,11 +23,13 @@ Usage records hold counts and timings, never prompt or reply text.
 
 ## Audit log
 
-**Audit log** lists sign-ins and failed sign-ins, sign-ups, account and role changes, API keys
+**Settings** → **Audit log** lists sign-ins and failed sign-ins, sign-ups, account and role changes, API keys
 made and revoked, invites, waitlist decisions, device approvals, model and plan changes, flag
 overrides and rules, and catalog downloads. Each entry has who did it (a user, an API key, or
 `cli` for `manthan-server` commands), what it touched, the outcome, IP address and request id.
-Filter by actor, action prefix (for example `flag.`) and target.
+Filter by who (a user id), what (People, Keys, Models, Settings and flags, and so on) and
+when, then **Show**; **Load more** pages through the same filter. **Details** opens an entry
+with everything recorded, as text, and **Download CSV** saves the entries shown.
 
 Entries never contain passwords, tokens, keys, invite codes or prompt text. They are kept for
 `privacy.audit_retention_days` (default 365) days.

@@ -29,13 +29,20 @@ Plan and milestones: [`docs/superpowers/plans/2026-12-24-react-web-ui.md`](../..
 src/
   main.tsx            entry: mounts <App/>
   app/                App (providers, session restore), router, guards, shell (header, nav,
-                      account menu, page head, states), fragment params, coming-soon sections
+                      account menu, page head, states, section frames), fragment params
   features/
     auth/             sign in, sign up (+ waitlist, check email, first key), verify email,
                       forgot/reset password, device sign-in
     overview/         admin Overview ("Instrument") and its pure helpers
     account/          profile, password, your invites
     keys/             key list, create / reveal / revoke dialogs, quickstart snippets
+    ai-models/        Models: on this server, add model, aliases, catalog, install dialog
+                      (not `models/`: the repository ignores every `models/` folder)
+    usage/            Usage: periods, totals, day chart, by model / by person, events, CSV
+    people/           People, person drawer, add account, invite dialog, invites and
+                      waitlist, plans
+    settings/         General, Sign-in methods, Email, Appearance, Feature flags (list and
+                      detail), Audit log; FlagSetting renders one flag as a plain control
   components/         Mark/Brand, Captcha, ui/ primitives
   lib/                API client (cookie mode, CSRF, single-flight refresh, reauth), endpoints,
                       types, session store, query client, theme, formatting and validation
@@ -59,11 +66,11 @@ default is used.
 | Script | What it does |
 |---|---|
 | `npm run dev` | Vite dev server. `MANTHAN_DEV_API` proxies API calls to a running server; `MANTHAN_UI_BASE` sets the base path. |
-| `npm run build` | Copies the logo files, builds to `dist/`, then `check-dist` (no inline scripts/styles, no external origins, no pending-licence code). |
+| `npm run build` | Copies the logo files, builds to `dist/`, then `check-dist` (no inline scripts/styles, no external origins, no `isbot` code). |
 | `npm run check` | `tsc --noEmit`. |
 | `npm run lint` | `check-source`: no raw-HTML APIs, `eval`, inline `style="…"`, `<style>`/`<script>` elements, web storage or external URLs in shipped source. |
 | `npm run test` | Vitest with Testing Library on happy-dom. |
-| `npm run licenses` | Every installed package must have an allowed licence (`isbot` is pending, request 121). |
+| `npm run licenses` | Every installed package must have an allowed licence (`isbot`, Unlicense, is allowed by name only, request 121). |
 | `npm run ci` | lint, check, test, build, licenses: what CI runs. |
 | `npm run gen:api` | Regenerates API types from the spec. |
 
@@ -81,11 +88,17 @@ From the repository root, `just web` builds the UI.
 - No hard-coded domains, ports or model names; URLs shown to the user come from
   `window.location.origin`.
 - Accessible: real buttons and labels, visible focus, a skip link, 4.5:1 contrast, reduced
-  motion respected.
+  motion respected. `src/test/a11y.ts` (`expectAccessible`) checks names of controls, image
+  alt text, duplicate ids and table captions in the page tests.
 
 ## Status
 
-Milestone 1 (this version): shell and navigation, theme, sign in, sign up, forgot/reset
-password, verify email, device sign-in, Overview, Account, Keys. Admin sections of milestone 2
-(Models, Catalog, Usage, People, Invites, Plans, Settings, Flags, Audit) show "Coming in this
-release"; their old paths redirect to the new ones.
+Milestone 1: shell and navigation, theme, sign in, sign up, forgot/reset password, verify email,
+device sign-in, Overview, Account, Keys. Milestone 2: the admin sections Models (on this server,
+catalog, aliases), Usage, People (people, invites and waitlist, plans) and Settings (general,
+sign-in methods, email, appearance, feature flags, audit log). Old admin paths redirect to the
+new ones. Every page except sign-in loads on first visit (route-level code splitting).
+
+Not yet possible: saving the theme (request 120; Appearance previews in the tab and copies the
+settings), and the data listed in request 128 (tokens a second, invite emails, test email,
+per-person exceptions and more).
