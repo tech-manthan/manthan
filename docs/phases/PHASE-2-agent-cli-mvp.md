@@ -87,11 +87,11 @@ flowchart TB
 - Review fixes (2.E review): compaction never cuts between a step's calls and their results (d756a93); mentions read only regular files, up to the cap (f180506); an interrupted approval in a parallel read batch answers every call of the batch, `Op::Approve` is accepted as soon as the approval item is shown, repeated or empty provider call ids are made unique, `shutdown` waits for just-submitted work (92c1f59). Follow-up: request 111 (mention attachments lost on resume).
 
 ### 2.F CLI / TUI — owns `crates/manthan-cli`
-- [ ] `manthan` interactive TUI (ratatui + crossterm): streaming markdown, diff view for edits, approval prompt (shows command/diff/URL), mode switch (Shift+Tab), token meter, Esc to interrupt, `/` commands (`/help`, `/clear`, `/compact`, `/mode`, `/model`, `/permissions`, `/resume`).
-- [ ] `manthan exec "<task>" --output json|stream-json` for scripts/CI (non-interactive: approvals from flags/rules only).
-- [ ] `manthan login` (device flow against Manthan Server), `manthan logout`, `manthan status`, provider/model config in `~/.manthan/config.toml`.
-- [ ] Startup < 100 ms to first frame (measure).
-- [ ] Fetch client-visible flags from the server at login (§12.3).
+- [x] `manthan` interactive TUI (ratatui + crossterm): streaming markdown, diff view for edits, approval prompt (shows command/diff/URL), mode switch (Shift+Tab), token meter, Esc to interrupt, `/` commands (`/help`, `/clear`, `/compact`, `/mode`, `/model`, `/permissions`, `/resume`). (05d7dea; tests f979213 on `TestBackend`: approval/diff/URL rendering, keys, the whole loop with an approved edit, Esc interrupting a running command, the trust prompt)
+- [x] `manthan exec "<task>" --output json|stream-json` for scripts/CI (non-interactive: approvals from flags/rules only). (05d7dea; f979213: the binary end to end against a mock OpenAI-compatible server, `stream-json`, `json`, ask → deny with a note, `--allow`)
+- [x] `manthan login` (device flow against Manthan Server), `manthan logout`, `manthan status`, provider/model config in `~/.manthan/config.toml`. (05d7dea; f979213: device flow with pending/slow_down/denied/expired over a mock server, refresh, logout; config layers file → `MANTHAN_CLI_*` → flags. Provisional: "always allow" to `settings.local.json` (request 115), trust prompt (request 116))
+- [x] Startup < 100 ms to first frame (measure). (`manthan --exit-after-first-frame` in a pseudo-terminal on the M4: 0.4 ms in process, about 7 ms wall clock with exec and teardown, release build, warm; 1.1 ms in process for a debug build. The agent is built after the first frame)
+- [x] Fetch client-visible flags from the server at login (§12.3). (05d7dea: `GET /v1/flags` at login, cached in `flags.json`, refreshed in the background at startup when older than `server.flags_refresh_secs`; `agent.*` flags become org policy when the server has them, request 92). Requests 114–118 filed
 
 ### 2.G Evals — owns `evals/`
 - [x] 20+ small, self-contained tasks in sample repos (fix a failing test, rename a function across files, add a CLI flag, find and explain a bug), each with an automatic checker. (ef6ad0c: 22 tasks in Rust, Python, JavaScript and shell, each with `solution/` and `bad/` variants; a9b26ae: `tests/checkers.rs` checks every checker against them)

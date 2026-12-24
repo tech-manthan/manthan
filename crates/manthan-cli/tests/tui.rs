@@ -1,0 +1,625 @@
+//! The TUI on ratatui's `TestBackend`: rendering of the approval prompt (command, diff, URL),
+//! the trust prompt and the status line, and the whole loop driven by scripted keys against a
+//! scripted provider with the real tools, permission engine and stores.
+
+#![allow(clippy::too_many_lines, clippy::unnecessary_wraps)]
+
+mod support;
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use crossterm::event::{Event as TermEvent, KeyCode, KeyEvent, KeyModifiers};
+use manthan_agent_core::AgentConfig;
+use manthan_agent_protocol::{
+    ApprovalDetail, ApprovalId, ApprovalPrompt, ApprovalRequest, ContextUsage, ModelRef,
+    PermissionMode, PermissionTarget, ThreadId, ToolCallId, ToolKind, TurnId, Usage,
+};
+use manthan_cli::approval::PendingAsk;
+use manthan_cli::project::Project;
+use manthan_cli::tui::app::{App, Block};
+use manthan_cli::tui::{Resume, TuiOptions, render, run_loop};
+use manthan_permissions::CliRules;
+use manthan_providers::testing::{ScriptedProvider, ScriptedResponse};
+use manthan_providers::{ModelProvider, ProviderEvent, StopReason};
+use manthan_store::ManthanHome;
+use ratatui::Terminal;
+use ratatui::backend::TestBackend;
+use serde_json::json;
+use support::TempDir;
+use tokio::sync::mpsc;
+
+fn screen(terminal: &Terminal<TestBackend>) -> String {
+    let buffer = terminal.backend().buffer();
+    let mut out = String::new();
+    for y in 0..buffer.area.height {
+        for x in 0..buffer.area.width {
+            out.push_str(buffer[(x, y)].symbol());
+        }
+        out.push('\n');
+    }
+    out
+}
+
+fn draw(app: &App, width: u16, height: u16) -> String {
+    let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+    terminal.draw(|f| render::draw(f, app)).unwrap();
+    screen(&terminal)
+}
+
+fn ask(
+    app: &mut App,
+    detail: ApprovalDetail,
+    rules: &[&str],
+) -> tokio::sync::oneshot::Receiver<manthan_agent_protocol::ApprovalDecision> {
+    let (reply, answer) = tokio::sync::oneshot::channel();
+    app.ask(PendingAsk {
+        request: ApprovalRequest {
+            approval_id: ApprovalId::new_v7(),
+            thread_id: ThreadId::new_v7(),
+            turn_id: TurnId::new_v7(),
+            call_id: ToolCallId("c1".into()),
+            prompt: ApprovalPrompt {
+                tool: "bash".into(),
+                kind: ToolKind::Execute,
+                target: PermissionTarget::None,
+                summary: "Run a command".into(),
+                reason: "commands need approval in default mode".into(),
+                detail,
+                suggested_rules: rules.iter().map(|r| (*r).to_owned()).collect(),
+            },
+        },
+        reply,
+    });
+    answer
+}
+
+#[test]
+fn approval_prompt_shows_command_diff_and_url() {
+    let mut app = App::new("/work/demo".into(), true, false);
+    app.starting = false;
+    let _answer = ask(
+        &mut app,
+        ApprovalDetail::Command {
+            command: "npm test -- --watch=false".into(),
+            cwd: "/work/demo".into(),
+        },
+        &["Bash(npm test:*)"],
+    );
+    let text = draw(&app, 100, 30);
+    assert!(text.contains("Allow bash?"), "{text}");
+    assert!(text.contains("$ npm test -- --watch=false"), "{text}");
+    assert!(text.contains("in /work/demo"), "{text}");
+    assert!(text.contains("[y] once"), "{text}");
+    assert!(text.contains("[s] session (Bash(npm test:*))"), "{text}");
+    assert!(text.contains("[a] always in project"), "{text}");
+
+    let _answer = ask(
+        &mut app,
+        ApprovalDetail::FileChange {
+            path: "src/greeting.txt".into(),
+            diff: "--- a\n+++ b\n@@ -1 +1 @@\n-hello world\n+hello manthan\n".into(),
+        },
+        &[],
+    );
+    let text = draw(&app, 100, 30);
+    assert!(text.contains("src/greeting.txt"), "{text}");
+    assert!(
+        text.contains("-hello world") && text.contains("+hello manthan"),
+        "{text}"
+    );
+    assert!(
+        !text.contains("[s] session"),
+        "no rule, no session answer: {text}"
+    );
+
+    let _answer = ask(
+        &mut app,
+        ApprovalDetail::Fetch {
+            url: "https://docs.example.org/page".into(),
+        },
+        &["WebFetch(domain:docs.example.org)"],
+    );
+    let text = draw(&app, 100, 30);
+    assert!(
+        text.contains("URL: https://docs.example.org/page"),
+        "{text}"
+    );
+}
+
+/// Every line of a long command, diff or input can be read in the prompt: what does not fit is
+/// scrolled to (Up/Down), a line says so, and the answer keys stay visible.
+#[test]
+fn long_approval_content_is_scrollable_not_clipped() {
+    let press = |app: &mut App, code: KeyCode, times: usize| {
+        for _ in 0..times {
+            app.on_key(KeyEvent::new(code, KeyModifiers::NONE));
+        }
+    };
+    let command: Vec<String> = (1..=60).map(|i| format!("echo LINE-{i:02}")).collect();
+    let diff: String = std::iter::once("--- a\n+++ b\n@@ -1,50 +1,50 @@\n".to_owned())
+        .chain((1..=50).map(|i| format!("+added {i:02}\n")))
+        .collect();
+    let input: serde_json::Map<String, serde_json::Value> =
+        (1..=40).map(|i| (format!("key{i:02}"), json!(i))).collect();
+    let cases = [
+        (
+            ApprovalDetail::Command {
+                command: command.join("\n"),
+                cwd: "/work/demo".into(),
+            },
+            "LINE-60",
+        ),
+        (
+            ApprovalDetail::FileChange {
+                path: "big.txt".into(),
+                diff,
+            },
+            "+added 50",
+        ),
+        (
+            ApprovalDetail::Input {
+                input: serde_json::Value::Object(input),
+            },
+            "\"key40\"",
+        ),
+    ];
+    for (detail, last) in cases {
+        let mut app = App::new("/work/demo".into(), true, false);
+        app.starting = false;
+        let _answer = ask(&mut app, detail, &["Bash(echo:*)"]);
+        let text = draw(&app, 100, 24);
+        assert!(!text.contains(last), "fits only after scrolling: {text}");
+        assert!(
+            text.contains("more lines"),
+            "says that more follows: {text}"
+        );
+        assert!(text.contains("[y] once"), "keys stay visible: {text}");
+        press(&mut app, KeyCode::Down, 200);
+        let text = draw(&app, 100, 24);
+        assert!(text.contains(last), "the end can be reached: {text}");
+        assert!(text.contains("[y] once"), "{text}");
+        press(&mut app, KeyCode::PageUp, 50);
+        let text = draw(&app, 100, 24);
+        assert!(!text.contains(last), "and scrolled back: {text}");
+        assert!(app.approval.is_some(), "scrolling does not answer");
+    }
+}
+
+#[tokio::test]
+async fn approval_keys_answer_and_edit() {
+    let key = |c| KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE);
+    let command = || ApprovalDetail::Command {
+        command: "npm test".into(),
+        cwd: "/w".into(),
+    };
+    let mut app = App::new("p".into(), true, false);
+
+    let answer = ask(&mut app, command(), &["Bash(npm test:*)"]);
+    app.on_key(key('s'));
+    assert_eq!(
+        answer.await.unwrap(),
+        manthan_agent_protocol::ApprovalDecision::AllowSession {
+            rule: "Bash(npm test:*)".into()
+        }
+    );
+    assert!(app.approval.is_none());
+
+    let answer = ask(&mut app, command(), &[]);
+    app.on_key(key('d'));
+    for c in "use cargo".chars() {
+        app.on_key(key(c));
+    }
+    app.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    assert_eq!(
+        answer.await.unwrap(),
+        manthan_agent_protocol::ApprovalDecision::Deny {
+            note: Some("use cargo".into())
+        }
+    );
+
+    let answer = ask(&mut app, command(), &[]);
+    app.on_key(key('e'));
+    for _ in 0.."test".len() {
+        app.on_key(KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE));
+    }
+    for c in "run lint".chars() {
+        app.on_key(key(c));
+    }
+    let text = draw(&app, 80, 24);
+    assert!(text.contains("command: npm run lint"), "{text}");
+    app.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    assert_eq!(
+        answer.await.unwrap(),
+        manthan_agent_protocol::ApprovalDecision::EditThenAllow {
+            input: json!({"command": "npm run lint"})
+        }
+    );
+
+    // Several sub-commands: the first rule goes with the answer, the rest are recorded too.
+    let answer = ask(
+        &mut app,
+        command(),
+        &["Bash(npm test:*)", "Bash(npm run lint:*)"],
+    );
+    let actions = app.on_key(key('a'));
+    assert!(matches!(
+        answer.await.unwrap(),
+        manthan_agent_protocol::ApprovalDecision::AllowAlways { .. }
+    ));
+    assert!(matches!(
+        actions.as_slice(),
+        [manthan_cli::tui::app::Action::RecordRules { rules, always: true, .. }] if rules == &["Bash(npm run lint:*)".to_owned()]
+    ));
+}
+
+#[test]
+fn status_line_shows_mode_model_and_meter() {
+    let mut app = App::new("p".into(), true, false);
+    app.starting = false;
+    app.mode = PermissionMode::AcceptEdits;
+    app.model = Some(ModelRef {
+        provider: "manthan".into(),
+        model: "tiny".into(),
+    });
+    app.context = Some(ContextUsage {
+        used_tokens: 3_000,
+        limit_tokens: 8_000,
+        exact: true,
+    });
+    app.turn_usage = Usage {
+        input_tokens: 2_500,
+        output_tokens: 300,
+        ..Usage::default()
+    };
+    let text = draw(&app, 100, 10);
+    let last = text.lines().last().unwrap();
+    assert!(last.contains("accept-edits"), "{last}");
+    assert!(last.contains("manthan/tiny"), "{last}");
+    assert!(last.contains("ctx 37% 3.0k/8.0k"), "{last}");
+    assert!(last.contains("turn ↑2.5k ↓300"), "{last}");
+}
+
+#[test]
+fn trust_prompt_renders() {
+    let mut app = App::new("p".into(), true, false);
+    app.trust_prompt = Some(PathBuf::from("/work/cloned"));
+    let text = draw(&app, 100, 24);
+    assert!(text.contains("Trust this folder?"), "{text}");
+    assert!(
+        text.contains("/work/cloned has its own Manthan settings"),
+        "{text}"
+    );
+    assert!(
+        text.contains("[y] trust") && text.contains("[n] don't trust"),
+        "{text}"
+    );
+}
+
+#[test]
+fn streaming_markdown_and_tool_diff_render() {
+    let mut app = App::new("p".into(), true, false);
+    app.starting = false;
+    app.blocks.push(Block::User("make it greet manthan".into()));
+    app.blocks
+        .push(Block::Tool(manthan_cli::tui::app::ToolBlock {
+            call_id: "c1".into(),
+            tool: "edit".into(),
+            summary: "edit src/greeting.txt".into(),
+            diff: manthan_cli::tui::format::call_diff(
+                "edit",
+                &json!({"old_string": "hello world", "new_string": "hello manthan"}),
+            ),
+            output: String::new(),
+            is_error: false,
+            done: true,
+        }));
+    app.blocks.push(Block::Assistant {
+        id: manthan_agent_protocol::ItemId::new_v7(),
+        text: "Done. **Changed** the `greeting`:\n\n- one\n- two\n\n```sh\ncat src/g".into(),
+    });
+    let text = draw(&app, 80, 30);
+    for want in [
+        "› make it greet manthan",
+        "● edit src/greeting.txt",
+        "-hello world",
+        "+hello manthan",
+        "Done. Changed the greeting:",
+        "• one",
+        "  cat src/g",
+    ] {
+        assert!(text.contains(want), "{want}\n{text}");
+    }
+}
+
+#[test]
+fn first_frame_is_fast() {
+    let started = Instant::now();
+    let app = App::new("/work/demo".into(), true, true);
+    let mut terminal = Terminal::new(TestBackend::new(120, 40)).unwrap();
+    terminal.draw(|f| render::draw(f, &app)).unwrap();
+    let elapsed = started.elapsed();
+    assert!(screen(&terminal).contains("starting…"));
+    assert!(elapsed < Duration::from_millis(100), "{elapsed:?}");
+}
+
+// ---- the whole loop ---------------------------------------------------------------------
+
+fn usage() -> Usage {
+    Usage {
+        input_tokens: 100,
+        output_tokens: 10,
+        ..Usage::default()
+    }
+}
+
+fn text(t: &str) -> ScriptedResponse {
+    Ok(vec![
+        Ok(ProviderEvent::TextDelta { text: t.to_owned() }),
+        Ok(ProviderEvent::Usage { usage: usage() }),
+        Ok(ProviderEvent::Stop {
+            reason: StopReason::EndTurn,
+        }),
+    ])
+}
+
+fn call(id: &str, tool: &str, input: &serde_json::Value) -> ScriptedResponse {
+    Ok(vec![
+        Ok(ProviderEvent::ToolCallStart {
+            index: 0,
+            id: ToolCallId(id.to_owned()),
+            name: tool.to_owned(),
+        }),
+        Ok(ProviderEvent::ToolCallDelta {
+            index: 0,
+            json: input.to_string(),
+        }),
+        Ok(ProviderEvent::ToolCallEnd { index: 0 }),
+        Ok(ProviderEvent::Usage { usage: usage() }),
+        Ok(ProviderEvent::Stop {
+            reason: StopReason::ToolUse,
+        }),
+    ])
+}
+
+struct Rig {
+    home: TempDir,
+    repo: TempDir,
+}
+
+impl Rig {
+    fn new() -> Self {
+        let rig = Self {
+            home: TempDir::new("tui-home"),
+            repo: TempDir::new("tui-repo"),
+        };
+        std::fs::create_dir_all(rig.repo.0.join(".git")).unwrap();
+        std::fs::write(rig.repo.0.join("greeting.txt"), "hello world\n").unwrap();
+        rig
+    }
+
+    fn options(&self, script: Vec<ScriptedResponse>, cli_rules: CliRules) -> TuiOptions {
+        let mut config = AgentConfig::default();
+        config.store.sync_transcripts = false;
+        config.agent.retry_backoff_ms = 0;
+        config.agent.cancel_grace_ms = 300;
+        config.model = Some(ModelRef {
+            provider: "fake".into(),
+            model: "fake-model".into(),
+        });
+        let provider: Arc<dyn ModelProvider> = Arc::new(ScriptedProvider::new("fake", script));
+        TuiOptions {
+            home: ManthanHome::new(self.home.0.join(".manthan")),
+            config,
+            project: Project::detect(&self.repo.0).unwrap(),
+            cli_rules,
+            model: None,
+            allow_bypass: false,
+            trust_project: false,
+            resume: Resume::New,
+            providers: Some(BTreeMap::from([("fake".to_owned(), provider)])),
+            color: false,
+        }
+    }
+
+    /// Waits until a transcript under the home contains `needle`.
+    async fn wait_for(&self, needle: &str) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            if transcripts(&self.home.0.join(".manthan/projects")).contains(needle) {
+                return;
+            }
+            assert!(Instant::now() < deadline, "timed out waiting for {needle}");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+}
+
+fn transcripts(dir: &Path) -> String {
+    let mut out = String::new();
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return out;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            out.push_str(&transcripts(&path));
+        } else if path.extension().is_some_and(|e| e == "jsonl") {
+            out.push_str(&std::fs::read_to_string(&path).unwrap_or_default());
+        }
+    }
+    out
+}
+
+fn key(code: KeyCode) -> TermEvent {
+    TermEvent::Key(KeyEvent::new(code, KeyModifiers::NONE))
+}
+
+fn send_text(tx: &mpsc::UnboundedSender<TermEvent>, text: &str) {
+    for c in text.chars() {
+        tx.send(key(KeyCode::Char(c))).unwrap();
+    }
+    tx.send(key(KeyCode::Enter)).unwrap();
+}
+
+fn quit(tx: &mpsc::UnboundedSender<TermEvent>) {
+    tx.send(TermEvent::Key(KeyEvent::new(
+        KeyCode::Char('d'),
+        KeyModifiers::CONTROL,
+    )))
+    .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn edit_is_approved_in_the_prompt_and_shown_as_a_diff() {
+    let rig = Rig::new();
+    let options = rig.options(
+        vec![
+            call(
+                "c1",
+                "edit",
+                &json!({"path": "greeting.txt", "old_string": "world", "new_string": "manthan"}),
+            ),
+            text("Changed the **greeting**."),
+        ],
+        CliRules::default(),
+    );
+    let mut terminal = Terminal::new(TestBackend::new(100, 40)).unwrap();
+    let mut app = App::new("repo".into(), true, false);
+    let (tx, rx) = mpsc::unbounded_channel();
+    let driver = async {
+        rig.wait_for("\"thread\"").await;
+        // Shift+Tab: default → accept-edits, then back with /mode default.
+        tx.send(key(KeyCode::BackTab)).unwrap();
+        rig.wait_for("\"accept-edits\"").await;
+        send_text(&tx, "/mode default");
+        rig.wait_for("\"mode\":\"default\"").await;
+        send_text(&tx, "Greet manthan instead");
+        rig.wait_for("approval_request").await;
+        tx.send(key(KeyCode::Char('y'))).unwrap();
+        rig.wait_for("turn_completed").await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        quit(&tx);
+    };
+    let (exit, ()) = tokio::join!(run_loop(&mut terminal, &mut app, options, rx), driver);
+    let exit = exit.unwrap();
+    assert!(exit.thread.is_some());
+    assert_eq!(
+        std::fs::read_to_string(rig.repo.0.join("greeting.txt")).unwrap(),
+        "hello manthan\n"
+    );
+    let tool = app
+        .blocks
+        .iter()
+        .find_map(|b| match b {
+            Block::Tool(t) => Some(t.clone()),
+            _ => None,
+        })
+        .expect("a tool block");
+    assert!(tool.done && !tool.is_error, "{tool:?}");
+    assert!(
+        tool.diff
+            .as_deref()
+            .unwrap_or_default()
+            .contains("+hello manthan"),
+        "{tool:?}"
+    );
+    assert!(
+        app.blocks.contains(&Block::Notice("allowed once".into())),
+        "{:#?}",
+        app.blocks
+    );
+    assert!(app.blocks.iter().any(
+        |b| matches!(b, Block::Assistant { text, .. } if text == "Changed the **greeting**.")
+    ));
+    assert_eq!(app.mode, PermissionMode::Default);
+    assert!(app.context.is_some());
+    let text = screen(&terminal);
+    assert!(text.contains("Changed the greeting."), "{text}");
+    assert!(text.contains("+hello manthan"), "{text}");
+    assert!(text.contains("ctx "), "{text}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn esc_interrupts_a_running_command() {
+    let rig = Rig::new();
+    let options = rig.options(
+        vec![
+            call("c1", "bash", &json!({"command": "sleep 20"})),
+            text("unused"),
+        ],
+        CliRules {
+            allow: vec!["Bash(sleep:*)".into()],
+            ..CliRules::default()
+        },
+    );
+    let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
+    let mut app = App::new("repo".into(), true, false);
+    let (tx, rx) = mpsc::unbounded_channel();
+    let started = Instant::now();
+    let driver = async {
+        rig.wait_for("\"thread\"").await;
+        send_text(&tx, "wait a while");
+        rig.wait_for("\"tool_call\"").await;
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        tx.send(key(KeyCode::Esc)).unwrap();
+        rig.wait_for("\"interrupted\"").await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        quit(&tx);
+    };
+    let (exit, ()) = tokio::join!(run_loop(&mut terminal, &mut app, options, rx), driver);
+    exit.unwrap();
+    assert!(started.elapsed() < Duration::from_secs(15));
+    assert!(
+        app.blocks.contains(&Block::Notice("interrupted".into())),
+        "{:#?}",
+        app.blocks
+    );
+    assert!(!app.running);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn untrusted_project_settings_only_tighten() {
+    let rig = Rig::new();
+    std::fs::create_dir_all(rig.repo.0.join(".manthan")).unwrap();
+    std::fs::write(
+        rig.repo.0.join(".manthan/settings.json"),
+        r#"{"permissions": {"allow": ["Bash"], "defaultMode": "accept-edits"}}"#,
+    )
+    .unwrap();
+    let options = rig.options(vec![text("ok")], CliRules::default());
+    let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
+    let mut app = App::new("repo".into(), true, false);
+    let (tx, rx) = mpsc::unbounded_channel();
+    let home = rig.home.0.join(".manthan");
+    let driver = async {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        tx.send(key(KeyCode::Char('n'))).unwrap();
+        rig.wait_for("\"thread\"").await;
+        send_text(&tx, "/permissions");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        quit(&tx);
+    };
+    let (exit, ()) = tokio::join!(run_loop(&mut terminal, &mut app, options, rx), driver);
+    exit.unwrap();
+    let answers = std::fs::read_to_string(home.join("trusted-projects.json")).unwrap();
+    assert!(answers.contains("\"trusted\": false"), "{answers}");
+    // The project's allow rule and accept-edits mode were not honoured.
+    assert_eq!(app.mode, PermissionMode::Default);
+    let panel = app
+        .blocks
+        .iter()
+        .find_map(|b| match b {
+            Block::Panel { title, lines } if title == "Permissions" => Some(lines.join("\n")),
+            _ => None,
+        })
+        .expect("permissions panel");
+    assert!(!panel.contains("allow  Bash "), "{panel}");
+    assert!(
+        app.blocks
+            .iter()
+            .any(|b| matches!(b, Block::Notice(n) if n.contains("not trusted")))
+    );
+}

@@ -1,0 +1,381 @@
+//! Dispatching the parsed command line.
+
+use std::io::{BufRead as _, IsTerminal as _, Write as _};
+use std::path::PathBuf;
+use std::time::Instant;
+
+use manthan_agent_protocol::{ThreadId, UnixMillis};
+use manthan_permissions::CliRules;
+use manthan_store::{ManthanHome, ProjectKey};
+use url::Url;
+
+use crate::cli::{Cli, Command, ConfigAction, Global, SessionsAction};
+use crate::config::{self, CONFIG_ENV, parse_model_ref};
+use crate::project::Project;
+use crate::runtime::{Runtime, RuntimeSpec};
+use crate::{CliError, approval, exec, login, sessions, trust, tui};
+
+/// Runs the command; returns the process exit code.
+pub async fn main(cli: Cli, started: Instant) -> i32 {
+    match dispatch(cli, started).await {
+        Ok(code) => code,
+        Err(e) => {
+            eprintln!("manthan: {e}");
+            e.exit_code()
+        }
+    }
+}
+
+struct Context {
+    home: ManthanHome,
+    config_path: PathBuf,
+    config: manthan_agent_core::AgentConfig,
+    global: Global,
+}
+
+impl Context {
+    fn load(global: Global) -> Result<Self, CliError> {
+        let home = ManthanHome::from_env()
+            .ok_or_else(|| CliError::Config("no home directory: set MANTHAN_CLI_HOME".into()))?;
+        let config_path = config::config_path(
+            global.config.as_deref(),
+            std::env::var_os(CONFIG_ENV)
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from),
+            home.root(),
+        );
+        let config = config::load(&config_path, config::process_env())?;
+        Ok(Self {
+            home,
+            config_path,
+            config,
+            global,
+        })
+    }
+
+    fn cli_rules(&self) -> CliRules {
+        CliRules {
+            allow: self.global.allow.clone(),
+            ask: self.global.ask.clone(),
+            deny: self.global.deny.clone(),
+            mode: self.global.mode,
+        }
+    }
+
+    fn model(&self) -> Result<Option<manthan_agent_protocol::ModelRef>, CliError> {
+        self.global
+            .model
+            .as_deref()
+            .map(parse_model_ref)
+            .transpose()
+    }
+
+    fn color(&self) -> bool {
+        self.config.ui.color && std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty())
+    }
+
+    fn server(&self, arg: Option<&str>) -> Result<Url, CliError> {
+        match arg {
+            Some(text) => {
+                Url::parse(text).map_err(|e| CliError::Config(format!("server URL {text}: {e}")))
+            }
+            None => self.config.server.url.clone().ok_or_else(|| {
+                CliError::Config(
+                    "no server: run `manthan login <server-url>` (the server's public_url)".into(),
+                )
+            }),
+        }
+    }
+}
+
+fn allow_bypass() -> bool {
+    std::env::var(manthan_permissions::ALLOW_BYPASS_ENV).is_ok_and(|v| v == "1")
+}
+
+fn init_logging(home: &ManthanHome, tui: bool) {
+    if std::env::var_os("RUST_LOG").is_none() {
+        return;
+    }
+    let filter = tracing_subscriber::EnvFilter::from_default_env();
+    if tui {
+        let _ = home.ensure();
+        if let Ok(file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(tui::log_file(home))
+        {
+            let _ = tracing_subscriber::fmt()
+                .with_env_filter(filter)
+                .with_ansi(false)
+                .with_writer(std::sync::Mutex::new(file))
+                .try_init();
+        }
+    } else {
+        let _ = tracing_subscriber::fmt()
+            .with_env_filter(filter)
+            .with_writer(std::io::stderr)
+            .try_init();
+    }
+}
+
+async fn dispatch(cli: Cli, started: Instant) -> Result<i32, CliError> {
+    let ctx = Context::load(cli.global)?;
+    init_logging(
+        &ctx.home,
+        matches!(cli.command, None | Some(Command::Resume { .. })),
+    );
+    match cli.command {
+        None => run_tui(ctx, tui::Resume::New, started).await,
+        Some(Command::Resume { thread }) => {
+            let resume = match thread {
+                Some(id) => tui::Resume::Id(parse_thread(&id)?),
+                None => tui::Resume::Latest,
+            };
+            run_tui(ctx, resume, started).await
+        }
+        Some(Command::Exec {
+            task,
+            output,
+            resume,
+        }) => run_exec(ctx, task, output, resume).await,
+        Some(Command::Login {
+            url,
+            client_id,
+            provider,
+        }) => {
+            let server = ctx.server(url.as_deref())?;
+            let options = login::LoginOptions {
+                server,
+                client_id,
+                provider,
+                model: ctx.global.model.clone(),
+                config_path: ctx.config_path.clone(),
+                slow_down_step: std::time::Duration::from_secs(5),
+                min_interval: std::time::Duration::from_secs(1),
+            };
+            ctx.home.ensure()?;
+            let mut out = std::io::stdout();
+            login::login(
+                ctx.home.root(),
+                &options,
+                &ctx.config,
+                &mut out,
+                &mut choose_model,
+            )
+            .await?;
+            Ok(0)
+        }
+        Some(Command::Logout { url }) => {
+            let server = ctx.server(url.as_deref())?;
+            login::logout(ctx.home.root(), &server, &mut std::io::stdout()).await?;
+            Ok(0)
+        }
+        Some(Command::Status) => {
+            let project = Project::current().ok();
+            for line in login::status(
+                ctx.home.root(),
+                &ctx.config_path,
+                &ctx.config,
+                project.as_ref(),
+            )? {
+                println!("{line}");
+            }
+            Ok(0)
+        }
+        Some(Command::Sessions { action }) => run_sessions(ctx, action).await,
+        Some(Command::Config { action }) => run_config(&ctx, action),
+    }
+}
+
+fn parse_thread(text: &str) -> Result<ThreadId, CliError> {
+    text.trim()
+        .parse()
+        .map_err(|_| CliError::Config(format!("{text} is not a thread id (thr_…)")))
+}
+
+async fn run_tui(ctx: Context, resume: tui::Resume, started: Instant) -> Result<i32, CliError> {
+    let project = Project::current()?;
+    let options = tui::TuiOptions {
+        cli_rules: ctx.cli_rules(),
+        model: ctx.model()?,
+        color: ctx.color(),
+        allow_bypass: allow_bypass(),
+        trust_project: ctx.global.trust_project,
+        home: ctx.home,
+        config: ctx.config,
+        project,
+        resume,
+        providers: None,
+    };
+    let exit = tui::run(options, started, ctx.global.exit_after_first_frame).await?;
+    if let Some(id) = exit.thread {
+        println!("Resume this session with: manthan resume {id}");
+    }
+    Ok(0)
+}
+
+async fn run_exec(
+    ctx: Context,
+    task: String,
+    output: exec::OutputFormat,
+    resume: Option<String>,
+) -> Result<i32, CliError> {
+    let task = if task == "-" {
+        let mut text = String::new();
+        std::io::Read::read_to_string(&mut std::io::stdin(), &mut text)
+            .map_err(CliError::io("stdin"))?;
+        text
+    } else {
+        task
+    };
+    if task.trim().is_empty() {
+        return Err(CliError::Config("the task is empty".into()));
+    }
+    let resume = resume.as_deref().map(parse_thread).transpose()?;
+    let project = Project::current()?;
+    let trusted =
+        ctx.global.trust_project || trust::state(ctx.home.root(), &project.root)?.trusted();
+    let runtime = Runtime::build(RuntimeSpec {
+        cli_rules: ctx.cli_rules(),
+        model: ctx.model()?,
+        trust_project: trusted,
+        allow_bypass: allow_bypass(),
+        approvals: std::sync::Arc::new(approval::ExecApprovalUi),
+        providers: None,
+        home: ctx.home,
+        config: ctx.config,
+        project,
+    })
+    .await?;
+    let mut out = std::io::stdout().lock();
+    let mut err = std::io::stderr();
+    let interrupt = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+    exec::run(
+        &runtime, &task, resume, output, &mut out, &mut err, interrupt,
+    )
+    .await
+}
+
+async fn run_sessions(ctx: Context, action: SessionsAction) -> Result<i32, CliError> {
+    ctx.home.ensure()?;
+    let store = manthan_store::SqliteSessionStore::open(&ctx.home).await?;
+    let project = |all: bool| -> Result<Option<ProjectKey>, CliError> {
+        if all {
+            Ok(None)
+        } else {
+            Ok(Some(ProjectKey::for_root(&Project::current()?.root)))
+        }
+    };
+    let now = UnixMillis(crate::files::now_ms());
+    match action {
+        SessionsAction::List { all, limit } => {
+            let list = sessions::list(&store, project(all)?, limit).await?;
+            if list.is_empty() {
+                println!("No sessions.");
+            }
+            for meta in &list {
+                println!("{}", sessions::line(meta, now));
+            }
+        }
+        SessionsAction::Search { query, all } => {
+            let lines = sessions::search(&store, &query, project(all)?, now).await?;
+            if lines.is_empty() {
+                println!("Nothing found.");
+            }
+            for line in lines {
+                println!("{line}");
+            }
+        }
+    }
+    store.close().await;
+    Ok(0)
+}
+
+fn prompt(question: &str) -> Result<String, CliError> {
+    if !std::io::stdin().is_terminal() {
+        return Err(CliError::Config(format!(
+            "{question}: give it as a flag (stdin is not a terminal)"
+        )));
+    }
+    print!("{question}: ");
+    let _ = std::io::stdout().flush();
+    let mut line = String::new();
+    std::io::stdin()
+        .lock()
+        .read_line(&mut line)
+        .map_err(CliError::io("stdin"))?;
+    Ok(line.trim().to_owned())
+}
+
+fn run_config(ctx: &Context, action: ConfigAction) -> Result<i32, CliError> {
+    match action {
+        ConfigAction::Path => {
+            println!("{}", ctx.config_path.display());
+            Ok(0)
+        }
+        ConfigAction::Init {
+            provider,
+            kind,
+            base_url,
+            api_key_env,
+            default_model,
+        } => {
+            let kind = match kind {
+                Some(k) => k,
+                None => prompt("kind (anthropic, openai, openai-compatible, manthan-server)")?,
+            };
+            let base_url = match base_url {
+                Some(u) => u,
+                None => prompt("API base URL")?,
+            };
+            let needs_key = matches!(kind.as_str(), "anthropic" | "openai");
+            let api_key_env = match api_key_env {
+                Some(v) => Some(v),
+                None if needs_key => Some(prompt("environment variable holding the API key")?),
+                None => None,
+            };
+            let provider_config: manthan_providers::ProviderConfig =
+                serde_json::from_value(serde_json::json!({
+                    "kind": kind,
+                    "base_url": base_url,
+                    "api_key_env": api_key_env,
+                }))
+                .map_err(|e| CliError::Config(format!("provider {provider}: {e}")))?;
+            ctx.home.ensure()?;
+            config::apply_provider(
+                &ctx.config_path,
+                &provider,
+                &provider_config,
+                default_model.as_deref(),
+            )?;
+            println!(
+                "Added [providers.{provider}] to {}.",
+                ctx.config_path.display()
+            );
+            Ok(0)
+        }
+    }
+}
+
+fn choose_model(models: &[String]) -> Option<String> {
+    if !std::io::stdin().is_terminal() {
+        let first = models.first().cloned();
+        if let Some(m) = &first {
+            println!("Selected model {m} (change it with --model or /model).");
+        }
+        return first;
+    }
+    println!("Models on this server:");
+    for (i, m) in models.iter().enumerate() {
+        println!("  {}. {m}", i + 1);
+    }
+    let answer = prompt("Pick a model by number (Enter: 1)").ok()?;
+    let index = if answer.is_empty() {
+        0
+    } else {
+        answer.parse::<usize>().ok()?.checked_sub(1)?
+    };
+    models.get(index).cloned()
+}

@@ -1,31 +1,25 @@
-//! `manthan`: the coding agent's command-line client (workstream 2.F).
-//!
-//! Phase 2.0 stub: prints the version. 2.F adds the TUI, `manthan exec`, `manthan login`,
-//! `logout` and `status` (`docs/specs/agent-interfaces.md` § CLI).
+//! `manthan`: the coding agent's command-line client (workstream 2.F). The work happens in
+//! the `manthan_cli` library; this only parses arguments and starts the runtime.
 
-/// Pre-approved dependencies this crate's workstream will use
-/// (`docs/specs/agent-interfaces.md` § Dependencies). Referenced so `Cargo.lock` already holds
-/// them; delete a line once the crate uses that dependency for real.
-mod reserved_deps {
-    use clap as _;
-    use crossterm as _;
-    use figment as _;
-    use futures as _;
-    use manthan_agent_core as _;
-    use pulldown_cmark as _;
-    use ratatui as _;
-    use reqwest as _;
-    use serde as _;
-    use serde_json as _;
-    use similar as _;
-    use thiserror as _;
-    use tokio as _;
-    use toml as _;
-    use tracing as _;
-    use tracing_subscriber as _;
-    use url as _;
-}
+use std::time::Instant;
+
+use clap::Parser as _;
 
 fn main() {
-    println!("manthan {}", env!("CARGO_PKG_VERSION"));
+    let started = Instant::now();
+    let cli = manthan_cli::cli::Cli::parse();
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(rt) => rt,
+        Err(e) => {
+            eprintln!("manthan: cannot start the async runtime: {e}");
+            std::process::exit(1);
+        }
+    };
+    let code = runtime.block_on(manthan_cli::commands::main(cli, started));
+    // Background tasks (flag refresh) must not keep the process alive.
+    runtime.shutdown_timeout(std::time::Duration::from_millis(200));
+    std::process::exit(code);
 }
