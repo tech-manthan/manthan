@@ -17,6 +17,18 @@ Output above `tools.max_output_bytes` is saved under `ctx.spill_dir`; the model 
 tail + "N lines omitted, read with handle X". `edit` and `write` refuse a file that changed on
 disk since the thread read it (`tools.check_file_changed`).
 
+Paths: a file tool's target lists the path as given and, when a symlink makes it land
+elsewhere, the resolved path too. `write` and `edit` replace files atomically (temp file +
+rename), keep the permission bits and write through a symlink to its target. FIFOs, sockets
+and devices are refused. `grep` and `glob` skip secret-looking files below the search root
+(`sensitive::NAMES`/`PATHS`, in step with the permission engine's sensitive-path denies;
+`tools.search_skip_sensitive`). `web_fetch` refuses host names that resolve to non-public
+addresses (`tools.web_fetch_allow_private_hosts`) and URLs with credentials.
+
+`bash`: timeout, cancel and `close` kill every process on the shell's PTY and reap the shell;
+the reported cwd is `pwd -P`; variables matching `tools.bash_env_remove` are not inherited;
+aliases are removed before every command; command scripts are owner-only.
+
 `bash` needs a POSIX shell (`tools.shell`, else `$SHELL`, else `/bin/sh`). On Windows set
 `tools.shell` to Git Bash, MSYS2 or WSL `bash.exe`; `cmd.exe` and PowerShell are refused with a
 message for the model. Its tests run on Unix only.
