@@ -27,8 +27,8 @@ static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
 const BUSY_TIMEOUT: Duration = Duration::from_secs(10);
 /// Connections in the pool. Several CLI processes may share the file (WAL mode).
 const MAX_CONNECTIONS: u32 = 4;
-/// Extra tries when another process applies the migrations at the same time.
-const MIGRATE_ATTEMPTS: u32 = 5;
+/// Extra tries when another process creates the database at the same time.
+const OPEN_ATTEMPTS: u32 = 5;
 /// Tokens of context in a search snippet.
 const SNIPPET_TOKENS: i64 = 16;
 
@@ -75,12 +75,7 @@ impl SqliteSessionStore {
             .busy_timeout(BUSY_TIMEOUT)
             .journal_mode(SqliteJournalMode::Wal)
             .synchronous(SqliteSynchronous::Normal);
-        let pool = SqlitePoolOptions::new()
-            .max_connections(MAX_CONNECTIONS)
-            .connect_with(options)
-            .await
-            .map_err(db_error)?;
-        migrate(&pool).await?;
+        let pool = connect(options).await?;
         // SQLite made `-wal` and `-shm` just now; on Unix they copy the main file's mode, on
         // Windows they inherit the private directory's ACL. Check anyway.
         tokio::task::spawn_blocking(move || restrict_files(&path, false))
@@ -146,20 +141,34 @@ impl SqliteSessionStore {
     }
 }
 
-/// Applies pending migrations. SQLite migrations take no lock, so two processes opening a new
-/// database at once both try to apply the first one and one fails ("table already exists");
-/// it tries again, and then sees the migration applied.
-async fn migrate(pool: &SqlitePool) -> Result<(), StoreError> {
+/// Connects and applies pending migrations. SQLite migrations take no lock, and switching a
+/// new file to WAL needs it alone, so two processes opening a new database at once can fail
+/// ("table already exists", "database is locked"); the loser tries again and then finds the
+/// work done.
+async fn connect(options: SqliteConnectOptions) -> Result<SqlitePool, StoreError> {
     let mut attempt = 0;
     loop {
-        match MIGRATOR.run(pool).await {
-            Ok(()) => return Ok(()),
-            Err(e) if attempt < MIGRATE_ATTEMPTS => {
+        let result = async {
+            let pool = SqlitePoolOptions::new()
+                .max_connections(MAX_CONNECTIONS)
+                .connect_with(options.clone())
+                .await
+                .map_err(db_error)?;
+            if let Err(e) = MIGRATOR.run(&pool).await {
+                pool.close().await;
+                return Err(db_error(format!("sessions.db migration: {e}")));
+            }
+            Ok(pool)
+        }
+        .await;
+        match result {
+            Ok(pool) => return Ok(pool),
+            Err(e) if attempt < OPEN_ATTEMPTS => {
                 attempt += 1;
-                tracing::debug!(error = %e, attempt, "sessions.db migration raced; retrying");
+                tracing::debug!(error = %e, attempt, "opening sessions.db raced; retrying");
                 tokio::time::sleep(Duration::from_millis(20 * u64::from(attempt))).await;
             }
-            Err(e) => return Err(db_error(format!("sessions.db migration: {e}"))),
+            Err(e) => return Err(e),
         }
     }
 }
