@@ -163,6 +163,21 @@ pub(crate) fn apply(
         ));
     }
     let first_at = content.find(old_s.as_str()).unwrap_or(0);
+    // `matches` counts non-overlapping occurrences: "aa" in "aaa" is one, yet it could mean
+    // either place.
+    if count == 1 && !replace_all {
+        let next = content[first_at..]
+            .char_indices()
+            .nth(1)
+            .map_or(content.len(), |(i, _)| first_at + i);
+        if content[next..].contains(old_s.as_str()) {
+            return Err(format!(
+                "old_string matches {shown} in overlapping places (line {}). Include more \
+                 surrounding text so it matches exactly one place.",
+                line_of(content, first_at)
+            ));
+        }
+    }
     let content = if replace_all {
         content.replace(old_s.as_str(), &new_s)
     } else {

@@ -335,3 +335,18 @@ fn edit_and_write_target_written_paths() {
         );
     }
 }
+
+#[tokio::test]
+async fn overlapping_matches_are_not_unique() {
+    let project = Project::new();
+    project.write("o.txt", "aaa\n");
+    let out = run(
+        &EditTool::default(),
+        &project,
+        json!({"path": "o.txt", "old_string": "aa", "new_string": "b"}),
+    )
+    .await;
+    assert!(out.is_error, "{}", out.content);
+    assert!(out.content.contains("overlapping"), "{}", out.content);
+    assert_eq!(project.read("o.txt"), "aaa\n");
+}
