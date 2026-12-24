@@ -12,6 +12,7 @@ pub mod authz;
 pub mod body;
 pub mod checks;
 pub mod client_ip;
+pub mod docs;
 pub mod edge;
 pub mod error;
 pub mod health;

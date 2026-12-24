@@ -4,6 +4,7 @@ mod admin;
 mod auth;
 mod catalog;
 mod common;
+mod docs;
 mod edge;
 mod server;
 mod ui;

@@ -76,6 +76,12 @@ pub const ENDPOINTS: &[(&str, &str, Auth, &str)] = &[
         "Embedded admin UI",
     ),
     (
+        "GET",
+        "/docs/{path}",
+        Auth::None,
+        "Embedded documentation site",
+    ),
+    (
         "POST",
         "/v1/chat/completions",
         Auth::KeyOrJwt,
