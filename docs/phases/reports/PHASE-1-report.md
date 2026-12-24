@@ -37,7 +37,7 @@ Every workstream was reviewed by a separate reviewer agent before merging, and t
 | 7 | Client disconnect frees the slot within 1 s | ✅ | Load test: slots back to 0 in 0.215 s; nothing billed after the disconnect. |
 | 8 | All threat-model tests pass; no secrets or prompts in logs | ✅ | `every_threat_model_test_exists` checks each named test exists; all pass in `just check` and CI. `logs_contain_no_secrets_or_prompts` (e2e), `proxy_secret_header_never_logged`. |
 | 9 | Load-test report with real numbers | ✅ | `docs/phases/reports/PHASE-1-loadtest.md`: ~20–25 tokens/s total on Qwen3-4B; TTFT p50 0.2 s at 1 stream, 10.4 s at 8, 37.3 s at 16. |
-| 10 | User has seen the demo and approved | ⏳ needs the user | The live server and admin UI are running and public over Funnel. |
+| 10 | User has seen the demo and approved | ✅ | Approved by the user on 2026-12-24, together with the `manthan-os` row in `docs/specs/interfaces.md`. |
 
 ## Live deployment (2026-12-24)
 
@@ -60,6 +60,6 @@ Every workstream was reviewed by a separate reviewer agent before merging, and t
 
 ## Decisions for the user
 
-1. Approve Phase 1, or name what to change.
-2. Acknowledge the `manthan-os` row added to `docs/specs/interfaces.md` (the OS-glue crate from 1.P).
+1. ~~Approve Phase 1, or name what to change.~~ Approved 2026-12-24.
+2. ~~Acknowledge the `manthan-os` row added to `docs/specs/interfaces.md` (the OS-glue crate from 1.P).~~ Acknowledged 2026-12-24.
 3. Request row 10: sign-up `409 email_taken` reveals whether an account exists (option A keeps it for Phase 1).
