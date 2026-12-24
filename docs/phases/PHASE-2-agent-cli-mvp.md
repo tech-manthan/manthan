@@ -71,6 +71,7 @@ flowchart TB
 - [x] Sessions table + JSONL transcript per session under `~/.manthan/projects/<repo-hash>/sessions/`. (8f984bb, tests f0074cd: owner-only files, torn last line skipped and repaired, concurrent appends)
 - [x] Resume, list, fork, search (SQLite FTS5). (8f984bb, tests f0074cd; requests 96–98)
 - [x] Memory loading: `~/.manthan/AGENTS.md`, `<repo>/AGENTS.md` (+ `CLAUDE.md` for compatibility), `@path` imports with cycle protection; directory-level `AGENTS.md` loaded when the agent first touches that directory. (8f984bb, tests f0074cd: cycles, depth, size, allowed roots)
+- Review fixes: transcript file locks and per-append tail repair (fa6339a), concurrent first open of `sessions.db` (d7d68b9, ac20396), NUL in search queries (a194ff4), no `.env*`/key-directory imports (afa74c4), bounded memory reads (33e36c7).
 
 ### 2.E Agent loop + context — owns `crates/manthan-agent-core`
 - [ ] Loop per ARCHITECTURE-PLAN §2.2: assemble context → stream → tool calls (read-only tools in parallel, mutating ones in order) → permission → run → append → repeat until stop.
