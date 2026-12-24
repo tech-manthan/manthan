@@ -7,9 +7,18 @@
 //!
 //! Contract: `docs/specs/agent-interfaces.md` § Agent core.
 
+mod compact;
 pub mod config;
+mod context;
+mod events;
+mod history;
+mod input;
+pub mod prompts;
+pub mod setup;
 #[cfg(any(test, feature = "test-util"))]
 pub mod testing;
+mod thread;
+mod turn;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -18,14 +27,23 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use futures::stream::BoxStream;
 use manthan_agent_protocol::{
-    AgentError, Clock, EventEnvelope, ForkPoint, ModelRef, Op, PermissionMode, ThreadId,
+    AgentError, AgentErrorCode, Clock, Event, EventEnvelope, ForkPoint, ModelRef, Op,
+    PermissionMode, Thread, ThreadId,
 };
 use manthan_permissions::{ApprovalUi, PermissionEngine};
 use manthan_providers::ModelProvider;
-use manthan_store::{ManthanHome, MemoryLoader, SessionStore, TranscriptStore};
+use manthan_store::{
+    ManthanHome, MemoryLoader, NewSession, ProjectKey, SessionStore, StoreError, TranscriptEntry,
+    TranscriptStore,
+};
 use manthan_tools::Tool;
 
-pub use config::{AgentConfig, ContextConfig};
+pub use config::{AgentConfig, ContextConfig, LoopConfig, ServerConfig, StoreConfig, UiConfig};
+pub use setup::{BuiltinTools, Stores, ThreadResource, builtin_tools, open_stores};
+
+use crate::history::Replay;
+use crate::setup::ToolCatalog;
+use crate::thread::{Control, CoreThread, Inner, Shared, ThreadState, error, storage};
 
 /// Everything the engine uses, injected.
 #[derive(Clone)]
@@ -104,4 +122,238 @@ pub trait ThreadHandle: Send + Sync + 'static {
 
     /// Ends the thread: interrupts a running turn, flushes the transcript.
     async fn shutdown(&self) -> Result<(), AgentError>;
+}
+
+/// The agent engine: starts, resumes and forks threads that run the loop of
+/// ARCHITECTURE-PLAN §2.2 over the injected [`AgentDeps`].
+pub struct CoreAgent {
+    shared: Arc<Shared>,
+}
+
+impl CoreAgent {
+    /// An agent over `deps`. Tool descriptions come from `prompts/` where one exists;
+    /// `bash` loses every provider's `api_key_env` from its environment.
+    pub fn new(deps: AgentDeps) -> Self {
+        let tools_config = Arc::new(setup::effective_tools_config(&deps.config));
+        let catalog = ToolCatalog::new(deps.tools.clone());
+        Self {
+            shared: Arc::new(Shared {
+                deps,
+                catalog,
+                tools_config,
+                resources: Vec::new(),
+            }),
+        }
+    }
+
+    /// Per-thread resources to close when a thread shuts down (see [`builtin_tools`]).
+    #[must_use]
+    pub fn with_thread_resources(self, resources: Vec<Arc<dyn ThreadResource>>) -> Self {
+        Self {
+            shared: Arc::new(Shared {
+                deps: self.shared.deps.clone(),
+                catalog: self.shared.catalog.clone(),
+                tools_config: Arc::clone(&self.shared.tools_config),
+                resources,
+            }),
+        }
+    }
+
+    fn deps(&self) -> &AgentDeps {
+        &self.shared.deps
+    }
+
+    fn check_options(&self, options: &ThreadOptions) -> Result<(), AgentError> {
+        if !options.cwd.is_absolute() || !options.project_root.is_absolute() {
+            return Err(error(
+                AgentErrorCode::Config,
+                "cwd and project_root must be absolute",
+            ));
+        }
+        if !self.deps().providers.contains_key(&options.model.provider) {
+            return Err(error(
+                AgentErrorCode::Config,
+                format!(
+                    "no provider named {} in config.toml",
+                    options.model.provider
+                ),
+            ));
+        }
+        let permissions = &self.deps().permissions;
+        if permissions.mode() != options.mode {
+            permissions
+                .set_mode(options.mode)
+                .map_err(|e| error(AgentErrorCode::Config, e.to_string()))?;
+        }
+        Ok(())
+    }
+
+    async fn open(
+        &self,
+        thread: Thread,
+        replay: Replay,
+        options: &ThreadOptions,
+    ) -> Arc<dyn ThreadHandle> {
+        let deps = self.deps();
+        let project = ProjectKey::for_root(&options.project_root);
+        let mut warnings = Vec::new();
+        let memory = match deps.memory.load(&options.project_root).await {
+            Ok(files) => files,
+            Err(e) => {
+                warnings.push(format!("could not load memory files: {e}"));
+                Vec::new()
+            }
+        };
+        let id = thread.id;
+        let inner = Arc::new(Inner {
+            id,
+            shared: Arc::clone(&self.shared),
+            events: events::Emitter::new(
+                id,
+                Arc::clone(&deps.clock),
+                Event::ThreadStarted {
+                    thread: thread.clone(),
+                },
+            ),
+            control: std::sync::Mutex::new(Control {
+                model: options.model.clone(),
+                mode: options.mode,
+                running: None,
+                steers: std::collections::VecDeque::new(),
+                approvals: std::collections::HashMap::new(),
+                closed: false,
+            }),
+            state: tokio::sync::Mutex::new(ThreadState {
+                thread,
+                items: replay.items,
+                turns: replay.turns,
+                memory,
+                loaded_dirs: Vec::new(),
+                mentions: std::collections::HashMap::new(),
+                micro_through: None,
+                todos: Arc::new(std::sync::Mutex::new(replay.todos)),
+                caps: std::collections::HashMap::new(),
+            }),
+            cwd: options.cwd.clone(),
+            project_root: options.project_root.clone(),
+            spill_dir: deps.home.outputs_dir(&project).join(id.to_string()),
+            system_prompt: prompts::system(&options.cwd, &options.project_root),
+            idle: tokio::sync::Notify::new(),
+        });
+        for warning in warnings {
+            inner.warn(warning);
+        }
+        Arc::new(CoreThread { inner })
+    }
+}
+
+#[async_trait]
+impl Agent for CoreAgent {
+    async fn start_thread(
+        &self,
+        options: ThreadOptions,
+    ) -> Result<Arc<dyn ThreadHandle>, AgentError> {
+        self.check_options(&options)?;
+        let deps = self.deps();
+        let id = ThreadId::new_v7();
+        let now = deps.clock.now();
+        let project = ProjectKey::for_root(&options.project_root);
+        deps.sessions
+            .create(NewSession {
+                id,
+                project,
+                project_root: options.project_root.clone(),
+                cwd: options.cwd.clone(),
+                model: options.model.clone(),
+                mode: options.mode,
+                created_at: now,
+            })
+            .await
+            .map_err(|e| storage(&e))?;
+        let thread = Thread {
+            id,
+            created_at: now,
+            updated_at: now,
+            project_root: options.project_root.clone(),
+            cwd: options.cwd.clone(),
+            title: None,
+            model: options.model.clone(),
+            mode: options.mode,
+            forked_from: None,
+        };
+        deps.transcripts
+            .append(
+                id,
+                &[TranscriptEntry::Thread {
+                    thread: thread.clone(),
+                }],
+            )
+            .await
+            .map_err(|e| storage(&e))?;
+        Ok(self.open(thread, Replay::default(), &options).await)
+    }
+
+    async fn resume_thread(
+        &self,
+        id: ThreadId,
+        options: ThreadOptions,
+    ) -> Result<Arc<dyn ThreadHandle>, AgentError> {
+        self.check_options(&options)?;
+        let deps = self.deps();
+        let meta = deps
+            .sessions
+            .get(id)
+            .await
+            .map_err(|e| storage(&e))?
+            .ok_or_else(|| error(AgentErrorCode::Storage, format!("no session {id}")))?;
+        let entries = match deps.transcripts.load(id).await {
+            Ok(entries) => entries,
+            Err(StoreError::NotFound(_)) => Vec::new(),
+            Err(e) => return Err(storage(&e)),
+        };
+        let mut replay = history::replay(entries);
+        if let Some((turn, _)) = replay.open_turn.take() {
+            // A crash, or a fork cut inside a turn: close it so the transcript is consistent.
+            let at = deps.clock.now();
+            let (results, done) = history::close_open_turn(&replay.items, turn, at);
+            let mut entries: Vec<TranscriptEntry> = results
+                .iter()
+                .map(|item| TranscriptEntry::Item { item: item.clone() })
+                .collect();
+            entries.push(done);
+            deps.transcripts
+                .append(id, &entries)
+                .await
+                .map_err(|e| storage(&e))?;
+            replay.items.extend(results);
+        }
+        let thread = Thread {
+            id,
+            created_at: meta.created_at,
+            updated_at: meta.updated_at,
+            project_root: options.project_root.clone(),
+            cwd: options.cwd.clone(),
+            title: meta.title.clone(),
+            model: options.model.clone(),
+            mode: options.mode,
+            forked_from: meta.forked_from.clone(),
+        };
+        Ok(self.open(thread, replay, &options).await)
+    }
+
+    async fn fork_thread(
+        &self,
+        fork: ForkPoint,
+        options: ThreadOptions,
+    ) -> Result<Arc<dyn ThreadHandle>, AgentError> {
+        self.check_options(&options)?;
+        let new_id = ThreadId::new_v7();
+        let now = self.deps().clock.now();
+        self.deps()
+            .sessions
+            .fork(fork, new_id, now)
+            .await
+            .map_err(|e| storage(&e))?;
+        self.resume_thread(new_id, options).await
+    }
 }

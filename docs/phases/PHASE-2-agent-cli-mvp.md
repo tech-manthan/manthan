@@ -76,12 +76,15 @@ flowchart TB
 - Review fixes: transcript file locks and per-append tail repair (fa6339a), concurrent first open of `sessions.db` (d7d68b9, ac20396), NUL in search queries (a194ff4), no `.env*`/key-directory imports (afa74c4), bounded memory reads (33e36c7).
 
 ### 2.E Agent loop + context — owns `crates/manthan-agent-core`
-- [ ] Loop per ARCHITECTURE-PLAN §2.2: assemble context → stream → tool calls (read-only tools in parallel, mutating ones in order) → permission → run → append → repeat until stop.
-- [ ] Interrupt (Esc) cancels the stream and running tool cleanly; user can send a message mid-turn (queued for the next step).
-- [ ] Context order with a **stable prefix** (system prompt, tool schemas, memory) for cache hits.
-- [ ] Token meter using the provider's token count (Manthan Server `/tokenize`), per-model limits from capabilities.
-- [ ] Basic compaction: when > 85 %, summarise older turns into a structured summary (goal, decisions, files changed, todos); keep the full transcript in the store.
-- [ ] System prompt and tool descriptions live in versioned files (`crates/manthan-agent-core/prompts/`), tuned against evals, not ad hoc.
+- [x] Loop per ARCHITECTURE-PLAN §2.2: assemble context → stream → tool calls (read-only tools in parallel, mutating ones in order) → permission → run → append → repeat until stop. (a99a567, tests df05f5c, end to end with the real tools and store 1825b6b)
+- [x] Interrupt (Esc) cancels the stream and running tool cleanly; user can send a message mid-turn (queued for the next step). (a99a567, tests df05f5c: mid-stream, mid-tool, queued message)
+- [x] Context order with a **stable prefix** (system prompt, tool schemas, memory) for cache hits. (a99a567 `context.rs`; prefix tests in df05f5c)
+- [x] Token meter using the provider's token count (Manthan Server `/tokenize`), per-model limits from capabilities. (a99a567; exact Manthan counts wait for request 99, an estimate until then)
+- [x] Basic compaction: when > 85 %, summarise older turns into a structured summary (goal, decisions, files changed, todos); keep the full transcript in the store. (a99a567, plus micro-compaction above 60 %, `/compact`, `/clear`; tests df05f5c)
+- [x] System prompt and tool descriptions live in versioned files (`crates/manthan-agent-core/prompts/`), tuned against evals, not ad hoc. (ab05a00: `prompts/v1/`; tuning against evals is 2.G's baseline)
+- Also: resume and fork through the store, a fork cut mid-turn closed as interrupted (a99a567, tests df05f5c); requests 97, 101, 104 handled, request 110 filed.
+- [x] Wired against the real permission engine: deny rule blocks bash, ask in default mode goes through `ApprovalUi`, plan mode refuses edits and commands, secret `@path` mentions (direct and through a symlink) not attached (2dc152d).
+- Review fixes (2.E review): compaction never cuts between a step's calls and their results (d756a93); mentions read only regular files, up to the cap (f180506); an interrupted approval in a parallel read batch answers every call of the batch, `Op::Approve` is accepted as soon as the approval item is shown, repeated or empty provider call ids are made unique, `shutdown` waits for just-submitted work (92c1f59). Follow-up: request 111 (mention attachments lost on resume).
 
 ### 2.F CLI / TUI — owns `crates/manthan-cli`
 - [ ] `manthan` interactive TUI (ratatui + crossterm): streaming markdown, diff view for edits, approval prompt (shows command/diff/URL), mode switch (Shift+Tab), token meter, Esc to interrupt, `/` commands (`/help`, `/clear`, `/compact`, `/mode`, `/model`, `/permissions`, `/resume`).

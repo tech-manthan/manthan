@@ -1,0 +1,1 @@
+Fetch a web page or file over HTTP(S) and return its content: HTML is converted to markdown, text and JSON are returned as they are, binary content is refused. Large pages are cut. Redirects to another host are not followed; the result names the new URL so you can fetch it.
