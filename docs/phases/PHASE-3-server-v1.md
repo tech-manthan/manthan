@@ -60,7 +60,7 @@ flowchart TB
 
 ### 3.F Web chat UI — owns `web/chat`
 - ChatGPT-style page for end users: conversations, model picker (only allowed models), streaming, markdown/code rendering, file/image attach (with 3.G), conversation history, share links (flag), settings, API key page.
-- Same Svelte stack as the admin UI; embedded in the binary; behind `features.web_chat_ui`.
+- Same React + Vite stack as the web console (ADR-0019, which replaced Svelte); embedded in the binary; behind `features.web_chat_ui`.
 
 ### 3.G Extra APIs — owns `crates/manthan-gateway` (new routes), `crates/manthan-backends`
 - Embeddings + rerank endpoints, vision input on chat, audio transcription (whisper.cpp sidecar), Files API (upload once, reference by id).
