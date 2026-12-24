@@ -32,14 +32,14 @@ the strict CSP, the in-memory session, the bundle checks, and the single embedde
   leave those parts out and file a request instead of faking them.
 - SSR, Node at runtime, a separate web server.
 - Editing the theme from the UI (Settings › Appearance is milestone 2 and needs the server side
-  of request 119).
+  of request 120).
 
 ## Approaches considered
 
 | Approach | For | Against | Verdict |
 |---|---|---|---|
 | Port the Svelte components one by one | Least risk | Keeps the old layout; designs are a different structure | No |
-| React + TanStack Router (code routes) + Query + Table, shadcn/ui on Radix, Tailwind v4 over CSS variables | Matches the user's decision; headless table and router; tokens stay runtime | Radix dialogs inject `<style>` (CSP) | **Chosen**, with native `<dialog>` for dialogs and drawers |
+| React + TanStack Router (code routes) + Query + Table, shadcn/ui-style components on Radix, plain CSS over CSS variables | Matches the user's decision; headless table and router; tokens stay runtime | Radix dialogs inject `<style>` (CSP) | **Chosen**, with native `<dialog>` for dialogs and drawers |
 | React + file-based routes (TanStack Router plugin) | Less boilerplate | Code generation step and a generated file in git for ~25 routes | No: code routes are enough |
 | CSS-in-JS for the theme | Easy runtime colours | Injects `<style>` elements: blocked by `style-src 'self'` | No |
 
@@ -95,12 +95,12 @@ inject CSS or load another origin. `applyTheme()` writes `--color-*`, `--font-*`
 onto `:root` with `style.setProperty`, sets `data-theme` (`light`/`dark`, following
 `prefers-color-scheme` for `system`), the document title and the favicon link. `index.css` holds
 the same defaults so the first paint is right before any script runs. The server theme comes
-from `GET /auth/config` → `theme` once the server adds it (request 119); without it the default
+from `GET /auth/config` → `theme` once the server adds it (request 120); without it the default
 is used.
 
 ### Components and CSP
 
-Tailwind v4 utilities read the CSS variables (`bg-bg`, `text-fg`, `border-line`, …). No
+Component classes (`.btn`, `.field`, `.plate`, …) read the CSS variables; Tailwind is not used (its plugin pulls a BlueOak-1.0.0 package, and plain CSS keeps the runtime theme simple). No
 `style=""` in markup; React `style` props set CSSOM properties only and are limited to computed
 geometry (meter widths), which the CSP allows. Native `<dialog>` for dialogs and drawers
 (`showModal()`), native `<select>`, Radix for Tabs, Checkbox, Switch, Label, Slot, DropdownMenu

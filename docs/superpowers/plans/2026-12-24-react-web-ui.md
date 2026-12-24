@@ -10,8 +10,8 @@ first. Nothing outside `web/admin`, `docs/` and the request rows changes.
 
 | # | Task | Done when |
 |---|---|---|
-| 1.1 | Replace the Svelte toolchain: React 19, Vite + `@vitejs/plugin-react`, Tailwind v4 (`@tailwindcss/vite`), TanStack Router/Query/Table, Radix primitives, `@fontsource/ibm-plex-*`, Testing Library. Same script names; `check` = `tsc --noEmit` | `npm ci && npm run build` works |
-| 1.2 | Port the checks: `check-source` (forbid `dangerouslySetInnerHTML`, string `style` attributes, `eval`, storage, `javascript:`, external URLs in `.ts/.tsx/.css`), `check-dist` (React's error-doc URLs are text only), `check-licenses` (OFL-1.1 for `@fontsource/*` only) | `npm run lint`, `licenses` pass; each rule has a failing fixture checked by hand |
+| 1.1 | Replace the Svelte toolchain: React 19, Vite + `@vitejs/plugin-react`, plain CSS over theme variables, TanStack Router/Query/Table, Radix primitives, `@fontsource/ibm-plex-*`, Testing Library. Same script names; `check` = `tsc --noEmit` | `npm ci && npm run build` works |
+| 1.2 | Port the checks: `check-source` (forbid `dangerouslySetInnerHTML`, string `style` attributes, `eval`, storage, `javascript:`, external URLs in `.ts/.tsx/.css`), `check-dist` (React's error-doc URLs are text only), `check-licenses` (OFL-1.1 for `@fontsource/*` only; `isbot` pending approval and never in `dist`) | `npm run lint`, `licenses` pass; each rule has a failing fixture checked by hand |
 | 1.3 | Keep the framework-free libs and their tests (`api/*`, `base`, `nav`, `format`, `validate`, `captcha`, `catalog`, `flagvalue`, `live`, `range`, `strings`); session store for React | old lib tests pass unchanged |
 | 1.4 | Theme (TDD): `Theme` type, default Instrument theme, `parseTheme`, contrast and `accentInk`, `applyTheme` (CSS variables, `data-theme`, title, favicon), system-mode listener, server theme from `/auth/config` `theme` when present | theme tests |
 | 1.5 | Brand assets: `scripts/copy-brand.mjs` copies `assets/brand` files to `public/brand/` (run before dev/build); `Mark` component switches light/dark files | logo and favicon in `dist/brand/` |
@@ -35,5 +35,5 @@ first. Nothing outside `web/admin`, `docs/` and the request rows changes.
 | 2.4 | People: table, invite dialog, person drawer (role, plan, status, verify, revoke sessions, reset, delete), empty state |
 | 2.5 | Invites and waitlist: invites table, create, revoke; waitlist approve/deny |
 | 2.6 | Plans and quotas: list, create, edit, delete |
-| 2.7 | Settings: General, Sign-in methods, Email (read the related flags), Appearance (theme editor, live preview; needs request 119), Feature flags (list, detail with override/rules/history/explain), Audit log (filters, event detail) |
+| 2.7 | Settings: General, Sign-in methods, Email (read the related flags), Appearance (theme editor, live preview; needs request 120), Feature flags (list, detail with override/rules/history/explain), Audit log (filters, event detail) |
 | 2.8 | Phone layouts checked at 390 px for every page; axe-style checks in tests for labels and roles |

@@ -34,8 +34,10 @@ an orange lamp for live state, IBM Plex, light and dark) and decided that:
   `reauthentication_required`). Types stay in `src/lib/api/types.ts`; `gen:api` still generates
   `generated.ts` from `/openapi.json` for comparison.
 - **Tables:** TanStack Table (headless) for lists.
-- **Components:** shadcn/ui-style components (source in `src/components/ui/`) on Radix
-  primitives, styled with Tailwind CSS v4 classes that read CSS variables. **Exception, for the
+- **Components:** shadcn/ui-style components (source in `src/components/ui/`, variants with
+  `class-variance-authority`) on Radix primitives, styled with plain CSS classes that read the
+  theme's CSS variables. Tailwind is not used: its Vite plugin pulls `graceful-fs`
+  (BlueOak-1.0.0, not on the ADR-0015 list), and plain CSS keeps the runtime theme simple. **Exception, for the
   CSP:** Radix `Dialog`, `Select`, `ScrollArea` and modal menus inject a `<style>` element
   (react-remove-scroll / style singletons), which `style-src 'self'` blocks. Dialogs and drawers
   are therefore built on the native `<dialog>` element (top layer, focus trap, `Escape`, inert
@@ -44,7 +46,7 @@ an orange lamp for live state, IBM Plex, light and dark) and decided that:
   logo URLs, accent, light and dark palettes, default mode `light | dark | system`, font choice,
   sign-in headline) is validated, then written onto `:root` with the CSSOM
   (`style.setProperty`, which the CSP allows). The built-in default is the approved Instrument
-  look; a server-provided theme overrides it (see request 119 for the public endpoint and the
+  look; a server-provided theme overrides it (see request 120 for the public endpoint and the
   `ui.theme.*` flags). The text colour on accent fills is derived so it always meets 4.5:1.
 - **Fonts and logo:** IBM Plex Sans and Plex Mono bundled through `@fontsource/*` (OFL-1.1;
   allowed for font packages only, see Consequences). The mor pankh mark and favicons are copied
@@ -61,10 +63,14 @@ an orange lamp for live state, IBM Plex, light and dark) and decided that:
 - One component model for the server UI, the extension webviews and the editor.
 - The bundle is larger than Svelte's (React + router + query ≈ 90 kB gzip more); acceptable for
   an admin UI served from the same machine.
+- **Licence exception pending (request 121):** `isbot` (Unlicense) comes with TanStack Router
+  (`@tanstack/router-core`) and is imported only by its SSR streaming module, so it is not in the
+  client bundle. `check-licenses.mjs` lists it as *pending approval* and the bundle check fails if
+  it ever reaches `dist/`; the user decides whether to accept it.
 - **Licence exception:** `@fontsource/*` packages are OFL-1.1, which is not on the ADR-0015 list.
   OFL-1.1 is a font licence that allows bundling and redistribution with software; it is accepted
   for packages under `@fontsource/` only, and `scripts/check-licenses.mjs` enforces that scope.
-- The theme can be changed without a rebuild once the server exposes it (request 119); until
+- The theme can be changed without a rebuild once the server exposes it (request 120); until
   then the built-in default is used.
 - Svelte-specific docs elsewhere (Phase 1 docs, reports) stay as historical records.
 
