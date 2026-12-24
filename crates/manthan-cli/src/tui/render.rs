@@ -25,13 +25,14 @@ pub fn draw(frame: &mut Frame<'_>, app: &App) {
     let area = frame.area();
     let width = area.width.saturating_sub(2).max(10) as usize;
     let input_lines = wrap_all(&input_lines(app, &theme), width).len().clamp(1, 6);
-    let prompt = prompt_lines(app, &theme, width);
+    let max_prompt = area.height.saturating_mul(2) / 3;
+    let prompt = prompt_lines(app, &theme, width, max_prompt.saturating_sub(2));
     let prompt_height = if prompt.is_empty() {
         0
     } else {
         u16::try_from(prompt.len() + 2)
             .unwrap_or(u16::MAX)
-            .min(area.height.saturating_mul(2) / 3)
+            .min(max_prompt)
     };
     let [body, prompt_area, input_area, status_area] = Layout::vertical([
         Constraint::Min(1),
@@ -217,7 +218,10 @@ pub fn diff_lines(diff: &str, theme: &Theme, max: usize, indent: &str) -> Vec<Li
 }
 
 /// The lines of the approval or trust prompt (empty when none is open).
-pub fn prompt_lines(app: &App, theme: &Theme, width: usize) -> Vec<Line<'static>> {
+/// `max_height` is the number of lines the box can show; a taller approval prompt is shown
+/// as a scrolled window with a line that says how much is hidden.
+#[allow(clippy::too_many_lines)] // trust prompt, one arm per approval detail, keys
+pub fn prompt_lines(app: &App, theme: &Theme, width: usize, max_height: u16) -> Vec<Line<'static>> {
     if let Some(root) = &app.trust_prompt {
         let text = [
             format!(
@@ -258,7 +262,7 @@ pub fn prompt_lines(app: &App, theme: &Theme, width: usize) -> Vec<Line<'static>
         }
         ApprovalDetail::FileChange { path, diff } => {
             lines.push(Line::from(Span::raw(path.display().to_string())));
-            lines.extend(diff_lines(diff, theme, 30, ""));
+            lines.extend(diff_lines(diff, theme, usize::MAX, ""));
         }
         ApprovalDetail::Fetch { url } => {
             lines.push(Line::from(vec![
@@ -268,12 +272,14 @@ pub fn prompt_lines(app: &App, theme: &Theme, width: usize) -> Vec<Line<'static>
         }
         ApprovalDetail::Input { input } => {
             let text = serde_json::to_string_pretty(input).unwrap_or_default();
-            for l in text.lines().take(20) {
+            for l in text.lines() {
                 lines.push(Line::from(Span::styled(l.to_owned(), theme.code)));
             }
         }
         _ => {}
     }
+    let body = wrap_all(&lines, width);
+    let mut lines = Vec::new();
     if let Some((kind, buffer)) = &approval.editing {
         let label = match kind {
             EditKind::Command => "command: ",
@@ -313,7 +319,46 @@ pub fn prompt_lines(app: &App, theme: &Theme, width: usize) -> Vec<Line<'static>
     if let Some(error) = &approval.error {
         lines.push(Line::from(Span::styled(error.clone(), theme.error)));
     }
-    wrap_all(&lines, width)
+    let footer = wrap_all(&lines, width);
+    fit_prompt(
+        body,
+        footer,
+        usize::from(max_height),
+        approval.scroll,
+        theme,
+    )
+}
+
+/// The approval prompt in `room` lines: all of it when it fits, else a window on `body` from
+/// line `scroll`, a line saying what is hidden, and `footer` (the keys), which always stays.
+/// Nothing is cut off without saying so.
+fn fit_prompt(
+    body: Vec<Line<'static>>,
+    footer: Vec<Line<'static>>,
+    room: usize,
+    scroll: usize,
+    theme: &Theme,
+) -> Vec<Line<'static>> {
+    if body.len() + footer.len() <= room {
+        return body.into_iter().chain(footer).collect();
+    }
+    let window = room.saturating_sub(footer.len() + 1).max(1);
+    let last_start = body.len().saturating_sub(window);
+    let start = scroll.min(last_start);
+    let end = (start + window).min(body.len());
+    let mut out: Vec<Line<'static>> = body[start..end].to_vec();
+    out.push(Line::from(Span::styled(
+        format!(
+            "lines {}-{} of {}: {} more lines (Up/Down, PgUp/PgDn to scroll)",
+            start + 1,
+            end,
+            body.len(),
+            body.len() - (end - start)
+        ),
+        theme.warning,
+    )));
+    out.extend(footer);
+    out
 }
 
 fn input_lines(app: &App, theme: &Theme) -> Vec<Line<'static>> {

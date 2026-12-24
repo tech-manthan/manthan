@@ -129,6 +129,65 @@ fn approval_prompt_shows_command_diff_and_url() {
     );
 }
 
+/// Every line of a long command, diff or input can be read in the prompt: what does not fit is
+/// scrolled to (Up/Down), a line says so, and the answer keys stay visible.
+#[test]
+fn long_approval_content_is_scrollable_not_clipped() {
+    let press = |app: &mut App, code: KeyCode, times: usize| {
+        for _ in 0..times {
+            app.on_key(KeyEvent::new(code, KeyModifiers::NONE));
+        }
+    };
+    let command: Vec<String> = (1..=60).map(|i| format!("echo LINE-{i:02}")).collect();
+    let diff: String = std::iter::once("--- a\n+++ b\n@@ -1,50 +1,50 @@\n".to_owned())
+        .chain((1..=50).map(|i| format!("+added {i:02}\n")))
+        .collect();
+    let input: serde_json::Map<String, serde_json::Value> =
+        (1..=40).map(|i| (format!("key{i:02}"), json!(i))).collect();
+    let cases = [
+        (
+            ApprovalDetail::Command {
+                command: command.join("\n"),
+                cwd: "/work/demo".into(),
+            },
+            "LINE-60",
+        ),
+        (
+            ApprovalDetail::FileChange {
+                path: "big.txt".into(),
+                diff,
+            },
+            "+added 50",
+        ),
+        (
+            ApprovalDetail::Input {
+                input: serde_json::Value::Object(input),
+            },
+            "\"key40\"",
+        ),
+    ];
+    for (detail, last) in cases {
+        let mut app = App::new("/work/demo".into(), true, false);
+        app.starting = false;
+        let _answer = ask(&mut app, detail, &["Bash(echo:*)"]);
+        let text = draw(&app, 100, 24);
+        assert!(!text.contains(last), "fits only after scrolling: {text}");
+        assert!(
+            text.contains("more lines"),
+            "says that more follows: {text}"
+        );
+        assert!(text.contains("[y] once"), "keys stay visible: {text}");
+        press(&mut app, KeyCode::Down, 200);
+        let text = draw(&app, 100, 24);
+        assert!(text.contains(last), "the end can be reached: {text}");
+        assert!(text.contains("[y] once"), "{text}");
+        press(&mut app, KeyCode::PageUp, 50);
+        let text = draw(&app, 100, 24);
+        assert!(!text.contains(last), "and scrolled back: {text}");
+        assert!(app.approval.is_some(), "scrolling does not answer");
+    }
+}
+
 #[tokio::test]
 async fn approval_keys_answer_and_edit() {
     let key = |c| KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE);

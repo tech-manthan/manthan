@@ -95,6 +95,9 @@ pub struct Approval {
     pub editing: Option<(EditKind, String)>,
     /// A problem with the last edit.
     pub error: Option<String>,
+    /// First line of the prompt shown when it is taller than its box (Up/Down scroll it;
+    /// the renderer clamps it).
+    pub scroll: usize,
 }
 
 /// A slash command.
@@ -325,6 +328,7 @@ impl App {
             input,
             editing: None,
             error: None,
+            scroll: 0,
         });
         self.scroll = 0;
     }
@@ -782,6 +786,15 @@ impl App {
         }
         let rules = approval.request.prompt.suggested_rules.clone();
         match key.code {
+            KeyCode::Up | KeyCode::Down | KeyCode::PageUp | KeyCode::PageDown => {
+                approval.scroll = match key.code {
+                    KeyCode::Up => approval.scroll.saturating_sub(1),
+                    KeyCode::Down => approval.scroll.saturating_add(1),
+                    KeyCode::PageUp => approval.scroll.saturating_sub(10),
+                    _ => approval.scroll.saturating_add(10),
+                };
+                Vec::new()
+            }
             KeyCode::Char('y' | 'Y') | KeyCode::Enter => self.answer(ApprovalDecision::AllowOnce),
             KeyCode::Char('s' | 'S') if !rules.is_empty() => self.answer_rules(&rules, false),
             KeyCode::Char('a' | 'A') if !rules.is_empty() => self.answer_rules(&rules, true),
