@@ -438,7 +438,9 @@ async fn summarize(
         .await
         .tokens;
     state.items.pop();
-    if after >= tokens_before {
+    // Automatic compaction that does not shrink the context is pointless; `/compact` is
+    // what the user asked for.
+    if keep > 0 && after >= tokens_before {
         state.micro_through = old_micro;
         return Ok(Outcome::Nothing);
     }
