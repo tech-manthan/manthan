@@ -9,7 +9,13 @@
 //!
 //! Contract: `docs/specs/agent-interfaces.md` § Permissions.
 
+mod commands;
+mod engine;
+mod paths;
+mod rule;
+mod sensitive;
 pub mod settings;
+mod shell;
 #[cfg(any(test, feature = "test-util"))]
 pub mod testing;
 
@@ -21,6 +27,10 @@ use manthan_agent_protocol::{
 };
 use serde::{Deserialize, Serialize};
 
+pub use engine::{
+    ALLOW_BYPASS_ENV, ALWAYS_ALLOW_LAYER, CliRules, HOME_ENV, LoadOptions, OrgPolicy, RuleEngine,
+    default_manthan_home, load, read_settings, settings_path,
+};
 pub use settings::{PermissionSettings, SettingsFile, SettingsLayer};
 
 /// One tool call to check.
@@ -183,14 +193,4 @@ pub trait PermissionEngine: Send + Sync + 'static {
 pub trait ApprovalUi: Send + Sync + 'static {
     /// Shows the request and waits for the answer.
     async fn ask(&self, request: ApprovalRequest) -> ApprovalDecision;
-}
-
-/// Pre-approved dependencies this crate's workstream will use
-/// (`docs/specs/agent-interfaces.md` § Dependencies). Referenced so `Cargo.lock` already holds
-/// them; delete a line once the crate uses that dependency for real.
-mod reserved_deps {
-    use globset as _;
-    use tree_sitter as _;
-    use tree_sitter_bash as _;
-    use url as _;
 }
