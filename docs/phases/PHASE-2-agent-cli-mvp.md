@@ -66,6 +66,7 @@ flowchart TB
 - [x] Default sensitive-path denies (`.env*`, `~/.ssh`, keys, keychains, credential files); only an allow rule naming the exact path overrides one. (dd7c62b, e946d27)
 - [x] Approval answers: once / session / always-in-project (writes rule to `ALWAYS_ALLOW_LAYER`, request 93 open) / deny with note / edit-then-allow. (dd7c62b, e946d27)
 - [x] Table-driven tests: over a thousand command/rule/mode combinations, adversarial for exit criterion 2 (`tests/engine.rs`). (e946d27) Open follow-ups: requests 96 (spec notes), 97 (persistent-shell state, recursive searches).
+- [x] Review (adversarial): 13 bypasses fixed, each with table rows that failed before (6a8418a..c6adc1c); project-settings trust is request 106 (user decision), spec notes request 107.
 
 ### 2.D Store + memory files — owns `crates/manthan-store`
 - [ ] Sessions table + JSONL transcript per session under `~/.manthan/projects/<repo-hash>/sessions/`.

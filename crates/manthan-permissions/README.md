@@ -28,7 +28,13 @@ Contract: `docs/specs/agent-interfaces.md` § Permissions. Owner: workstream 2.C
   `.env*`, keys (`~/.ssh`, `*.pem`, `id_*`), key chains and credential files; only an allow
   rule naming the exact path overrides one.
 
-Known limits (Phase 4 sandbox, request 97): recursive reads of a directory that contains a
+- **Untrusted projects**: `LoadOptions::trust_project_settings = false` makes the project's
+  own settings files only tighten (deny/ask rules, plan mode); allow rules from them never
+  unlock a built-in secret deny in any case (request 106). Accept-edits asks before writing
+  `.git`, `.manthan`, `.claude`, `.vscode`, `.idea` and the Manthan home.
+
+Known limits (Phase 4 sandbox, request 97): a path is checked when the call is checked, so a
+symlink swapped in between check and run is not seen (TOCTOU; the sandbox closes it); recursive reads of a directory that contains a
 secret (`grep -r x .`), interpreters reading files (`python -c 'open(".env")'`) and shell state
 carried between calls of the persistent shell.
 
