@@ -279,3 +279,18 @@ async fn logout_revokes_and_forgets() {
     assert_eq!(credentials::get(&home.0, &url).unwrap(), None);
     assert!(!logout(&home.0, &url, &mut out).await.unwrap());
 }
+
+/// Tests run in parallel threads and several create a `TempDir` with the same name; the clock
+/// alone (microseconds on macOS) does not keep them apart.
+#[test]
+fn temp_dirs_with_the_same_name_are_distinct() {
+    let handles: Vec<_> = (0..8)
+        .map(|_| std::thread::spawn(|| (0..50).map(|_| TempDir::new("same")).collect::<Vec<_>>()))
+        .collect();
+    let dirs: Vec<TempDir> = handles
+        .into_iter()
+        .flat_map(|h| h.join().unwrap())
+        .collect();
+    let unique: std::collections::BTreeSet<_> = dirs.iter().map(|d| d.0.clone()).collect();
+    assert_eq!(unique.len(), dirs.len());
+}

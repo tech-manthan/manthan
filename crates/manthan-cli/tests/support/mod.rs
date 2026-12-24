@@ -176,8 +176,13 @@ impl TempDir {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let path =
-            std::env::temp_dir().join(format!("manthan-cli-{name}-{}-{nanos}", std::process::id()));
+        // The clock alone can repeat across threads (microseconds on macOS): add a counter.
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!(
+            "manthan-cli-{name}-{}-{nanos}-{n}",
+            std::process::id()
+        ));
         std::fs::create_dir_all(&path).unwrap();
         Self(std::fs::canonicalize(path).unwrap())
     }
