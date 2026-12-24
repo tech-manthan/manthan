@@ -86,6 +86,18 @@ describe('applyTheme', () => {
     document.documentElement.removeAttribute('data-theme');
   });
 
+  it('uses a custom logo as the favicon, and leaves the default icons alone otherwise', () => {
+    const link = document.createElement('link');
+    link.rel = 'icon';
+    link.href = '/ui/brand/favicon.svg';
+    document.head.appendChild(link);
+    applyTheme(DEFAULT_THEME, { prefersDark: false });
+    expect(link.getAttribute('href')).toBe('/ui/brand/favicon.svg');
+    applyTheme(parseTheme({ logo: { light: '/ui/files/acme.svg' } }), { prefersDark: false });
+    expect(link.getAttribute('href')).toBe('/ui/files/acme.svg');
+    link.remove();
+  });
+
   it('writes the palette as CSS variables and sets data-theme', () => {
     applyTheme(parseTheme({ accent: '#16A36A', mode: 'dark', product_name: 'Acme' }), { prefersDark: false });
     const s = document.documentElement.style;

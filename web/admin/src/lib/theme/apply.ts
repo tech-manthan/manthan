@@ -32,5 +32,9 @@ export function applyTheme(theme: Theme, opts: { prefersDark: boolean }, doc: Do
   root.dataset.theme = mode;
   root.style.colorScheme = mode;
   doc.title = theme.productName;
+  // A custom logo (already checked by safeAssetUrl) becomes the tab icon; the bundled
+  // favicon files stay when there is none.
+  const icon = theme.logo.light ?? theme.logo.dark;
+  if (icon) for (const link of doc.querySelectorAll<HTMLLinkElement>('link[rel="icon"]')) link.setAttribute('href', icon);
   return mode;
 }
