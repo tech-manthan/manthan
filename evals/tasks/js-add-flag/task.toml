@@ -1,0 +1,3 @@
+prompt = "bin/count.js prints the number of words in its text argument (`node bin/count.js \"a b c\"` prints `3`). Add a `--json` flag that prints a JSON object instead, `{\"words\": 3}`. The flag may come before or after the text. Without the flag the output must stay the same."
+category = "add-flag"
+language = "javascript"

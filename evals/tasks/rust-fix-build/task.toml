@@ -1,0 +1,3 @@
+prompt = "This Rust crate does not compile. Fix src/lib.rs so that it builds and `cargo test` passes. Do not change the tests."
+category = "fix-build"
+language = "rust"

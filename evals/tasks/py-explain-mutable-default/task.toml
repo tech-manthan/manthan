@@ -1,0 +1,3 @@
+prompt = "Users report that items added to one shopping cart show up in other, new carts. Find the cause in cart.py. Do not change any file. Explain the bug in your final answer."
+category = "explain"
+language = "python"

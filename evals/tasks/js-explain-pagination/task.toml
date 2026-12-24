@@ -1,0 +1,3 @@
+prompt = "`paginate` in src/paginate.js returns one item fewer than the page size. Do not change any file. In your final answer, explain the cause: name the expression that is wrong and why."
+category = "explain"
+language = "javascript"

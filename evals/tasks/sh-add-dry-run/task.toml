@@ -1,0 +1,3 @@
+prompt = "`./cleanup.sh DIR` deletes every `*.tmp` file in DIR. Add a `-n` (dry run) option, given before DIR: `./cleanup.sh -n DIR` prints `would remove PATH` for each such file, one per line, and deletes nothing. Without `-n` it must work as before."
+category = "add-flag"
+language = "shell"

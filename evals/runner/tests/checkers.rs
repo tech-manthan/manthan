@@ -1,0 +1,30 @@
+//! Every checker against known solutions: the untouched repo and each `bad/<variant>` must be
+//! rejected, `solution/` accepted. Runs the real toolchains (cargo, python3, node, bash, git).
+
+use std::path::Path;
+use std::time::Duration;
+
+use manthan_evals::suite::self_check;
+use manthan_evals::task::load_tasks;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn every_checker_accepts_its_solution_and_rejects_the_rest() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tasks");
+    let tasks = load_tasks(&root, &[]).unwrap();
+    assert!(tasks.len() >= 20, "the suite has {} tasks", tasks.len());
+    let results = self_check(&tasks, Duration::from_secs(300)).await.unwrap();
+    let wrong: Vec<String> = results
+        .iter()
+        .filter(|r| !r.ok())
+        .map(|r| format!("{} {}: {}", r.task, r.label, r.outcome.output))
+        .collect();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
+    for task in &tasks {
+        let labels: Vec<_> = results.iter().filter(|r| r.task == task.name).collect();
+        assert!(
+            labels.len() >= 3,
+            "{}: needs at least one bad/ variant besides pristine and solution",
+            task.name
+        );
+    }
+}
