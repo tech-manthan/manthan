@@ -336,7 +336,10 @@ impl Walker<'_> {
                     let dup = matches!(op.as_str(), ">&" | "<&")
                         && (first.kind() == "number"
                             || word.lit().is_some_and(|s| {
-                                s == "-" || s.trim_end_matches('-').chars().all(|ch| ch.is_ascii_digit())
+                                s == "-"
+                                    || s.trim_end_matches('-')
+                                        .chars()
+                                        .all(|ch| ch.is_ascii_digit())
                             }));
                     if !dup {
                         let write = op.contains('>');
@@ -517,6 +520,10 @@ impl Walker<'_> {
 
     /// The value of a word-like node.
     fn word(&self, node: Node<'_>, cwd: &CwdSet) -> Word {
+        let text = self.text(node);
+        if node.kind() == "word" && matches!(text, "[" | "[[" | "]" | "]]") {
+            return Word::Lit(text.to_owned());
+        }
         let mut b = WordBuilder::default();
         self.word_into(node, cwd, &mut b, true);
         b.finish(self.text(node))
@@ -650,7 +657,6 @@ impl WordBuilder {
                 rest = &rest[end..];
             }
         }
-        let has_close = rest.contains(']');
         let mut chars = rest.chars();
         while let Some(ch) = chars.next() {
             match ch {
@@ -658,8 +664,14 @@ impl WordBuilder {
                     Some('\n') | None => {}
                     Some(next) => self.literal(&next.to_string()),
                 },
-                '*' | '?' => self.glob_char(ch),
-                '[' if has_close => self.glob_char(ch),
+                // `[` may close in a later piece of the word (`.[e]nv` is split); an
+                // unclosed class makes the word unknown in `finish`.
+                '*' | '?' | '[' => self.glob_char(ch),
+                // Closes a class opened in an earlier piece; harmless when there is none.
+                ']' => {
+                    self.lit.push(ch);
+                    self.pattern.push(ch);
+                }
                 _ => self.literal(&ch.to_string()),
             }
         }
@@ -673,7 +685,8 @@ impl WordBuilder {
 
     fn finish(self, source: &str) -> Word {
         let brace = has_brace_expansion(&self.unquoted);
-        if self.dynamic || brace {
+        if self.dynamic || brace || (self.glob && crate::paths::shell_glob(&self.pattern).is_none())
+        {
             Word::Dyn(source.to_owned())
         } else if self.glob {
             Word::Glob {
@@ -809,12 +822,17 @@ mod tests {
             ("echo \"a\\\"b\"", "echo a\"b"),
             ("echo 'a\\b'", "echo a\\b"),
             ("cat ~/.ssh/id_rsa", "cat /home/u/.ssh/id_rsa"),
-            ("cat $HOME/x ${HOME}/y \"$HOME/z\"", "cat /home/u/x /home/u/y /home/u/z"),
+            (
+                "cat $HOME/x ${HOME}/y \"$HOME/z\"",
+                "cat /home/u/x /home/u/y /home/u/z",
+            ),
             ("cat ~root/x", "cat D<~root/x>"),
             ("cat $X", "cat D<$X>"),
             ("cat *.rs", "cat G<*.rs>"),
             ("cat '*'.rs", "cat *.rs"),
             ("cat {a,b}", "cat D<{a,b}>"),
+            ("cat .[e]nv", "cat G<.[e]nv>"),
+            ("cat a[", "cat D<a[>"),
             ("$'\\x72m' x", "D<$'\\x72m'> x"),
             ("$X a", "D<$X> a"),
             ("git push > o --force", "git push --force"),
@@ -835,7 +853,10 @@ mod tests {
         );
         let c = &p.commands[0];
         assert_eq!(
-            c.assignments.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(),
+            c.assignments
+                .iter()
+                .map(|a| a.name.as_str())
+                .collect::<Vec<_>>(),
             ["FOO", "BAR"]
         );
         let r: Vec<(&str, bool)> = c
@@ -845,13 +866,22 @@ mod tests {
             .collect();
         assert_eq!(
             r,
-            [("in", false), ("out", true), ("app", true), ("/dev/null", true)]
+            [
+                ("in", false),
+                ("out", true),
+                ("app", true),
+                ("/dev/null", true)
+            ]
         );
     }
 
     #[test]
     fn follows_cd() {
-        let p = parse("cd sub && ls; cd /etc; cat x", &CwdSet::single(Path::new("/p")), &env());
+        let p = parse(
+            "cd sub && ls; cd /etc; cat x",
+            &CwdSet::single(Path::new("/p")),
+            &env(),
+        );
         let dirs: Vec<Vec<PathBuf>> = p.commands.iter().map(|c| c.cwd.dirs.clone()).collect();
         assert_eq!(dirs[1], [PathBuf::from("/p"), PathBuf::from("/p/sub")]);
         assert!(dirs[3].contains(&PathBuf::from("/etc")));
@@ -863,11 +893,21 @@ mod tests {
 
     #[test]
     fn reports_syntax_errors() {
-        for cmd in ["echo \"unterminated", "a && ", "( a", "if a; then b", "cat <<EOF > x"] {
+        for cmd in [
+            "echo \"unterminated",
+            "a && ",
+            "( a",
+            "if a; then b",
+            "cat <<EOF > x",
+        ] {
             let p = parse(cmd, &CwdSet::single(Path::new("/p")), &env());
             assert!(p.error.is_some(), "{cmd}");
         }
         let long = "a".repeat(MAX_COMMAND_BYTES + 1);
-        assert!(parse(&long, &CwdSet::single(Path::new("/p")), &env()).error.is_some());
+        assert!(
+            parse(&long, &CwdSet::single(Path::new("/p")), &env())
+                .error
+                .is_some()
+        );
     }
 }

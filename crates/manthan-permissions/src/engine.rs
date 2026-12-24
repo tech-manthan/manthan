@@ -3,7 +3,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use manthan_agent_protocol::{ApprovalDecision, PathAccess, PermissionMode, PermissionTarget, ToolKind};
+use manthan_agent_protocol::{
+    ApprovalDecision, PathAccess, PermissionMode, PermissionTarget, ToolKind,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::commands::{self, SubCommand};
@@ -12,8 +14,8 @@ use crate::rule::{self, CompileCtx, CompiledRule, Match, Spec, ToolSel};
 use crate::settings::{SettingsFile, SettingsLayer};
 use crate::shell::{self, CwdSet, ShellEnv, Word};
 use crate::{
-    AskPrompt, DenyReason, PermissionDecision, PermissionEngine, PermissionError, PermissionRequest,
-    Rule, RuleEffect, RuleSource,
+    AskPrompt, DenyReason, PermissionDecision, PermissionEngine, PermissionError,
+    PermissionRequest, Rule, RuleEffect, RuleSource,
 };
 
 /// Where "always allow in this project" writes its rule. ARCHITECTURE-PLAN §11.2 and the
@@ -68,8 +70,9 @@ pub struct LoadOptions {
     pub user_home: Option<PathBuf>,
     /// `MANTHAN_CLI_ALLOW_BYPASS=1` is set.
     pub allow_bypass: bool,
-    /// Resolve symlinks when checking paths (metadata reads only). Default on.
-    pub follow_symlinks: bool,
+    /// Look at the file system when checking (resolve symlinks, expand shell globs; reads
+    /// metadata and directory listings only, never file contents). Default on.
+    pub inspect_fs: bool,
 }
 
 impl LoadOptions {
@@ -80,7 +83,7 @@ impl LoadOptions {
             project_root: project_root.to_path_buf(),
             user_home: std::env::home_dir(),
             allow_bypass: std::env::var(ALLOW_BYPASS_ENV).is_ok_and(|v| v == "1"),
-            follow_symlinks: true,
+            inspect_fs: true,
         }
     }
 }
@@ -208,12 +211,21 @@ impl RuleEngine {
     /// Builds the engine: reads the three settings files, compiles every rule (an invalid
     /// rule is an error), and picks the start mode (command line, then local, project, user
     /// settings, then org default, then `default`).
-    pub fn load(opts: LoadOptions, cli: CliRules, policy: OrgPolicy) -> Result<Self, PermissionError> {
+    #[allow(clippy::needless_pass_by_value)] // owned, like the contract's `load`
+    pub fn load(
+        opts: LoadOptions,
+        cli: CliRules,
+        policy: OrgPolicy,
+    ) -> Result<Self, PermissionError> {
         let root = paths::normalize(&opts.project_root);
-        let roots = paths::forms(&root, opts.follow_symlinks);
+        let roots = paths::forms(&root, opts.inspect_fs);
         let home = opts.user_home.clone();
         let mut files = Vec::new();
-        for layer in [SettingsLayer::User, SettingsLayer::Project, SettingsLayer::Local] {
+        for layer in [
+            SettingsLayer::User,
+            SettingsLayer::Project,
+            SettingsLayer::Local,
+        ] {
             let path = settings_path(layer, &opts.manthan_home, &root);
             files.push((layer, read_settings(&path)?));
         }
@@ -222,7 +234,7 @@ impl RuleEngine {
             for d in &f.permissions.additional_directories {
                 let s = d.to_string_lossy();
                 if let Some(p) = paths::resolve(&root, &s, home.as_deref()) {
-                    for form in paths::forms(&p, opts.follow_symlinks) {
+                    for form in paths::forms(&p, opts.inspect_fs) {
                         if !inside.contains(&form) {
                             inside.push(form);
                         }
@@ -301,6 +313,7 @@ impl RuleEngine {
             &CompileCtx {
                 roots: &self.roots,
                 home: self.opts.user_home.as_deref(),
+                follow: self.opts.inspect_fs,
             },
         )
     }
@@ -314,7 +327,11 @@ impl RuleEngine {
     }
 
     fn settings_path(&self, layer: SettingsLayer) -> PathBuf {
-        settings_path(layer, &self.opts.manthan_home, &paths::normalize(&self.opts.project_root))
+        settings_path(
+            layer,
+            &self.opts.manthan_home,
+            &paths::normalize(&self.opts.project_root),
+        )
     }
 
     fn shell_env(&self) -> ShellEnv {
@@ -347,10 +364,14 @@ impl RuleEngine {
 
     // ---- shared rule lookups ----
 
-    fn bare<'r>(rules: &'r [CompiledRule], tool: &str, effect: RuleEffect) -> Option<&'r CompiledRule> {
-        rules
-            .iter()
-            .find(|r| r.rule.effect == effect && matches!(r.spec, Spec::Any) && r.tool.covers_tool(tool))
+    fn bare<'r>(
+        rules: &'r [CompiledRule],
+        tool: &str,
+        effect: RuleEffect,
+    ) -> Option<&'r CompiledRule> {
+        rules.iter().find(|r| {
+            r.rule.effect == effect && matches!(r.spec, Spec::Any) && r.tool.covers_tool(tool)
+        })
     }
 
     /// A deny or ask path rule matching any form (case folded). Built-in rules are skipped
@@ -372,11 +393,17 @@ impl RuleEngine {
             if !forms.iter().any(|f| p.matches_folded(f)) {
                 return false;
             }
-            !(r.rule.source == RuleSource::Builtin && Self::exactly_allowed(rules, tool, forms, write))
+            !(r.rule.source == RuleSource::Builtin
+                && Self::exactly_allowed(rules, tool, forms, write))
         })
     }
 
-    fn path_spec<'r>(r: &'r CompiledRule, tool: &str, write: bool, deny_side: bool) -> Option<&'r PathPattern> {
+    fn path_spec<'r>(
+        r: &'r CompiledRule,
+        tool: &str,
+        write: bool,
+        deny_side: bool,
+    ) -> Option<&'r PathPattern> {
         if let Some(p) = r.path_pattern_for(write, deny_side) {
             return Some(p);
         }
@@ -395,26 +422,49 @@ impl RuleEngine {
         })
     }
 
-    fn path_allow<'r>(rules: &'r [CompiledRule], tool: &str, forms: &[PathBuf], write: bool) -> Option<&'r CompiledRule> {
+    fn path_allow<'r>(
+        rules: &'r [CompiledRule],
+        tool: &str,
+        forms: &[PathBuf],
+        write: bool,
+    ) -> Option<&'r CompiledRule> {
         rules.iter().find(|r| {
             r.rule.effect == RuleEffect::Allow
-                && Self::path_spec(r, tool, write, false).is_some_and(|p| forms.iter().all(|f| p.matches(f)))
+                && Self::path_spec(r, tool, write, false)
+                    .is_some_and(|p| forms.iter().all(|f| p.matches(f)))
         })
     }
 
-    fn glob_hit<'r>(rules: &'r [CompiledRule], abs_glob: &str, write: bool, effect: RuleEffect) -> Option<&'r CompiledRule> {
+    fn glob_hit<'r>(
+        rules: &'r [CompiledRule],
+        abs_glob: &str,
+        write: bool,
+        effect: RuleEffect,
+    ) -> Option<&'r CompiledRule> {
         rules.iter().find(|r| {
             r.rule.effect == effect
-                && r.path_pattern_for(write, true).is_some_and(|p| p.may_overlap(abs_glob))
+                && r.path_pattern_for(write, true)
+                    .is_some_and(|p| p.may_overlap(abs_glob))
         })
     }
 
-    fn domain_hit<'r>(rules: &'r [CompiledRule], host: &str, effect: RuleEffect) -> Option<&'r CompiledRule> {
+    fn domain_hit<'r>(
+        rules: &'r [CompiledRule],
+        host: &str,
+        effect: RuleEffect,
+    ) -> Option<&'r CompiledRule> {
         rules.iter().find(|r| {
             r.rule.effect == effect
                 && match &r.spec {
-                    Spec::Domain { host: h, subdomains } => {
-                        host == h || (*subdomains && host.ends_with(&format!(".{h}")))
+                    // Deny and ask rules also cover subdomains; allow rules only when
+                    // written `*.host`.
+                    Spec::Domain {
+                        host: h,
+                        subdomains,
+                    } => {
+                        host == h
+                            || ((*subdomains || effect != RuleEffect::Allow)
+                                && host.ends_with(&format!(".{h}")))
                     }
                     _ => false,
                 }
@@ -462,7 +512,7 @@ impl RuleEngine {
             } else {
                 paths::normalize(&req.project_root.join(path))
             };
-            let forms = paths::forms(&abs, self.opts.follow_symlinks);
+            let forms = paths::forms(&abs, self.opts.inspect_fs);
             let shown = abs.display().to_string();
             if let Some(r) = Self::path_hit(rules, &req.tool, &forms, write, RuleEffect::Deny) {
                 out.push(Self::deny(r, &shown));
@@ -480,9 +530,9 @@ impl RuleEngine {
             }
             let inside = self.is_inside(&forms);
             out.push(match (mode, write, inside) {
-                (_, false, true) | (PermissionMode::AcceptEdits, true, true) | (PermissionMode::Bypass, _, _) => {
-                    Verdict::Allow(None)
-                }
+                (_, false, true)
+                | (PermissionMode::AcceptEdits, true, true)
+                | (PermissionMode::Bypass, _, _) => Verdict::Allow(None),
                 (PermissionMode::Plan, true, _) => Verdict::Deny(DenyReason {
                     message: format!("Plan mode is read-only: {} would change {shown}", req.tool),
                     rule: None,
@@ -506,10 +556,12 @@ impl RuleEngine {
         out
     }
 
-    fn check_url(&self, rules: &[CompiledRule], mode: PermissionMode, url: &str) -> Verdict {
+    fn check_url(rules: &[CompiledRule], mode: PermissionMode, url: &str) -> Verdict {
         let parsed = url::Url::parse(url);
         let host = match &parsed {
-            Ok(u) if matches!(u.scheme(), "http" | "https") => u.host_str().map(|h| h.trim_end_matches('.').to_ascii_lowercase()),
+            Ok(u) if matches!(u.scheme(), "http" | "https") => u
+                .host_str()
+                .map(|h| h.trim_end_matches('.').to_ascii_lowercase()),
             _ => None,
         };
         let Some(host) = host else {
@@ -549,7 +601,13 @@ impl RuleEngine {
         }
     }
 
-    fn check_command(&self, rules: &[CompiledRule], mode: PermissionMode, command: &str, cwd: &Path) -> Vec<Verdict> {
+    fn check_command(
+        &self,
+        rules: &[CompiledRule],
+        mode: PermissionMode,
+        command: &str,
+        cwd: &Path,
+    ) -> Vec<Verdict> {
         let env = self.shell_env();
         let parsed = shell::parse(command, &CwdSet::single(cwd), &env);
         let (subs, nested_error) = commands::analyze(&parsed.commands, &env, 0);
@@ -606,7 +664,7 @@ impl RuleEngine {
             }
         }
         for u in &sc.urls {
-            if let Verdict::Deny(d) = self.check_url(rules, PermissionMode::Bypass, u) {
+            if let Verdict::Deny(d) = Self::check_url(rules, PermissionMode::Bypass, u) {
                 return Verdict::Deny(d);
             }
         }
@@ -629,13 +687,26 @@ impl RuleEngine {
             let hit = match &r.spec {
                 Spec::Command(p) => sc.deny_forms.iter().any(|f| p.denies(f) != Match::No),
                 Spec::Path(_) => {
-                    paths.concrete.iter().any(|(f, w)| r.path_pattern_for(*w, true).is_some_and(|p| f.iter().any(|x| p.matches_folded(x))))
-                        || paths.globs.iter().any(|(g, w)| r.path_pattern_for(*w, true).is_some_and(|p| p.may_overlap(g)))
+                    paths.concrete.iter().any(|(f, w)| {
+                        r.path_pattern_for(*w, true)
+                            .is_some_and(|p| f.iter().any(|x| p.matches_folded(x)))
+                    }) || paths.globs.iter().any(|(g, w)| {
+                        r.path_pattern_for(*w, true)
+                            .is_some_and(|p| p.may_overlap(g))
+                    })
                 }
                 Spec::Domain { .. } => sc.urls.iter().any(|u| {
-                    url::Url::parse(u).ok().and_then(|u| u.host_str().map(str::to_ascii_lowercase)).is_some_and(|h| {
-                        Self::domain_hit(std::slice::from_ref(r), h.trim_end_matches('.'), RuleEffect::Ask).is_some()
-                    })
+                    url::Url::parse(u)
+                        .ok()
+                        .and_then(|u| u.host_str().map(str::to_ascii_lowercase))
+                        .is_some_and(|h| {
+                            Self::domain_hit(
+                                std::slice::from_ref(r),
+                                h.trim_end_matches('.'),
+                                RuleEffect::Ask,
+                            )
+                            .is_some()
+                        })
                 }),
                 Spec::Any => false,
             };
@@ -643,13 +714,18 @@ impl RuleEngine {
                 return Self::ask_rule(r, &sc.text, suggestion);
             }
         }
-        // 3. Allow rules (strict). Never for env injection or unknown arguments.
-        if sc.env_risky.is_none() && !sc.dyn_args {
-            if let Some(r) = Self::bare(rules, "bash", RuleEffect::Allow) {
+        // 3. Allow rules (strict). Never for env injection, unknown arguments, or
+        // redirections to files outside the project.
+        if sc.env_risky.is_none() && !sc.dyn_args && self.redirects_inside(sc) {
+            if let Some(r) = Self::bare(rules, "bash", RuleEffect::Allow)
+                && sc.opaque.is_none()
+            {
                 return Verdict::Allow(Some(r.rule.clone()));
             }
             for r in rules.iter().filter(|r| r.rule.effect == RuleEffect::Allow) {
+                // A command whose program or script is not known needs an exact rule.
                 if let Spec::Command(p) = &r.spec
+                    && (sc.opaque.is_none() || !p.prefix)
                     && p.allows(&sc.allow_form)
                 {
                     return Verdict::Allow(Some(r.rule.clone()));
@@ -665,7 +741,10 @@ impl RuleEngine {
         if let Some(why) = &sc.opaque {
             return match mode {
                 PermissionMode::Plan => Verdict::Deny(DenyReason {
-                    message: format!("Plan mode runs only commands it can read: `{}` {why}", sc.text),
+                    message: format!(
+                        "Plan mode runs only commands it can read: `{}` {why}",
+                        sc.text
+                    ),
                     rule: None,
                 }),
                 _ => ask(format!("`{}`: {why}", sc.text)),
@@ -677,20 +756,35 @@ impl RuleEngine {
         } else if let Some(r) = sc.env_risky.as_ref().or(sc.risky.as_ref()) {
             Some(format!("`{}` {r}", sc.text))
         } else if sc.dyn_args {
-            Some(format!("`{}` has arguments that are only known when it runs", sc.text))
+            Some(format!(
+                "`{}` has arguments that are only known when it runs",
+                sc.text
+            ))
         } else if !paths.unverifiable.is_empty() {
-            Some(format!("`{}` uses paths that are only known when it runs", sc.text))
+            Some(format!(
+                "`{}` uses paths that are only known when it runs",
+                sc.text
+            ))
         } else if let Some(d) = cd_outside {
             Some(format!("`{}` changes to {d}, outside the project", sc.text))
         } else {
-            paths.outside.as_ref().map(|p| format!("`{}` reads {p}, outside the project", sc.text))
+            paths
+                .outside
+                .as_ref()
+                .map(|p| format!("`{}` reads {p}, outside the project", sc.text))
         };
         let Some(problem) = problem else {
             return Verdict::Allow(None);
         };
         match mode {
+            // Bypass still keeps sensitive paths safe: a file it cannot name now is asked.
+            PermissionMode::Bypass if !paths.unverifiable.is_empty() => ask(format!(
+                "{problem}; sensitive-path rules cannot be checked, so even bypass mode asks"
+            )),
             PermissionMode::Bypass => Verdict::Allow(None),
-            PermissionMode::Plan if !sc.read_only || sc.risky.is_some() || sc.env_risky.is_some() => {
+            PermissionMode::Plan
+                if !sc.read_only || sc.risky.is_some() || sc.env_risky.is_some() =>
+            {
                 Verdict::Deny(DenyReason {
                     message: format!("Plan mode is read-only: {problem}"),
                     rule: None,
@@ -698,6 +792,18 @@ impl RuleEngine {
             }
             _ => ask(problem),
         }
+    }
+
+    fn redirects_inside(&self, sc: &SubCommand) -> bool {
+        let home = self.opts.user_home.as_deref();
+        sc.redirect_writes.iter().all(|w| {
+            let Some(t) = w.lit() else { return false };
+            !sc.cwd.unknown
+                && sc.cwd.dirs.iter().all(|d| {
+                    paths::resolve(d, t, home)
+                        .is_some_and(|p| self.is_inside(&paths::forms(&p, self.opts.inspect_fs)))
+                })
+        })
     }
 
     fn cd_outside(&self, sc: &SubCommand) -> Option<String> {
@@ -711,7 +817,7 @@ impl RuleEngine {
         }
         for d in &sc.cwd.dirs {
             let p = paths::resolve(d, t, home)?;
-            if !self.is_inside(&paths::forms(&p, self.opts.follow_symlinks)) {
+            if !self.is_inside(&paths::forms(&p, self.opts.inspect_fs)) {
                 return Some(p.display().to_string());
             }
         }
@@ -748,8 +854,13 @@ impl RuleEngine {
                                     }
                                     continue;
                                 };
-                                let forms = paths::forms(&p, self.opts.follow_symlinks);
-                                if primary && i == 0 && !write && *base != placeholder && !self.is_inside(&forms) {
+                                let forms = paths::forms(&p, self.opts.inspect_fs);
+                                if primary
+                                    && i == 0
+                                    && !write
+                                    && *base != placeholder
+                                    && !self.is_inside(&forms)
+                                {
                                     out.outside.get_or_insert_with(|| p.display().to_string());
                                 }
                                 out.concrete.push((forms, write));
@@ -767,14 +878,30 @@ impl RuleEngine {
                                 out.unverifiable.push(text.clone());
                                 continue;
                             };
-                            let forms = paths::forms(&d, self.opts.follow_symlinks);
+                            let forms = paths::forms(&d, self.opts.inspect_fs);
                             if primary && !write && !self.is_inside(&forms) {
                                 out.outside.get_or_insert_with(|| d.display().to_string());
                             }
+                            let on_disk = self.opts.inspect_fs && *base != placeholder;
                             for f in &forms {
-                                let base = paths::escape_glob(&paths::slash_string(f));
-                                let sep = if base.ends_with('/') { "" } else { "/" };
-                                out.globs.push((format!("{base}{sep}{rest}"), write));
+                                let escaped = paths::escape_glob(&paths::slash_string(f));
+                                let sep = if escaped.ends_with('/') { "" } else { "/" };
+                                let abs = format!("{escaped}{sep}{rest}");
+                                // Expand on disk when possible (what bash would see); otherwise
+                                // compare the pattern with the rules.
+                                match on_disk.then(|| paths::expand_glob(&abs)).flatten() {
+                                    Some(found) => {
+                                        for p in found {
+                                            let pf = paths::forms(&p, true);
+                                            if primary && !write && !self.is_inside(&pf) {
+                                                out.outside
+                                                    .get_or_insert_with(|| p.display().to_string());
+                                            }
+                                            out.concrete.push((pf, write));
+                                        }
+                                    }
+                                    None => out.globs.push((abs, write)),
+                                }
                             }
                             out.concrete.push((forms, write));
                         }
@@ -818,7 +945,9 @@ fn variants(s: &str) -> Vec<String> {
             push(v);
         }
     }
-    if !s.contains("://") && let Some((_, v)) = s.rsplit_once(':') {
+    if !s.contains("://")
+        && let Some((_, v)) = s.rsplit_once(':')
+    {
         push(v);
     }
     if let Some(v) = s.strip_prefix('@') {
@@ -829,18 +958,50 @@ fn variants(s: &str) -> Vec<String> {
 
 /// Tools whose second word picks the action (`git push`, `npm test`).
 const MULTI_LEVEL: &[&str] = &[
-    "git", "npm", "pnpm", "yarn", "bun", "cargo", "go", "docker", "podman", "kubectl", "pip",
-    "pip3", "uv", "poetry", "make", "just", "gh", "brew", "apt", "apt-get", "dotnet", "mvn",
-    "gradle", "./gradlew", "rustup", "deno", "npx", "mix", "composer", "bundle", "rake", "swift",
-    "terraform", "helm", "nix", "conda",
+    "git",
+    "npm",
+    "pnpm",
+    "yarn",
+    "bun",
+    "cargo",
+    "go",
+    "docker",
+    "podman",
+    "kubectl",
+    "pip",
+    "pip3",
+    "uv",
+    "poetry",
+    "make",
+    "just",
+    "gh",
+    "brew",
+    "apt",
+    "apt-get",
+    "dotnet",
+    "mvn",
+    "gradle",
+    "./gradlew",
+    "rustup",
+    "deno",
+    "npx",
+    "mix",
+    "composer",
+    "bundle",
+    "rake",
+    "swift",
+    "terraform",
+    "helm",
+    "nix",
+    "conda",
 ];
 
 /// Commands an approval should cover only exactly as written.
 const EXACT_ONLY: &[&str] = &[
     "rm", "rmdir", "mv", "dd", "chmod", "chown", "chgrp", "sudo", "doas", "su", "curl", "wget",
-    "ssh", "scp", "rsync", "kill", "pkill", "killall", "python", "python3", "node", "ruby",
-    "perl", "bash", "sh", "zsh", "eval", "env", "xargs", "find", "sed", "awk", "tee", "truncate",
-    "shred", "mkfs", "shutdown", "reboot",
+    "ssh", "scp", "rsync", "kill", "pkill", "killall", "python", "python3", "node", "ruby", "perl",
+    "bash", "sh", "zsh", "eval", "env", "xargs", "find", "sed", "awk", "tee", "truncate", "shred",
+    "mkfs", "shutdown", "reboot",
 ];
 
 /// The rule "allow for session" / "always allow" would add for this sub-command.
@@ -904,12 +1065,20 @@ impl PermissionEngine for RuleEngine {
                 }
             }
             PermissionTarget::Command { command, cwd } => {
-                let cwd = if cwd.is_absolute() { cwd.clone() } else { request.project_root.join(cwd) };
+                let cwd = if cwd.is_absolute() {
+                    cwd.clone()
+                } else {
+                    request.project_root.join(cwd)
+                };
                 self.check_command(rules, mode, command, &cwd)
             }
             PermissionTarget::Url { url } => {
-                let v = self.check_url(rules, mode, url);
-                match (&v, Self::bare(rules, tool, RuleEffect::Ask), Self::bare(rules, tool, RuleEffect::Allow)) {
+                let v = Self::check_url(rules, mode, url);
+                match (
+                    &v,
+                    Self::bare(rules, tool, RuleEffect::Ask),
+                    Self::bare(rules, tool, RuleEffect::Allow),
+                ) {
                     (Verdict::Deny(_), _, _) => vec![v],
                     (_, Some(r), _) => vec![Self::ask_rule(r, url, None)],
                     (Verdict::Ask { by_rule: false, .. }, None, Some(r)) => {
@@ -923,7 +1092,11 @@ impl PermissionEngine for RuleEngine {
         combine(verdicts)
     }
 
-    fn record(&self, request: &PermissionRequest, decision: &ApprovalDecision) -> Result<(), PermissionError> {
+    fn record(
+        &self,
+        request: &PermissionRequest,
+        decision: &ApprovalDecision,
+    ) -> Result<(), PermissionError> {
         let _ = request;
         match decision {
             ApprovalDecision::AllowSession { rule } => {
@@ -957,7 +1130,9 @@ impl PermissionEngine for RuleEngine {
                 }
                 Ok(())
             }
-            ApprovalDecision::AllowOnce | ApprovalDecision::EditThenAllow { .. } | ApprovalDecision::Deny { .. } => Ok(()),
+            ApprovalDecision::AllowOnce
+            | ApprovalDecision::EditThenAllow { .. }
+            | ApprovalDecision::Deny { .. } => Ok(()),
         }
     }
 
@@ -977,7 +1152,12 @@ impl PermissionEngine for RuleEngine {
         let st = self.state();
         let mut out = Vec::new();
         for effect in [RuleEffect::Deny, RuleEffect::Ask, RuleEffect::Allow] {
-            out.extend(st.rules.iter().filter(|r| r.rule.effect == effect).map(|r| r.rule.clone()));
+            out.extend(
+                st.rules
+                    .iter()
+                    .filter(|r| r.rule.effect == effect)
+                    .map(|r| r.rule.clone()),
+            );
         }
         out
     }
@@ -1011,7 +1191,12 @@ impl PermissionEngine for RuleEngine {
 
 impl RuleEngine {
     /// Calls without a path, command or URL: bare tool rules, then the kind's default.
-    fn by_kind(&self, rules: &[CompiledRule], mode: PermissionMode, req: &PermissionRequest) -> Verdict {
+    fn by_kind(
+        &self,
+        rules: &[CompiledRule],
+        mode: PermissionMode,
+        req: &PermissionRequest,
+    ) -> Verdict {
         let tool = req.tool.as_str();
         if let Some(r) = Self::bare(rules, tool, RuleEffect::Ask) {
             return Self::ask_rule(r, tool, None);
@@ -1021,7 +1206,9 @@ impl RuleEngine {
         }
         let _ = self;
         match (req.kind, mode) {
-            (ToolKind::Internal | ToolKind::Read, _) | (_, PermissionMode::Bypass) => Verdict::Allow(None),
+            (ToolKind::Internal | ToolKind::Read, _) | (_, PermissionMode::Bypass) => {
+                Verdict::Allow(None)
+            }
             (_, PermissionMode::Plan) => Verdict::Deny(DenyReason {
                 message: format!("Plan mode is read-only: {tool} is not run"),
                 rule: None,
@@ -1044,7 +1231,9 @@ fn combine(verdicts: Vec<Verdict>) -> PermissionDecision {
     for v in verdicts {
         match v {
             Verdict::Deny(d) => return PermissionDecision::Deny(d),
-            Verdict::Ask { reason, suggestion, .. } => {
+            Verdict::Ask {
+                reason, suggestion, ..
+            } => {
                 asked = true;
                 if !reasons.contains(&reason) {
                     reasons.push(reason);

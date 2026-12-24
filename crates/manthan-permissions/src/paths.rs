@@ -92,10 +92,11 @@ pub(crate) fn resolve(base: &Path, p: &str, home: Option<&Path>) -> Option<PathB
 pub(crate) fn forms(path: &Path, follow: bool) -> Vec<PathBuf> {
     let lexical = normalize(path);
     let mut out = vec![lexical.clone()];
-    if follow && let Some(real) = canonical(&lexical) {
-        if real != lexical {
-            out.push(real);
-        }
+    if follow
+        && let Some(real) = canonical(&lexical)
+        && real != lexical
+    {
+        out.push(real);
     }
     out
 }
@@ -138,7 +139,12 @@ pub(crate) struct PathPattern {
 impl PathPattern {
     /// Compiles `spec`; `roots` are the project root's forms (relative patterns are anchored
     /// there), `home` expands `~/`.
-    pub(crate) fn compile(spec: &str, roots: &[PathBuf], home: Option<&Path>) -> Result<Self, String> {
+    pub(crate) fn compile(
+        spec: &str,
+        roots: &[PathBuf],
+        home: Option<&Path>,
+        follow: bool,
+    ) -> Result<Self, String> {
         let spec = spec.trim();
         if spec.is_empty() {
             return Err("empty path pattern".to_owned());
@@ -172,8 +178,43 @@ impl PathPattern {
                 bases.push(join_pattern(&r, &rel));
             }
         }
+        // `dir/**` also covers `dir` itself (listing or searching it reads what is inside).
+        let mut extra = Vec::new();
+        for b in &bases {
+            if let Some(dir) = b.strip_suffix("/**") {
+                extra.push(dir.to_owned());
+            }
+        }
+        bases.extend(extra);
+        // The literal start of each pattern with symlinks resolved (`/var` is `/private/var`
+        // on macOS), so allow rules match the resolved form of a path too.
+        if follow {
+            let mut extra = Vec::new();
+            for b in &bases {
+                let (dir, rest) = split_glob(b);
+                let (dir, rest) = if has_glob_meta(b) {
+                    (dir, rest)
+                } else {
+                    (unescape_glob(b), String::new())
+                };
+                if dir.is_empty() {
+                    continue;
+                }
+                for f in forms(Path::new(&dir), true).into_iter().skip(1) {
+                    let e = escape_glob(&slash_string(&f));
+                    let v = join_pattern(&e, &rest);
+                    if !bases.contains(&v) && !extra.contains(&v) {
+                        extra.push(v);
+                    }
+                }
+            }
+            bases.extend(extra);
+        }
         let literal = if anchored && !has_glob_meta(spec) {
-            bases.iter().map(|b| PathBuf::from(unescape_glob(b))).collect()
+            bases
+                .iter()
+                .map(|b| PathBuf::from(unescape_glob(b)))
+                .collect()
         } else {
             Vec::new()
         };
@@ -318,9 +359,64 @@ fn overlaps(a: &[Comp], b: &[Comp]) -> bool {
         (None, None) => true,
         (Some(Comp::Any), _) => overlaps(&a[1..], b) || (!b.is_empty() && overlaps(a, &b[1..])),
         (_, Some(Comp::Any)) => overlaps(a, &b[1..]) || (!a.is_empty() && overlaps(&a[1..], b)),
-        (Some(Comp::One(x)), Some(Comp::One(y))) => comp_overlap(x, y) && overlaps(&a[1..], &b[1..]),
+        (Some(Comp::One(x)), Some(Comp::One(y))) => {
+            comp_overlap(x, y) && overlaps(&a[1..], &b[1..])
+        }
         _ => false,
     }
+}
+
+/// Most directory entries [`expand_glob`] looks at before giving up.
+const MAX_GLOB_ENTRIES: usize = 10_000;
+
+/// Expands an absolute shell glob on disk, as bash would (case folded, dot files included,
+/// `**` as `*`). `None` when a directory cannot be read or too many entries are involved.
+pub(crate) fn expand_glob(pattern: &str) -> Option<Vec<PathBuf>> {
+    let mut current = vec![PathBuf::from("/")];
+    let mut seen = 0usize;
+    for comp in pattern.split('/').filter(|c| !c.is_empty()) {
+        let mut next = Vec::new();
+        if has_glob_meta(comp) {
+            let comp = if comp == "**" { "*" } else { comp };
+            let glob = GlobBuilder::new(comp)
+                .literal_separator(true)
+                .backslash_escape(true)
+                .case_insensitive(true)
+                .build()
+                .ok()?
+                .compile_matcher();
+            for dir in &current {
+                let entries = match std::fs::read_dir(dir) {
+                    Ok(e) => e,
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                    Err(e) if e.kind() == std::io::ErrorKind::NotADirectory => continue,
+                    Err(_) => return None,
+                };
+                for entry in entries {
+                    seen += 1;
+                    if seen > MAX_GLOB_ENTRIES {
+                        return None;
+                    }
+                    let name = entry.ok()?.file_name();
+                    if glob.is_match(&name) {
+                        next.push(dir.join(name));
+                    }
+                }
+            }
+        } else {
+            let name = unescape_glob(comp);
+            next = current
+                .iter()
+                .map(|d| d.join(&name))
+                .filter(|p| p.symlink_metadata().is_ok())
+                .collect();
+        }
+        current = next;
+        if current.is_empty() {
+            break;
+        }
+    }
+    Some(current)
 }
 
 /// Compiles a shell glob word (already made absolute) for matching against examples.
@@ -397,28 +493,31 @@ mod tests {
             ("**", "/q/x", false),
         ];
         for (spec, path, want) in cases {
-            let p = PathPattern::compile(spec, &roots, Some(home)).unwrap();
+            let p = PathPattern::compile(spec, &roots, Some(home), false).unwrap();
             assert_eq!(p.matches(Path::new(path)), *want, "{spec} vs {path}");
         }
-        let p = PathPattern::compile("./.env", &roots, Some(home)).unwrap();
+        let p = PathPattern::compile("./.env", &roots, Some(home), false).unwrap();
         assert!(p.matches_folded(Path::new("/p/.ENV")));
         assert!(!p.matches(Path::new("/p/.ENV")));
         assert!(p.names_exactly(Path::new("/p/.env")));
-        let p = PathPattern::compile(".env", &roots, Some(home)).unwrap();
+        let p = PathPattern::compile(".env", &roots, Some(home), false).unwrap();
         assert!(!p.names_exactly(Path::new("/p/.env")));
     }
 
     #[test]
     fn glob_helpers() {
-        assert_eq!(split_glob("/p/src/*.rs"), ("/p/src".to_owned(), "*.rs".to_owned()));
+        assert_eq!(
+            split_glob("/p/src/*.rs"),
+            ("/p/src".to_owned(), "*.rs".to_owned())
+        );
         assert_eq!(split_glob(".e*"), (String::new(), ".e*".to_owned()));
         assert_eq!(split_glob("/*"), ("/".to_owned(), "*".to_owned()));
         let roots = [PathBuf::from("/p")];
-        let env = PathPattern::compile("//**/.env*", &roots, None).unwrap();
+        let env = PathPattern::compile("//**/.env*", &roots, None, false).unwrap();
         assert!(env.may_overlap("/p/.e*"));
         assert!(env.may_overlap("/p/*/.E*"));
         assert!(!env.may_overlap("/p/src/*.rs"));
-        let ssh = PathPattern::compile("~/.ssh", &roots, Some(Path::new("/h"))).unwrap();
+        let ssh = PathPattern::compile("~/.ssh", &roots, Some(Path::new("/h")), false).unwrap();
         assert!(ssh.may_overlap("/h/.ss*/id_rsa"));
         assert!(ssh.may_overlap("/h/*/id_*"));
         assert!(ssh.may_overlap("/h/.ssh/*"));

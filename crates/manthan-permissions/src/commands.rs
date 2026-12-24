@@ -5,6 +5,7 @@ use crate::shell::{self, CwdSet, RawCommand, RawKind, Redirect, ShellEnv, Word};
 
 /// One sub-command to check against rules and the mode.
 #[derive(Debug, Clone)]
+#[allow(clippy::struct_excessive_bools)] // independent facts about one command
 pub(crate) struct SubCommand {
     /// Source text, for messages.
     pub text: String,
@@ -31,6 +32,9 @@ pub(crate) struct SubCommand {
     pub reads: Vec<Word>,
     /// Paths written.
     pub writes: Vec<Word>,
+    /// The subset of `writes` that comes from redirections (`> file`). An allow rule for the
+    /// command covers these only inside the project.
+    pub redirect_writes: Vec<Word>,
     /// Arguments of other commands that may be paths (checked against deny rules only).
     pub maybe_paths: Vec<Word>,
     /// URLs reached.
@@ -124,6 +128,7 @@ impl Analyzer<'_> {
             }
             if r.write {
                 sc.writes.push(r.target.clone());
+                sc.redirect_writes.push(r.target.clone());
             } else {
                 sc.reads.push(r.target.clone());
             }
@@ -156,14 +161,19 @@ impl Analyzer<'_> {
                     }
                     let mut j = i;
                     while let Some(Word::Lit(w)) = args.get(j) {
-                        let Some((var, _)) = w.split_once('=') else { break };
+                        let Some((var, _)) = w.split_once('=') else {
+                            break;
+                        };
                         if dangerous_var(var) && sc.env_risky.is_none() {
-                            sc.env_risky = Some(format!("sets {var}, which changes what programs run"));
+                            sc.env_risky =
+                                Some(format!("sets {var}, which changes what programs run"));
                         }
                         j += 1;
                     }
-                    if matches!(args.get(j), Some(w) if w.lit().is_none() && w.display().contains('=')) {
-                        sc.env_risky.get_or_insert_with(|| "sets variables that are not known".to_owned());
+                    if matches!(args.get(j), Some(w) if w.lit().is_none() && w.display().contains('='))
+                    {
+                        sc.env_risky
+                            .get_or_insert_with(|| "sets variables that are not known".to_owned());
                     }
                     (j < args.len()).then(|| args[j..].to_vec())
                 }
@@ -188,22 +198,46 @@ impl Analyzer<'_> {
                     r
                 }
                 "nice" => rest_after(args, "n", &["--adjustment"]),
-                "ionice" => rest_after(args, "cnpP", &["--class", "--classdata", "--pid", "--pgid", "--uid"]),
+                "ionice" => rest_after(
+                    args,
+                    "cnpP",
+                    &["--class", "--classdata", "--pid", "--pgid", "--uid"],
+                ),
                 "stdbuf" => rest_after(args, "ioe", &["--input", "--output", "--error"]),
                 "timeout" => rest_after(args, "sk", &["--signal", "--kill-after"])
                     .and_then(|r| (r.len() > 1).then(|| r[1..].to_vec())),
                 "sudo" | "doas" | "run0" | "pkexec" => {
                     transparent = false;
-                    let shell_flag = args.iter().take_while(|w| w.lit().is_some_and(|s| s.starts_with('-'))).any(|w| {
-                        w.lit().is_some_and(|s| !s.starts_with("--") && (s.contains('s') || s.contains('i') || s.contains('e')))
-                            || matches!(w.lit(), Some("--shell" | "--login" | "--edit"))
-                    });
-                    let r = rest_after(args, "ugpChDrtTRU", &[
-                        "--user", "--group", "--prompt", "--close-from", "--host", "--chdir",
-                        "--role", "--type", "--command-timeout", "--chroot", "--other-user",
-                    ]);
+                    let shell_flag = args
+                        .iter()
+                        .take_while(|w| w.lit().is_some_and(|s| s.starts_with('-')))
+                        .any(|w| {
+                            w.lit().is_some_and(|s| {
+                                !s.starts_with("--")
+                                    && (s.contains('s') || s.contains('i') || s.contains('e'))
+                            }) || matches!(w.lit(), Some("--shell" | "--login" | "--edit"))
+                        });
+                    let r = rest_after(
+                        args,
+                        "ugpChDrtTRU",
+                        &[
+                            "--user",
+                            "--group",
+                            "--prompt",
+                            "--close-from",
+                            "--host",
+                            "--chdir",
+                            "--role",
+                            "--type",
+                            "--command-timeout",
+                            "--chroot",
+                            "--other-user",
+                        ],
+                    );
                     if r.is_none() {
-                        sc.opaque = Some(format!("`{prog}` without a command starts a shell or edits files"));
+                        sc.opaque = Some(format!(
+                            "`{prog}` without a command starts a shell or edits files"
+                        ));
                         break;
                     }
                     if shell_flag {
@@ -212,10 +246,19 @@ impl Analyzer<'_> {
                     r
                 }
                 "xargs" => {
-                    let mut r = rest_after(args, "aEIdLnPs", &[
-                        "--arg-file", "--delimiter", "--max-lines", "--max-args", "--max-procs",
-                        "--max-chars", "--eof",
-                    ])
+                    let mut r = rest_after(
+                        args,
+                        "aEIdLnPs",
+                        &[
+                            "--arg-file",
+                            "--delimiter",
+                            "--max-lines",
+                            "--max-args",
+                            "--max-procs",
+                            "--max-chars",
+                            "--eof",
+                        ],
+                    )
                     .unwrap_or_else(|| vec![Word::Lit("echo".to_owned())]);
                     r.push(Word::Dyn("<input from xargs>".to_owned()));
                     Some(r)
@@ -229,7 +272,10 @@ impl Analyzer<'_> {
                             self.nested_script(&script, cwd, depth);
                         }
                         ShellArgs::Script(w) => {
-                            sc.opaque = Some(format!("runs a shell script that is not known: {}", w.display()));
+                            sc.opaque = Some(format!(
+                                "runs a shell script that is not known: {}",
+                                w.display()
+                            ));
                         }
                         ShellArgs::File(w) => {
                             sc.opaque = Some(format!("runs the script file {}", w.display()));
@@ -247,10 +293,16 @@ impl Analyzer<'_> {
                 }
                 "su" | "runuser" => {
                     transparent = false;
-                    let script = args.iter().position(|w| matches!(w.lit(), Some("-c" | "--command"))).and_then(|i| args.get(i + 1));
+                    let script = args
+                        .iter()
+                        .position(|w| matches!(w.lit(), Some("-c" | "--command")))
+                        .and_then(|i| args.get(i + 1));
                     match script {
                         Some(Word::Lit(s)) => self.nested_script(s, cwd, depth),
-                        Some(w) => sc.opaque = Some(format!("runs a command that is not known: {}", w.display())),
+                        Some(w) => {
+                            sc.opaque =
+                                Some(format!("runs a command that is not known: {}", w.display()));
+                        }
                         None => sc.opaque = Some(format!("`{prog}` starts a shell")),
                     }
                     break;
@@ -291,7 +343,7 @@ impl Analyzer<'_> {
                 Some(inner) if !inner.is_empty() => {
                     sc.deny_forms.push(inner.clone());
                     if transparent {
-                        sc.allow_form = inner.clone();
+                        sc.allow_form.clone_from(&inner);
                     }
                     cur = inner;
                 }
@@ -317,7 +369,12 @@ impl Analyzer<'_> {
         if !sc.writes.is_empty() {
             sc.read_only = false;
         }
-        sc.dyn_args = !sc.no_file && sc.allow_form.iter().skip(1).any(|w| matches!(w, Word::Dyn(_)));
+        sc.dyn_args = !sc.no_file
+            && sc
+                .allow_form
+                .iter()
+                .skip(1)
+                .any(|w| matches!(w, Word::Dyn(_)));
         self.out.push(sc);
     }
 
@@ -342,7 +399,11 @@ impl Analyzer<'_> {
                     })
                     .collect();
                 if !inner.is_empty() {
-                    let text = inner.iter().map(Word::display).collect::<Vec<_>>().join(" ");
+                    let text = inner
+                        .iter()
+                        .map(Word::display)
+                        .collect::<Vec<_>>()
+                        .join(" ");
                     self.words(&text, inner, None, &[], cwd, depth + 1);
                 }
                 i = end;
@@ -366,6 +427,7 @@ impl SubCommand {
             no_file: false,
             reads: Vec::new(),
             writes: Vec::new(),
+            redirect_writes: Vec::new(),
             maybe_paths: Vec::new(),
             urls: Vec::new(),
             cd: None,
@@ -378,11 +440,47 @@ impl SubCommand {
 /// Programs that run their arguments as a command, with options this crate does not model.
 /// Every suffix of their arguments is matched against deny rules.
 const GENERIC_EXECUTORS: &[&str] = &[
-    "watch", "parallel", "flock", "chroot", "unshare", "setsid", "strace", "ltrace", "valgrind",
-    "unbuffer", "firejail", "proxychains", "proxychains4", "torsocks", "rlwrap", "systemd-run",
-    "xvfb-run", "script", "entr", "nsenter", "chpst", "sg", "newgrp", "setpriv", "taskset",
-    "chrt", "prlimit", "numactl", "catchsegv", "caffeinate", "gtimeout", "gnice", "dbus-run-session",
-    "ssh-agent", "with-contenv", "s6-setuidgid", "pipx", "uvx", "npx", "bunx", "pnpx",
+    "watch",
+    "parallel",
+    "flock",
+    "chroot",
+    "unshare",
+    "setsid",
+    "strace",
+    "ltrace",
+    "valgrind",
+    "unbuffer",
+    "firejail",
+    "proxychains",
+    "proxychains4",
+    "torsocks",
+    "rlwrap",
+    "systemd-run",
+    "xvfb-run",
+    "script",
+    "entr",
+    "nsenter",
+    "chpst",
+    "sg",
+    "newgrp",
+    "setpriv",
+    "taskset",
+    "chrt",
+    "prlimit",
+    "numactl",
+    "catchsegv",
+    "caffeinate",
+    "gtimeout",
+    "gnice",
+    "dbus-run-session",
+    "ssh-agent",
+    "with-contenv",
+    "s6-setuidgid",
+    "pipx",
+    "uvx",
+    "npx",
+    "bunx",
+    "pnpx",
 ];
 
 /// The program's base name, lower case (`/usr/bin/RM` -> `rm`).
@@ -415,12 +513,12 @@ fn rest_after(args: &[Word], short_val: &str, long_val: &[&str]) -> Option<Vec<W
             }
         } else {
             let cluster = &a[1..];
-            if cluster.chars().all(|c| c.is_ascii_digit()) {
-                // `nice -10`
-            } else if let Some(pos) = cluster.find(|c| short_val.contains(c)) {
-                if pos + 1 == cluster.len() {
-                    i += 1;
-                }
+            // `nice -10` is a number, not a cluster.
+            if !cluster.chars().all(|c| c.is_ascii_digit())
+                && let Some(pos) = cluster.find(|c| short_val.contains(c))
+                && pos + 1 == cluster.len()
+            {
+                i += 1;
             }
         }
         i += 1;
@@ -493,25 +591,80 @@ fn shell_script(args: &[Word]) -> ShellArgs {
     }
     match (has_c, args.get(i)) {
         (true, Some(w)) => ShellArgs::Script(w.clone()),
-        (true, None) => ShellArgs::Stdin,
         (false, Some(w)) => ShellArgs::File(w.clone()),
-        (false, None) => ShellArgs::Stdin,
+        (_, None) => ShellArgs::Stdin,
     }
 }
 
 /// Variables that change which program runs or what it loads.
 pub(crate) fn dangerous_var(name: &str) -> bool {
     const NAMES: &[&str] = &[
-        "PATH", "BASH_ENV", "ENV", "PROMPT_COMMAND", "PS0", "PS1", "PS2", "PS4", "IFS",
-        "SHELLOPTS", "BASHOPTS", "CDPATH", "HOME", "PWD", "OLDPWD", "GLOBIGNORE", "PAGER",
-        "MANPAGER", "EDITOR", "VISUAL", "SHELL", "PYTHONPATH", "PYTHONSTARTUP", "PYTHONHOME",
-        "NODE_OPTIONS", "NODE_PATH", "PERL5LIB", "PERL5OPT", "PERLLIB", "RUBYOPT", "RUBYLIB",
-        "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS", "RUSTC_WRAPPER", "RUSTC",
-        "RUSTDOC", "CARGO_HOME", "CC", "CXX", "LESSOPEN", "LESSCLOSE", "ZDOTDIR", "BROWSER",
-        "SSH_ASKPASS", "SUDO_ASKPASS", "TMPDIR", "XDG_CONFIG_HOME", "NPM_CONFIG_USERCONFIG",
-        "FPATH", "HISTFILE", "MAIL", "MAILPATH", "TERMINFO", "EXINIT", "VIMINIT", "INPUTRC",
+        "PATH",
+        "BASH_ENV",
+        "ENV",
+        "PROMPT_COMMAND",
+        "PS0",
+        "PS1",
+        "PS2",
+        "PS4",
+        "IFS",
+        "SHELLOPTS",
+        "BASHOPTS",
+        "CDPATH",
+        "HOME",
+        "PWD",
+        "OLDPWD",
+        "GLOBIGNORE",
+        "PAGER",
+        "MANPAGER",
+        "EDITOR",
+        "VISUAL",
+        "SHELL",
+        "PYTHONPATH",
+        "PYTHONSTARTUP",
+        "PYTHONHOME",
+        "NODE_OPTIONS",
+        "NODE_PATH",
+        "PERL5LIB",
+        "PERL5OPT",
+        "PERLLIB",
+        "RUBYOPT",
+        "RUBYLIB",
+        "JAVA_TOOL_OPTIONS",
+        "_JAVA_OPTIONS",
+        "JDK_JAVA_OPTIONS",
+        "RUSTC_WRAPPER",
+        "RUSTC",
+        "RUSTDOC",
+        "CARGO_HOME",
+        "CC",
+        "CXX",
+        "LESSOPEN",
+        "LESSCLOSE",
+        "ZDOTDIR",
+        "BROWSER",
+        "SSH_ASKPASS",
+        "SUDO_ASKPASS",
+        "TMPDIR",
+        "XDG_CONFIG_HOME",
+        "NPM_CONFIG_USERCONFIG",
+        "FPATH",
+        "HISTFILE",
+        "MAIL",
+        "MAILPATH",
+        "TERMINFO",
+        "EXINIT",
+        "VIMINIT",
+        "INPUTRC",
     ];
-    const PREFIXES: &[&str] = &["LD_", "DYLD_", "GIT_", "BASH_FUNC_", "CARGO_TARGET_", "npm_config_"];
+    const PREFIXES: &[&str] = &[
+        "LD_",
+        "DYLD_",
+        "GIT_",
+        "BASH_FUNC_",
+        "CARGO_TARGET_",
+        "npm_config_",
+    ];
     NAMES.contains(&name) || PREFIXES.iter().any(|p| name.starts_with(p))
 }
 
@@ -519,9 +672,17 @@ fn is_safe_device(w: &Word) -> bool {
     w.lit().is_some_and(|s| {
         matches!(
             s,
-            "/dev/null" | "/dev/stdout" | "/dev/stderr" | "/dev/stdin" | "/dev/tty" | "/dev/zero"
-                | "/dev/random" | "/dev/urandom"
-        ) || s.strip_prefix("/dev/fd/").is_some_and(|n| n.chars().all(|c| c.is_ascii_digit()))
+            "/dev/null"
+                | "/dev/stdout"
+                | "/dev/stderr"
+                | "/dev/stdin"
+                | "/dev/tty"
+                | "/dev/zero"
+                | "/dev/random"
+                | "/dev/urandom"
+        ) || s
+            .strip_prefix("/dev/fd/")
+            .is_some_and(|n| n.chars().all(|c| c.is_ascii_digit()))
     })
 }
 
@@ -547,11 +708,54 @@ const NO_FILE: &[&str] = &[
 
 /// Read-only commands whose positional arguments are paths.
 const READ_PATHS: &[&str] = &[
-    "cat", "head", "tail", "wc", "ls", "stat", "file", "du", "tree", "realpath", "readlink",
-    "diff", "cmp", "comm", "cut", "nl", "od", "hexdump", "strings", "md5sum", "sha1sum",
-    "sha224sum", "sha256sum", "sha384sum", "sha512sum", "shasum", "cksum", "b2sum", "md5",
-    "column", "fold", "paste", "rev", "tac", "sort", "uniq", "xxd", "grep", "egrep", "fgrep",
-    "rg", "jq", "tr", "lsd", "eza", "exa", "bat", "fd",
+    "cat",
+    "head",
+    "tail",
+    "wc",
+    "ls",
+    "stat",
+    "file",
+    "du",
+    "tree",
+    "realpath",
+    "readlink",
+    "diff",
+    "cmp",
+    "comm",
+    "cut",
+    "nl",
+    "od",
+    "hexdump",
+    "strings",
+    "md5sum",
+    "sha1sum",
+    "sha224sum",
+    "sha256sum",
+    "sha384sum",
+    "sha512sum",
+    "shasum",
+    "cksum",
+    "b2sum",
+    "md5",
+    "column",
+    "fold",
+    "paste",
+    "rev",
+    "tac",
+    "sort",
+    "uniq",
+    "xxd",
+    "grep",
+    "egrep",
+    "fgrep",
+    "rg",
+    "jq",
+    "tr",
+    "lsd",
+    "eza",
+    "exa",
+    "bat",
+    "fd",
 ];
 
 /// Flags that make an otherwise read-only command write, run programs or page.
@@ -573,7 +777,10 @@ fn has_any_flag(args: &[Word], flags: &[&str]) -> bool {
         flags.iter().any(|f| {
             a == *f
                 || a.starts_with(&format!("{f}="))
-                || (!f.starts_with("--") && !a.starts_with("--") && a.starts_with(f) && f.len() == 2)
+                || (!f.starts_with("--")
+                    && !a.starts_with("--")
+                    && a.starts_with(f)
+                    && f.len() == 2)
         })
     })
 }
@@ -642,7 +849,9 @@ fn classify(words: &[Word]) -> Class {
                     .is_some_and(|s| dangerous_var(s.split('=').next().unwrap_or(s)))
                     || matches!(w.lit(), Some(s) if s.starts_with('-') && s.contains('f'))
             }) {
-                c.risky = Some(format!("`{name}` changes a variable or function programs use"));
+                c.risky = Some(format!(
+                    "`{name}` changes a variable or function programs use"
+                ));
             }
         }
         "set" => {
@@ -650,7 +859,21 @@ fn classify(words: &[Word]) -> Class {
             let benign = args.iter().all(|w| {
                 matches!(
                     w.lit(),
-                    Some("-e" | "+e" | "-u" | "+u" | "-x" | "+x" | "-o" | "+o" | "pipefail" | "-eu" | "-euo" | "-ex" | "-eux" | "-euxo")
+                    Some(
+                        "-e" | "+e"
+                            | "-u"
+                            | "+u"
+                            | "-x"
+                            | "+x"
+                            | "-o"
+                            | "+o"
+                            | "pipefail"
+                            | "-eu"
+                            | "-euo"
+                            | "-ex"
+                            | "-eux"
+                            | "-euxo"
+                    )
                 )
             });
             c.read_only = benign && !args.is_empty();
@@ -666,7 +889,9 @@ fn classify(words: &[Word]) -> Class {
         "date" => {
             c.no_file = true;
             c.read_only = !has_any_flag(args, &["-s", "--set"])
-                && positionals(args).iter().all(|w| w.lit().is_some_and(|s| s.starts_with('+')));
+                && positionals(args)
+                    .iter()
+                    .all(|w| w.lit().is_some_and(|s| s.starts_with('+')));
         }
         "hostname" => {
             c.no_file = true;
@@ -692,7 +917,11 @@ fn classify(words: &[Word]) -> Class {
                 c.read_only = false;
                 c.writes.push(pos.pop().unwrap_or(Word::Lit(String::new())));
             }
-            if pos.is_empty() && matches!(name, "ls" | "du" | "tree" | "rg" | "fd" | "lsd" | "eza" | "exa")
+            if pos.is_empty()
+                && matches!(
+                    name,
+                    "ls" | "du" | "tree" | "rg" | "fd" | "lsd" | "eza" | "exa"
+                )
             {
                 pos.push(Word::Lit(".".to_owned()));
             }
@@ -702,7 +931,10 @@ fn classify(words: &[Word]) -> Class {
         "find" => {
             let paths: Vec<Word> = args
                 .iter()
-                .take_while(|w| !w.lit().is_some_and(|s| s.starts_with('-') || s == "(" || s == "!"))
+                .take_while(|w| {
+                    !w.lit()
+                        .is_some_and(|s| s.starts_with('-') || s == "(" || s == "!")
+                })
                 .cloned()
                 .collect();
             let paths = if paths.is_empty() {
@@ -715,10 +947,10 @@ fn classify(words: &[Word]) -> Class {
             let deletes = has(&["-delete"]);
             let mut writes = Vec::new();
             for (i, w) in args.iter().enumerate() {
-                if matches!(w.lit(), Some("-fprint" | "-fprint0" | "-fprintf" | "-fls")) {
-                    if let Some(f) = args.get(i + 1) {
-                        writes.push(f.clone());
-                    }
+                if matches!(w.lit(), Some("-fprint" | "-fprint0" | "-fprintf" | "-fls"))
+                    && let Some(f) = args.get(i + 1)
+                {
+                    writes.push(f.clone());
                 }
             }
             c.read_only = !execs && !deletes && writes.is_empty();
@@ -742,7 +974,23 @@ fn classify(words: &[Word]) -> Class {
             c.writes = pos;
         }
         "cp" | "install" | "ln" | "rsync" | "scp" => {
-            let mut pos = positionals_skipping(args, &["-t", "--target-directory", "-S", "--suffix", "-m", "--mode", "-o", "--owner", "-g", "--group", "-e", "--rsh"]);
+            let mut pos = positionals_skipping(
+                args,
+                &[
+                    "-t",
+                    "--target-directory",
+                    "-S",
+                    "--suffix",
+                    "-m",
+                    "--mode",
+                    "-o",
+                    "--owner",
+                    "-g",
+                    "--group",
+                    "-e",
+                    "--rsh",
+                ],
+            );
             if let Some(t) = value_of(args, &["-t", "--target-directory"]) {
                 c.writes.push(t);
             } else if let Some(last) = pos.pop() {
@@ -761,7 +1009,13 @@ fn classify(words: &[Word]) -> Class {
         }
         "sed" | "perl" | "ruby" | "gsed" => {
             let in_place = args.iter().filter_map(Word::lit).any(|a| {
-                a == "--in-place" || a.starts_with("--in-place=") || (a.starts_with("-i") || (a.starts_with('-') && !a.starts_with("--") && a.contains('i') && prog != "sed"))
+                a == "--in-place"
+                    || a.starts_with("--in-place=")
+                    || (a.starts_with("-i")
+                        || (a.starts_with('-')
+                            && !a.starts_with("--")
+                            && a.contains('i')
+                            && prog != "sed"))
             });
             let mut pos = positionals(args);
             if !has_any_flag(args, &["-e", "-f", "--expression", "--file"]) && !pos.is_empty() {
@@ -842,11 +1096,21 @@ fn urls_in(prog: &str, args: &[Word]) -> Vec<String> {
     );
     let mut out = Vec::new();
     for a in args.iter().filter_map(Word::lit) {
-        let value = a.split_once('=').map_or(a, |(k, v)| if k.starts_with('-') { v } else { a });
+        let value = a
+            .split_once('=')
+            .map_or(a, |(k, v)| if k.starts_with('-') { v } else { a });
         let lower = value.to_ascii_lowercase();
-        if lower.starts_with("http://") || lower.starts_with("https://") || lower.starts_with("ftp://") {
+        if lower.starts_with("http://")
+            || lower.starts_with("https://")
+            || lower.starts_with("ftp://")
+        {
             out.push(value.to_owned());
-        } else if net && !a.starts_with('-') && value.contains('.') && !value.starts_with('/') && !value.starts_with('.') {
+        } else if net
+            && !a.starts_with('-')
+            && value.contains('.')
+            && !value.starts_with('/')
+            && !value.starts_with('.')
+        {
             out.push(format!("http://{value}"));
         }
     }
@@ -878,7 +1142,15 @@ fn git(args: &[Word], c: &mut Class) {
                 c.opaque = Some("`git -c` can make git run other programs".to_owned());
                 return;
             }
-            "--no-pager" | "-P" | "--no-optional-locks" | "--literal-pathspecs" | "--no-replace-objects" | "--glob-pathspecs" | "--noglob-pathspecs" | "--icase-pathspecs" | "--bare" => i += 1,
+            "--no-pager"
+            | "-P"
+            | "--no-optional-locks"
+            | "--literal-pathspecs"
+            | "--no-replace-objects"
+            | "--glob-pathspecs"
+            | "--noglob-pathspecs"
+            | "--icase-pathspecs"
+            | "--bare" => i += 1,
             _ if a.starts_with('-') => {
                 // --git-dir, --work-tree, --exec-path, ...: not read-only.
                 c.maybe = maybe_paths(args);
@@ -901,35 +1173,100 @@ fn git(args: &[Word], c: &mut Class) {
         | "whatchanged" | "count-objects" | "check-ignore" | "name-rev" | "for-each-ref"
         | "show-ref" | "version" | "show-branch" | "cherry" | "range-diff" | "diff-tree"
         | "diff-files" | "diff-index" | "check-attr" | "var" => {
-            !flag_in(&["--output", "--ext-diff", "-o"]) || matches!(sub, "rev-parse" | "ls-files" | "cat-file")
+            !flag_in(&["--output", "--ext-diff", "-o"])
+                || matches!(sub, "rev-parse" | "ls-files" | "cat-file")
         }
         "grep" => !flag_in(&["-O", "--open-files-in-pager", "--ext-grep"]),
         "branch" => {
             let bad = flag_in(&[
-                "-d", "-D", "-m", "-M", "-c", "-C", "-f", "--delete", "--move", "--copy",
-                "--force", "-u", "--set-upstream-to", "--unset-upstream", "--edit-description",
-                "-t", "--track", "--no-track", "--create-reflog",
+                "-d",
+                "-D",
+                "-m",
+                "-M",
+                "-c",
+                "-C",
+                "-f",
+                "--delete",
+                "--move",
+                "--copy",
+                "--force",
+                "-u",
+                "--set-upstream-to",
+                "--unset-upstream",
+                "--edit-description",
+                "-t",
+                "--track",
+                "--no-track",
+                "--create-reflog",
             ]);
-            let listing = flag_in(&["-l", "--list", "--contains", "--no-contains", "--merged", "--no-merged", "--points-at"]);
+            let listing = flag_in(&[
+                "-l",
+                "--list",
+                "--contains",
+                "--no-contains",
+                "--merged",
+                "--no-merged",
+                "--points-at",
+            ]);
             !bad && (pos.is_empty() || listing)
         }
         "tag" => {
-            let bad = flag_in(&["-d", "--delete", "-a", "--annotate", "-s", "--sign", "-u", "--local-user", "-f", "--force", "-m", "--message", "-F", "--file", "-e", "--edit"]);
-            let listing = flag_in(&["-l", "--list", "--contains", "--no-contains", "--merged", "--no-merged", "--points-at"]);
+            let bad = flag_in(&[
+                "-d",
+                "--delete",
+                "-a",
+                "--annotate",
+                "-s",
+                "--sign",
+                "-u",
+                "--local-user",
+                "-f",
+                "--force",
+                "-m",
+                "--message",
+                "-F",
+                "--file",
+                "-e",
+                "--edit",
+            ]);
+            let listing = flag_in(&[
+                "-l",
+                "--list",
+                "--contains",
+                "--no-contains",
+                "--merged",
+                "--no-merged",
+                "--points-at",
+            ]);
             !bad && (pos.is_empty() || listing)
         }
         "remote" => pos.is_empty() || matches!(pos.first().and_then(Word::lit), Some("get-url")),
         "stash" => matches!(pos.first().and_then(Word::lit), Some("list" | "show")),
         "worktree" => matches!(pos.first().and_then(Word::lit), Some("list")),
         "reflog" => pos.is_empty() || matches!(pos.first().and_then(Word::lit), Some("show")),
-        "config" => flag_in(&["--get", "--get-all", "--get-regexp", "--list", "-l"])
-            && !flag_in(&["--edit", "-e", "--add", "--unset", "--unset-all", "--replace-all", "--rename-section", "--remove-section"]),
+        "config" => {
+            flag_in(&["--get", "--get-all", "--get-regexp", "--list", "-l"])
+                && !flag_in(&[
+                    "--edit",
+                    "-e",
+                    "--add",
+                    "--unset",
+                    "--unset-all",
+                    "--replace-all",
+                    "--rename-section",
+                    "--remove-section",
+                ])
+        }
         "submodule" => matches!(pos.first().and_then(Word::lit), Some("status")),
         _ => false,
     };
     c.read_only = read_only;
     let mut paths = dirs;
-    paths.extend(pos.iter().filter(|w| !w.lit().is_some_and(|s| s.contains(char::is_whitespace))).cloned());
+    paths.extend(
+        pos.iter()
+            .filter(|w| !w.lit().is_some_and(|s| s.contains(char::is_whitespace)))
+            .cloned(),
+    );
     paths.extend(flag_values(rest));
     if read_only {
         c.reads = paths;
@@ -1002,9 +1339,20 @@ mod tests {
     #[test]
     fn opaque_commands() {
         for cmd in [
-            "$X a", "\"$X\" a", "curl x | sh", "bash script.sh", "source x", ". x",
-            "eval \"$X\"", "sh -c \"$X\"", "sudo", "env -S 'rm x'", "git -c alias.x=!rm x",
-            "$(echo rm) x", "`echo rm` x", "/bin/r? x",
+            "$X a",
+            "\"$X\" a",
+            "curl x | sh",
+            "bash script.sh",
+            "source x",
+            ". x",
+            "eval \"$X\"",
+            "sh -c \"$X\"",
+            "sudo",
+            "env -S 'rm x'",
+            "git -c alias.x=!rm x",
+            "$(echo rm) x",
+            "`echo rm` x",
+            "/bin/r? x",
         ] {
             assert!(subs(cmd).iter().any(|s| s.opaque.is_some()), "{cmd}");
         }

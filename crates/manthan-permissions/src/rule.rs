@@ -100,6 +100,8 @@ pub(crate) struct CompileCtx<'a> {
     pub roots: &'a [PathBuf],
     /// User home.
     pub home: Option<&'a Path>,
+    /// Resolve symlinks in the literal start of path patterns.
+    pub follow: bool,
 }
 
 impl CompiledRule {
@@ -125,13 +127,17 @@ impl CompiledRule {
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
         {
-            return Err(invalid("a rule starts with a tool name such as Bash, Read or Edit"));
+            return Err(invalid(
+                "a rule starts with a tool name such as Bash, Read or Edit",
+            ));
         }
         let tool = ToolSel::from_name(name);
         let spec = match spec {
             None => Spec::Any,
             Some(s) if s.trim().is_empty() => {
-                return Err(invalid("empty specifier; write the tool name alone to match every call"));
+                return Err(invalid(
+                    "empty specifier; write the tool name alone to match every call",
+                ));
             }
             Some(s) => match &tool {
                 ToolSel::Bash => {
@@ -142,24 +148,33 @@ impl CompiledRule {
                     }
                 }
                 ToolSel::Read | ToolSel::Edit | ToolSel::Write | ToolSel::Glob | ToolSel::Grep => {
-                    Spec::Path(PathPattern::compile(s, ctx.roots, ctx.home).map_err(|m| invalid(&m))?)
+                    Spec::Path(
+                        PathPattern::compile(s, ctx.roots, ctx.home, ctx.follow)
+                            .map_err(|m| invalid(&m))?,
+                    )
                 }
                 ToolSel::WebFetch => {
                     let Some(host) = s.trim().strip_prefix("domain:") else {
-                        return Err(invalid("WebFetch rules are written WebFetch(domain:example.org)"));
+                        return Err(invalid(
+                            "WebFetch rules are written WebFetch(domain:example.org)",
+                        ));
                     };
                     let host = host.trim().trim_end_matches('.').to_ascii_lowercase();
                     let (host, subdomains) = match host.strip_prefix("*.") {
                         Some(h) => (h.to_owned(), true),
                         None => (host, false),
                     };
-                    if host.is_empty() || (host.contains(['/', '*', ' ', ':']) && !host.starts_with('[')) {
+                    if host.is_empty()
+                        || (host.contains(['/', '*', ' ', ':']) && !host.starts_with('['))
+                    {
                         return Err(invalid("not a host name"));
                     }
                     Spec::Domain { host, subdomains }
                 }
                 ToolSel::Other(_) => {
-                    return Err(invalid("this tool takes no specifier; write its name alone"));
+                    return Err(invalid(
+                        "this tool takes no specifier; write its name alone",
+                    ));
                 }
             },
         };
@@ -265,17 +280,20 @@ impl CommandPattern {
         let (have_flags, have_pos) = split_flags(known.iter().copied(), false);
         let flags_ok = want_flags.iter().all(|f| have_flags.contains(f));
         let pos_ok = is_subsequence(&want_pos, &have_pos);
-        let exact_ok = self.prefix
-            || {
-                let (norm, _) = split_flags(known.iter().copied(), true);
-                norm.iter().all(|f| want_flags.contains(f)) && want_pos.len() == have_pos.len()
-            };
+        let exact_ok = self.prefix || {
+            let (norm, _) = split_flags(known.iter().copied(), true);
+            norm.iter().all(|f| want_flags.contains(f)) && want_pos.len() == have_pos.len()
+        };
+        // Unknown arguments cannot undo a prefix match the known words already make.
+        let name_sure = matches!(name, Word::Lit(_));
+        if flags_ok && pos_ok && self.prefix && name_sure {
+            return Match::Yes;
+        }
+        // Unknown words could be the missing flags or arguments.
         match (flags_ok && pos_ok && exact_ok, sure) {
             (true, true) => Match::Yes,
-            (true, false) => Match::Maybe,
             (false, true) => Match::No,
-            // Unknown words could be the missing flags or arguments.
-            (false, false) => Match::Maybe,
+            (_, false) => Match::Maybe,
         }
     }
 }
@@ -289,7 +307,10 @@ pub(crate) fn program_matches(name: &str, rule_name: &str) -> bool {
 
 /// Splits words into a set of flags (short clusters split into single letters, kept whole as
 /// well) and the remaining words in order. Everything after `--` is positional.
-fn split_flags<'a>(words: impl Iterator<Item = &'a str>, rule_side: bool) -> (Vec<String>, Vec<String>) {
+fn split_flags<'a>(
+    words: impl Iterator<Item = &'a str>,
+    rule_side: bool,
+) -> (Vec<String>, Vec<String>) {
     let mut flags = Vec::new();
     let mut pos = Vec::new();
     let mut end = false;
@@ -384,8 +405,7 @@ pub(crate) fn split_words(s: &str) -> Result<Vec<String>, String> {
 /// Quotes a word for a rule when needed.
 pub(crate) fn quote_word(w: &str) -> String {
     if !w.is_empty()
-        && w
-            .chars()
+        && w.chars()
             .all(|c| c.is_ascii_alphanumeric() || "-_./=:,+%@^".contains(c))
     {
         w.to_owned()
@@ -413,11 +433,23 @@ mod tests {
         let ctx = CompileCtx {
             roots: &[PathBuf::from("/p")],
             home: Some(Path::new("/h")),
+            follow: false,
         };
         let ok = [
-            "Bash", "bash", "Bash(npm test)", "Bash(npm test:*)", "Bash(*)", "Edit(src/**)",
-            "Read(./.env)", "WebFetch(domain:example.org)", "WebFetch(domain:*.example.org)",
-            "Glob", "Todo", "mcp__github__create_issue", "Write(~/x)", "Read(//etc/**)",
+            "Bash",
+            "bash",
+            "Bash(npm test)",
+            "Bash(npm test:*)",
+            "Bash(*)",
+            "Edit(src/**)",
+            "Read(./.env)",
+            "WebFetch(domain:example.org)",
+            "WebFetch(domain:*.example.org)",
+            "Glob",
+            "Todo",
+            "mcp__github__create_issue",
+            "Write(~/x)",
+            "Read(//etc/**)",
             "Bash(echo 'a b')",
         ];
         for p in ok {
@@ -429,8 +461,17 @@ mod tests {
             assert!(CompiledRule::compile(r, &ctx).is_ok(), "{p}");
         }
         let bad = [
-            "", "Bash(", "Bash()", "(x)", "1Bash", "Bash(npm *test)", "WebFetch(example.org)",
-            "Todo(x)", "Bash('unterminated)", "Read(src/[)", "WebFetch(domain:)",
+            "",
+            "Bash(",
+            "Bash()",
+            "(x)",
+            "1Bash",
+            "Bash(npm *test)",
+            "WebFetch(example.org)",
+            "Todo(x)",
+            "Bash('unterminated)",
+            "Read(src/[)",
+            "WebFetch(domain:)",
         ];
         for p in bad {
             let r = Rule {
@@ -486,6 +527,9 @@ mod tests {
         }
         let dynamic = vec![Word::Lit("git".into()), Word::Dyn("$X".into())];
         assert_eq!(pat("git push:*").denies(&dynamic), Match::Maybe);
+        let dyn_arg = vec![Word::Lit("rm".into()), Word::Dyn("$X".into())];
+        assert_eq!(pat("rm:*").denies(&dyn_arg), Match::Yes);
+        assert_eq!(pat("rm x").denies(&dyn_arg), Match::Maybe);
         let dyn_name = vec![Word::Dyn("$X".into()), Word::Lit("-rf".into())];
         assert_eq!(pat("rm:*").denies(&dyn_name), Match::Maybe);
         let glob_name = vec![
