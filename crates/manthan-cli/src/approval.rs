@@ -7,6 +7,14 @@
 //! recommends the local file so one person's approval is not committed for the team. The CLI
 //! follows the recommendation (**provisional**): it writes the rule to the local file itself
 //! and records it with the engine as a session approval, so it applies at once.
+//!
+//! The local file is project settings too, so it is loaded next time only if the folder is
+//! trusted (request 106). Hence (finding F6):
+//! - in a folder whose settings are **not trusted**, "always" is recorded as a session
+//!   approval and nothing is written (the prompt says so), because a written rule would
+//!   never be loaded again, and writing it would make the next start ask "trust this folder?";
+//! - in a trusted folder that had no settings files yet, writing the first rule also stores
+//!   "trusted" for the folder, so the user's own rule does not make the next start ask.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -93,15 +101,43 @@ impl ApprovalUi for ExecApprovalUi {
 pub struct LocalAlways {
     inner: Arc<dyn PermissionEngine>,
     file: PathBuf,
+    home: PathBuf,
+    root: PathBuf,
+    trusted: bool,
 }
 
 impl LocalAlways {
-    /// Wraps `inner` for the project at `project_root`.
-    pub fn new(inner: Arc<dyn PermissionEngine>, manthan_home: &Path, project_root: &Path) -> Self {
+    /// Wraps `inner` for the project at `project_root`; `project_trusted` is whether the
+    /// project's settings are loaded (`LoadOptions::trust_project_settings`).
+    pub fn new(
+        inner: Arc<dyn PermissionEngine>,
+        manthan_home: &Path,
+        project_root: &Path,
+        project_trusted: bool,
+    ) -> Self {
         Self {
             inner,
             file: settings_path(ALWAYS_ALLOW_TARGET, manthan_home, project_root),
+            home: manthan_home.to_path_buf(),
+            root: project_root.to_path_buf(),
+            trusted: project_trusted,
         }
+    }
+
+    /// The rule is in the file: if the folder had no stored trust answer (it had no settings
+    /// files, or `--trust-project` was given), store "trusted" so the next start loads the
+    /// rule without asking about a file the user made.
+    fn keep_trusted(&self) -> Result<(), PermissionError> {
+        let settings_error = |e: crate::CliError| PermissionError::Settings {
+            path: self.home.join("trusted-projects.json"),
+            message: e.to_string(),
+        };
+        if crate::trust::state(&self.home, &self.root).map_err(settings_error)?
+            == crate::trust::TrustState::Unknown
+        {
+            crate::trust::decide(&self.home, &self.root, true).map_err(settings_error)?;
+        }
+        Ok(())
     }
 
     fn write_rule(&self, rule: &str) -> Result<(), PermissionError> {
@@ -134,7 +170,10 @@ impl PermissionEngine for LocalAlways {
         decision: &ApprovalDecision,
     ) -> Result<(), PermissionError> {
         if let ApprovalDecision::AllowAlways { rule } = decision {
-            self.write_rule(rule)?;
+            if self.trusted {
+                self.write_rule(rule)?;
+                self.keep_trusted()?;
+            }
             return self.inner.record(
                 request,
                 &ApprovalDecision::AllowSession { rule: rule.clone() },
@@ -223,6 +262,82 @@ mod tests {
         ));
     }
 
+    fn bash_request(root: &Path) -> PermissionRequest {
+        PermissionRequest {
+            tool: "bash".into(),
+            kind: ToolKind::Execute,
+            target: PermissionTarget::None,
+            input: serde_json::json!({}),
+            project_root: root.to_path_buf(),
+        }
+    }
+
+    /// F6: in a folder whose settings are not trusted the local file would be ignored next
+    /// time, so "always" is a session approval and nothing is written.
+    #[test]
+    fn always_in_an_untrusted_folder_is_session_only_and_writes_nothing() {
+        let base = std::env::temp_dir().join(format!(
+            "manthan-cli-always-untrusted-{}",
+            crate::files::now_ms()
+        ));
+        let root = base.join("repo");
+        let home = base.join("home");
+        std::fs::create_dir_all(&root).unwrap();
+        let inner = Arc::new(StaticPermissionEngine::allow_all());
+        let engine = LocalAlways::new(
+            Arc::clone(&inner) as Arc<dyn PermissionEngine>,
+            &home,
+            &root,
+            false,
+        );
+        let always = ApprovalDecision::AllowAlways {
+            rule: "Bash(npm test:*)".into(),
+        };
+        engine.record(&bash_request(&root), &always).unwrap();
+        assert!(!root.join(".manthan").exists(), "nothing is written");
+        assert!(!home.join("trusted-projects.json").exists());
+        let recorded: Vec<_> = inner.recorded().into_iter().map(|(_, d)| d).collect();
+        assert_eq!(
+            recorded,
+            vec![ApprovalDecision::AllowSession {
+                rule: "Bash(npm test:*)".into()
+            }]
+        );
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    /// F6: writing the first settings file of a folder that had none must not make the next
+    /// start ask "trust this folder?" about the user's own rule: the answer is stored as yes.
+    #[test]
+    fn the_first_always_rule_does_not_cause_a_trust_prompt_next_time() {
+        let base = std::env::temp_dir().join(format!(
+            "manthan-cli-always-first-{}",
+            crate::files::now_ms()
+        ));
+        let root = base.join("repo");
+        let home = base.join("home");
+        std::fs::create_dir_all(&root).unwrap();
+        assert_eq!(
+            crate::trust::state(&home, &root).unwrap(),
+            crate::trust::TrustState::NothingToTrust
+        );
+        let engine = LocalAlways::new(
+            Arc::new(StaticPermissionEngine::allow_all()),
+            &home,
+            &root,
+            true,
+        );
+        let always = ApprovalDecision::AllowAlways {
+            rule: "Bash(npm test:*)".into(),
+        };
+        engine.record(&bash_request(&root), &always).unwrap();
+        assert_eq!(
+            crate::trust::state(&home, &root).unwrap(),
+            crate::trust::TrustState::Decided(true)
+        );
+        let _ = std::fs::remove_dir_all(base);
+    }
+
     #[test]
     fn always_goes_to_the_local_file() {
         let base =
@@ -233,14 +348,9 @@ mod tests {
             Arc::new(StaticPermissionEngine::allow_all()),
             &base.join("home"),
             &root,
+            true,
         );
-        let req = PermissionRequest {
-            tool: "bash".into(),
-            kind: ToolKind::Execute,
-            target: PermissionTarget::None,
-            input: serde_json::json!({}),
-            project_root: root.clone(),
-        };
+        let req = bash_request(&root);
         let always = ApprovalDecision::AllowAlways {
             rule: "Bash(npm test:*)".into(),
         };

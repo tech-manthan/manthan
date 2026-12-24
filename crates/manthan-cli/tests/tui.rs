@@ -623,3 +623,112 @@ async fn untrusted_project_settings_only_tighten() {
             .any(|b| matches!(b, Block::Notice(n) if n.contains("not trusted")))
     );
 }
+
+/// F7 and F6 in the prompt: Enter shows which key answers, and in a folder that is not
+/// trusted the prompt says that "always" lasts for this session only.
+#[test]
+fn approval_prompt_shows_the_enter_hint_and_the_untrusted_warning() {
+    let mut app = App::new("/work/demo".into(), true, false);
+    app.starting = false;
+    let _answer = ask(
+        &mut app,
+        ApprovalDetail::Command {
+            command: "npm test".into(),
+            cwd: "/work/demo".into(),
+        },
+        &["Bash(npm test:*)"],
+    );
+    let text = draw(&app, 120, 30);
+    assert!(!text.contains("session only"), "{text}");
+    app.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    assert!(app.approval.is_some(), "Enter must not answer");
+    let text = draw(&app, 120, 30);
+    assert!(text.contains("press y to allow, n to deny"), "{text}");
+
+    app.always_session_only = true;
+    let text = draw(&app, 120, 30);
+    assert!(
+        text.contains(
+            "This folder isn't trusted, so 'always in this project' will last for this session only"
+        ),
+        "{text}"
+    );
+}
+
+/// F7: Ctrl+C at "trust this folder?" is "don't trust", never yes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ctrl_c_at_the_trust_prompt_does_not_trust() {
+    let rig = Rig::new();
+    std::fs::create_dir_all(rig.repo.0.join(".manthan")).unwrap();
+    std::fs::write(
+        rig.repo.0.join(".manthan/settings.json"),
+        r#"{"permissions": {"defaultMode": "accept-edits"}}"#,
+    )
+    .unwrap();
+    let options = rig.options(vec![text("ok")], CliRules::default());
+    let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
+    let mut app = App::new("repo".into(), true, false);
+    let (tx, rx) = mpsc::unbounded_channel();
+    let home = rig.home.0.join(".manthan");
+    let driver = async {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        tx.send(key(KeyCode::Enter)).unwrap();
+        tx.send(TermEvent::Key(KeyEvent::new(
+            KeyCode::Char('c'),
+            KeyModifiers::CONTROL,
+        )))
+        .unwrap();
+        rig.wait_for("\"thread\"").await;
+        quit(&tx);
+    };
+    let (exit, ()) = tokio::join!(run_loop(&mut terminal, &mut app, options, rx), driver);
+    exit.unwrap();
+    let answers = std::fs::read_to_string(home.join("trusted-projects.json")).unwrap();
+    assert!(answers.contains("\"trusted\": false"), "{answers}");
+    assert_eq!(app.mode, PermissionMode::Default);
+}
+
+/// F6: [a] in a folder the user did not trust allows the command for this session, says so,
+/// and writes nothing to `.manthan/settings.local.json`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn always_in_an_untrusted_project_lasts_for_this_session_only() {
+    let rig = Rig::new();
+    std::fs::create_dir_all(rig.repo.0.join(".manthan")).unwrap();
+    std::fs::write(rig.repo.0.join(".manthan/settings.json"), "{}").unwrap();
+    let options = rig.options(
+        vec![
+            call("c1", "bash", &json!({"command": "mkdir made"})),
+            text("done"),
+        ],
+        CliRules::default(),
+    );
+    let mut terminal = Terminal::new(TestBackend::new(120, 40)).unwrap();
+    let mut app = App::new("repo".into(), true, false);
+    let (tx, rx) = mpsc::unbounded_channel();
+    let driver = async {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        tx.send(key(KeyCode::Char('n'))).unwrap();
+        rig.wait_for("\"thread\"").await;
+        send_text(&tx, "say hi");
+        rig.wait_for("approval_request").await;
+        tx.send(key(KeyCode::Char('a'))).unwrap();
+        rig.wait_for("turn_completed").await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        quit(&tx);
+    };
+    let (exit, ()) = tokio::join!(run_loop(&mut terminal, &mut app, options, rx), driver);
+    exit.unwrap();
+    assert!(app.always_session_only);
+    assert!(rig.repo.0.join("made").is_dir(), "the command ran");
+    assert!(
+        !rig.repo.0.join(".manthan/settings.local.json").exists(),
+        "no rule is written in an untrusted folder"
+    );
+    assert!(
+        app.blocks
+            .iter()
+            .any(|b| matches!(b, Block::Notice(n) if n.starts_with("allowed for this session"))),
+        "{:#?}",
+        app.blocks
+    );
+}

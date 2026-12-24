@@ -217,6 +217,10 @@ pub fn diff_lines(diff: &str, theme: &Theme, max: usize, indent: &str) -> Vec<Li
     lines
 }
 
+/// What the approval prompt says about [a] when the project's settings are not trusted.
+pub const UNTRUSTED_ALWAYS_WARNING: &str =
+    "This folder isn't trusted, so 'always in this project' will last for this session only.";
+
 /// The lines of the approval or trust prompt (empty when none is open).
 /// `max_height` is the number of lines the box can show; a taller approval prompt is shown
 /// as a scrolled window with a line that says how much is hidden.
@@ -306,6 +310,12 @@ pub fn prompt_lines(app: &App, theme: &Theme, width: usize, max_height: u16) -> 
                 Span::raw(" always in project  "),
             ]);
         }
+        if !rule.is_empty() && app.always_session_only {
+            lines.push(Line::from(Span::styled(
+                UNTRUSTED_ALWAYS_WARNING,
+                theme.warning,
+            )));
+        }
         keys.extend([
             Span::styled("[n]", theme.accent),
             Span::raw(" deny  "),
@@ -315,6 +325,9 @@ pub fn prompt_lines(app: &App, theme: &Theme, width: usize, max_height: u16) -> 
             Span::raw(" edit"),
         ]);
         lines.push(Line::from(keys));
+        if let Some(hint) = &approval.hint {
+            lines.push(Line::from(Span::styled(hint.clone(), theme.dim)));
+        }
     }
     if let Some(error) = &approval.error {
         lines.push(Line::from(Span::styled(error.clone(), theme.error)));

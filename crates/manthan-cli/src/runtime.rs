@@ -135,6 +135,7 @@ impl Runtime {
             Arc::new(engine),
             home.root(),
             &project.root,
+            trust_project,
         ));
 
         let stores = open_stores(&home, &config).await?;
