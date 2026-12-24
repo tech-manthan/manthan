@@ -943,6 +943,18 @@ pub static FIXED: &[FlagDef] = &[
         description: "Serve the embedded documentation site at /docs (public, no sign-in). Off: /docs answers 404 and the web console hides its Docs and Learn more links",
     },
     FlagDef {
+        key: "features.front_page",
+        flag_type: FlagType::Bool,
+        default_json: "true",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Global],
+        client_visible: false,
+        restart_required: false,
+        description: "GET / serves the public front page (name, description, how to get access, models, base URL, status) to visitors who are not signed in; signed-in users go on to the console. Off: / redirects to the console as before and GET /public/info answers 404",
+    },
+    FlagDef {
         key: "api.extra_params_allowlist",
         flag_type: FlagType::List,
         default_json: "[\"top_k\", \"min_p\", \"repeat_penalty\"]",
@@ -1133,6 +1145,42 @@ pub static FIXED: &[FlagDef] = &[
         client_visible: false,
         restart_required: false,
         description: "Delete audit_log entries older than this",
+    },
+    FlagDef {
+        key: "ui.brand.description",
+        flag_type: FlagType::String,
+        default_json: "\"\"",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Global],
+        client_visible: false,
+        restart_required: false,
+        description: "One line under the name on the front page, e.g. what the server is for. Plain text, at most 200 characters. Empty: no line",
+    },
+    FlagDef {
+        key: "ui.front_page.show_models",
+        flag_type: FlagType::Bool,
+        default_json: "true",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Global],
+        client_visible: false,
+        restart_required: false,
+        description: "The front page and GET /public/info list the names, capabilities and state of the models a new account gets. Off: no model names are public",
+    },
+    FlagDef {
+        key: "ui.front_page.show_powered_by",
+        flag_type: FlagType::Bool,
+        default_json: "true",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Global],
+        client_visible: false,
+        restart_required: false,
+        description: "The small \"Runs on Manthan\" line in the front page footer. Policy not decided: whether a company may turn it off is still open",
     },
 ];
 
@@ -1584,6 +1632,11 @@ pub trait FlagsExt: Flags {
         truth(self, "features.docs", ctx)
     }
 
+    /// `features.front_page`
+    fn features_front_page(&self, ctx: &EvalContext) -> bool {
+        truth(self, "features.front_page", ctx)
+    }
+
     /// `api.extra_params_allowlist`
     fn api_extra_params_allowlist(&self, ctx: &EvalContext) -> Vec<String> {
         list(self, "api.extra_params_allowlist", ctx)
@@ -1662,6 +1715,21 @@ pub trait FlagsExt: Flags {
     /// `privacy.audit_retention_days`
     fn privacy_audit_retention_days(&self, ctx: &EvalContext) -> u32 {
         number(self, "privacy.audit_retention_days", ctx)
+    }
+
+    /// `ui.brand.description`
+    fn ui_brand_description(&self, ctx: &EvalContext) -> String {
+        text(self, "ui.brand.description", ctx)
+    }
+
+    /// `ui.front_page.show_models`
+    fn ui_front_page_show_models(&self, ctx: &EvalContext) -> bool {
+        truth(self, "ui.front_page.show_models", ctx)
+    }
+
+    /// `ui.front_page.show_powered_by`
+    fn ui_front_page_show_powered_by(&self, ctx: &EvalContext) -> bool {
+        truth(self, "ui.front_page.show_powered_by", ctx)
     }
 
     /// `models.<name>.enabled`; false for a model the flags do not know.
