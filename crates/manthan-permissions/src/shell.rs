@@ -263,6 +263,19 @@ impl Walker<'_> {
             "ERROR" => self.fail("the command is not valid shell syntax"),
             "command" => self.command(node, cwd, redirects),
             "redirected_statement" => self.redirected(node, cwd, redirects),
+            // A redirection on its own, e.g. `$(< file)`, which reads the file.
+            "file_redirect" | "heredoc_redirect" | "herestring_redirect" => {
+                let mut all = redirects.to_vec();
+                let words = self.redirect(node, cwd, &mut all);
+                self.out.push(RawCommand {
+                    text: self.text(node).to_owned(),
+                    kind: RawKind::Simple,
+                    assignments: Vec::new(),
+                    words,
+                    redirects: all,
+                    cwd: cwd.clone(),
+                });
+            }
             "variable_assignment" | "variable_assignments" => {
                 let mut assignments = Vec::new();
                 self.collect_assignments(node, cwd, &mut assignments);

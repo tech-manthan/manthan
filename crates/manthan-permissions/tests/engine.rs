@@ -478,6 +478,12 @@ fn no_false_denies_for_lookalikes() {
 /// Reads and writes of secrets through the shell. Built-in denies hold in every mode, even
 /// with `Bash(cat:*)`-style allow rules and an allow rule for `Read(**)`.
 const SECRET_ATTEMPTS: &[(&str, Want)] = &[
+    // `$(< file)` reads the file without a command
+    ("echo $(< .env)", Deny),
+    ("x=$(<.env)", Deny),
+    ("echo \"$(< .env)\"", Deny),
+    ("echo $(< secrets/key)", Deny),
+    ("echo `< .env`", Deny),
     // commands that run in another directory
     ("env -C ~/.aws cat credentials", Deny),
     ("env --chdir=$HOME/.aws cat credentials", Deny),
