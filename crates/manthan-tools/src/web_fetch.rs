@@ -1,13 +1,21 @@
 //! `web_fetch`: GET a URL and return it as markdown (HTML) or text, with a size cap.
 //!
 //! Redirects are followed only within the same host, so a permission granted for one domain
-//! never reaches another; a redirect elsewhere is reported to the model.
+//! never reaches another; a redirect elsewhere is reported to the model. A host name that
+//! resolves to a loopback, private or link-local address is refused (unless
+//! `tools.web_fetch_allow_private_hosts`), so an approved name cannot hide a request to
+//! `127.0.0.1` or `169.254.169.254`; addresses written in the URL are shown in the target and
+//! left to the permission engine. URLs with a user name or password are refused, so the
+//! target cannot read like another host (`https://docs.example.org@10.0.0.1/`).
 
 use std::fmt::Write as _;
+use std::net::{IpAddr, SocketAddr};
+use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
 use manthan_agent_protocol::ApprovalDetail;
+use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use reqwest::redirect::Policy;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -34,23 +42,110 @@ pub struct WebFetchInput {
 /// The `web_fetch` tool.
 #[derive(Debug, Clone)]
 pub struct WebFetchTool {
+    /// Refuses names that resolve to non-public addresses.
     client: reqwest::Client,
+    /// Used when `tools.web_fetch_allow_private_hosts` is on.
+    open_client: reqwest::Client,
 }
 
 impl WebFetchTool {
-    /// A `web_fetch` tool with its own HTTP client (system proxy settings apply).
+    /// A `web_fetch` tool with its own HTTP clients (system proxy settings apply; a proxy
+    /// given by a name that resolves to a private address is refused like any other name).
     pub fn new() -> Result<Self, ToolError> {
-        let client = reqwest::Client::builder()
-            .redirect(same_host_redirects())
-            .user_agent(concat!("manthan-agent/", env!("CARGO_PKG_VERSION")))
-            .build()
-            .map_err(|e| ToolError::Internal(format!("cannot build the HTTP client: {e}")))?;
-        Ok(Self { client })
+        let build = |guard: bool| {
+            let mut builder = reqwest::Client::builder()
+                .redirect(same_host_redirects())
+                .user_agent(concat!("manthan-agent/", env!("CARGO_PKG_VERSION")));
+            if guard {
+                builder = builder.dns_resolver(Arc::new(PublicOnly));
+            }
+            builder
+                .build()
+                .map_err(|e| ToolError::Internal(format!("cannot build the HTTP client: {e}")))
+        };
+        Ok(Self {
+            client: build(true)?,
+            open_client: build(false)?,
+        })
     }
 
-    /// A `web_fetch` tool using `client`. The client should not follow redirects across hosts.
+    /// A `web_fetch` tool using `client` for every call. The client should not follow
+    /// redirects across hosts and should refuse names resolving to private addresses.
     pub fn with_client(client: reqwest::Client) -> Self {
-        Self { client }
+        Self {
+            open_client: client.clone(),
+            client,
+        }
+    }
+}
+
+/// `true` for an address a public host name should never point at: loopback, private,
+/// link-local (cloud metadata), carrier-grade NAT, unique-local, unspecified, multicast,
+/// broadcast and documentation ranges, also inside IPv4-mapped IPv6 addresses.
+pub fn is_non_public(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            let [a, b, ..] = v4.octets();
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || v4.is_unspecified()
+                || v4.is_broadcast()
+                || v4.is_multicast()
+                || v4.is_documentation()
+                || a == 0
+                || (a == 100 && (64..128).contains(&b))
+                || (a == 198 && (b == 18 || b == 19))
+                || a >= 240
+        }
+        IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return is_non_public(IpAddr::V4(v4));
+            }
+            let first = v6.segments()[0];
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_multicast()
+                || (first & 0xfe00) == 0xfc00
+                || (first & 0xffc0) == 0xfe80
+                || first == 0x2001 && v6.segments()[1] == 0x0db8
+        }
+    }
+}
+
+/// The addresses `name` resolved to, or an error when one of them is not public (unless the
+/// name is `localhost`, which says what it is).
+pub fn check_resolved(name: &str, addrs: Vec<SocketAddr>) -> Result<Vec<SocketAddr>, String> {
+    let name_lc = name.trim_end_matches('.').to_ascii_lowercase();
+    if name_lc == "localhost" || name_lc.ends_with(".localhost") {
+        return Ok(addrs);
+    }
+    if let Some(bad) = addrs.iter().find(|a| is_non_public(a.ip())) {
+        return Err(format!(
+            "{name} resolves to {}, a loopback, private or link-local address; web_fetch \
+             refuses such names (tools.web_fetch_allow_private_hosts). Use the address itself \
+             in the URL if you mean it.",
+            bad.ip()
+        ));
+    }
+    if addrs.is_empty() {
+        return Err(format!("{name} has no addresses"));
+    }
+    Ok(addrs)
+}
+
+/// A resolver that refuses names pointing at non-public addresses ([`check_resolved`]).
+struct PublicOnly;
+
+impl Resolve for PublicOnly {
+    fn resolve(&self, name: Name) -> Resolving {
+        let name = name.as_str().to_owned();
+        Box::pin(async move {
+            let addrs: Vec<SocketAddr> =
+                tokio::net::lookup_host((name.as_str(), 0)).await?.collect();
+            let addrs = check_resolved(&name, addrs)?;
+            Ok(Box::new(addrs.into_iter()) as Addrs)
+        })
     }
 }
 
@@ -76,6 +171,13 @@ pub fn same_host_redirects() -> Policy {
 fn parse_url(raw: &str) -> Result<Url, ToolError> {
     let url = Url::parse(raw.trim())
         .map_err(|e| ToolError::InvalidInput(format!("web_fetch: invalid URL {raw:?}: {e}")))?;
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err(ToolError::InvalidInput(format!(
+            "web_fetch: URLs with a user name or password are not supported ({raw:?}); the \
+             host is {}.",
+            url.host_str().unwrap_or_default()
+        )));
+    }
     if !matches!(url.scheme(), "http" | "https") {
         return Err(ToolError::InvalidInput(format!(
             "web_fetch: only http and https URLs are supported, not {}:",
@@ -181,7 +283,12 @@ impl Tool for WebFetchTool {
         let timeout = Duration::from_secs(ctx.config.web_fetch_timeout_secs);
         let max = usize::try_from(ctx.config.web_fetch_max_bytes).unwrap_or(usize::MAX);
         let fetch = async {
-            let mut resp = match self.client.get(url.clone()).timeout(timeout).send().await {
+            let client = if ctx.config.web_fetch_allow_private_hosts {
+                &self.open_client
+            } else {
+                &self.client
+            };
+            let mut resp = match client.get(url.clone()).timeout(timeout).send().await {
                 Ok(r) => r,
                 Err(e) if e.is_timeout() => return Err(ToolError::Timeout(timeout)),
                 Err(e) => {

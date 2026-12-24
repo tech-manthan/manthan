@@ -207,3 +207,67 @@ async fn target_and_preview_are_the_url() {
 fn builds_its_own_client() {
     assert!(WebFetchTool::new().is_ok());
 }
+
+#[test]
+fn urls_with_credentials_are_refused() {
+    let p = project();
+    for bad in [
+        "https://docs.example.org@10.0.0.1/",
+        "http://user:pw@example.org/",
+    ] {
+        assert!(
+            matches!(
+                tool().permission_target(&json!({"url": bad}), &p.ctx),
+                Err(ToolError::InvalidInput(_))
+            ),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
+fn names_resolving_to_private_addresses_are_refused() {
+    use manthan_tools::web_fetch::{check_resolved, is_non_public};
+    let addr = |s: &str| std::net::SocketAddr::new(s.parse().unwrap(), 0);
+    for ip in [
+        "127.0.0.1",
+        "10.1.2.3",
+        "172.16.0.1",
+        "192.168.1.1",
+        "169.254.169.254",
+        "100.64.0.1",
+        "0.0.0.0",
+        "::1",
+        "fd00::1",
+        "fe80::1",
+        "::ffff:127.0.0.1",
+        "::ffff:169.254.169.254",
+    ] {
+        assert!(is_non_public(ip.parse().unwrap()), "{ip}");
+        let err = check_resolved("rebind.example.org", vec![addr("93.184.215.14"), addr(ip)])
+            .unwrap_err();
+        assert!(err.contains(ip.trim_start_matches("::ffff:")), "{err}");
+    }
+    for ip in ["93.184.215.14", "1.1.1.1", "2606:4700::1111"] {
+        assert!(!is_non_public(ip.parse().unwrap()), "{ip}");
+    }
+    assert!(check_resolved("example.org", vec![addr("1.1.1.1")]).is_ok());
+    assert!(check_resolved("localhost", vec![addr("127.0.0.1")]).is_ok());
+    assert!(!ToolsConfig::default().web_fetch_allow_private_hosts);
+}
+
+#[tokio::test]
+async fn the_default_client_still_fetches_literal_addresses() {
+    // A literal address is shown in the target as it is, so it is not refused.
+    let port = mock_server().await;
+    let p = project();
+    let t = WebFetchTool::new().unwrap();
+    let out = t
+        .run(
+            json!({"url": format!("http://127.0.0.1:{port}/plain.txt")}),
+            p.ctx.clone(),
+        )
+        .await
+        .unwrap();
+    assert!(out.content.contains("Status: 200"), "{}", out.content);
+}

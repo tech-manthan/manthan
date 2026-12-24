@@ -30,6 +30,11 @@ pub struct ToolsConfig {
     pub bash_env_remove: Vec<String>,
     /// Largest response body `web_fetch` reads, in bytes.
     pub web_fetch_max_bytes: u64,
+    /// `web_fetch` may connect to a host name that resolves to a loopback, private,
+    /// link-local or other non-public address. Off by default: the permission target shows the
+    /// name, not where it points. IP addresses and `localhost` written in the URL are always
+    /// allowed (the target shows them as they are).
+    pub web_fetch_allow_private_hosts: bool,
     /// `web_fetch` timeout, in seconds.
     pub web_fetch_timeout_secs: u64,
     /// Most matches `grep` and `glob` return.
@@ -62,6 +67,7 @@ impl Default for ToolsConfig {
             .map(str::to_owned)
             .to_vec(),
             web_fetch_max_bytes: 5 * 1024 * 1024,
+            web_fetch_allow_private_hosts: false,
             web_fetch_timeout_secs: 30,
             max_results: 500,
             search_skip_sensitive: true,
