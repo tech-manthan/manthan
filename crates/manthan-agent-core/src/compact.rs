@@ -36,6 +36,14 @@ pub(crate) fn budget(caps: &ModelCapabilities, cfg: &ContextConfig) -> u64 {
         .saturating_sub(cfg.reserve_output_tokens.min(caps.context_window / 2))
 }
 
+/// Characters of conversation the summariser reads at most (about three per token).
+fn room(caps: &ModelCapabilities, cfg: &ContextConfig) -> usize {
+    let room = budget(caps, cfg)
+        .saturating_sub(cfg.summary_max_tokens)
+        .saturating_mul(3);
+    usize::try_from(room).unwrap_or(usize::MAX).max(4_000)
+}
+
 fn over(used: u64, budget: u64, percent: u8) -> bool {
     used.saturating_mul(100) > budget.saturating_mul(u64::from(percent))
 }
@@ -97,15 +105,31 @@ fn cut(live: &[&Item], keep: u32) -> Option<usize> {
         return live.iter().rposition(|i| i.turn_id == last_old);
     }
     let current = *turns.last()?;
-    let boundaries: Vec<usize> = (0..live.len())
-        .filter(|&p| {
-            live[p].turn_id == current
-                && matches!(live[p].kind, ItemKind::ToolResult(_))
-                && live
-                    .get(p + 1)
-                    .is_none_or(|next| !matches!(next.kind, ItemKind::ToolResult(_)))
-        })
-        .collect();
+    // A boundary ends a step: every call made so far has its result, so no call is summarised
+    // while its result stays behind (approval items can sit between the results of one step).
+    let mut open: std::collections::HashSet<&manthan_agent_protocol::ToolCallId> =
+        std::collections::HashSet::new();
+    let mut boundaries: Vec<usize> = Vec::new();
+    for (p, item) in live.iter().enumerate() {
+        match &item.kind {
+            ItemKind::ToolCall(c) => {
+                open.insert(&c.call_id);
+            }
+            ItemKind::ToolResult(r) => {
+                open.remove(&r.call_id);
+            }
+            _ => {}
+        }
+        if item.turn_id == current
+            && matches!(item.kind, ItemKind::ToolResult(_))
+            && open.is_empty()
+            && live
+                .get(p + 1)
+                .is_none_or(|next| !matches!(next.kind, ItemKind::ToolResult(_)))
+        {
+            boundaries.push(p);
+        }
+    }
     (boundaries.len() >= 2).then(|| boundaries[boundaries.len() - 2])
 }
 
@@ -337,8 +361,7 @@ async fn summarize(
     let through = old[end].id;
     let (mut text, files) = render(old, inner);
     // Keep what the summariser reads inside its window: the newest part wins.
-    let room = budget(caps, cfg).saturating_sub(cfg.summary_max_tokens) * 3;
-    let room = usize::try_from(room).unwrap_or(usize::MAX).max(4_000);
+    let room = room(caps, cfg);
     if text.chars().count() > room {
         let skip = text.chars().count() - room;
         text = format!(
@@ -514,5 +537,68 @@ mod tests {
         assert_eq!(cut(&single, 2), Some(1));
         assert_eq!(cut(&single[..2], 2), None);
         assert!(over(86, 100, 85) && !over(85, 100, 85));
+    }
+
+    fn call(turn: TurnId, id: &str) -> Item {
+        item(
+            turn,
+            ItemKind::ToolCall(manthan_agent_protocol::ToolCall {
+                call_id: ToolCallId(id.to_owned()),
+                tool: "t".to_owned(),
+                input: serde_json::json!({}),
+            }),
+        )
+    }
+
+    fn result_for(turn: TurnId, id: &str) -> Item {
+        let mut r = result(turn);
+        if let ItemKind::ToolResult(res) = &mut r.kind {
+            res.call_id = ToolCallId(id.to_owned());
+        }
+        r
+    }
+
+    #[test]
+    fn cut_never_splits_the_calls_of_one_response_from_their_results() {
+        // One response with three calls; the second asked for approval, so its result (and
+        // the third's) come after the approval items, not right after the first result.
+        let t = TurnId::new_v7();
+        let approval = item(
+            t,
+            ItemKind::Error {
+                error: AgentError {
+                    code: manthan_agent_protocol::AgentErrorCode::Internal,
+                    message: "stands for an approval item".to_owned(),
+                },
+            },
+        );
+        let items = [
+            text(t),
+            call(t, "a"),
+            call(t, "b"),
+            call(t, "c"),
+            result_for(t, "a"),
+            approval,
+            result_for(t, "b"),
+            result_for(t, "c"),
+            text(t),
+            call(t, "d"),
+            result_for(t, "d"),
+        ];
+        let live: Vec<&Item> = items.iter().collect();
+        // The only safe cut before the last step is after the results of a, b and c.
+        assert_eq!(cut(&live, 2), Some(7));
+        // Before step d there is no safe cut: cutting after a's result would summarise the
+        // calls b and c and leave their results behind without them.
+        assert_eq!(cut(&live[..8], 2), None);
+    }
+
+    #[test]
+    fn summariser_room_does_not_overflow_on_a_huge_window() {
+        let caps = ModelCapabilities {
+            context_window: u64::MAX,
+            ..manthan_providers::testing::ScriptedProvider::default_capabilities()
+        };
+        assert!(room(&caps, &ContextConfig::default()) >= 4_000);
     }
 }
