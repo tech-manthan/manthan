@@ -289,7 +289,7 @@ impl Tool for GrepTool {
     ) -> Result<PermissionTarget, ToolError> {
         let input: GrepInput = input::parse("grep", input)?;
         Ok(PermissionTarget::Paths {
-            paths: vec![search_root(input.path.as_deref(), ctx)],
+            paths: paths::targets(&search_root(input.path.as_deref(), ctx), ctx),
             access: PathAccess::Read,
         })
     }

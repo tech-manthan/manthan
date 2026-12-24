@@ -47,6 +47,55 @@ pub fn normalize(path: &Path) -> PathBuf {
     out
 }
 
+/// Where `path` (absolute, normalised) really is: every symlink on the way resolved, a
+/// dangling final symlink followed to where it points, and missing components kept as they
+/// are. A result inside the real project root is rebased onto [`ToolContext::project_root`]
+/// as configured, so a root that itself contains a symlink (`/tmp` on macOS) does not make
+/// every path look different.
+pub fn real(path: &Path, ctx: &ToolContext) -> PathBuf {
+    let resolved = resolve_links(path, 0);
+    match std::fs::canonicalize(&ctx.project_root) {
+        Ok(root) if root != ctx.project_root => match resolved.strip_prefix(&root) {
+            Ok(rel) if rel.as_os_str().is_empty() => ctx.project_root.clone(),
+            Ok(rel) => ctx.project_root.join(rel),
+            Err(_) => resolved,
+        },
+        _ => resolved,
+    }
+}
+
+/// Symlinks followed at most this deep (as the kernel's `ELOOP` limit).
+const MAX_LINK_DEPTH: usize = 40;
+
+fn resolve_links(path: &Path, depth: usize) -> PathBuf {
+    if let Ok(c) = std::fs::canonicalize(path) {
+        return c;
+    }
+    let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+        return path.to_path_buf();
+    };
+    let parent = resolve_links(parent, depth);
+    let joined = parent.join(name);
+    if depth < MAX_LINK_DEPTH
+        && let Ok(target) = std::fs::read_link(&joined)
+    {
+        // A dangling symlink: what a write would create is its target.
+        return resolve_links(&normalize(&parent.join(target)), depth + 1);
+    }
+    joined
+}
+
+/// The permission target paths of `path`: the path as given and, when it differs, where it
+/// really is ([`real`]), so a symlink never makes an outside file look like a project file.
+pub fn targets(path: &Path, ctx: &ToolContext) -> Vec<PathBuf> {
+    let real = real(path, ctx);
+    if real == path {
+        vec![path.to_path_buf()]
+    } else {
+        vec![path.to_path_buf(), real]
+    }
+}
+
 /// How a path is shown to the model: relative to the project root when inside it, else
 /// absolute. Always with `/` separators.
 pub fn display(path: &Path, ctx: &ToolContext) -> String {

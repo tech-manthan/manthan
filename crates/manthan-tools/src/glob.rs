@@ -141,7 +141,7 @@ impl Tool for GlobTool {
     ) -> Result<PermissionTarget, ToolError> {
         let input: GlobInput = input::parse("glob", input)?;
         Ok(PermissionTarget::Paths {
-            paths: vec![search_root(input.path.as_deref(), ctx)],
+            paths: paths::targets(&search_root(input.path.as_deref(), ctx), ctx),
             access: PathAccess::Read,
         })
     }

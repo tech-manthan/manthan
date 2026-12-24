@@ -65,6 +65,54 @@ pub(crate) fn changed_error(
     })
 }
 
+/// Replaces the file at `path` (a real path: no symlink in it) with `bytes` atomically: the
+/// content goes to a new file in the same directory, which then takes the old one's place, so
+/// a reader never sees a half-written file and a failed write leaves the old one as it was.
+/// An existing file keeps its permission bits; a new one gets the usual mode (umask applies).
+pub(crate) fn replace_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let dir = path.parent().unwrap_or_else(|| Path::new("."));
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let old = std::fs::metadata(path).ok();
+    let mut attempt = 0u32;
+    let (tmp, mut file) = loop {
+        let tmp = dir.join(format!(
+            ".{name}.manthan-{}-{attempt}.tmp",
+            std::process::id()
+        ));
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt as _;
+            options.mode(0o666);
+        }
+        match options.open(&tmp) {
+            Ok(f) => break (tmp, f),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && attempt < 100 => {
+                attempt += 1;
+            }
+            Err(e) => return Err(e),
+        }
+    };
+    let result = (|| {
+        file.write_all(bytes)?;
+        if let Some(old) = &old {
+            file.set_permissions(old.permissions())?;
+        }
+        file.sync_all()?;
+        drop(file);
+        std::fs::rename(&tmp, path)
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
+}
+
 fn line_count(s: &str) -> usize {
     s.lines().count()
 }
@@ -94,7 +142,7 @@ impl Tool for WriteTool {
     ) -> Result<PermissionTarget, ToolError> {
         let input: WriteInput = input::parse("write", input)?;
         Ok(PermissionTarget::Paths {
-            paths: vec![paths::resolve(&input.path, ctx)],
+            paths: paths::targets(&paths::resolve(&input.path, ctx), ctx),
             access: PathAccess::Write,
         })
     }
@@ -107,7 +155,13 @@ impl Tool for WriteTool {
         let input: WriteInput = input::parse("write", input)?;
         let path = paths::resolve(&input.path, ctx);
         let shown = paths::display(&path, ctx);
-        let old = tokio::fs::read(&path).await.unwrap_or_default();
+        // Only a regular file is read: a FIFO would block the preview.
+        let regular = tokio::fs::metadata(&path).await.is_ok_and(|m| m.is_file());
+        let old = if regular {
+            tokio::fs::read(&path).await.unwrap_or_default()
+        } else {
+            Vec::new()
+        };
         let old = String::from_utf8_lossy(&old);
         Ok(Some(ApprovalDetail::FileChange {
             diff: unified_diff(&shown, &old, &input.content),
@@ -121,13 +175,21 @@ impl Tool for WriteTool {
         ctx: ToolContext,
     ) -> Result<ToolOutput, ToolError> {
         let input: WriteInput = input::parse("write", &input)?;
-        let path = paths::resolve(&input.path, &ctx);
+        let given = paths::resolve(&input.path, &ctx);
         let files = Arc::clone(&self.files);
         tokio::task::spawn_blocking(move || {
-            let shown = paths::display(&path, &ctx);
+            let shown = paths::display(&given, &ctx);
+            // Through symlinks: the link stays, its target is replaced.
+            let path = paths::real(&given, &ctx);
             let old = match std::fs::metadata(&path) {
                 Ok(meta) if meta.is_dir() => {
                     return model_error(format!("{shown} is a directory; give a file path."));
+                }
+                Ok(meta) if !meta.is_file() => {
+                    return model_error(format!(
+                        "{shown} is not a regular file (a pipe, socket or device); write \
+                         replaces regular files only."
+                    ));
                 }
                 Ok(_) => {
                     if let Some(err) = changed_error(&files, &path, &shown, &ctx) {
@@ -142,7 +204,7 @@ impl Tool for WriteTool {
             {
                 return model_error(format!("Cannot create the directory for {shown}: {e}"));
             }
-            if let Err(e) = std::fs::write(&path, input.content.as_bytes()) {
+            if let Err(e) = replace_file(&path, input.content.as_bytes()) {
                 return model_error(format!("Cannot write {shown}: {e}"));
             }
             files.record(&ctx.thread_id, &path);

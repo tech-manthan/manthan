@@ -76,7 +76,7 @@ fn source(input: &ReadInput, ctx: &ToolContext) -> Result<Source, ToolError> {
     // A handle passed as `path`: accept it when no such file exists.
     if !path.exists()
         && let Some(spilled) = handle_path(ctx, raw.trim())
-        && spilled.is_file()
+        && std::fs::symlink_metadata(&spilled).is_ok_and(|m| m.is_file())
     {
         return Ok(Source::Spill(raw.trim().to_owned(), spilled));
     }
@@ -109,7 +109,7 @@ impl Tool for ReadTool {
         let input: ReadInput = input::parse("read", input)?;
         Ok(match source(&input, ctx)? {
             Source::File(path) => PermissionTarget::Paths {
-                paths: vec![path],
+                paths: paths::targets(&path, ctx),
                 access: PathAccess::Read,
             },
             // Saved outputs are the agent's own state.
@@ -127,7 +127,9 @@ impl Tool for ReadTool {
         let files = Arc::clone(&self.files);
         tokio::task::spawn_blocking(move || match source {
             Source::Spill(handle, path) => {
-                if !path.is_file() {
+                // Never through a symlink: a handle reads the agent's own files only.
+                let regular = std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file());
+                if !regular {
                     return Ok(model_error(format!(
                         "No saved output has the handle {handle:?}. Use the handle exactly as the \
                          earlier result gave it."
@@ -142,7 +144,7 @@ impl Tool for ReadTool {
                 }
                 let out = read_window(&path, &shown, &input, &ctx)?;
                 if !out.is_error {
-                    files.record(&ctx.thread_id, &path);
+                    files.record(&ctx.thread_id, &paths::real(&path, &ctx));
                 }
                 Ok(out)
             }
@@ -157,6 +159,11 @@ pub(crate) fn check_readable(path: &Path, shown: &str) -> Option<ToolOutput> {
     match std::fs::metadata(path) {
         Ok(meta) if meta.is_dir() => Some(model_error(format!(
             "{shown} is a directory, not a file. Use glob to list files in it."
+        ))),
+        // FIFOs, sockets and devices would block or never end.
+        Ok(meta) if !meta.is_file() => Some(model_error(format!(
+            "{shown} is not a regular file (a pipe, socket or device); the file tools read and \
+             change regular files only."
         ))),
         Ok(_) => None,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {

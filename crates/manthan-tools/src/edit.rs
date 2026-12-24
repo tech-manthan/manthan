@@ -1,7 +1,7 @@
 //! `edit`: replace an exact string in a file. The match must be unique unless `replace_all`.
 
 use std::fmt::Write as _;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -12,7 +12,7 @@ use serde::Deserialize;
 use crate::output::{lines, model_error, ok};
 use crate::read::{check_readable, is_binary};
 use crate::state::FileState;
-use crate::write::{changed_error, unified_diff};
+use crate::write::{changed_error, replace_file, unified_diff};
 use crate::{
     PathAccess, PermissionTarget, Tool, ToolContext, ToolError, ToolKind, ToolOutput, input, paths,
 };
@@ -205,8 +205,8 @@ enum Plan {
     Fail(ToolOutput),
 }
 
-fn plan(path: &Path, input: &EditInput, files: &FileState, ctx: &ToolContext) -> Plan {
-    let shown = paths::display(path, ctx);
+fn plan(path: &Path, shown: &str, input: &EditInput, files: &FileState, ctx: &ToolContext) -> Plan {
+    let shown = shown.to_owned();
     let exists = path.exists();
     if !exists {
         if input.old_string.is_empty() {
@@ -288,24 +288,26 @@ fn plan(path: &Path, input: &EditInput, files: &FileState, ctx: &ToolContext) ->
 }
 
 fn run_blocking(
-    path: &PathBuf,
+    given: &Path,
     input: &EditInput,
     files: &FileState,
     ctx: &ToolContext,
 ) -> ToolOutput {
-    match plan(path, input, files, ctx) {
+    // Through symlinks: the link stays, its target is replaced.
+    let path = paths::real(given, ctx);
+    let shown = paths::display(given, ctx);
+    match plan(&path, &shown, input, files, ctx) {
         Plan::Fail(err) => err,
         Plan::Write { content, message } => {
-            let shown = paths::display(path, ctx);
             if let Some(parent) = path.parent()
                 && let Err(e) = std::fs::create_dir_all(parent)
             {
                 return model_error(format!("Cannot create the directory for {shown}: {e}"));
             }
-            if let Err(e) = std::fs::write(path, content.as_bytes()) {
+            if let Err(e) = replace_file(&path, content.as_bytes()) {
                 return model_error(format!("Cannot write {shown}: {e}"));
             }
-            files.record(&ctx.thread_id, path);
+            files.record(&ctx.thread_id, &path);
             ok(message)
         }
     }
@@ -336,7 +338,7 @@ impl Tool for EditTool {
     ) -> Result<PermissionTarget, ToolError> {
         let input: EditInput = input::parse("edit", input)?;
         Ok(PermissionTarget::Paths {
-            paths: vec![paths::resolve(&input.path, ctx)],
+            paths: paths::targets(&paths::resolve(&input.path, ctx), ctx),
             access: PathAccess::Write,
         })
     }
@@ -352,7 +354,8 @@ impl Tool for EditTool {
         let ctx = ctx.clone();
         tokio::task::spawn_blocking(move || {
             let shown = paths::display(&path, &ctx);
-            match plan(&path, &input, &files, &ctx) {
+            let path = paths::real(&path, &ctx);
+            match plan(&path, &shown, &input, &files, &ctx) {
                 Plan::Fail(_) => None,
                 Plan::Write { content, .. } => {
                     let old = std::fs::read(&path).unwrap_or_default();
