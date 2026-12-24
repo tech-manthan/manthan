@@ -214,9 +214,7 @@ impl Http {
                         continue;
                     }
                     let headers = response.headers().clone();
-                    let text = read_capped(response, MAX_ERROR_BODY)
-                        .await
-                        .unwrap_or_default();
+                    let text = read_prefix(response, MAX_ERROR_BODY).await;
                     let text = redact(&text, self.secret(token.as_ref()));
                     failure_from_response(status, &headers, &text, model)
                 }
@@ -295,6 +293,22 @@ async fn read_capped(response: reqwest::Response, cap: usize) -> Result<String, 
         body.extend_from_slice(&chunk);
     }
     String::from_utf8(body).map_err(|_| ProviderError::Protocol("body is not UTF-8".into()))
+}
+
+/// The first `cap` bytes of an error body as text (lossy, cut at a character boundary); the
+/// rest is not read. A body that breaks off gives what arrived.
+async fn read_prefix(response: reqwest::Response, cap: usize) -> String {
+    let mut body = Vec::new();
+    let mut stream = response.bytes_stream();
+    while body.len() < cap
+        && let Some(Ok(chunk)) = stream.next().await
+    {
+        let room = cap - body.len();
+        body.extend_from_slice(&chunk[..chunk.len().min(room)]);
+    }
+    let text = String::from_utf8_lossy(&body);
+    // A character cut at the cap shows as a trailing U+FFFD; drop it.
+    text.trim_end_matches('\u{fffd}').to_owned()
 }
 
 fn failure_from_response(

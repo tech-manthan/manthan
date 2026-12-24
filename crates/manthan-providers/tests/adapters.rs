@@ -466,6 +466,20 @@ async fn a_long_retry_after_fails_at_once_with_the_wait() {
     assert_eq!(server.requests().len(), 1);
 }
 
+/// An error body over the read cap still yields its message, so it classifies.
+#[tokio::test]
+async fn a_huge_error_body_still_classifies() {
+    let body = format!(
+        r#"{{"error":{{"message":"prompt is too long: 9000 tokens > 4096","type":"invalid_request_error"}},"pad":"{}"}}"#,
+        "x".repeat(100 * 1024)
+    );
+    let server = MockServer::start(vec![Reply::json(400, &body)]).await;
+    let provider = build("o", &config("openai", &server, json!({})), &key("k")).unwrap();
+    let err = collect(provider.as_ref(), request("m")).await.unwrap_err();
+    assert!(matches!(err, ProviderError::ContextLength(_)), "{err:?}");
+    assert!(err.to_string().chars().count() < 1000, "the message is cut");
+}
+
 /// Some servers echo the credential they rejected; it must not reach the error (which is logged
 /// and shown to the user).
 #[tokio::test]
