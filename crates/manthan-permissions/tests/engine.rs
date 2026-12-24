@@ -1316,6 +1316,29 @@ fn domain_rules() {
         ("curl https://ok.example", Allow),
     ];
     run("domains via bash", &e, cmds, |c| env.bash(c));
+    // Rules are compared in the URL's normal form: IDNA and dotted-decimal IPv4.
+    let e = env.engine(
+        PermissionMode::Bypass,
+        &[],
+        &[],
+        &[
+            "WebFetch(domain:bücher.example)",
+            "WebFetch(domain:127.0.0.1)",
+            "WebFetch(domain:[::1])",
+        ],
+    );
+    let cases: &[(&str, Want)] = &[
+        ("https://bücher.example/x", Deny),
+        ("https://BÜCHER.example/x", Deny),
+        ("https://xn--bcher-kva.example/x", Deny),
+        ("http://0x7f.0.0.1/", Deny),
+        ("http://2130706433/", Deny),
+        ("http://127.1/", Deny),
+        ("http://[::1]:8080/", Deny),
+        ("http://[0:0::1]/", Deny),
+        ("https://buecher.example/x", Allow),
+    ];
+    run("normalised hosts", &e, cases, |u| env.url(u));
 }
 
 #[test]

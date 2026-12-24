@@ -169,6 +169,13 @@ impl CompiledRule {
                     {
                         return Err(invalid("not a host name"));
                     }
+                    // The form URLs are compared in: IDNA (`bücher.de` is
+                    // `xn--bcher-kva.de`), IPv4 in dotted decimal (`0x7f.1` is `127.0.0.1`).
+                    let host = match url::Host::parse(&host) {
+                        Ok(url::Host::Domain(d)) => d.trim_end_matches('.').to_owned(),
+                        Ok(ip) => ip.to_string(),
+                        Err(_) => return Err(invalid("not a host name")),
+                    };
                     Spec::Domain { host, subdomains }
                 }
                 ToolSel::Other(_) => {
