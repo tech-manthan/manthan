@@ -1452,3 +1452,9 @@ tr:has(> th > .ref-key:target) {
     radial-gradient(circle at 1.05rem 50%, #febc2e 0.26rem, transparent 0.29rem),
     radial-gradient(circle at 1.82rem 50%, #28c840 0.26rem, transparent 0.29rem);
 }
+
+/* Quick start window header: macOS window buttons (close, minimise, zoom). */
+.m-plate-head .m-lamp { width: 12px; height: 12px; box-shadow: none; }
+.m-plate-head .m-lamp:nth-of-type(1) { background: #ff5f57; }
+.m-plate-head .m-lamp:nth-of-type(2) { background: #febc2e; }
+.m-plate-head .m-lamp:nth-of-type(3) { background: #28c840; }
