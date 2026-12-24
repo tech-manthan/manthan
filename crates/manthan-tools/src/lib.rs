@@ -16,6 +16,7 @@ mod input;
 pub mod output;
 pub mod paths;
 pub mod read;
+pub mod sensitive;
 pub mod state;
 #[cfg(any(test, feature = "test-util"))]
 pub mod testing;

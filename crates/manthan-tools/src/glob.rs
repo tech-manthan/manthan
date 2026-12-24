@@ -10,6 +10,7 @@ use serde::Deserialize;
 use crate::output::{finish, model_error, ok};
 use crate::{
     PathAccess, PermissionTarget, Tool, ToolContext, ToolError, ToolKind, ToolOutput, input, paths,
+    sensitive,
 };
 
 const DESCRIPTION: &str = "Find files by name pattern, e.g. `**/*.rs` or `src/**/test_*.py`. A \
@@ -39,16 +40,32 @@ pub(crate) fn search_root(path: Option<&str>, ctx: &ToolContext) -> PathBuf {
     }
 }
 
-/// A walker over `root` honouring ignore files, sorted by name.
-pub(crate) fn walker(root: &std::path::Path) -> ignore::Walk {
-    ignore::WalkBuilder::new(root)
+/// A walker over `root` honouring ignore files, sorted by name. With `sensitive`, entries
+/// that look like secrets are skipped (the root itself is not: the permission engine checked
+/// it by name).
+pub(crate) fn walker(
+    root: &std::path::Path,
+    sensitive: Option<&sensitive::Filter>,
+) -> ignore::Walk {
+    let mut builder = ignore::WalkBuilder::new(root);
+    builder
         .hidden(true)
         .git_ignore(true)
         .git_global(false)
         .git_exclude(true)
         .require_git(false)
-        .sort_by_file_name(std::cmp::Ord::cmp)
-        .build()
+        .sort_by_file_name(std::cmp::Ord::cmp);
+    if let Some(filter) = sensitive.cloned() {
+        builder.filter_entry(move |entry| entry.depth() == 0 || !filter.skip(entry.path()));
+    }
+    builder.build()
+}
+
+/// The sensitive-file filter for a search, when `tools.search_skip_sensitive` is on.
+pub(crate) fn sensitive_filter(ctx: &ToolContext) -> Option<sensitive::Filter> {
+    ctx.config
+        .search_skip_sensitive
+        .then(sensitive::Filter::new)
 }
 
 fn run_blocking(input: &GlobInput, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
@@ -76,7 +93,8 @@ fn run_blocking(input: &GlobInput, ctx: &ToolContext) -> Result<ToolOutput, Tool
     let max = usize::try_from(ctx.config.max_results).unwrap_or(usize::MAX);
     let mut found = Vec::new();
     let mut more = 0usize;
-    for entry in walker(&root) {
+    let filter = sensitive_filter(ctx);
+    for entry in walker(&root, filter.as_ref()) {
         if ctx.cancel.is_cancelled() {
             return Err(ToolError::Cancelled);
         }
@@ -100,13 +118,21 @@ fn run_blocking(input: &GlobInput, ctx: &ToolContext) -> Result<ToolOutput, Tool
             }
         }
     }
+    let skipped = filter.as_ref().map_or(0, sensitive::Filter::skipped);
     if found.is_empty() {
-        return Ok(ok(format!(
-            "No files under {shown_root} match {pattern:?}."
-        )));
+        let mut msg = format!("No files under {shown_root} match {pattern:?}.");
+        if skipped > 0 {
+            msg.push(' ');
+            msg.push_str(&sensitive::note(skipped));
+        }
+        return Ok(ok(msg));
     }
     let mut out = found.join("\n");
     out.push('\n');
+    if skipped > 0 {
+        out.push_str(&sensitive::note(skipped));
+        out.push('\n');
+    }
     if more > 0 {
         let _ = write!(
             out,

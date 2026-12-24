@@ -9,10 +9,11 @@ use grep_searcher::{BinaryDetection, Searcher, SearcherBuilder, Sink, SinkContex
 use schemars::JsonSchema;
 use serde::Deserialize;
 
-use crate::glob::{search_root, walker};
+use crate::glob::{search_root, sensitive_filter, walker};
 use crate::output::{finish, model_error, ok};
 use crate::{
     PathAccess, PermissionTarget, Tool, ToolContext, ToolError, ToolKind, ToolOutput, input, paths,
+    sensitive,
 };
 
 const DESCRIPTION: &str = "Search file contents with a regular expression (Rust regex syntax, \
@@ -172,7 +173,8 @@ fn run_blocking(input: &GrepInput, ctx: &ToolContext) -> Result<ToolOutput, Tool
         root.parent()
             .map_or_else(|| root.clone(), Path::to_path_buf)
     };
-    for entry in walker(&root) {
+    let sensitive = sensitive_filter(ctx);
+    for entry in walker(&root, sensitive.as_ref()) {
         if ctx.cancel.is_cancelled() {
             return Err(ToolError::Cancelled);
         }
@@ -246,14 +248,21 @@ fn run_blocking(input: &GrepInput, ctx: &ToolContext) -> Result<ToolOutput, Tool
             }
         }
     }
+    let skipped = sensitive.as_ref().map_or(0, sensitive::Filter::skipped);
     if files == 0 {
-        return Ok(ok(format!(
-            "No matches for {:?} under {shown_root}.",
-            input.pattern
-        )));
+        let mut msg = format!("No matches for {:?} under {shown_root}.", input.pattern);
+        if skipped > 0 {
+            msg.push(' ');
+            msg.push_str(&sensitive::note(skipped));
+        }
+        return Ok(ok(msg));
     }
     let mut text = out.join("\n");
     text.push('\n');
+    if skipped > 0 {
+        text.push_str(&sensitive::note(skipped));
+        text.push('\n');
+    }
     if capped {
         let _ = write!(
             text,

@@ -159,3 +159,55 @@ fn search_targets_are_the_search_root() {
         );
     }
 }
+
+/// A tree with secrets that hidden-file and gitignore rules do not catch.
+fn tree_with_secrets() -> Project {
+    let p = Project::new();
+    p.write("src/app.rs", "const KEY: &str = \"needle\";\n");
+    p.write("certs/server.pem", "needle PRIVATE KEY\n");
+    p.write("keys/id_ed25519", "needle ssh key\n");
+    p.write("keys/id_rsa.pub", "needle public key\n");
+    p.write("config/.env.production", "needle=1\n");
+    p.write("Library/Keychains/login.keychain-db", "needle keychain\n");
+    p
+}
+
+#[tokio::test]
+async fn searches_skip_sensitive_files_by_default() {
+    let p = tree_with_secrets();
+    let out = run(&GrepTool, &p, json!({"pattern": "needle"})).await;
+    assert!(out.content.starts_with("src/app.rs:1:"), "{}", out.content);
+    for secret in [
+        "server.pem",
+        "id_ed25519",
+        "id_rsa.pub",
+        ".env.production",
+        "Keychains",
+    ] {
+        assert!(!out.content.contains(secret), "{secret}: {}", out.content);
+    }
+    assert!(out.content.contains("sensitive"), "{}", out.content);
+    let out = run(&GlobTool, &p, json!({"pattern": "**/*"})).await;
+    assert!(out.content.starts_with("src/app.rs\n"), "{}", out.content);
+    for secret in ["server.pem", "id_ed25519", "Keychains"] {
+        assert!(!out.content.contains(secret), "{secret}: {}", out.content);
+    }
+}
+
+#[tokio::test]
+async fn sensitive_file_skipping_can_be_turned_off() {
+    let mut p = tree_with_secrets();
+    p.ctx.config = Arc::new(ToolsConfig {
+        search_skip_sensitive: false,
+        ..ToolsConfig::default()
+    });
+    let out = run(
+        &GrepTool,
+        &p,
+        json!({"pattern": "needle", "output_mode": "files_with_matches"}),
+    )
+    .await;
+    for file in ["certs/server.pem", "keys/id_ed25519", "src/app.rs"] {
+        assert!(out.content.contains(file), "{file}: {}", out.content);
+    }
+}
