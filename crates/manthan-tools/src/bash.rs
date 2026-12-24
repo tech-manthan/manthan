@@ -435,6 +435,23 @@ impl Capture {
     }
 }
 
+/// Streams `capture.bytes[from..to]` as live output, without marker lines.
+fn send_progress(ctx: &ToolContext, capture: &Capture, from: usize, to: usize, id: &str) {
+    let Some(progress) = &ctx.progress else {
+        return;
+    };
+    if capture.dropped != 0 || from >= to {
+        return;
+    }
+    let text: String = clean(&capture.bytes[from..to])
+        .split_inclusive('\n')
+        .filter(|l| !l.contains(id))
+        .collect();
+    if !text.is_empty() {
+        let _ = progress.send(text);
+    }
+}
+
 /// Runs one command in `shell`.
 async fn run_command(
     shell: &mut Shell,
@@ -492,15 +509,7 @@ async fn run_command(
                     shell.pending = capture.bytes.split_off(after + nl + 1);
                     capture.bytes.truncate(pos);
                     // The last lines may have come in the same read as the marker.
-                    if let Some(progress) = &ctx.progress
-                        && capture.dropped == 0
-                        && sent_upto < pos
-                    {
-                        let text = clean(&capture.bytes[sent_upto..]);
-                        if !text.is_empty() {
-                            let _ = progress.send(text);
-                        }
-                    }
+                    send_progress(ctx, &capture, sent_upto, capture.bytes.len(), &id);
                     let (code, cwd) = tail.split_once(' ').unwrap_or((tail.as_str(), ""));
                     break End::Done {
                         code: code.trim().parse().unwrap_or(-1),
@@ -509,19 +518,12 @@ async fn run_command(
                 }
             }
             // Live output: complete lines that are not the marker.
-            if let Some(progress) = &ctx.progress
+            if ctx.progress.is_some()
                 && capture.dropped == 0
                 && let Some(nl) = capture.bytes[sent_upto..].iter().rposition(|&b| b == b'\n')
             {
                 let upto = sent_upto + nl + 1;
-                let text = clean(&capture.bytes[sent_upto..upto]);
-                let text: String = text
-                    .split_inclusive('\n')
-                    .filter(|l| !l.contains(&id))
-                    .collect();
-                if !text.is_empty() {
-                    let _ = progress.send(text);
-                }
+                send_progress(ctx, &capture, sent_upto, upto, &id);
                 sent_upto = upto;
             }
         }
