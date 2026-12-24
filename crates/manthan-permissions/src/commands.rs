@@ -334,6 +334,25 @@ impl Analyzer<'_> {
                     self.find_exec(args, cwd, depth);
                     break;
                 }
+                // `fd -x cmd`, `rg --pre cmd`, `sort --compress-program cmd`: the program they
+                // run is matched against deny rules (every suffix for fd, which takes the rest
+                // of the line as the command).
+                "fd" if has_forbidden_flag(args, forbidden_flags("fd")) => {
+                    for i in 0..args.len() {
+                        if args[i].lit().is_none_or(|s| !s.starts_with('-')) {
+                            sc.deny_forms.push(args[i..].to_vec());
+                        }
+                    }
+                    None
+                }
+                "rg" | "sort" => {
+                    if let Some(p) =
+                        value_of(args, &["--pre", "--hostname-bin", "--compress-program"])
+                    {
+                        sc.deny_forms.push(vec![p]);
+                    }
+                    None
+                }
                 _ if GENERIC_EXECUTORS.contains(&prog.as_str()) => {
                     transparent = false;
                     for i in 0..args.len() {
@@ -779,9 +798,10 @@ const READ_PATHS: &[&str] = &[
 fn forbidden_flags(prog: &str) -> &'static [&'static str] {
     match prog {
         "sort" => &["-o", "--output", "--compress-program"],
-        "tree" => &["-o", "--fromfile"],
+        // `-R` with `-H` writes an `00Tree.html` into every directory.
+        "tree" => &["-o", "-R", "--fromfile"],
         "file" => &["-C", "--compile"],
-        "rg" => &["--pre"],
+        "rg" => &["--pre", "--hostname-bin"],
         "xxd" => &["-r", "-revert"],
         "fd" => &["-x", "--exec", "-X", "--exec-batch"],
         "bat" => &["--pager"],
@@ -800,6 +820,22 @@ fn has_any_flag(args: &[Word], flags: &[&str]) -> bool {
                     && f.len() == 2)
         })
     })
+}
+
+/// Like [`has_any_flag`], but a short flag also counts inside a cluster (`sort -uo f`,
+/// `fd -Hx cmd`): for flags that make a command write or run programs.
+fn has_forbidden_flag(args: &[Word], flags: &[&str]) -> bool {
+    has_any_flag(args, flags)
+        || args.iter().filter_map(Word::lit).any(|a| {
+            a.len() > 2
+                && a.starts_with('-')
+                && !a.starts_with("--")
+                && flags.iter().any(|f| {
+                    f.len() == 2
+                        && !f.starts_with("--")
+                        && f[1..].chars().all(|ch| a[1..].contains(ch))
+                })
+        })
 }
 
 fn positionals(args: &[Word]) -> Vec<Word> {
@@ -938,7 +974,7 @@ fn classify(words: &[Word]) -> Class {
             c.no_file = true;
         }
         _ if READ_PATHS.contains(&name) => {
-            c.read_only = !has_any_flag(args, forbidden_flags(name));
+            c.read_only = !has_forbidden_flag(args, forbidden_flags(name));
             let mut pos = positionals(args);
             let pattern_first = matches!(name, "grep" | "egrep" | "fgrep" | "rg" | "jq")
                 && !has_any_flag(args, &["-e", "-f", "--regexp", "--file", "--from-file"]);
@@ -1211,7 +1247,7 @@ fn git(args: &[Word], c: &mut Class) {
             !flag_in(&["--output", "--ext-diff", "-o"])
                 || matches!(sub, "rev-parse" | "ls-files" | "cat-file")
         }
-        "grep" => !flag_in(&["-O", "--open-files-in-pager", "--ext-grep"]),
+        "grep" => !has_forbidden_flag(rest, &["-O", "--open-files-in-pager", "--ext-grep"]),
         "branch" => {
             let bad = flag_in(&[
                 "-d",
