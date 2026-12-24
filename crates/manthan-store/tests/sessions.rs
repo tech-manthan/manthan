@@ -850,3 +850,15 @@ async fn processes_opening_a_new_database_at_once_all_succeed() {
         }
     }
 }
+
+#[tokio::test]
+async fn search_for_punctuation_only_finds_nothing() {
+    let f = fixture().await;
+    f.session_with_turns(1, &[("a - b", "c ... d")]).await;
+    for odd in ["-", "...", "* * *", "\u{0}", "\"\"", "😀"] {
+        assert!(
+            f.sessions.search(odd, all(0)).await.unwrap().is_empty(),
+            "{odd:?}"
+        );
+    }
+}

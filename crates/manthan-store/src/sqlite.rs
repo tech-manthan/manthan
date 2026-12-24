@@ -283,11 +283,12 @@ pub(crate) fn searchable_text(item: &Item) -> Option<String> {
 }
 
 /// Turns free text into an FTS5 query: every whitespace-separated word quoted (so `-`, `:`,
-/// `*`, `"` and keywords like `OR` are plain text), all words required. `None` when there is
-/// no word.
+/// `*`, `"` and keywords like `OR` are plain text), all words required. Control characters
+/// separate words (FTS5 stops reading a query at a NUL). `None` when there is no word.
 pub(crate) fn fts_query(query: &str) -> Option<String> {
     let words: Vec<String> = query
-        .split_whitespace()
+        .split(|c: char| c.is_whitespace() || c.is_control())
+        .filter(|w| !w.is_empty())
         .map(|w| format!("\"{}\"", w.replace('"', "\"\"")))
         .collect();
     (!words.is_empty()).then(|| words.join(" "))
@@ -605,6 +606,8 @@ mod tests {
             ("", None),
             (r#"say "hi""#, Some(r#""say" """hi""""#)),
             ("foo-bar OR x*", Some(r#""foo-bar" "OR" "x*""#)),
+            ("a\u{0}b\u{7}", Some(r#""a" "b""#)),
+            ("\u{0}", None),
         ] {
             assert_eq!(fts_query(input).as_deref(), want, "{input:?}");
         }
