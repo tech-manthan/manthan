@@ -1,6 +1,6 @@
 //! Helpers shared by the loop tests: scripted responses, test tools, event collection.
 
-#![allow(dead_code, clippy::missing_panics_doc)]
+#![allow(dead_code, clippy::missing_panics_doc, clippy::unnecessary_wraps)]
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};

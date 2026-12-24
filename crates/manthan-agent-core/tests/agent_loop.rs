@@ -1,5 +1,7 @@
 //! The loop, deterministically: scripted provider, fake tools, permissions and approvals.
 
+#![allow(clippy::too_many_lines, clippy::assert_is_empty)]
+
 mod common;
 
 use std::sync::{Arc, Mutex};
@@ -18,7 +20,7 @@ use manthan_permissions::{
 use manthan_providers::testing::ScriptedProvider;
 use manthan_providers::{ContentBlock, ModelProvider, ProviderError, ProviderEvent, StopReason};
 use manthan_store::testing::MemoryStore;
-use manthan_store::{TranscriptEntry, TranscriptStore};
+use manthan_store::{SessionFilter, SessionStore, TranscriptEntry, TranscriptStore};
 use manthan_tools::Tool;
 use manthan_tools::testing::FakeTool;
 use pretty_assertions::assert_eq;
@@ -115,13 +117,12 @@ async fn text_answer_emits_events_in_order_and_persists() {
     assert!(
         matches!(&entries[4], TranscriptEntry::TurnCompleted { status: TurnStatus::Completed, usage, .. } if usage.output_tokens == 5)
     );
-    use manthan_store::SessionStore;
     let meta = store.get(thread.id()).await.unwrap().unwrap();
     assert_eq!(meta.title.as_deref(), Some("hi there"));
     assert_eq!(meta.turn_count, 1);
     assert_eq!(
         store
-            .search("hello", Default::default())
+            .search("hello", SessionFilter::default())
             .await
             .unwrap()
             .len(),
