@@ -1912,6 +1912,10 @@ fn many_globs_are_bounded() {
         let t = std::time::Instant::now();
         let d = e.check(&env.bash(&cmd));
         assert_ne!(outcome(&d), Allow, "{}", &cmd[..20]);
-        assert!(t.elapsed() < std::time::Duration::from_secs(20), "{:?}", t.elapsed());
+        assert!(
+            t.elapsed() < std::time::Duration::from_secs(20),
+            "{:?}",
+            t.elapsed()
+        );
     }
 }
