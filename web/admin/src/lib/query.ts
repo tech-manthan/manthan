@@ -26,6 +26,7 @@ export function makeQueryClient(): QueryClient {
 export const qk = {
   authConfig: ['auth-config'] as const,
   me: ['me'] as const,
+  clientFlags: ['v1', 'flags'] as const,
   keys: ['me', 'api-keys'] as const,
   myInvites: ['me', 'invites'] as const,
   stats: ['admin', 'stats'] as const,

@@ -88,6 +88,9 @@ export function endpoints(c: ApiClient = api) {
     // OpenAI-compatible model list (10): the models this caller's plan may use.
     myModels: () => get<{ object: 'list'; data: { id: string; object: string; owned_by?: string }[] }>('/v1/models'),
 
+    // Client-visible flags (12), evaluated for the caller.
+    clientFlags: () => get<{ object: 'flags'; etag: string; flags: Record<string, unknown> }>('/v1/flags'),
+
     // Me (13–19)
     me: () => get<User>('/v1/me'),
     myKeys: (p: Page = {}) => get<ListPage<ApiKey>>('/v1/me/api-keys', { ...p }),

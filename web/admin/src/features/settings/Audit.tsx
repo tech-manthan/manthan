@@ -2,11 +2,12 @@
 // "Load more" pages through the submitted filter. Each event opens in a drawer with its recorded
 // details as text.
 import { useMemo, useState, type FormEvent } from 'react';
+import { ErrorText } from '../../components/DocsLink';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Download } from 'lucide-react';
 import { ep } from '../../lib/api/endpoints';
 import type { AuditEntry } from '../../lib/api/types';
-import { errorText, when } from '../../lib/format';
+import { when } from '../../lib/format';
 import { qk } from '../../lib/query';
 import { Button } from '../../components/ui/button';
 import { CopyButton } from '../../components/ui/copy-button';
@@ -123,7 +124,7 @@ export function Audit() {
           </Field>
           <Button type="submit">Show</Button>
         </form>
-        <Notice kind="error">{q.isError ? errorText(q.error) : null}</Notice>
+        <Notice kind="error">{q.isError ? <ErrorText error={q.error} /> : null}</Notice>
         <div className="table-scroll">
           <table className="t audit-table">
             <caption className="sr-only">Audit log</caption>

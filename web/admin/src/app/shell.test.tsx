@@ -63,3 +63,20 @@ describe('app shell', () => {
     expect(await screen.findByText('404')).toBeTruthy();
   });
 });
+
+describe('docs links', () => {
+  it('links the header and the page head to /docs', async () => {
+    await renderApp('/admin/models', { user: makeUser('admin'), handler: quiet });
+    expect((await screen.findByRole('link', { name: 'Docs' })).getAttribute('href')).toBe('/docs/');
+    expect((await screen.findByRole('link', { name: 'Learn more' })).getAttribute('href')).toBe('/docs/admin/models/');
+  });
+
+  it('hides them when the server turns the docs off', async () => {
+    const off = (c: { path: string }) => (c.path === '/v1/flags' ? ([200, { object: 'flags', etag: '"x"', flags: { 'features.docs': false } }] as [number, unknown]) : quiet(c));
+    const { calls } = await renderApp('/admin/models', { user: makeUser('admin'), handler: off });
+    await screen.findByRole('heading', { level: 1, name: 'Models' });
+    await waitFor(() => expect(calls.some((c) => c.path === '/v1/flags')).toBe(true));
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'Docs' })).toBeNull());
+    expect(screen.queryByRole('link', { name: 'Learn more' })).toBeNull();
+  });
+});

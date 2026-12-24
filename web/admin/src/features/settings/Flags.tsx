@@ -1,11 +1,12 @@
 // /admin/settings/flags: every runtime setting (row 66) with its value and where it comes from,
 // filtered by text, type and "only changed". Each opens its detail page.
 import { useMemo, useState } from 'react';
+import { ErrorText } from '../../components/DocsLink';
 import { Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { ep } from '../../lib/api/endpoints';
 import type { FlagType } from '../../lib/api/types';
-import { errorText, num } from '../../lib/format';
+import { num } from '../../lib/format';
 import { qk } from '../../lib/query';
 import { CheckRow } from '../../components/ui/checkbox';
 import { Field, Input, Select } from '../../components/ui/field';
@@ -46,7 +47,7 @@ export function Flags() {
             Only changed
           </CheckRow>
         </div>
-        <Notice kind="error">{q.isError ? errorText(q.error) : null}</Notice>
+        <Notice kind="error">{q.isError ? <ErrorText error={q.error} /> : null}</Notice>
         <div className="table-scroll">
           <table className="t flags-table">
             <caption className="sr-only">Feature flags</caption>

@@ -265,6 +265,30 @@ kbd {
   cursor: pointer;
 }
 
+.learn {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--line);
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+.learn:hover {
+  color: var(--fg);
+  text-decoration-color: currentColor;
+}
+.learn::after {
+  content: ' \2192';
+}
+
+.docs-link {
+  color: var(--muted);
+  text-decoration: none;
+  font-size: 13px;
+}
+.docs-link:hover {
+  color: var(--fg);
+}
+
 .link.quiet {
   text-decoration: none;
   color: var(--muted);
@@ -1701,6 +1725,9 @@ pre.snippet {
     gap: 20px;
   }
   .me .host {
+    display: none;
+  }
+  .me .docs-link {
     display: none;
   }
   .wrap {

@@ -3,6 +3,8 @@
 // the "Finish setting up" checklist and today's log (GET /admin/audit). Polling pauses while
 // the tab is hidden (TanStack Query, refetchIntervalInBackground: false).
 import { useEffect, useRef, useState } from 'react';
+import { LearnMore } from '../../components/DocsLink';
+import { DOCS } from '../../lib/docsLinks';
 import { Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle } from 'lucide-react';
@@ -145,6 +147,7 @@ export function Overview() {
             {stats ? ` · ${runningFor(stats.uptime_s)}` : ''}
           </p>
           <h1>{modelsQ.data ? headline(models) : 'Checking the models…'}</h1>
+          <LearnMore to={DOCS.overview}>How Manthan works</LearnMore>
         </div>
         <div className="row-gap">
           <Link to="/admin/people/invites" className="btn">
