@@ -1,0 +1,2 @@
+# Run output (each run writes results/<run id>/). Baselines worth keeping go to baselines/.
+/results/
