@@ -1,7 +1,7 @@
 //! `read`: a window of a text file (or a spilled output) with line numbers.
 
 use std::fmt::Write as _;
-use std::io::{BufRead as _, BufReader, Read as _};
+use std::io::{BufRead, BufReader, Read as _};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -228,6 +228,42 @@ fn cut_line(line: &str, max: usize) -> String {
     }
 }
 
+/// Reads one line (up to and including `\n`) into `buf`, keeping at most `cap` bytes and
+/// skipping the rest, so one huge line (a minified file) never fills memory. Returns the
+/// bytes consumed, how many of them were skipped, and the line's length in bytes (without its `\n`) and how many of them were skipped.
+fn read_line_capped(
+    reader: &mut impl BufRead,
+    buf: &mut Vec<u8>,
+    cap: usize,
+) -> std::io::Result<(usize, usize, usize)> {
+    let mut total = 0;
+    let mut dropped = 0;
+    loop {
+        let chunk = match reader.fill_buf() {
+            Ok(c) => c,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
+        if chunk.is_empty() {
+            return Ok((total, dropped, total));
+        }
+        let (part, done) = match chunk.iter().position(|&b| b == b'\n') {
+            Some(i) => (&chunk[..=i], true),
+            None => (chunk, false),
+        };
+        let len = part.len();
+        let room = cap.saturating_sub(buf.len());
+        let keep = len.min(room);
+        buf.extend_from_slice(&part[..keep]);
+        dropped += len - keep;
+        total += len;
+        reader.consume(len);
+        if done {
+            return Ok((total, dropped, total - 1));
+        }
+    }
+}
+
 fn read_window(
     path: &Path,
     shown: &str,
@@ -256,6 +292,8 @@ fn read_window(
     let max_bytes = usize::try_from(cfg.max_output_bytes).unwrap_or(usize::MAX);
 
     let mut reader = BufReader::new(file);
+    // Bytes of one line kept in memory: enough for `max_chars` characters of any UTF-8.
+    let line_cap = max_chars.saturating_mul(4).saturating_add(8);
     let mut raw = Vec::new();
     let mut out = String::new();
     let mut line_no: u64 = 0;
@@ -263,8 +301,8 @@ fn read_window(
     let mut budget_hit = false;
     loop {
         raw.clear();
-        let n = match reader.read_until(b'\n', &mut raw) {
-            Ok(n) => n,
+        let (n, dropped, line_len) = match read_line_capped(&mut reader, &mut raw, line_cap) {
+            Ok(v) => v,
             Err(e) => return io_err(e),
         };
         if n == 0 {
@@ -281,7 +319,17 @@ fn read_window(
         if text.ends_with('\r') {
             text.pop();
         }
-        let entry = format!("{line_no:>6}\t{}\n", cut_line(&text, max_chars));
+        let shown_line = if dropped == 0 {
+            cut_line(&text, max_chars)
+        } else {
+            let end = text
+                .char_indices()
+                .nth(max_chars)
+                .map_or(text.len(), |(i, _)| i);
+            let more = line_len - end;
+            format!("{}… [{more} more bytes]", &text[..end])
+        };
+        let entry = format!("{line_no:>6}\t{shown_line}\n");
         if !out.is_empty() && out.len() + entry.len() > max_bytes {
             budget_hit = true;
             continue;

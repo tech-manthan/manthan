@@ -181,3 +181,18 @@ async fn read_target_is_the_absolute_path() {
     assert!(tool.is_read_only());
     assert!(tool.permission_target(&json!({}), &project.ctx).is_err());
 }
+
+#[tokio::test]
+async fn a_huge_line_is_cut_without_reading_it_into_memory() {
+    let mut project = Project::new();
+    project.ctx.config = std::sync::Arc::new(manthan_tools::ToolsConfig {
+        read_max_line_chars: 10,
+        ..manthan_tools::ToolsConfig::default()
+    });
+    project.write("min.js", format!("{}\nnext\n", "x".repeat(100_000)));
+    let out = run(&ReadTool::default(), &project, json!({"path": "min.js"})).await;
+    assert_eq!(
+        out.content,
+        "     1\txxxxxxxxxx… [99990 more bytes]\n     2\tnext\n"
+    );
+}
