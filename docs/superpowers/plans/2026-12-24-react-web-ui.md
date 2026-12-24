@@ -25,6 +25,9 @@ first. Nothing outside `web/admin`, `docs/` and the request rows changes.
 | 1.13 | Keys: list (TanStack Table), create dialog, reauth, shown-once reveal with quickstart, revoke, connection details | keys tests |
 | 1.14 | README, request rows, `npm run ci`, report | ci green |
 
+**Status 2026-12-24:** milestone 1 done on `ws/ui-react` (tasks 1.1–1.14); `npm run ci` green
+(143 tests). Open questions and server needs are requests 120–127.
+
 ## Milestone 2: admin pages
 
 | # | Task |
