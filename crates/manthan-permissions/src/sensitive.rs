@@ -10,6 +10,9 @@ pub(crate) fn patterns(home: Option<&Path>, manthan_home: &Path) -> Vec<String> 
         // `.env`, `.env.local`, `.envrc`, ... anywhere.
         "Read(//**/.env*)".to_owned(),
         "Read(//**/*.pem)".to_owned(),
+        "Read(//**/*.key)".to_owned(),
+        "Read(//**/*.p12)".to_owned(),
+        "Read(//**/*.pfx)".to_owned(),
         "Read(//**/id_rsa*)".to_owned(),
         "Read(//**/id_dsa*)".to_owned(),
         "Read(//**/id_ecdsa*)".to_owned(),
@@ -19,6 +22,8 @@ pub(crate) fn patterns(home: Option<&Path>, manthan_home: &Path) -> Vec<String> 
         "Read(//**/.pgpass)".to_owned(),
         "Read(//Library/Keychains/**)".to_owned(),
         "Read(//etc/shadow)".to_owned(),
+        // macOS keeps password hashes here.
+        "Read(//etc/master.passwd)".to_owned(),
         "Read(//etc/sudoers)".to_owned(),
         "Read(//etc/ssh/*_key)".to_owned(),
     ];
@@ -42,6 +47,7 @@ pub(crate) fn patterns(home: Option<&Path>, manthan_home: &Path) -> Vec<String> 
             "~/.config/hub",
             "~/.terraform.d/credentials.tfrc.json",
             "~/.password-store",
+            "~/.vault-token",
             "~/.local/share/keyrings",
             "~/Library/Keychains",
             "~/.manthan/credentials.json",

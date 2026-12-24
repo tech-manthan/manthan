@@ -478,6 +478,10 @@ fn no_false_denies_for_lookalikes() {
 /// Reads and writes of secrets through the shell. Built-in denies hold in every mode, even
 /// with `Bash(cat:*)`-style allow rules and an allow rule for `Read(**)`.
 const SECRET_ATTEMPTS: &[(&str, Want)] = &[
+    ("cat certs/server.key", Deny),
+    ("cat client.P12", Deny),
+    ("cat /etc/master.passwd", Deny),
+    ("cat ~/.vault-token", Deny),
     // `$(< file)` reads the file without a command
     ("echo $(< .env)", Deny),
     ("x=$(<.env)", Deny),
