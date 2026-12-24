@@ -74,7 +74,7 @@ If `public_url` is empty, `serve` uses `http://<server.bind>` and logs a warning
 
 | Key | Type | Default | Env | Description |
 |---|---|---|---|---|
-| `ui.base_path` | path | `"/ui"` | `MANTHAN_UI__BASE_PATH` | Where the SPA is mounted. Must not be `/`, `/v1`, `/auth`, `/admin`, `/healthz`, `/readyz`, `/metrics`, `/openapi.json` or under them. Admin pages are at `{base_path}/admin/…`, user pages at `{base_path}/login`, `/signup`, `/verify-email`, `/reset-password`, `/device`, `/account`. `GET /` redirects to it. Whether the SPA is served at all is the flag `features.admin_ui` |
+| `ui.base_path` | path | `"/ui"` | `MANTHAN_UI__BASE_PATH` | Where the SPA is mounted. Must not be `/`, `/v1`, `/auth`, `/admin`, `/docs`, `/healthz`, `/readyz`, `/metrics`, `/openapi.json` or under them. Admin pages are at `{base_path}/admin/…`, user pages at `{base_path}/login`, `/signup`, `/verify-email`, `/reset-password`, `/device`, `/account`. `GET /` redirects to it. Whether the SPA is served at all is the flag `features.admin_ui` |
 | `ui.dev_proxy` | URL | `""` | `MANTHAN_UI__DEV_PROXY` | **Deferred** (request 73): accepted and checked as an `http(s)` URL, but ignored with a startup warning; the gateway always serves the SPA embedded at build time. Planned: debug builds only, proxy `{base_path}` to a Vite dev server. Why deferred: the Vite dev server needs a WebSocket for hot reload and injects scripts that the SPA CSP forbids, so a proxy in the gateway would need a weaker CSP in debug builds; the reverse already works, as `npm run dev` in `web/admin` with `MANTHAN_DEV_API` set proxies the API to the server (add the Vite origin to `exposure.extra_origins`). The embedded `dist` is read at compile time: after `just web`, rebuild the server |
 
 ### `[database]`

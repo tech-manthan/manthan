@@ -181,6 +181,7 @@ For every registered model `<name>` there are these keys: `models.<name>.enabled
 | `features.reasoning_content` | bool | `true` | role, plan, user | yes | no | Pass the backend's `reasoning_content` (thinking text) through to clients; off = strip it |
 | `features.logprobs` | bool | `false` | role, plan, user | yes | no | Accept `logprobs`/`top_logprobs`. Off: requests asking for them get `feature_disabled` (R5-3) |
 | `features.admin_ui` | bool | `true` | global | no | yes | Serve the embedded SPA (ADR-0013). The JSON API is unaffected |
+| `features.docs` | bool | `true` | global | yes | no | Serve the embedded documentation site at /docs (public, no sign-in). Off: /docs answers 404 and the web console hides its Docs and Learn more links |
 
 ### `api.*`
 
@@ -218,7 +219,7 @@ For every registered model `<name>` there are these keys: `models.<name>.enabled
 | `privacy.usage_retention_days` | int (1–3650) | `90` | global | no | no | Delete `usage_events` older than this |
 | `privacy.audit_retention_days` | int (30–3650) | `365` | global | no | no | Delete `audit_log` entries older than this |
 
-**Count:** 83 fixed keys + 5 templated per-model keys (so 5 per registered model). The 1.A registry test parses every catalogue row whose first cell is a dotted key, and asserts that the registry has exactly these 83 fixed keys and 5 templates, with the same type, default, scope and client-visible values. Rows in other tables (rule match fields, examples) are not counted.
+**Count:** 89 fixed keys + 5 templated per-model keys (so 5 per registered model). The 1.A registry test parses every catalogue row whose first cell is a dotted key, and asserts that the registry has exactly these 89 fixed keys and 5 templates, with the same type, default, scope and client-visible values. Rows in other tables (rule match fields, examples) are not counted.
 
 ## Login throttling semantics (GAP-23)
 
