@@ -346,6 +346,28 @@ impl RuleEngine {
             .all(|f| self.inside.iter().any(|d| paths::is_within(f, d)))
     }
 
+    /// Inside the project (or an additional directory) but in a directory whose files make
+    /// tools run commands or change settings (`.git/hooks`, `.git/config`, `.manthan/`, editor
+    /// task files), or in the Manthan home. Accept-edits mode asks before writing there, so an
+    /// edit cannot grant the agent more rights or plant code that runs later.
+    fn is_protected(&self, forms: &[PathBuf]) -> bool {
+        let manthan = paths::forms(
+            &paths::normalize(&self.opts.manthan_home),
+            self.opts.inspect_fs,
+        );
+        forms.iter().any(|f| {
+            manthan.iter().any(|m| paths::is_within(f, m))
+                || self.inside.iter().any(|d| {
+                    f.strip_prefix(d).is_ok_and(|rel| {
+                        rel.components().any(|c| {
+                            let name = c.as_os_str().to_string_lossy().to_ascii_lowercase();
+                            PROTECTED_DIRS.contains(&name.as_str())
+                        })
+                    })
+                })
+        })
+    }
+
     fn relative_for_rule(&self, path: &Path) -> String {
         for root in &self.roots {
             if let Ok(rel) = path.strip_prefix(root) {
@@ -529,6 +551,17 @@ impl RuleEngine {
                 continue;
             }
             let inside = self.is_inside(&forms);
+            if mode == PermissionMode::AcceptEdits && write && inside && self.is_protected(&forms) {
+                out.push(Verdict::Ask {
+                    reason: format!(
+                        "{} changes {shown}, which can change settings or run code later",
+                        req.tool
+                    ),
+                    suggestion,
+                    by_rule: false,
+                });
+                continue;
+            }
             out.push(match (mode, write, inside) {
                 (_, false, true)
                 | (PermissionMode::AcceptEdits, true, true)
@@ -805,8 +838,10 @@ impl RuleEngine {
             let Some(t) = w.lit() else { return false };
             !sc.cwd.unknown
                 && sc.cwd.dirs.iter().all(|d| {
-                    paths::resolve(d, t, home)
-                        .is_some_and(|p| self.is_inside(&paths::forms(&p, self.opts.inspect_fs)))
+                    paths::resolve(d, t, home).is_some_and(|p| {
+                        let forms = paths::forms(&p, self.opts.inspect_fs);
+                        self.is_inside(&forms) && !self.is_protected(&forms)
+                    })
                 })
         })
     }
@@ -960,6 +995,9 @@ fn variants(s: &str) -> Vec<String> {
     }
     out
 }
+
+/// Directories (inside the project) whose files make tools run code or change settings.
+const PROTECTED_DIRS: &[&str] = &[".git", ".manthan", ".claude", ".vscode", ".idea"];
 
 /// Tools whose second word picks the action (`git push`, `npm test`).
 const MULTI_LEVEL: &[&str] = &[
