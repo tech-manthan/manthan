@@ -4,7 +4,7 @@
 //! through `ApprovalUi`, plan mode refuses an edit, and `@path` mentions of secrets (named
 //! directly or through a symlink) are not attached.
 
-#![allow(clippy::too_many_lines)]
+#![allow(clippy::too_many_lines, clippy::assert_is_empty)]
 
 mod common;
 
