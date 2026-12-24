@@ -3,13 +3,23 @@
 //    relative (no scheme, no protocol-relative `//`);
 //  - CSS has no url(…) or @import pointing at another origin;
 //  - JS references no external origin: every http(s) URL in it must be one of the known
-//    non-resource strings (XML namespaces, Svelte error-doc links in messages).
+//    non-resource strings (XML namespaces, React's error-decoder links in production messages);
+//  - no code of a package whose licence is still pending (check-licenses.mjs PENDING) is shipped.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const dist = join(dirname(fileURLToPath(import.meta.url)), '..', 'dist');
-const TEXT_ONLY_URLS = [/^http:\/\/www\.w3\.org\/(1999\/xhtml|1999\/xlink|2000\/svg|1998\/Math\/MathML)$/, /^https:\/\/svelte\.dev\/e\/[a-z_]+$/];
+// URLs that appear only as text, never fetched: XML namespaces (React DOM), React's error
+// decoder link, and the placeholder origin TanStack Router parses paths against when
+// `window.origin` is "null" (it never requests it).
+const TEXT_ONLY_URLS = [
+  /^http:\/\/www\.w3\.org\/(1999\/xhtml|1999\/xlink|2000\/svg|1998\/Math\/MathML|XML\/1998\/namespace)$/,
+  /^https:\/\/react\.dev\/errors\/(\d+)?$/,
+  /^http:\/\/localhost$/,
+];
+// A string only the pending-licence package `isbot` contains (its bot pattern list).
+const PENDING_MARKERS = [['isbot', '(?<!cam)scan']];
 const problems = [];
 
 function* walk(dir) {
@@ -43,6 +53,7 @@ for (const file of walk(dist)) {
       if (!TEXT_ONLY_URLS.some((re) => re.test(m[0]))) problems.push(`${name}: external URL ${m[0]}`);
     }
     if (/\beval\(|new Function\(/.test(js)) problems.push(`${name}: eval/new Function`);
+    for (const [pkg, marker] of PENDING_MARKERS) if (js.includes(marker)) problems.push(`${name}: contains ${pkg}, whose licence is pending`);
   }
 }
 

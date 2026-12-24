@@ -65,6 +65,9 @@ export function endpoints(c: ApiClient = api) {
   const pub = <T>(path: string, body: unknown) => c.request<T>('POST', path, { body, auth: false });
 
   return {
+    // Health (1): public liveness, for the "Online" lamp on the sign-in pages.
+    health: () => c.request<{ status: string }>('GET', '/healthz', { auth: false }),
+
     // Auth (20–34)
     authConfig: () => c.request<AuthConfig>('GET', '/auth/config', { auth: false }),
     signup: (body: { email: string; password: string; display_name?: string; invite_code?: string; captcha_token?: string }) =>
@@ -81,6 +84,9 @@ export function endpoints(c: ApiClient = api) {
     deviceLookup: (user_code: string) => get<DeviceLookup>('/auth/device/lookup', { user_code }),
     deviceDecide: (user_code: string, decision: 'approve' | 'deny') =>
       post<{ status: string }>('/auth/device/approve', { user_code, decision }),
+
+    // OpenAI-compatible model list (10): the models this caller's plan may use.
+    myModels: () => get<{ object: 'list'; data: { id: string; object: string; owned_by?: string }[] }>('/v1/models'),
 
     // Me (13–19)
     me: () => get<User>('/v1/me'),

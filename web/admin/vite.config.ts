@@ -1,4 +1,4 @@
-// Vite build for the admin SPA.
+// Vite build for the web UI (React SPA, ADR-0019).
 //
 // The SPA is served by the gateway under `ui.base_path` (default `/ui`), which is configurable,
 // so the build never names it: `base: './'` makes every asset URL relative, and the code finds
@@ -7,13 +7,13 @@
 // Dev server: `npm run dev` serves under MANTHAN_UI_BASE (default `/ui/`) on 127.0.0.1 and,
 // when MANTHAN_DEV_API is set (e.g. the local server's public_url), proxies the API to it.
 import { defineConfig } from 'vitest/config';
-import { svelte } from '@sveltejs/vite-plugin-svelte';
+import react from '@vitejs/plugin-react';
 
 export default defineConfig(({ command }) => {
   const api = process.env.MANTHAN_DEV_API;
   const devBase = process.env.MANTHAN_UI_BASE ?? '/ui/';
   return {
-    plugins: [svelte()],
+    plugins: [react()],
     base: command === 'serve' ? devBase : './',
     build: {
       outDir: 'dist',
@@ -39,10 +39,10 @@ export default defineConfig(({ command }) => {
         : undefined,
     },
     preview: { host: '127.0.0.1' },
-    resolve: process.env.VITEST ? { conditions: ['browser'] } : undefined,
     test: {
       environment: 'happy-dom',
-      include: ['src/**/*.test.ts'],
+      include: ['src/**/*.test.{ts,tsx}'],
+      setupFiles: ['src/test/setup.ts'],
       restoreMocks: true,
     },
   };
