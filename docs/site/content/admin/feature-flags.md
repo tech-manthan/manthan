@@ -1,0 +1,86 @@
+---
+title: Feature flags
+description: Change Manthan Server settings while it runs, and target them at roles, plans, users or a percentage of users.
+sidebar:
+  order: 9
+---
+
+This page shows how to read and change feature flags. Flags hold every setting an admin may
+change at runtime: sign-up mode, limits, features, model settings, maintenance mode. Boot-time
+settings (addresses, paths, secrets) are config instead; see
+[Configuration](../../getting-started/configuration/).
+
+The full list of flags, with types and defaults, is the generated settings reference
+([Reference](../../reference/)).
+
+## Where a value comes from
+
+Later layers win:
+
+1. **default**, built in;
+2. **file**: the `[flags]` part of `manthan.toml`, reloaded when the file changes (no restart);
+3. **env**: `MANTHAN_FLAG_<KEY>` with dots as `__`, for example
+   `MANTHAN_FLAG_AUTH__SIGNUP__MODE=open`, read at start;
+4. **override**: set in the console, the API or `manthan-server flags set`;
+5. **rule**: the first matching rule for the person making the request.
+
+Values of the wrong type and unknown keys are refused. A few flags are marked "restart
+required" (for example `features.admin_ui`); an override of those is stored and the console shows
+"pending restart" until the next start.
+
+## In the console
+
+**Flags** lists every flag with its value and source. Open one to **Save override** or
+**Clear override**, **Add rule**, see its history, or **Explain** how it resolves for one user.
+
+## From the command line
+
+```bash
+manthan-server --config <config> flags list --prefix auth.
+manthan-server --config <config> flags get auth.signup.mode
+manthan-server --config <config> flags set ops.maintenance.enabled true --note "upgrading"
+manthan-server --config <config> flags clear ops.maintenance.enabled
+manthan-server --config <config> flags explain features.vision --user person@example.test
+```
+
+`set` takes a JSON value (`true`, `5`, `'["a","b"]'`); anything that is not JSON is taken as a
+string. A running server picks up changes made from another process within a few seconds.
+
+## In the config file
+
+```toml
+[flags.auth.signup]
+mode = "invite_only"
+
+[flags.features]
+vision = true
+
+[[flags.rules]]
+flag = "limits.max_output_tokens"
+match = { roles = ["admin"] }
+value = 32768
+priority = 10          # optional, default 100; lower is checked first
+```
+
+## Rules
+
+A rule gives a flag another value for some people. `match` may hold `users` (`usr_...` ids),
+`roles` (`admin`, `member`), `plans` (plan names) and `percent` (0–10000, in hundredths of a
+percent, for gradual rollouts); every field given must match. Each flag says which of these it
+accepts; flags such as `auth.signup.mode` act before anyone is signed in and take no rules.
+Rules from the file cannot be edited in the console.
+
+## Useful flags
+
+| Flag | Default | Use |
+|---|---|---|
+| `ops.maintenance.enabled` | `false` | answer model, sign-up and sign-in requests with `503 maintenance`; admin keeps working |
+| `ops.maintenance.message` | "Manthan is down for maintenance." | the message shown |
+| `ops.log_level` | `info` | log filter, applied live |
+| `auth.signup.mode` | `invite_only` | who can join |
+| `features.logprobs` | `false` | allow `logprobs` |
+| `api.openapi.public` | `false` | serve `/openapi.json` without sign-in |
+| `models.catalog.enabled` | `false` | the Hugging Face model catalog |
+| `models.ollama.import_enabled` | `false` | Ollama import |
+
+Clients can read the flags marked client-visible at `GET /v1/flags`.
