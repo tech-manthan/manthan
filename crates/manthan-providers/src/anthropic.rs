@@ -9,6 +9,9 @@
 //! not sent: this API version rejects sampling parameters. `max_tokens` is required, so without
 //! `max_output_tokens` the model's output cap is sent. `reasoning: Some(effort)` sends
 //! `thinking: {type: adaptive, display: summarized}` and `output_config.effort`.
+//! `ToolChoice::Required` becomes `tool_choice: {type: any}`, which the current Claude models
+//! (Opus 5.5, Sonnet 5.5, Fable 5.1 and later) and any request with thinking on reject with a 400
+//! (`InvalidRequest`): use `Auto` with those models.
 //!
 //! Prompt caching: each [`CachePoint`] puts `cache_control: {type: ephemeral}` on the last tool,
 //! the last system block, or the last block of message `index`; at most four (the API's limit),
