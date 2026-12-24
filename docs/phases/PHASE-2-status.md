@@ -22,3 +22,11 @@ The Phase 1 rules apply (see `PHASE-1-status.md`), plus:
 | Step | State |
 |---|---|
 | 2.0 | done, merged 4000e33: seven crates, protocol types with fixtures, traits and fakes, spec `agent-interfaces.md`, ADR-0018, pre-approved dependencies. Requests 91–95 answered provisionally (93 waits for the user) |
+| 2.D | done, merged 62bfbf5 after review (H1, H2, M1–M4 fixed: transcript locking and torn-tail repair before every append, concurrent sessions.db creation, no secret imports into memory, bounded reads) |
+| 2.A | done, merged after review (M1, M2 and five Lows fixed: Retry-After overflow, parallel tool calls sharing index 0, credential echo redaction). Rows renumbered to 99–101 |
+| 2.B | done, merged after review (H1, H2, M1–M7 fixed: whole process tree killed on timeout, symlink targets named, shell env without secrets, aliases off, sensitive files skipped by grep/glob, atomic writes, web_fetch refuses private addresses). Rows renumbered to 102–105 |
+| 2.C | in review on `ws/p2-c-permissions` |
+| 2.E | started from main after the 2.B merge (`ws/p2-e-core`) |
+
+## Build note
+A shared `CARGO_TARGET_DIR` across worktrees is unsafe: cargo gives each worktree's crate the same artifact name, so a test can link another worktree's build. Each worktree has its own target dir; the coordinator checks merges in `main`'s own `target/`.
