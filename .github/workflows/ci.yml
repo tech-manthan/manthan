@@ -5,6 +5,7 @@
 #   deny     Linux only: cargo deny check (licences, advisories, bans, sources; config in deny.toml)
 #   web      the admin SPA (web/admin): source lint, svelte-check, vitest, build + bundle check, licences
 #   docs     the documentation site (docs/site): source check, build + dist check, links, licences
+#   site     the product website (web/site): source check, build, dist check, links, licences
 #   actionlint  lints the workflow files themselves
 # The same gates run locally with `just check`.
 #
@@ -211,6 +212,33 @@ jobs:
 
       - name: licences
         run: npm run licenses
+
+  site:
+    name: website (web/site)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web/site
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/site/package-lock.json
+
+      # No install scripts run (sharp, the only package that wants one, is replaced by a stub).
+      - name: install
+        run: npm ci --ignore-scripts
+
+      # Source check, build, dist check (local paths, other origins), links into the site and
+      # the docs, licences.
+      - name: ci
+        run: npm run ci
 
   actionlint:
     name: actionlint
