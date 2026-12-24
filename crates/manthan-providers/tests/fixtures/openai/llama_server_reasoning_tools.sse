@@ -1,0 +1,14 @@
+data: {"id":"chatcmpl-ls1","object":"chat.completion.chunk","created":1797638400,"model":"tiny","system_fingerprint":"b11146-7fe450e19","choices":[{"index":0,"delta":{"role":"assistant","content":null}}]}
+
+data: {"id":"chatcmpl-ls1","object":"chat.completion.chunk","created":1797638400,"model":"tiny","system_fingerprint":"b11146-7fe450e19","choices":[{"index":0,"delta":{"reasoning_content":"The user wants two files."}}]}
+
+data: {"id":"chatcmpl-ls1","object":"chat.completion.chunk","created":1797638400,"model":"tiny","system_fingerprint":"b11146-7fe450e19","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"8mDxGh3kq0","type":"function","function":{"name":"read","arguments":"{\"path\":\"a.txt\"}"}}]}}]}
+
+data: {"id":"chatcmpl-ls1","object":"chat.completion.chunk","created":1797638400,"model":"tiny","system_fingerprint":"b11146-7fe450e19","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"type":"function","function":{"arguments":"{\"path\":"}}]}}]}
+
+data: {"id":"chatcmpl-ls1","object":"chat.completion.chunk","created":1797638400,"model":"tiny","system_fingerprint":"b11146-7fe450e19","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"function":{"name":"read","arguments":"\"b.txt\"}"}}]}}]}
+
+data: {"id":"chatcmpl-ls1","object":"chat.completion.chunk","created":1797638400,"model":"tiny","system_fingerprint":"b11146-7fe450e19","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":120,"completion_tokens":30,"total_tokens":150,"prompt_tokens_details":{"cached_tokens":100}},"timings":{"prompt_n":20,"predicted_n":30}}
+
+data: [DONE]
+

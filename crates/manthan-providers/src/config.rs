@@ -41,6 +41,21 @@ pub struct ProviderConfig {
     /// Retries on 429/5xx before giving up.
     #[serde(default = "default_max_retries")]
     pub max_retries: u32,
+    /// First backoff between retries, in milliseconds; it doubles per attempt (with jitter) up
+    /// to `retry_max_backoff_ms`. A `Retry-After` from the provider replaces it.
+    #[serde(default = "default_retry_initial_backoff_ms")]
+    pub retry_initial_backoff_ms: u64,
+    /// Longest computed backoff, in milliseconds.
+    #[serde(default = "default_retry_max_backoff_ms")]
+    pub retry_max_backoff_ms: u64,
+    /// Longest `Retry-After` the adapter waits for, in seconds; a longer one fails at once with
+    /// [`crate::ProviderError::RateLimited`] carrying the provider's value.
+    #[serde(default = "default_retry_max_wait_secs")]
+    pub retry_max_wait_secs: u64,
+    /// Place prompt-cache breakpoints (Anthropic `cache_control`) at the request's
+    /// [`crate::CachePoint`]s. `false` sends none.
+    #[serde(default = "default_prompt_cache")]
+    pub prompt_cache: bool,
     /// Per-model capability overrides, keyed by model id.
     #[serde(default)]
     pub models: BTreeMap<String, ModelOverrides>,
@@ -66,6 +81,22 @@ fn default_connect_timeout() -> Duration {
 
 fn default_max_retries() -> u32 {
     4
+}
+
+fn default_retry_initial_backoff_ms() -> u64 {
+    500
+}
+
+fn default_retry_max_backoff_ms() -> u64 {
+    8_000
+}
+
+fn default_retry_max_wait_secs() -> u64 {
+    60
+}
+
+fn default_prompt_cache() -> bool {
+    true
 }
 
 /// Serde for a `Duration` as whole seconds.

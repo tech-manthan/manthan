@@ -48,10 +48,10 @@ flowchart TB
 - [x] Traits: `ModelProvider` (stream chat with tools; count tokens; capabilities: context size, vision, tool calling), `Tool` (name, JSON schema, read-only?, `permission_target()`, `run(ctx) -> ToolResult`), `PermissionEngine` (`check(call) -> Allow | Ask(prompt) | Deny(reason)`), `ApprovalUi` (async ask, implemented by the CLI now and by other clients later). Plus store and core traits, fakes behind `test-util`, pre-approved dependencies (a44cb1d), ADR-0018 (444ea09). Open questions: requests 91–95.
 
 ### 2.A Providers — owns `crates/manthan-providers`
-- [ ] Manthan Server provider (OpenAI format, uses the device-login token), Anthropic Messages provider, OpenAI provider, generic OpenAI-compatible provider.
-- [ ] Normalise tool calls, stop reasons, usage, errors across providers. Retries with backoff on 429/5xx (respect `Retry-After`).
-- [ ] Prompt-caching hints: Anthropic `cache_control` breakpoints; for llama.cpp/vLLM keep the prefix stable (2.E) so the prefix cache hits.
-- [ ] Recorded-response tests (fixtures), plus a live test against the Phase 1 server with the tiny model.
+- [x] Manthan Server provider (OpenAI format, uses the device-login token), Anthropic Messages provider, OpenAI provider, generic OpenAI-compatible provider. (4f7b030; `build()` + `Credentials`/`TokenSource`; exact Manthan token counts wait for a `/v1/tokenize` route, request 99)
+- [x] Normalise tool calls, stop reasons, usage, errors across providers. Retries with backoff on 429/5xx (respect `Retry-After`). (4f7b030, tests 301f95e; limits in `[providers.<name>]`, request 100)
+- [x] Prompt-caching hints: Anthropic `cache_control` breakpoints; for llama.cpp/vLLM keep the prefix stable (2.E) so the prefix cache hits. (4f7b030: breakpoints at the request's `CachePoint`s, at most four, `prompt_cache` setting; the OpenAI-format mapping is deterministic, prefix stability itself is 2.E's)
+- [x] Recorded-response tests (fixtures), plus a live test against the Phase 1 server with the tiny model. (301f95e: `tests/adapters.rs` over a mock server; 5e6dd26: `tests/live_manthan_server.rs`, skipped without `MANTHAN_TEST_TINY_MODEL`)
 
 ### 2.B Tools — owns `crates/manthan-tools`
 - [ ] `read` (line window with offset/limit, line numbers, binary detection), `write`, `edit` (exact-string replace, must be unique unless `replace_all`, clear errors the model can act on), `glob`, `grep` (ripgrep libraries: `grep-searcher`, `ignore`), `bash` (persistent shell in a PTY via `portable-pty`, timeout, output capture), `web_fetch` (HTML → markdown, size cap), `todo` (plan list).

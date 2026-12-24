@@ -7,11 +7,19 @@
 //!
 //! Contract: `docs/specs/agent-interfaces.md` § Providers.
 
+pub mod anthropic;
+mod caps;
 pub mod chat;
 pub mod config;
+pub mod credentials;
 pub mod error;
+mod http;
+mod openai;
+mod sse;
 #[cfg(any(test, feature = "test-util"))]
 pub mod testing;
+
+use std::sync::Arc;
 
 use async_trait::async_trait;
 use futures::stream::BoxStream;
@@ -20,7 +28,8 @@ pub use chat::{
     CachePoint, ChatRequest, ContentBlock, Message, ProviderEvent, ReasoningEffort, Role,
     StopReason, ToolChoice,
 };
-pub use config::{ProviderConfig, ProviderKind};
+pub use config::{ModelOverrides, ProviderConfig, ProviderKind};
+pub use credentials::{Credentials, Secret, TokenSource};
 pub use error::ProviderError;
 
 /// What a model can do. Comes from the provider (Manthan Server `/v1/models`, Anthropic model
@@ -100,9 +109,53 @@ pub trait ModelProvider: Send + Sync + 'static {
     async fn count_tokens(&self, request: &ChatRequest) -> Result<TokenCount, ProviderError>;
 }
 
-/// Pre-approved dependencies this crate's workstream will use
-/// (`docs/specs/agent-interfaces.md` § Dependencies). Referenced so `Cargo.lock` already holds
-/// them; delete a line once the crate uses that dependency for real.
-mod reserved_deps {
-    use reqwest as _;
+/// Builds the provider configured as `[providers.<name>]`.
+///
+/// `manthan-server` needs the device-login token ([`Credentials::Token`]) or an API key;
+/// `anthropic` and `openai` need an API key (from `api_key_env`, see
+/// [`Credentials::from_env`]); `openai-compatible` takes either or none.
+///
+/// # Errors
+/// [`ProviderError::Config`] for missing credentials, a non-HTTP `base_url`, or a bad or
+/// secret-carrying header in `headers`.
+pub fn build(
+    name: &str,
+    config: &ProviderConfig,
+    credentials: &Credentials,
+) -> Result<Arc<dyn ModelProvider>, ProviderError> {
+    use http::{Auth, Http};
+    let missing = |what: &str| ProviderError::Config(format!("provider {name}: {what}"));
+    match (config.kind, credentials) {
+        (ProviderKind::ManthanServer, Credentials::None) => {
+            return Err(missing(
+                "not logged in (run `manthan login`) and no api_key_env",
+            ));
+        }
+        (ProviderKind::Anthropic | ProviderKind::Openai, Credentials::None) => {
+            return Err(missing("no API key (set api_key_env)"));
+        }
+        (ProviderKind::Anthropic | ProviderKind::Openai, Credentials::Token(_)) => {
+            return Err(missing("needs an API key, not a login token"));
+        }
+        _ => {}
+    }
+    Ok(match config.kind {
+        ProviderKind::Anthropic => {
+            let http = Http::new(
+                config,
+                Auth::new(credentials, true),
+                &[("anthropic-version", anthropic::API_VERSION)],
+            )?;
+            Arc::new(anthropic::AnthropicProvider::new(name, config, http))
+        }
+        kind => {
+            let flavor = match kind {
+                ProviderKind::ManthanServer => openai::Flavor::Manthan,
+                ProviderKind::Openai => openai::Flavor::OpenAi,
+                _ => openai::Flavor::Compatible,
+            };
+            let http = Http::new(config, Auth::new(credentials, false), &[])?;
+            Arc::new(openai::OpenAiProvider::new(name, flavor, config, http))
+        }
+    })
 }
