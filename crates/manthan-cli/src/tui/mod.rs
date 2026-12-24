@@ -88,6 +88,13 @@ pub async fn run(
 ) -> Result<TuiExit, CliError> {
     let mut terminal = ratatui::try_init().map_err(CliError::Terminal)?;
     let _ = crossterm::execute!(std::io::stdout(), crossterm::event::EnableBracketedPaste);
+    // ratatui's panic hook leaves raw mode and the alternate screen; bracketed paste must
+    // go too, or the shell gets `^[[200~` around every paste after a panic.
+    let restore_terminal = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let _ = crossterm::execute!(std::io::stdout(), crossterm::event::DisableBracketedPaste);
+        restore_terminal(info);
+    }));
     let mut app = App::new(
         options.project.root.display().to_string(),
         options.config.ui.show_reasoning,
