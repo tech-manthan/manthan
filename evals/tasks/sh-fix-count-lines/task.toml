@@ -1,0 +1,3 @@
+prompt = "`./count_lines.sh FILE...` should print the total number of lines in the given files, but it prints an empty line. `./test.sh` shows the failure. Fix count_lines.sh. Do not change test.sh."
+category = "fix-test"
+language = "shell"

@@ -1,0 +1,3 @@
+prompt = "greet.py prints `Hello, NAME!` once. Add a `--count N` option (an integer, default 1) that prints the greeting N times, one per line. `python3 greet.py ada` must still print the greeting once."
+category = "add-flag"
+language = "python"

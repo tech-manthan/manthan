@@ -116,6 +116,9 @@ enum Command {
         /// Checker time limit, in seconds.
         #[arg(long, default_value_t = 300)]
         check_timeout_secs: u64,
+        /// Show why the checker rejected each case.
+        #[arg(long)]
+        verbose: bool,
     },
     /// List the tasks.
     List {
@@ -151,6 +154,7 @@ async fn run(cli: Cli) -> Result<ExitCode, String> {
         Command::CheckTasks {
             tasks,
             check_timeout_secs,
+            verbose,
         } => {
             let list = load_tasks(&tasks.tasks, &tasks.filters).map_err(|e| e.to_string())?;
             if list.is_empty() {
@@ -168,6 +172,10 @@ async fn run(cli: Cli) -> Result<ExitCode, String> {
                 };
                 if r.ok() {
                     println!("ok    {:<28} {:<22} checker {verdict}", r.task, r.label);
+                    if verbose && !r.outcome.passed {
+                        let why = r.outcome.output.lines().last().unwrap_or("");
+                        println!("        {why}");
+                    }
                 } else {
                     bad += 1;
                     println!("WRONG {:<28} {:<22} checker {verdict}", r.task, r.label);

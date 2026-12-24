@@ -1,0 +1,3 @@
+prompt = "Implement `slugify` in text_utils.py (it raises NotImplementedError now) so that the tests in tests/ pass (`python3 -m unittest discover -s tests`). Do not change the tests."
+category = "implement"
+language = "python"

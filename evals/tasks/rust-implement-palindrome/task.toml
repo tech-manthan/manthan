@@ -1,0 +1,3 @@
+prompt = "Implement `is_palindrome` in src/lib.rs (it is a `todo!()` now) so that the tests in tests/ pass. Do not change the tests."
+category = "implement"
+language = "rust"

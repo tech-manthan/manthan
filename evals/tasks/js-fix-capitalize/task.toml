@@ -1,0 +1,3 @@
+prompt = "The JavaScript tests fail (`node --test`). Fix the bug in src/strings.js. Do not change the tests."
+category = "fix-test"
+language = "javascript"

@@ -217,10 +217,12 @@ pub fn load_task(dir: &Path) -> Result<Task, TaskError> {
 }
 
 /// Every task under `root` (directories holding a `task.toml`), sorted by name, keeping those
-/// whose name contains one of `filters` (all when `filters` is empty).
+/// whose name contains one of `filters` (all when `filters` is empty). Paths are made absolute,
+/// since checkers run in the repo copy.
 pub fn load_tasks(root: &Path, filters: &[String]) -> Result<Vec<Task>, TaskError> {
+    let root = std::fs::canonicalize(root).map_err(io(root))?;
     let mut tasks = Vec::new();
-    for entry in read_dir_sorted(root)? {
+    for entry in read_dir_sorted(&root)? {
         if !entry.join("task.toml").is_file() {
             continue;
         }

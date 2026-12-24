@@ -1,0 +1,3 @@
+prompt = "`format_total` in invoice.py crashes with a TypeError. Fix it so the tests pass (`python3 -m unittest discover -s tests`). Do not change the tests."
+category = "fix-test"
+language = "python"
