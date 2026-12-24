@@ -1,0 +1,8 @@
+{
+  "name": "sharp",
+  "version": "0.0.0-manthan-stub",
+  "description": "Empty stand-in for sharp: the website uses no Astro image processing (image service is passthrough), and sharp's libvips binaries are LGPL-3.0, outside the licence allow-list.",
+  "license": "MIT",
+  "private": true,
+  "main": "index.js"
+}

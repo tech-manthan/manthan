@@ -1,0 +1,36 @@
+---
+import Logo from './Logo.astro';
+import { DOCS, page } from '../config';
+import { FOOTER_LINE } from '../content/site';
+---
+<footer class="ft">
+  <div class="wrap fc">
+    <div>
+      <a href={page()} class="brand brand-sm"><Logo size={26} />Manthan</a>
+      <p class="mu ft-line">{FOOTER_LINE}</p>
+    </div>
+    <div>
+      <h2>Product</h2>
+      <ul>
+        <li><a href={page('server/')}>Server</a></li>
+        <li><a href={page('agent/')}>Agent and CLI</a></li>
+        <li><a href={page('#roadmap')}>Roadmap</a></li>
+      </ul>
+    </div>
+    <div>
+      <h2>Docs</h2>
+      <ul>
+        <li><a href={DOCS.install}>Install</a></li>
+        <li><a href={DOCS.connect}>Connect a client</a></li>
+        <li><a href={DOCS.reference}>Reference</a></li>
+      </ul>
+    </div>
+    <div>
+      <h2>Help</h2>
+      <ul>
+        <li><a href={DOCS.troubleshooting}>Troubleshooting</a></li>
+        <li><a href={page('#faq')}>Questions</a></li>
+      </ul>
+    </div>
+  </div>
+</footer>

@@ -1,0 +1,47 @@
+---
+// Site header. On narrow screens the links fold into a disclosure menu (details/summary), so it
+// needs no script.
+import Logo from './Logo.astro';
+import { DOCS, page } from '../config';
+
+interface Props {
+  current: 'home' | 'server' | 'agent';
+}
+const { current } = Astro.props;
+const home = current === 'home';
+const links = [
+  { href: page('server/'), label: 'Server', cur: current === 'server' },
+  { href: page('agent/'), label: 'Agent and CLI', cur: current === 'agent' },
+  { href: DOCS.home, label: 'Docs', cur: false },
+  { href: home ? '#roadmap' : page('#roadmap'), label: 'Roadmap', cur: false },
+  { href: home ? '#faq' : page('#faq'), label: 'FAQ', cur: false },
+];
+---
+<header class="nav">
+  <div class="wrap nav-in">
+    <a href={page()} class="brand" aria-current={home ? 'page' : undefined}><Logo />Manthan</a>
+    <nav aria-label="Main" class="nav-links">
+      <ul>
+        {links.map((l) => (
+          <li><a href={l.href} class={l.cur ? 'cur' : undefined} aria-current={l.cur ? 'page' : undefined}>{l.label}</a></li>
+        ))}
+      </ul>
+    </nav>
+    <div class="nr">
+      <a href={DOCS.home} class="btn pri wide-only">Read the docs</a>
+      <details class="mnav">
+        <summary aria-label="Menu">
+          <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5 L13.5 4.5 M2.5 8 L13.5 8 M2.5 11.5 L13.5 11.5"></path></svg>
+        </summary>
+        <nav aria-label="Main (menu)" class="mnav-panel">
+          <ul>
+            {links.map((l) => (
+              <li><a href={l.href} class={l.cur ? 'cur' : undefined} aria-current={l.cur ? 'page' : undefined}>{l.label}</a></li>
+            ))}
+          </ul>
+          <a href={DOCS.home} class="btn pri">Read the docs</a>
+        </nav>
+      </details>
+    </div>
+  </div>
+</header>

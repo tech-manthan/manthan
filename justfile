@@ -64,6 +64,14 @@ docs:
 docs-check:
     cd docs/site && npm ci --ignore-scripts && npm run ci
 
+# Build the product website (web/site) into web/site/dist.
+site:
+    cd web/site && npm ci --ignore-scripts && npm run build
+
+# Website checks as CI runs them: source check, build, dist check, link check, licences.
+site-check:
+    cd web/site && npm ci --ignore-scripts && npm run ci
+
 # Regenerate the reference pages (flags, settings, HTTP API) from the code. `just test` fails
 # while they are stale (test `docs_reference_is_current`).
 docs-gen:

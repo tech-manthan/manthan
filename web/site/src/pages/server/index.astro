@@ -1,0 +1,212 @@
+---
+import Base from '../../layouts/Base.astro';
+import Browser from '../../components/Browser.astro';
+import Terminal from '../../components/Terminal.astro';
+import Arrow from '../../components/Arrow.astro';
+import { DOCS } from '../../config';
+import { RUNS_ON_SWITCH } from '../../content/site';
+---
+<Base
+  title="Manthan Server: one server for your models, your people and their keys"
+  description="An OpenAI-compatible gateway in front of llama.cpp, with sign-in, invites, per-person API keys, quotas, a web console and runtime feature flags."
+  current="server"
+>
+  <section class="band page-hero" aria-labelledby="hero-title">
+    <div class="wrap">
+      <p class="eyebrow"><span class="lamp"></span><span>Manthan Server · works today</span></p>
+      <h1 id="hero-title">One server for your models, your people and their keys.</h1>
+      <p class="lede">An OpenAI-compatible gateway in front of llama.cpp, with sign-in, invites, per-person API keys, quotas, a web console and runtime feature flags.</p>
+      <div class="btns">
+        <a href={DOCS.install} class="btn pri">Install the server<Arrow /></a>
+        <a href={DOCS.api} class="btn">Read the API reference</a>
+      </div>
+      <nav aria-label="On this page" class="jump">
+        <a href="#console">Admin console</a><a href="#keys">Keys and quotas</a><a href="#models">Models and catalog</a><a href="#flags">Feature flags</a><a href="#theme">Theming</a><a href="#obs">Observability</a>
+      </nav>
+    </div>
+  </section>
+
+  <section class="band band-top" id="console" aria-labelledby="console-title">
+    <div class="wrap sp">
+      <div class="tx">
+        <h2 class="sh" id="console-title">Admin console</h2>
+        <p>People, invites and the waitlist, models, usage, plans, settings and the audit log, in one place at <code>/ui</code>. Every page works on a phone.</p>
+        <ul class="ck">
+          <li>Invite by email or by link, single-use or for several people</li>
+          <li>Approve or turn down waitlist requests</li>
+          <li>Change a person's role or plan, or disable their account</li>
+        </ul>
+      </div>
+      <Browser url="your-server.example/ui/admin/people" label="The admin console, People page (sample data)">
+        <div class="pad">
+          <div class="head-row"><b>People</b><span class="mu">4 people · 1 waiting</span><span class="fake-btn">Invite people</span></div>
+          <div class="tbw">
+            <table class="tb">
+              <thead><tr><th scope="col">Name</th><th scope="col">Role</th><th scope="col">Plan</th><th scope="col">Last used</th></tr></thead>
+              <tbody>
+                <tr><td>Admin</td><td>admin</td><td>admin</td><td>now</td></tr>
+                <tr><td>Priya N.</td><td>member</td><td>member</td><td>2 h ago</td></tr>
+                <tr><td>Sam O.</td><td>member</td><td>member</td><td>yesterday</td></tr>
+                <tr><td>Lee K.</td><td>member</td><td>free</td><td>4 days ago</td></tr>
+                <tr><td class="mu">jo@example.test</td><td colspan="2"><span class="tag">Waitlist</span></td><td><span class="u">Let in</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="mu small-note">Sample data.</p>
+        </div>
+      </Browser>
+    </div>
+  </section>
+
+  <section class="band band-top alt" id="keys" aria-labelledby="keys-title">
+    <div class="wrap sp">
+      <div class="tx">
+        <h2 class="sh" id="keys-title">Keys and quotas</h2>
+        <p>Each person makes their own API keys. A key is shown once, stored only as a hash, and can be revoked alone. Plans set how much each person may use.</p>
+        <ul class="ck">
+          <li>Requests per minute, tokens per day and parallel streams, per plan</li>
+          <li>A cap on context and output per plan</li>
+          <li>Clear 429 replies with a retry time when a limit is hit</li>
+        </ul>
+      </div>
+      <div class="stack">
+        <div class="con pad" role="group" aria-label="A new API key (sample data)">
+          <div class="mu key-note">New key: laptop-editor. Copy it now; it is not shown again.</div>
+          <div class="keybox"><code>mk_live_7Q2c…wR9e</code><span>Copy</span></div>
+        </div>
+        <div class="con pad" role="group" aria-label="Usage against a plan (sample data)">
+          <div class="plan-h"><b>Plan: member</b><span class="mu">resets at midnight UTC</span></div>
+          <div class="q"><span>Tokens today</span><span class="mono">124k of 300k</span><div class="qb"><span class="w41"></span></div></div>
+          <div class="q"><span>Requests this minute</span><span class="mono">7 of 30</span><div class="qb"><span class="w23"></span></div></div>
+          <div class="q"><span>Max context</span><span class="mono">16k</span><div class="qb"><span class="w50 grey"></span></div></div>
+          <p class="mu small-note">Sample data. The limits are the built-in member plan's.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="band band-top" id="models" aria-labelledby="models-title">
+    <div class="wrap sp">
+      <div class="tx">
+        <h2 class="sh" id="models-title">Models and catalog</h2>
+        <p>Run several models on one machine. Each runs in its own <code>llama-server</code>, loads on the first request and unloads when idle, with a queue in front when the machine is busy.</p>
+        <ul class="ck">
+          <li>Find GGUF models in the catalog</li>
+          <li>See whether a model fits your memory before you install it</li>
+          <li>Chat, tools and embeddings capabilities per model</li>
+        </ul>
+      </div>
+      <Browser url="your-server.example/ui/admin/models/catalog" label="The admin console, model catalog (sample data)">
+        <div class="pad cats">
+          <div class="cat"><div><b class="mono">qwen3-8b</b><div class="mu">Q4_K_M · 5.0 GB · chat, tools</div></div><span class="fit"><span class="lamp lamp-ok"></span>Fits, with 3.1 GB to spare</span><span class="ins">Install</span></div>
+          <div class="cat"><div><b class="mono">gemma-3-12b</b><div class="mu">Q4_K_M · 7.3 GB · chat</div></div><span class="fit"><span class="lamp lamp-warn"></span>Tight: unload another model first</span><span class="ins">Install</span></div>
+          <div class="cat"><div><b class="mono">qwen3-embedding-0.6b</b><div class="mu">Q8_0 · 0.6 GB · embeddings</div></div><span class="fit"><span class="lamp"></span>Installed</span><span class="ins off">Installed</span></div>
+          <p class="mu small-note">Sample data. Sizes depend on the model file.</p>
+        </div>
+      </Browser>
+    </div>
+  </section>
+
+  <section class="band band-top alt" id="flags" aria-labelledby="flags-title">
+    <div class="wrap sp">
+      <div class="tx">
+        <h2 class="sh" id="flags-title">Every setting is a feature flag</h2>
+        <p>Sign-up mode, limits, privacy and features are typed flags with defaults, rules and history. Change them from the console or the command line; they apply at once, no restart.</p>
+        <ul class="ck">
+          <li>Rules by role, plan or person</li>
+          <li>An audit entry for every change, with a note</li>
+          <li>Explain why a flag has its value for one person</li>
+        </ul>
+      </div>
+      <div class="stack">
+        <Terminal title="terminal" label="Setting a flag from the command line">
+<pre><span class="p">$ </span>manthan-server --config &lt;config&gt; flags set \
+    auth.signup.mode approval --note <span class="s">"open the waitlist"</span>
+auth.signup.mode = <span class="ok">"approval"</span> <span class="c">(override; a running server picks it up within seconds)</span></pre>
+        </Terminal>
+        <div class="con pad-y">
+          <div class="tbw">
+            <table class="tb">
+              <caption class="sr-only">Some flags with their values and defaults</caption>
+              <thead><tr><th scope="col">Flag</th><th scope="col">Value</th><th scope="col">Default</th></tr></thead>
+              <tbody>
+                <tr><td class="mono">auth.signup.mode</td><td class="mono">approval</td><td class="mono mu">invite_only</td></tr>
+                <tr><td class="mono">privacy.log_prompts</td><td class="mono">false</td><td class="mono mu">false</td></tr>
+                <tr><td class="mono">privacy.usage_retention_days</td><td class="mono">90</td><td class="mono mu">90</td></tr>
+                <tr><td class="mono">ops.metrics.enabled</td><td class="mono">true</td><td class="mono mu">true</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="band band-top" id="theme" aria-labelledby="theme-title">
+    <div class="wrap sp">
+      <div class="tx">
+        <h2 class="sh sp-h" id="theme-title">Your name, logo and colours <span class="chip">Coming next</span></h2>
+        <p>A theme will set the product name, the logo and one accent colour, and the console and the docs at <code>/docs</code> will follow it, so people see your brand, not ours. Today the emails already carry your product name and accent, and the console's Appearance page previews a theme.</p>
+        <ul class="ck">
+          <li>Light and dark, both checked for contrast</li>
+          <li>Logo for light and dark grounds</li>
+          <li>A small "Runs on Manthan" line in the footer; {RUNS_ON_SWITCH}</li>
+        </ul>
+      </div>
+      <div class="th3">
+        <div class="thc"><div class="thh"><span class="lg b-acme" aria-hidden="true">A</span><b>Acme AI</b></div><div class="thb"><span class="lamp"></span><span>qwen3-4b</span><span class="pill p-acme">Sign in</span></div></div>
+        <div class="thc"><div class="thh"><span class="lg b-nw" aria-hidden="true">N</span><b>Northwind Labs</b></div><div class="thb"><span class="lamp l-nw"></span><span>qwen3-4b</span><span class="pill p-nw">Sign in</span></div></div>
+        <div class="thc thd"><div class="thh"><span class="lg b-birch" aria-hidden="true">B</span><b>Birch Studio</b></div><div class="thb"><span class="lamp l-birch"></span><span>qwen3-4b</span><span class="pill p-birch">Sign in</span></div></div>
+        <p class="mu small-note">Example brands, not customers.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="band band-top alt" id="obs" aria-labelledby="obs-title">
+    <div class="wrap sp">
+      <div class="tx">
+        <h2 class="sh" id="obs-title">Observability</h2>
+        <p>Prometheus metrics on a separate loopback listener, OpenTelemetry traces to your collector, usage records per request, and an audit log of every sign-in and admin change.</p>
+        <ul class="ck">
+          <li><code>/metrics</code> on 127.0.0.1, so tunnels never expose it</li>
+          <li>Optional bearer token for the metrics listener</li>
+          <li>Prompts are never exported in traces</li>
+        </ul>
+      </div>
+      <div class="stack">
+        <Terminal title="curl 127.0.0.1:9464/metrics" label="Prometheus metrics (sample data)">
+<pre><span class="c"># TYPE manthan_tokens_out_total counter</span>
+manthan_tokens_out_total&#123;model="qwen3-4b"&#125; 48213
+<span class="c"># TYPE manthan_rate_limited_total counter</span>
+manthan_rate_limited_total&#123;model="qwen3-4b",code="rate_limit_exceeded"&#125; 12
+<span class="c"># TYPE manthan_queue_depth gauge</span>
+manthan_queue_depth&#123;model="qwen3-4b"&#125; 0</pre>
+        </Terminal>
+        <div class="con pad-y">
+          <div class="tbw">
+            <table class="tb">
+              <caption class="sr-only">Audit log entries (sample data)</caption>
+              <thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">What</th></tr></thead>
+              <tbody>
+                <tr><td>10:42</td><td>Admin</td><td>Set <code>auth.signup.mode</code> to approval</td></tr>
+                <tr><td>10:31</td><td>Admin</td><td>Loaded <code>qwen3-4b</code></td></tr>
+                <tr><td>09:58</td><td>Priya N.</td><td>Created an API key</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <p class="mu small-note">Sample data. The port is the default of <code>telemetry.metrics.bind</code>; the reference lists every metric.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="band dark" aria-labelledby="cta-title">
+    <div class="wrap cta">
+      <div>
+        <h2 class="sh" id="cta-title">Run it on a machine you already have.</h2>
+        <p class="mu">A 16 GB Mac runs a 4–8B model in 4-bit. Build from source; installers come later.</p>
+      </div>
+      <a href={DOCS.install} class="btn btn-light">Install the server</a>
+    </div>
+  </section>
+</Base>

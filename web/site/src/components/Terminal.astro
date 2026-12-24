@@ -1,0 +1,15 @@
+---
+// A dark terminal or code window: title bar with the macOS buttons, then the content (a <pre>).
+import Lights from './Lights.astro';
+
+interface Props {
+  title: string;
+  label: string;
+  class?: string;
+}
+const { title, label, class: extra } = Astro.props;
+---
+<figure class:list={['win', extra]} aria-label={label}>
+  <div class="wb"><Lights /><span class="t mono">{title}</span></div>
+  <slot />
+</figure>

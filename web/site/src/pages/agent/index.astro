@@ -1,0 +1,119 @@
+---
+import Base from '../../layouts/Base.astro';
+import Terminal from '../../components/Terminal.astro';
+import { DOCS } from '../../config';
+---
+<Base
+  title="The manthan agent: a coding agent that asks before it acts"
+  description="manthan reads and searches your project, edits files and runs commands in your terminal, and stops for your approval before it changes anything."
+  current="agent"
+>
+  <section class="band dark page-hero" aria-labelledby="hero-title">
+    <div class="wrap">
+      <div class="ah">
+        <div>
+          <p class="eyebrow"><span class="chip chip-dark">Being built now</span></p>
+          <h1 id="hero-title">A coding agent that asks before it acts.</h1>
+          <p class="lede">Describe a task. <code>manthan</code> reads and searches your project, edits files and runs commands, and stops for your approval before it changes anything.</p>
+          <p class="mu after">It uses a model on your Manthan Server, or another provider you choose.</p>
+          <div class="btns">
+            <a href={DOCS.cli} class="btn btn-light">Read the CLI docs</a>
+            <a href="#now" class="btn btn-ghost-dark">What works today</a>
+          </div>
+        </div>
+        <Terminal title="manthan · ~/projects/api" label="A manthan session asking to run a command (sample session)" class="big">
+<pre><span class="p">&gt; </span>the login test is flaky, find out why and fix it
+
+<span class="k">●</span> grep  "fn login" tests/
+<span class="k">●</span> read  tests/auth.rs  <span class="c">lines 40–96</span>
+  The test sleeps 100 ms and expects the token to have expired.
+  I'll use a fake clock instead.
+
+<span class="k">●</span> edit  tests/auth.rs
+<span class="c">  52 </span><span class="del">-    std::thread::sleep(Duration::from_millis(100));</span>
+<span class="c">  52 </span><span class="add">+    clock.advance(Duration::from_secs(61));</span>
+<span class="c">  53 </span>     assert!(session.is_expired());
+
+<span class="askbox"><span class="ask">Allow this command?</span>
+  <span class="s">cargo test --test auth login</span>
+
+ <span class="sel"> y  Allow once                   </span>
+    s  Allow for this session
+    a  Always allow in this project
+    e  Edit the command, then allow
+    n  Deny     d  Deny, and tell the agent why</span>
+<span class="c">default mode · qwen3-4b on your-server.example · Esc to interrupt</span></pre>
+        </Terminal>
+      </div>
+      <p class="mu note">A sketch of the terminal interface. Sample session.</p>
+    </div>
+  </section>
+
+  <section class="band" aria-labelledby="modes-title">
+    <div class="wrap">
+      <h2 class="sh" id="modes-title">Four modes: how much it may do without asking</h2>
+      <p class="sub">Switch with Shift+Tab, <code>/mode</code> or <code>--mode</code>. Rules are checked first, and a deny rule always wins.</p>
+      <div class="md">
+        <div class="mc"><h3 class="mh"><code>plan</code></h3><div class="lv" aria-hidden="true"><span class="w25"></span></div><dl><dt>Without asking</dt><dd>reading and searching</dd><dt>Refuses</dt><dd>edits, commands, everything else</dd></dl></div>
+        <div class="mc on"><h3 class="mh"><code>default</code><span class="chip">Default</span></h3><div class="lv" aria-hidden="true"><span class="w45"></span></div><dl><dt>Without asking</dt><dd>reading inside the project</dd><dt>Asks for</dt><dd>edits, commands, web fetches, anything outside the project</dd></dl></div>
+        <div class="mc"><h3 class="mh"><code>accept-edits</code></h3><div class="lv" aria-hidden="true"><span class="w70"></span></div><dl><dt>Without asking</dt><dd>reading, and editing files in the project</dd><dt>Asks for</dt><dd>commands, web fetches, anything outside</dd></dl></div>
+        <div class="mc"><h3 class="mh"><code>bypass</code></h3><div class="lv" aria-hidden="true"><span class="w100"></span></div><dl><dt>Without asking</dt><dd>everything</dd><dt>Still refuses</dt><dd>what deny rules and the sensitive-file rules forbid. Needs <code>MANTHAN_CLI_ALLOW_BYPASS=1</code></dd></dl></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="band band-top" aria-labelledby="rules-title">
+    <div class="wrap ww">
+      <div>
+        <h2 class="sh" id="rules-title">Rules you can read</h2>
+        <p class="sub">Allow, ask and deny rules live in a settings file per project or per user, or come with <code>--allow</code>, <code>--ask</code> and <code>--deny</code> for one run.</p>
+        <ol class="ord">
+          <li><b>Deny</b><span>always wins</span></li>
+          <li><b>Ask</b><span>stop for approval</span></li>
+          <li><b>Allow</b><span>and approvals from this session</span></li>
+          <li><b>Mode default</b><span>if nothing matched</span></li>
+        </ol>
+        <p class="rules-note">Shell commands are split into their parts, through <code>&amp;&amp;</code>, pipes, <code>sudo</code> and <code>sh -c</code>. One denied part denies the whole command. <code>.env</code> files, SSH keys and credentials are denied by built-in rules.</p>
+      </div>
+      <Terminal title=".manthan/settings.json" label="A project settings file with permission rules">
+<pre>&#123;
+  <span class="s">"permissions"</span>: &#123;
+    <span class="s">"allow"</span>: [<span class="s">"Bash(npm test:*)"</span>, <span class="s">"Edit(src/**)"</span>],
+    <span class="s">"ask"</span>:   [<span class="s">"Bash(git push:*)"</span>],
+    <span class="s">"deny"</span>:  [<span class="s">"Read(./.env)"</span>,
+              <span class="s">"WebFetch(domain:internal.example.test)"</span>]
+  &#125;
+&#125;</pre>
+      </Terminal>
+    </div>
+  </section>
+
+  <section class="band band-top" aria-labelledby="more-title">
+    <div class="wrap">
+      <h2 class="sr-only" id="more-title">Tools, sessions and scripts</h2>
+      <div class="three">
+        <div class="b3"><h3>Tools</h3><p>What the agent can use, each one checked against your rules.</p><div class="feat"><span class="chip mono">read</span><span class="chip mono">write</span><span class="chip mono">edit</span><span class="chip mono">glob</span><span class="chip mono">grep</span><span class="chip mono">bash</span><span class="chip mono">web_fetch</span><span class="chip mono">todo</span></div></div>
+        <div class="b3"><h3>Sessions</h3><p>Every session is saved. Resume one with <code>/resume</code> or <code>manthan resume</code>, or search past sessions with <code>manthan sessions search</code>. Project instructions come from <code>AGENTS.md</code>.</p></div>
+        <div class="b3"><h3>Scripts and CI</h3><p><code>manthan exec "task"</code> runs without a terminal interface, with text, JSON or streamed JSON output. Nothing is asked: what the rules do not allow is refused.</p></div>
+      </div>
+      <Terminal title="CI job" label="Running manthan exec in a CI job (sample output)" class="ci-win">
+<pre><span class="p">$ </span>manthan exec <span class="s">"update the changelog for this release"</span> \
+    --mode accept-edits --output json
+<span class="c">&#123;"thread_id":"thr_…","status":"completed","result":"Added the 0.2.0 entry to CHANGELOG.md.","usage":&#123;…&#125;,"error":null,"items":[…]&#125;</span></pre>
+      </Terminal>
+    </div>
+  </section>
+
+  <section class="band band-top alt" id="now" aria-labelledby="now-title">
+    <div class="wrap">
+      <h2 class="sh" id="now-title">Where it stands</h2>
+      <p class="sub">Honest status, updated with each phase.</p>
+      <div class="now">
+        <div><h3><span class="lamp lamp-ink"></span>Written and tested</h3><ul><li>Model providers: Manthan Server, Anthropic, OpenAI and OpenAI-compatible</li><li>The tools above and the permission engine</li><li>Sessions and memory files</li><li>The agent loop, the terminal interface, <code>manthan exec</code> and <code>manthan login</code></li></ul></div>
+        <div><h3><span class="lamp"></span>Being finished now</h3><ul><li>End-to-end checks with a local model</li><li>An eval baseline</li><li>Forking a session from the CLI (the engine can already)</li></ul></div>
+        <div><h3><span class="lamp lamp-ring"></span>Later</h3><ul><li>Sandbox, MCP, hooks, skills, subagents</li><li>VS Code extension and ACP for Zed, JetBrains, Neovim</li><li>Manthan Editor, with the agent built in</li></ul></div>
+      </div>
+      <p class="mu now-note">The <code>manthan</code> CLI is on <code>main</code>; build it from source. Phase 2 ends with a report and a review before it is called done.</p>
+    </div>
+  </section>
+</Base>

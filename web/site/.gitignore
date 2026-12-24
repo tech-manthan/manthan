@@ -1,0 +1,5 @@
+# Build output and generated copies (see scripts/copy-brand.mjs)
+dist/
+.astro/
+public/brand/
+node_modules/

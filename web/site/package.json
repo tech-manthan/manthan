@@ -1,0 +1,33 @@
+{
+  "name": "manthan-site",
+  "private": true,
+  "version": "0.1.0",
+  "description": "The Manthan product website (Home, Server, Agent and CLI): static pages, no client framework",
+  "type": "module",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=20.19"
+  },
+  "scripts": {
+    "brand": "node scripts/copy-brand.mjs",
+    "dev": "npm run brand && astro dev",
+    "build": "npm run brand && astro build",
+    "preview": "astro preview --host 127.0.0.1",
+    "lint": "node scripts/check-source.mjs",
+    "check-dist": "node scripts/check-dist.mjs",
+    "links": "node scripts/check-links.mjs",
+    "licenses": "node scripts/check-licenses.mjs",
+    "ci": "npm run lint && npm run build && npm run check-dist && npm run links && npm run licenses"
+  },
+  "dependencies": {
+    "@fontsource/ibm-plex-mono": "^5.3.2",
+    "@fontsource/ibm-plex-sans": "^5.3.1",
+    "astro": "^7.5.3"
+  },
+  "overrides": {
+    "sharp": "$sharp"
+  },
+  "devDependencies": {
+    "sharp": "file:stubs/sharp"
+  }
+}
