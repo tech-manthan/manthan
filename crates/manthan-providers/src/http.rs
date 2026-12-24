@@ -23,7 +23,14 @@ const MAX_JSON_BODY: usize = 8 * 1024 * 1024;
 const MAX_MESSAGE_CHARS: usize = 500;
 
 /// Header names that carry secrets: config may not set them (keys come from env or login).
-const SECRET_HEADERS: [&str; 4] = ["authorization", "x-api-key", "api-key", "cookie"];
+const SECRET_HEADERS: [&str; 6] = [
+    "authorization",
+    "proxy-authorization",
+    "x-api-key",
+    "api-key",
+    "x-goog-api-key",
+    "cookie",
+];
 
 /// How the adapter authenticates.
 #[derive(Clone)]

@@ -1023,6 +1023,14 @@ async fn build_checks_credentials_and_headers() {
         secret.contains("secret") && !secret.contains("Bearer x"),
         "{secret}"
     );
+    for name in ["Proxy-Authorization", "x-goog-api-key"] {
+        let secret = config_error(
+            "openai-compatible",
+            json!({"headers": {name: "Basic eA=="}}),
+            &Credentials::None,
+        );
+        assert!(secret.contains("secret"), "{name}: {secret}");
+    }
     assert!(
         build(
             "p",
