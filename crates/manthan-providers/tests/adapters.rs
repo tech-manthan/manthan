@@ -200,6 +200,47 @@ async fn llama_server_style_stream_normalises() {
     assert!(!server.requests()[0].headers.contains_key("authorization"));
 }
 
+/// Some OpenAI-compatible servers (Ollama's compatibility layer, for one) number the tool calls
+/// of each chunk from 0, so parallel calls all arrive as `index: 0`, each with its own id.
+#[tokio::test]
+async fn parallel_calls_sharing_index_zero_stay_separate() {
+    let chunk = |delta: &Value, finish: Value| {
+        let chunk = json!({
+            "id": "chatcmpl-1", "object": "chat.completion.chunk", "created": 1, "model": "m",
+            "choices": [{"index": 0, "delta": delta, "finish_reason": finish}],
+        });
+        format!("data: {chunk}\n\n")
+    };
+    let call = |id: &str, path: &str| {
+        json!({"tool_calls": [{"index": 0, "id": id, "type": "function",
+            "function": {"name": "read", "arguments": format!("{{\"path\":\"{path}\"}}")}}]})
+    };
+    let body = [
+        chunk(&json!({"role": "assistant", "content": ""}), Value::Null),
+        chunk(&call("call_a", "a.txt"), Value::Null),
+        chunk(&call("call_b", "b.txt"), Value::Null),
+        chunk(&json!({}), json!("tool_calls")),
+        "data: [DONE]\n\n".to_owned(),
+    ]
+    .concat();
+    let server = MockServer::start(vec![Reply::sse(&body)]).await;
+    let provider = build(
+        "local",
+        &config("openai-compatible", &server, json!({})),
+        &Credentials::None,
+    )
+    .unwrap();
+    let events = ok(collect(provider.as_ref(), request("m")).await.unwrap());
+    assert_eq!(
+        assembled(&events),
+        vec![
+            ("call_a".into(), "read".into(), json!({"path": "a.txt"})),
+            ("call_b".into(), "read".into(), json!({"path": "b.txt"})),
+        ]
+    );
+    assert_eq!(events.last(), Some(&stop(StopReason::ToolUse)));
+}
+
 #[tokio::test]
 async fn mid_stream_error_frame_ends_the_stream() {
     let server = MockServer::start(vec![Reply::sse(&protocol_fixture(

@@ -8,7 +8,8 @@
 //!
 //! Stream mapping: `delta.content` → `text_delta`, `delta.reasoning_content` (or `reasoning`)
 //! → `reasoning_delta`, `delta.tool_calls[i]` fragments → `tool_call_start`/`_delta`/`_end` per
-//! `index` (an id is made up when the server sends none), the final usage chunk → `usage`
+//! `index` (an id is made up when the server sends none; a new id at an index already in use
+//! starts a new call, for servers that number each chunk's calls from 0), the final usage chunk → `usage`
 //! (`input_tokens` = `prompt_tokens` − cached), `finish_reason` → `stop` once `[DONE]` (or the
 //! end of the body) arrives, so usage comes first. A `stop` finish after tool calls is reported
 //! as `tool_use` (some servers send `stop` there).
@@ -365,7 +366,10 @@ struct ToolState {
 /// Normalises `chat.completion.chunk`s.
 #[derive(Default)]
 pub(crate) struct ChunkDecoder {
+    /// Tool calls by position in the response (the emitted `index`).
     tools: BTreeMap<u32, ToolState>,
+    /// The position of the call each wire `index` currently feeds.
+    slots: BTreeMap<u32, u32>,
     finish: Option<StopReason>,
     usage: Option<Usage>,
     finished: bool,
@@ -395,6 +399,31 @@ impl ChunkDecoder {
                 json: pending,
             });
         }
+    }
+
+    /// The position of the call a fragment with wire index `wire` and `id` belongs to. A wire
+    /// index seen for the first time, or one that arrives with a different id than its call has
+    /// (servers that number each chunk's calls from 0, such as Ollama's compatibility layer),
+    /// starts a new call at the next position and ends the open ones.
+    fn slot(
+        &mut self,
+        wire: u32,
+        id: Option<&str>,
+        out: &mut Vec<ProviderEvent>,
+    ) -> Result<u32, ProviderError> {
+        if let Some(&slot) = self.slots.get(&wire) {
+            let same_call = match (id, self.tools.get(&slot).and_then(|t| t.id.as_deref())) {
+                (Some(new), Some(old)) => new == old,
+                _ => true,
+            };
+            if same_call {
+                return Ok(slot);
+            }
+        }
+        let next = u32::try_from(self.tools.len()).unwrap_or(u32::MAX);
+        self.end_tools(Some(next), out)?;
+        self.slots.insert(wire, next);
+        Ok(next)
     }
 
     /// Ends open tool calls with an index below `below` (all with `None`).
@@ -490,17 +519,15 @@ impl EventDecoder for ChunkDecoder {
                 }
             }
             for call in delta.tool_calls.iter().flatten() {
-                let index = call.index;
-                if !self.tools.contains_key(&index) {
-                    self.end_tools(Some(index), out)?;
-                }
+                let id = call.id.as_ref().filter(|id| !id.is_empty());
+                let index = self.slot(call.index, id.map(String::as_str), out)?;
                 let tool = self.tools.entry(index).or_default();
                 if tool.ended {
                     return Err(ProviderError::Protocol(format!(
                         "tool call {index} continued after a later one started"
                     )));
                 }
-                if let Some(id) = call.id.as_ref().filter(|id| !id.is_empty()) {
+                if let Some(id) = id {
                     tool.id.get_or_insert_with(|| id.clone());
                 }
                 let function = call.function.clone().unwrap_or_default();
