@@ -1097,6 +1097,19 @@ dialog.dlg > .dlg-body {
   background: var(--plate-line);
 }
 
+/* macOS-style window buttons: close, minimise, zoom. */
+.term-bar .dots span:nth-child(1) {
+  background: #ff5f57;
+}
+
+.term-bar .dots span:nth-child(2) {
+  background: #febc2e;
+}
+
+.term-bar .dots span:nth-child(3) {
+  background: #28c840;
+}
+
 .term-bar > :last-child {
   margin-left: auto;
 }

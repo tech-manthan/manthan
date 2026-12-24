@@ -76,7 +76,7 @@ function osTabs() {
     const wrap = document.createElement('div');
     wrap.className = 'm-os-tabs';
     const list = document.createElement('div');
-    list.className = 'm-os-tablist';
+    list.className = 'm-os-tablist not-content';
     list.setAttribute('role', 'tablist');
     list.setAttribute('aria-label', 'Operating system');
     first.before(wrap);
@@ -141,7 +141,7 @@ function filters() {
     input.placeholder = kind === 'api' ? 'Filter by path or description' : 'Filter by key or description';
     input.setAttribute('aria-label', input.placeholder);
     const box = document.createElement('div');
-    box.className = 'ref-filter-bar';
+    box.className = 'ref-filter-bar not-content';
     box.append(input);
     const on = new Set<string>();
     if (kind === 'flags') {

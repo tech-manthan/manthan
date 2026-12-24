@@ -1440,3 +1440,15 @@ tr:has(> th > .ref-key:target) {
 .ref-fields th[scope='row'] {
   white-space: nowrap;
 }
+
+/* Terminal frames: macOS-style window buttons (close, minimise, zoom) instead of grey dots. */
+.expressive-code .frame.is-terminal .header::before {
+  -webkit-mask-image: none;
+  mask-image: none;
+  opacity: 1;
+  background-color: transparent;
+  background-image:
+    radial-gradient(circle at 0.28rem 50%, #ff5f57 0.26rem, transparent 0.29rem),
+    radial-gradient(circle at 1.05rem 50%, #febc2e 0.26rem, transparent 0.29rem),
+    radial-gradient(circle at 1.82rem 50%, #28c840 0.26rem, transparent 0.29rem);
+}
