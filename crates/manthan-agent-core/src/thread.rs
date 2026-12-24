@@ -1,0 +1,302 @@
+//! A running thread: its state, the ops clients submit, and how work is started and ended.
+//!
+//! Work (a turn, a manual compaction, a clear) runs in a background task that holds the
+//! thread's state lock, so work items run one after another in submission order. Ops that
+//! must reach running work (interrupt, steer, approve) go through a small control block
+//! behind a plain mutex that is never held across an await.
+
+use std::collections::{HashMap, VecDeque};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use async_trait::async_trait;
+use futures::stream::BoxStream;
+use manthan_agent_protocol::{
+    AgentError, AgentErrorCode, ApprovalDecision, ApprovalId, Event, EventEnvelope, Item, ItemId,
+    ModelRef, Op, PermissionMode, Thread, ThreadId, TodoItem, UserInput,
+};
+use manthan_providers::ModelCapabilities;
+use manthan_store::{MemoryFile, SessionPatch, TranscriptEntry};
+use manthan_tools::ToolsConfig;
+use tokio::sync::oneshot;
+use tokio_util::sync::CancellationToken;
+
+use crate::events::Emitter;
+use crate::setup::{ThreadResource, ToolCatalog};
+use crate::{AgentDeps, ThreadHandle};
+
+/// What every thread of one agent shares.
+pub(crate) struct Shared {
+    pub deps: AgentDeps,
+    pub catalog: ToolCatalog,
+    pub tools_config: Arc<ToolsConfig>,
+    pub resources: Vec<Arc<dyn ThreadResource>>,
+}
+
+/// Work a thread does in the background.
+pub(crate) enum Work {
+    /// A turn answering this message.
+    Turn(UserInput),
+    /// `/compact`, with optional instructions.
+    Compact(Option<String>),
+    /// `/clear`.
+    Clear,
+}
+
+/// What ops change while work runs.
+pub(crate) struct Control {
+    /// Model for the next turn.
+    pub model: ModelRef,
+    /// Current mode (mirrors the permission engine).
+    pub mode: PermissionMode,
+    /// The running work's cancel token.
+    pub running: Option<CancellationToken>,
+    /// Messages for the next model call.
+    pub steers: VecDeque<UserInput>,
+    /// Approvals waiting for `Op::Approve`.
+    pub approvals: HashMap<ApprovalId, oneshot::Sender<ApprovalDecision>>,
+    /// `shutdown` was called.
+    pub closed: bool,
+}
+
+/// The conversation, owned by the running work.
+pub(crate) struct ThreadState {
+    pub thread: Thread,
+    pub items: Vec<Item>,
+    pub turns: u64,
+    pub memory: Vec<MemoryFile>,
+    pub loaded_dirs: Vec<PathBuf>,
+    pub mentions: HashMap<ItemId, Vec<String>>,
+    pub micro_through: Option<ItemId>,
+    pub todos: Arc<Mutex<Vec<TodoItem>>>,
+    pub caps: HashMap<ModelRef, ModelCapabilities>,
+}
+
+/// One thread.
+pub(crate) struct Inner {
+    pub id: ThreadId,
+    pub shared: Arc<Shared>,
+    pub events: Emitter,
+    pub control: Mutex<Control>,
+    pub state: tokio::sync::Mutex<ThreadState>,
+    pub cwd: PathBuf,
+    pub project_root: PathBuf,
+    pub spill_dir: PathBuf,
+    pub system_prompt: String,
+}
+
+pub(crate) fn error(code: AgentErrorCode, message: impl Into<String>) -> AgentError {
+    AgentError {
+        code,
+        message: message.into(),
+    }
+}
+
+pub(crate) fn storage(e: &manthan_store::StoreError) -> AgentError {
+    error(AgentErrorCode::Storage, e.to_string())
+}
+
+impl Inner {
+    pub(crate) fn control(&self) -> MutexGuard<'_, Control> {
+        self.control.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(crate) fn deps(&self) -> &AgentDeps {
+        &self.shared.deps
+    }
+
+    pub(crate) fn warn(&self, message: impl Into<String>) {
+        self.events.emit(Event::Warning {
+            message: message.into(),
+        });
+    }
+
+    /// Starts `work` in the background. The caller holds the control lock.
+    fn start(self: &Arc<Self>, control: &mut Control, work: Work) {
+        let cancel = CancellationToken::new();
+        control.running = Some(cancel.clone());
+        let inner = Arc::clone(self);
+        tokio::spawn(async move {
+            let mut state = inner.state.lock().await;
+            crate::turn::run(&inner, &mut state, work, &cancel).await;
+            inner.finish();
+            drop(state);
+        });
+    }
+
+    /// Ends the running work: starts a turn with messages queued meanwhile, else goes idle.
+    fn finish(self: &Arc<Self>) {
+        let mut control = self.control();
+        control.approvals.clear();
+        if !control.closed && !control.steers.is_empty() {
+            let input = merge(control.steers.drain(..));
+            self.start(&mut control, Work::Turn(input));
+        } else {
+            control.running = None;
+        }
+    }
+
+    async fn set_mode(&self, mode: PermissionMode) -> Result<(), AgentError> {
+        self.deps()
+            .permissions
+            .set_mode(mode)
+            .map_err(|e| error(AgentErrorCode::Config, e.to_string()))?;
+        self.control().mode = mode;
+        self.events.emit(Event::ModeChanged { mode });
+        let at = self.deps().clock.now();
+        self.deps()
+            .transcripts
+            .append(self.id, &[TranscriptEntry::ModeChanged { mode, at }])
+            .await
+            .map_err(|e| storage(&e))?;
+        self.patch_session(SessionPatch {
+            mode: Some(mode),
+            ..SessionPatch::default()
+        })
+        .await;
+        Ok(())
+    }
+
+    async fn set_model(&self, model: ModelRef) -> Result<(), AgentError> {
+        if !self.deps().providers.contains_key(&model.provider) {
+            return Err(error(
+                AgentErrorCode::Config,
+                format!("no provider named {} in config.toml", model.provider),
+            ));
+        }
+        self.control().model = model.clone();
+        self.events.emit(Event::ModelChanged {
+            model: model.clone(),
+        });
+        self.patch_session(SessionPatch {
+            model: Some(model),
+            ..SessionPatch::default()
+        })
+        .await;
+        Ok(())
+    }
+
+    /// Updates the session row; a failure is a warning (the transcript is the record).
+    pub(crate) async fn patch_session(&self, patch: SessionPatch) {
+        if let Err(e) = self.deps().sessions.update(self.id, patch).await {
+            self.warn(format!("could not update the session index: {e}"));
+        }
+    }
+}
+
+/// Several queued messages as one.
+pub(crate) fn merge(inputs: impl IntoIterator<Item = UserInput>) -> UserInput {
+    let mut content = Vec::new();
+    for (n, input) in inputs.into_iter().enumerate() {
+        if n > 0 {
+            content.push(manthan_agent_protocol::UserContent::Text {
+                text: "\n\n".to_owned(),
+            });
+        }
+        content.extend(input.content);
+    }
+    UserInput { content }
+}
+
+/// The handle clients hold.
+pub(crate) struct CoreThread {
+    pub inner: Arc<Inner>,
+}
+
+#[async_trait]
+impl ThreadHandle for CoreThread {
+    fn id(&self) -> ThreadId {
+        self.inner.id
+    }
+
+    async fn submit(&self, op: Op) -> Result<(), AgentError> {
+        let inner = &self.inner;
+        if inner.control().closed {
+            return Err(error(AgentErrorCode::Internal, "the thread is shut down"));
+        }
+        match op {
+            Op::StartTurn { input } | Op::Steer { input } => {
+                let mut control = inner.control();
+                if control.running.is_some() {
+                    control.steers.push_back(input);
+                } else {
+                    inner.start(&mut control, Work::Turn(input));
+                }
+                Ok(())
+            }
+            Op::Interrupt => {
+                let control = inner.control();
+                if let Some(cancel) = &control.running {
+                    cancel.cancel();
+                }
+                Ok(())
+            }
+            Op::Approve {
+                approval_id,
+                decision,
+            } => {
+                let sender = inner.control().approvals.remove(&approval_id);
+                match sender {
+                    Some(sender) => {
+                        let _ = sender.send(decision);
+                        Ok(())
+                    }
+                    None => Err(error(
+                        AgentErrorCode::Internal,
+                        format!("no approval {approval_id} is waiting"),
+                    )),
+                }
+            }
+            Op::SetMode { mode } => inner.set_mode(mode).await,
+            Op::SetModel { model } => inner.set_model(model).await,
+            Op::Compact { instructions } => {
+                let mut control = inner.control();
+                if control.running.is_some() {
+                    return Err(error(
+                        AgentErrorCode::Internal,
+                        "a turn is running; compact after it ends",
+                    ));
+                }
+                inner.start(&mut control, Work::Compact(instructions));
+                Ok(())
+            }
+            Op::Clear => {
+                let mut control = inner.control();
+                if control.running.is_some() {
+                    return Err(error(
+                        AgentErrorCode::Internal,
+                        "a turn is running; clear after it ends",
+                    ));
+                }
+                inner.start(&mut control, Work::Clear);
+                Ok(())
+            }
+            _ => Err(error(AgentErrorCode::Internal, "unsupported operation")),
+        }
+    }
+
+    fn subscribe(&self) -> BoxStream<'static, EventEnvelope> {
+        self.inner.events.subscribe()
+    }
+
+    async fn shutdown(&self) -> Result<(), AgentError> {
+        {
+            let mut control = self.inner.control();
+            if control.closed {
+                return Ok(());
+            }
+            control.closed = true;
+            control.steers.clear();
+            if let Some(cancel) = &control.running {
+                cancel.cancel();
+            }
+        }
+        // Waits for running work to end (it holds the state).
+        let state = self.inner.state.lock().await;
+        for resource in &self.inner.shared.resources {
+            resource.close_thread(&self.inner.id).await;
+        }
+        drop(state);
+        Ok(())
+    }
+}

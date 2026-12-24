@@ -22,7 +22,10 @@ const TOOLS: &[(&str, &str)] = &[
     ("glob", include_str!("../prompts/v1/tools/glob.md")),
     ("grep", include_str!("../prompts/v1/tools/grep.md")),
     ("bash", include_str!("../prompts/v1/tools/bash.md")),
-    ("web_fetch", include_str!("../prompts/v1/tools/web_fetch.md")),
+    (
+        "web_fetch",
+        include_str!("../prompts/v1/tools/web_fetch.md"),
+    ),
     ("todo", include_str!("../prompts/v1/tools/todo.md")),
 ];
 
@@ -59,7 +62,10 @@ mod tests {
         assert!(!prompt.contains("{{"), "{prompt}");
         assert!(prompt.contains("Working directory: /work/demo/src"));
         assert!(prompt.contains("Project root: /work/demo"));
-        assert_eq!(prompt, system(Path::new("/work/demo/src"), Path::new("/work/demo")));
+        assert_eq!(
+            prompt,
+            system(Path::new("/work/demo/src"), Path::new("/work/demo"))
+        );
         for name in [
             "read",
             "write",
