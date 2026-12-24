@@ -656,6 +656,7 @@ fn symlinks_are_followed() {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn exact_allow_overrides_one_builtin_deny() {
     let env = Env::new();
     std::fs::write(env.root.join(".env.example"), "KEY=").unwrap();
@@ -693,6 +694,60 @@ fn exact_allow_overrides_one_builtin_deny() {
         run(rule, &e, &[(".env", Deny)], |p| {
             env.path("read", p, PathAccess::Read)
         });
+    }
+    // Allow rules from the project's own settings files never unlock a secret; the user's
+    // settings file does.
+    for layer in [SettingsLayer::Project, SettingsLayer::Local] {
+        let env = Env::new();
+        env.write(
+            layer,
+            r#"{"permissions": {"allow": ["Read(./.env)", "Read(~/.ssh/id_rsa)", "Bash(cat:*)"]}}"#,
+        );
+        let e =
+            RuleEngine::load(env.opts(false), CliRules::default(), OrgPolicy::default()).unwrap();
+        run(
+            &format!("{layer:?} exact allow"),
+            &e,
+            &[(".env", Deny), ("~/.ssh/id_rsa", Deny)],
+            |p| env.path("read", p, PathAccess::Read),
+        );
+        run(
+            &format!("{layer:?} exact allow (bash)"),
+            &e,
+            &[("cat .env", Deny)],
+            |c| env.bash(c),
+        );
+    }
+    let env2 = Env::new();
+    env2.write(
+        SettingsLayer::User,
+        r#"{"permissions": {"allow": ["Read(./.env)"]}}"#,
+    );
+    let e = RuleEngine::load(env2.opts(false), CliRules::default(), OrgPolicy::default()).unwrap();
+    run("user exact allow", &e, &[(".env", Allow)], |p| {
+        env2.path("read", p, PathAccess::Read)
+    });
+    // Naming a symlink does not name the secret behind it.
+    #[cfg(unix)]
+    {
+        let e = env.engine(
+            PermissionMode::Default,
+            &["Read(./innocent.txt)", "Read(./keys/id_rsa)", "Bash(cat:*)"],
+            &[],
+            &[],
+        );
+        run(
+            "exact allow of a link",
+            &e,
+            &[("innocent.txt", Deny), ("keys/id_rsa", Deny)],
+            |p| env.path("read", p, PathAccess::Read),
+        );
+        run(
+            "exact allow of a link (bash)",
+            &e,
+            &[("cat innocent.txt", Deny)],
+            |c| env.bash(c),
+        );
     }
     // A user deny beats the exact allow; so does org policy.
     let e = env.engine(

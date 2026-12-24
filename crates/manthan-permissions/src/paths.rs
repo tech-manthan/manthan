@@ -130,7 +130,8 @@ pub(crate) fn is_within(path: &Path, dir: &Path) -> bool {
 pub(crate) struct PathPattern {
     exact: GlobSet,
     folded: GlobSet,
-    /// The exact paths named, if the pattern has no glob characters and is anchored.
+    /// The exact paths named, if the pattern has no glob characters and is anchored (as
+    /// written, under every form of the project root; symlinks are not followed).
     pub literal: Vec<PathBuf>,
     /// The glob patterns (absolute, before the `/**` variant), for overlap checks.
     patterns: Vec<String>,
@@ -186,6 +187,16 @@ impl PathPattern {
             }
         }
         bases.extend(extra);
+        // The paths named exactly, before symlinks are resolved: naming a link does not name
+        // what it points to (only these override a built-in deny).
+        let literal: Vec<PathBuf> = if anchored && !has_glob_meta(spec) {
+            bases
+                .iter()
+                .map(|b| PathBuf::from(unescape_glob(b)))
+                .collect()
+        } else {
+            Vec::new()
+        };
         // The literal start of each pattern with symlinks resolved (`/var` is `/private/var`
         // on macOS), so allow rules match the resolved form of a path too.
         if follow {
@@ -210,14 +221,6 @@ impl PathPattern {
             }
             bases.extend(extra);
         }
-        let literal = if anchored && !has_glob_meta(spec) {
-            bases
-                .iter()
-                .map(|b| PathBuf::from(unescape_glob(b)))
-                .collect()
-        } else {
-            Vec::new()
-        };
         let mut exact = GlobSetBuilder::new();
         let mut folded = GlobSetBuilder::new();
         for b in &bases {

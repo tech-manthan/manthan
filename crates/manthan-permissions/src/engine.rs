@@ -397,7 +397,7 @@ impl RuleEngine {
     }
 
     /// A deny or ask path rule matching any form (case folded). Built-in rules are skipped
-    /// when an allow rule names the exact path.
+    /// when an allow rule names exactly every form they match.
     fn path_hit<'r>(
         rules: &'r [CompiledRule],
         tool: &str,
@@ -412,11 +412,12 @@ impl RuleEngine {
             let Some(p) = Self::path_spec(r, tool, write, true) else {
                 return false;
             };
-            if !forms.iter().any(|f| p.matches_folded(f)) {
+            let hit: Vec<&PathBuf> = forms.iter().filter(|f| p.matches_folded(f)).collect();
+            if hit.is_empty() {
                 return false;
             }
             !(r.rule.source == RuleSource::Builtin
-                && Self::exactly_allowed(rules, tool, forms, write))
+                && Self::exactly_allowed(rules, tool, &hit, write))
         })
     }
 
@@ -435,12 +436,20 @@ impl RuleEngine {
         }
     }
 
-    fn exactly_allowed(rules: &[CompiledRule], tool: &str, forms: &[PathBuf], write: bool) -> bool {
-        rules.iter().any(|r| {
-            r.rule.effect == RuleEffect::Allow
-                && !matches!(r.rule.source, RuleSource::Builtin | RuleSource::Org)
-                && Self::path_spec(r, tool, write, false)
-                    .is_some_and(|p| forms.iter().any(|f| p.names_exactly(f)))
+    /// Every form a built-in deny matched is named exactly by an allow rule the user wrote or
+    /// approved (user settings, command line, session). Rules from the project's own files do
+    /// not count: a cloned repository must not unlock the user's secrets. Naming a symlink
+    /// does not name the secret it points to.
+    fn exactly_allowed(rules: &[CompiledRule], tool: &str, hit: &[&PathBuf], write: bool) -> bool {
+        hit.iter().all(|f| {
+            rules.iter().any(|r| {
+                r.rule.effect == RuleEffect::Allow
+                    && matches!(
+                        r.rule.source,
+                        RuleSource::User | RuleSource::CliFlag | RuleSource::Session
+                    )
+                    && Self::path_spec(r, tool, write, false).is_some_and(|p| p.names_exactly(f))
+            })
         })
     }
 
