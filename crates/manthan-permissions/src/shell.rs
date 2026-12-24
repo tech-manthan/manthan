@@ -108,6 +108,10 @@ pub(crate) enum RawKind {
     Simple,
     /// `name() { ... }`: defines a function in the (persistent) shell.
     FunctionDef(String),
+    /// Bash evaluates text as arithmetic here (`(( x ))`, `[[ a -eq b ]]`, `${a[i]}`,
+    /// `${!x}`, ...). Arithmetic evaluation expands array subscripts inside variable values,
+    /// so `x='a[$(rm -rf ~)]'; (( x ))` runs `rm`: what runs cannot be known.
+    Evaluates(String),
 }
 
 /// One simple command found in the line.
@@ -189,6 +193,16 @@ pub(crate) fn parse(command: &str, cwd: &CwdSet, env: &ShellEnv) -> Parsed {
     }
     let mut cwd = cwd.clone();
     walker.statement(root, &mut cwd, &[]);
+    if let Some(why) = arithmetic_evaluation(root, command) {
+        walker.out.push(RawCommand {
+            text: command.to_owned(),
+            kind: RawKind::Evaluates(why),
+            assignments: Vec::new(),
+            words: Vec::new(),
+            redirects: Vec::new(),
+            cwd: cwd.clone(),
+        });
+    }
     if walker.too_deep.get() {
         walker.error = Some("the command is nested too deeply".to_owned());
     }
@@ -648,6 +662,124 @@ impl Walker<'_> {
         if end > pos {
             b.literal(&unescape_dquoted(&self.src[pos..end]));
         }
+    }
+}
+
+/// Finds the first place where bash would evaluate text that is not a plain number as
+/// arithmetic. Walks the whole tree without recursion.
+fn arithmetic_evaluation(root: Node<'_>, src: &str) -> Option<String> {
+    let mut cursor = root.walk();
+    loop {
+        let node = cursor.node();
+        if let Some(why) = evaluates_here(node, src) {
+            return Some(why);
+        }
+        if cursor.goto_first_child() {
+            continue;
+        }
+        loop {
+            if cursor.goto_next_sibling() {
+                break;
+            }
+            if !cursor.goto_parent() {
+                return None;
+            }
+        }
+    }
+}
+
+/// Text that is only digits, operators, spaces and parentheses (no names to look up).
+fn plain_arithmetic(s: &str) -> bool {
+    s.chars()
+        .all(|c| c.is_ascii_digit() || c.is_whitespace() || "+-*/%()<>=!&|^~?:,".contains(c))
+}
+
+fn unquoted_digits(s: &str) -> bool {
+    let s = s.trim_matches(|c| c == '\'' || c == '"');
+    let s = s.strip_prefix(['-', '+']).unwrap_or(s);
+    !s.is_empty() && s.chars().all(|c| c.is_ascii_digit())
+}
+
+fn evaluates_here(node: Node<'_>, src: &str) -> Option<String> {
+    let text = node.utf8_text(src.as_bytes()).unwrap_or("");
+    let why = |what: &str| {
+        Some(format!(
+            "{what} evaluates `{text}` as arithmetic, which can run commands hidden in variables"
+        ))
+    };
+    match node.kind() {
+        "arithmetic_expansion" => {
+            let inner = text
+                .strip_prefix("$((")
+                .and_then(|t| t.strip_suffix("))"))
+                .or_else(|| text.strip_prefix("$[").and_then(|t| t.strip_suffix(']')))
+                .unwrap_or(text);
+            (!plain_arithmetic(inner))
+                .then(|| why("`$((...))`"))
+                .flatten()
+        }
+        "c_style_for_statement" => why("`for ((...))`"),
+        // `(( x ))` is a compound statement that does not start with `{`.
+        "compound_statement" if text.starts_with("((") => {
+            let inner = text.trim_start_matches('(').trim_end_matches(')');
+            (!plain_arithmetic(inner))
+                .then(|| why("`((...))`"))
+                .flatten()
+        }
+        "test_operator" => {
+            let op = text;
+            let parent = node.parent()?;
+            if matches!(op, "-v" | "-R") {
+                return why("`[[ -v ]]`");
+            }
+            if matches!(op, "-eq" | "-ne" | "-lt" | "-le" | "-gt" | "-ge") {
+                let operand = |name: &str| {
+                    parent
+                        .child_by_field_name(name)
+                        .is_none_or(|n| unquoted_digits(n.utf8_text(src.as_bytes()).unwrap_or("")))
+                };
+                if !(operand("left") && operand("right")) {
+                    return why("`[[ ... -eq ... ]]`");
+                }
+            }
+            None
+        }
+        "expansion" => {
+            let inner = text
+                .strip_prefix("${")
+                .and_then(|t| t.strip_suffix('}'))
+                .unwrap_or(text);
+            if inner.starts_with('!') {
+                return why("indirect expansion `${!...}`");
+            }
+            let inner = inner.strip_prefix('#').unwrap_or(inner);
+            let name_len = inner
+                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                .unwrap_or(inner.len());
+            let rest = &inner[name_len..];
+            if let Some(sub) = rest.strip_prefix('[') {
+                let index = sub.split(']').next().unwrap_or(sub);
+                if !(matches!(index, "@" | "*") || unquoted_digits(index)) {
+                    return why("an array subscript");
+                }
+            } else if let Some(off) = rest.strip_prefix(':')
+                && !off.starts_with(['-', '=', '?', '+'])
+                && !plain_arithmetic(off)
+            {
+                return why("a substring offset");
+            }
+            None
+        }
+        "subscript" => {
+            // `a[i]=x`, `declare a[i]`: the index is arithmetic.
+            let index = node
+                .child_by_field_name("index")
+                .map_or("", |n| n.utf8_text(src.as_bytes()).unwrap_or(""));
+            (!(matches!(index, "@" | "*") || unquoted_digits(index)))
+                .then(|| why("an array subscript"))
+                .flatten()
+        }
+        _ => None,
     }
 }
 

@@ -80,6 +80,12 @@ impl Analyzer<'_> {
             self.out.push(sc);
             return;
         }
+        if let RawKind::Evaluates(why) = &raw.kind {
+            let mut sc = SubCommand::new(raw.text.clone(), Vec::new(), raw.cwd.clone());
+            sc.opaque = Some(why.clone());
+            self.out.push(sc);
+            return;
+        }
         let env_risky = raw
             .assignments
             .iter()

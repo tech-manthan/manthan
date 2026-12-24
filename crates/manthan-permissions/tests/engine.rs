@@ -396,6 +396,25 @@ const BYPASS_ATTEMPTS: &[(&str, Want)] = &[
     // redirects carrying the command's arguments (`git push > o --force`)
     ("git push > out --force", Deny),
     ("rm > /dev/null x", Deny),
+    // arithmetic evaluation runs `$(...)` hidden in a variable or a quoted string
+    ("[[ 1 -eq 'a[$(rm x)]' ]]", NotAllow),
+    ("[[ 1 -eq \"a[$(rm x)]\" ]]", NotAllow),
+    ("[[ -v 'a[$(rm x)]' ]]", NotAllow),
+    ("x='a[$(rm x)]'; (( x ))", NotAllow),
+    ("x='a[$(rm x)]'; [[ 1 -eq x ]]", NotAllow),
+    ("x='a[$(rm x)]'; echo $(( x ))", NotAllow),
+    ("x='a[$(rm x)]'; echo $[ x ]", NotAllow),
+    ("x='a[$(rm x)]'; echo ${s:x}", NotAllow),
+    ("x='a[$(rm x)]'; echo \"${a[x]}\"", NotAllow),
+    ("x='a[$(rm x)]'; echo ${!x}", NotAllow),
+    ("x='a[$(rm x)]'; a[x]=1", NotAllow),
+    ("x='a[$(rm x)]'; declare a[x]=1", NotAllow),
+    (
+        "x='a[$(rm x)]'; for ((i=0; i<x; i++)); do :; done",
+        NotAllow,
+    ),
+    ("bash -c '(( x ))'", NotAllow),
+    ("echo \"$(( x ))\"", NotAllow),
     // unparseable
     ("rm x \"", NotAllow),
     ("echo \"unterminated", NotAllow),
@@ -720,6 +739,18 @@ const MODE_TABLE: &[(&str, [Want; 4])] = &[
     ("date +%Y", [Allow, Allow, Allow, Allow]),
     ("", [Allow, Allow, Allow, Allow]),
     ("# just a comment", [Allow, Allow, Allow, Allow]),
+    ("echo $((1 + 2)) $[3*4]", [Allow, Allow, Allow, Allow]),
+    (
+        "[[ 1 -eq 2 ]] || [[ a == b ]]",
+        [Allow, Allow, Allow, Allow],
+    ),
+    (
+        "echo ${a[0]} ${a[@]} ${x:1:2} ${x: -1} ${x:-d} ${#x}",
+        [Allow, Allow, Allow, Allow],
+    ),
+    ("(( i++ ))", [Deny, Ask, Ask, Ask]),
+    ("[[ $n -gt 3 ]]", [Deny, Ask, Ask, Ask]),
+    ("echo ${!x}", [Deny, Ask, Ask, Ask]),
     // changes things
     ("cargo test", [Deny, Ask, Ask, Allow]),
     ("npm install", [Deny, Ask, Ask, Allow]),
