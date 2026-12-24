@@ -238,6 +238,7 @@ impl CoreAgent {
             project_root: options.project_root.clone(),
             spill_dir: deps.home.outputs_dir(&project).join(id.to_string()),
             system_prompt: prompts::system(&options.cwd, &options.project_root),
+            idle: tokio::sync::Notify::new(),
         });
         for warning in warnings {
             inner.warn(warning);

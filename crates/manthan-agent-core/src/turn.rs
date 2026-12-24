@@ -541,6 +541,32 @@ impl Open {
     }
 }
 
+/// The provider's call id, or a new one when it is empty or already used in this thread:
+/// results are matched to calls by id, and providers reject a request with repeated ids.
+fn unique_call_id(state: &ThreadState, open: &Open, id: ToolCallId) -> ToolCallId {
+    let used = |id: &ToolCallId| {
+        open.calls.values().any(|c| &c.call_id == id)
+            || state
+                .items
+                .iter()
+                .any(|i| matches!(&i.kind, ItemKind::ToolCall(c) if &c.call_id == id))
+    };
+    if !id.0.is_empty() && !used(&id) {
+        return id;
+    }
+    let base = if id.0.is_empty() {
+        "call"
+    } else {
+        id.0.as_str()
+    };
+    loop {
+        let fresh = ToolCallId(format!("{base}_{}", ItemId::new_v7()));
+        if !used(&fresh) {
+            return fresh;
+        }
+    }
+}
+
 /// One model call, streamed into items.
 #[allow(clippy::too_many_lines)] // one match over the stream events
 async fn stream(
@@ -660,10 +686,11 @@ async fn stream(
             ProviderEvent::ToolCallStart { index, id, name } => {
                 shown = true;
                 open.close_text(inner, state, &turn.id).await?;
+                let call_id = unique_call_id(state, &open, id);
                 let call = OpenCall {
                     id: ItemId::new_v7(),
                     at: clock.now(),
-                    call_id: id,
+                    call_id,
                     name,
                     json: String::new(),
                 };
@@ -803,10 +830,12 @@ async fn run_calls(
         // Targets are computed here, right before the batch runs, so earlier mutating calls of
         // this response (a symlink made by bash, say) are taken into account.
         let mut prepared = Vec::with_capacity(batch.len());
-        for (n, call) in batch.iter().enumerate() {
+        for call in batch {
             let p = prepare(inner, state, turn, call, cancel).await?;
             if matches!(p, Prepared::Interrupted) {
-                interrupt_rest(inner, state, turn, &batch[n..]).await?;
+                // Nothing of this batch ran yet: the calls prepared before this one get a
+                // result too, so no call is left without one.
+                interrupt_rest(inner, state, turn, batch).await?;
                 interrupt_rest(inner, state, turn, &calls[end..]).await?;
                 return Ok(true);
             }
@@ -1141,9 +1170,13 @@ async fn ask_user(
             prompt,
         },
     );
-    record(inner, state, item).await?;
+    // Waiting before the item is shown: a client may answer as soon as it sees the id.
     let (tx, rx) = tokio::sync::oneshot::channel();
     inner.control().approvals.insert(approval_id, tx);
+    if let Err(e) = record(inner, state, item).await {
+        inner.control().approvals.remove(&approval_id);
+        return Err(e);
+    }
     inner.events.emit(Event::ApprovalRequested {
         request: request.clone(),
     });

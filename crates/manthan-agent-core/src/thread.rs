@@ -83,6 +83,8 @@ pub(crate) struct Inner {
     pub project_root: PathBuf,
     pub spill_dir: PathBuf,
     pub system_prompt: String,
+    /// Notified when work ends and none follows (`Control::running` became `None`).
+    pub idle: tokio::sync::Notify,
 }
 
 pub(crate) fn error(code: AgentErrorCode, message: impl Into<String>) -> AgentError {
@@ -133,6 +135,7 @@ impl Inner {
             self.start(&mut control, Work::Turn(input));
         } else {
             control.running = None;
+            self.idle.notify_waiters();
         }
     }
 
@@ -291,7 +294,17 @@ impl ThreadHandle for CoreThread {
                 cancel.cancel();
             }
         }
-        // Waits for running work to end (it holds the state).
+        // Waits for running work to end, including work started just before that has not
+        // taken the state lock yet (it would otherwise write after `shutdown` returned).
+        loop {
+            let idle = self.inner.idle.notified();
+            tokio::pin!(idle);
+            idle.as_mut().enable();
+            if self.inner.control().running.is_none() {
+                break;
+            }
+            idle.await;
+        }
         let state = self.inner.state.lock().await;
         for resource in &self.inner.shared.resources {
             resource.close_thread(&self.inner.id).await;
