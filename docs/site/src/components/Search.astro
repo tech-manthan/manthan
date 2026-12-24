@@ -1,0 +1,45 @@
+---
+// Search (design § 15, "Search"): a button in the header that opens a dialog. Results come from
+// the Pagefind index under /docs/pagefind/, searched in the browser (src/scripts/search.ts).
+// Nothing is sent anywhere but requests for the index files.
+const base = import.meta.env.BASE_URL;
+---
+
+<m-search data-base={base}>
+  <button type="button" class="m-search-open" data-open aria-label="Search the docs" aria-keyshortcuts="Control+K">
+    <svg class="m-ico" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"></circle><path d="M10.5 10.5 L14 14"></path></svg>
+    <span class="m-search-label">Search the docs</span>
+    <kbd class="m-search-kbd" data-shortcut>Ctrl K</kbd>
+  </button>
+  <dialog class="m-search-dialog" aria-label="Search">
+    <div class="m-search-panel">
+      <div class="m-search-top">
+        <svg class="m-ico" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"></circle><path d="M10.5 10.5 L14 14"></path></svg>
+        <label class="sr-only" for="m-search-q">Search the docs</label>
+        <input id="m-search-q" type="search" autocomplete="off" spellcheck="false" placeholder="Search the docs" data-input />
+        <span class="m-search-count" data-count aria-live="polite"></span>
+        <button type="button" class="m-search-esc" data-close>Esc</button>
+      </div>
+      <div class="m-search-filters" role="group" aria-label="Filter results" data-filters>
+        <button type="button" aria-pressed="true" data-section="">All</button>
+        <button type="button" aria-pressed="false" data-section="getting-started">Getting started</button>
+        <button type="button" aria-pressed="false" data-section="connect">Connect</button>
+        <button type="button" aria-pressed="false" data-section="admin">Administration</button>
+        <button type="button" aria-pressed="false" data-section="cli">CLI</button>
+        <button type="button" aria-pressed="false" data-section="reference">Reference</button>
+      </div>
+      <ul class="m-search-results" data-results></ul>
+      <p class="m-search-empty" data-empty hidden></p>
+      <div class="m-search-foot">
+        <span><kbd>↑</kbd> <kbd>↓</kbd> to move</span>
+        <span><kbd>Enter</kbd> to open</span>
+        <span><kbd>Esc</kbd> to close</span>
+        <span class="m-search-private">Search runs in your browser; nothing leaves the page</span>
+      </div>
+    </div>
+  </dialog>
+</m-search>
+
+<script>
+  import '../scripts/search.ts';
+</script>

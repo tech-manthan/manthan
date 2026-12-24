@@ -1,0 +1,11 @@
+---
+// The brand: the mor pankh mark from assets/brand (copied to public/brand at build), "Manthan"
+// and the section name. The two marks switch with the colour mode in theme.css.
+const base = import.meta.env.BASE_URL;
+---
+
+<a href={base} class="m-brand" translate="no">
+  <img class="m-mark m-mark-light" src={`${base}brand/mark.svg`} alt="" width="28" height="28" />
+  <img class="m-mark m-mark-dark" src={`${base}brand/mark-on-dark.svg`} alt="" width="28" height="28" />
+  <span>Manthan</span><span class="m-brand-section">Docs</span>
+</a>

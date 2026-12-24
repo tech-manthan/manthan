@@ -4,23 +4,48 @@ The user documentation for Manthan: how to install, run, connect to and administ
 Server, and how to use the `manthan` CLI. It is written for people who use Manthan, not for
 people who work on it (that is `docs/specs/`, `docs/adr/` and `docs/phases/`).
 
-The pages are plain Markdown with [Starlight](https://starlight.astro.build/) frontmatter. The
-Starlight project that builds them, and the server route that serves the result at `/docs`, come
-later; until then the files read fine on their own.
+It is an [Astro Starlight](https://starlight.astro.build/) site. `npm run build` writes
+`dist/`, which `manthan-server` embeds at compile time and serves, public and without sign-in,
+at `/docs` (flag `features.docs`, default on; `docs/specs/api.md` § Documentation site).
+Without a build the server shows a placeholder page there.
+
+## Commands
+
+From this folder (Node.js 20.19 or later):
+
+| Command | What it does |
+|---|---|
+| `npm ci --ignore-scripts` | install (no package needs an install script) |
+| `npm run dev` | live preview at `http://localhost:4321/docs/` |
+| `npm run build` | build into `dist/`, move inline scripts and styles into files (`scripts/externalize.mjs`), then check the result (`scripts/check-dist.mjs`) |
+| `npm run links` | fail on a broken internal link or anchor, including the console's links in `web/admin/src/lib/docsLinks.ts` |
+| `npm run lint` | fail on absolute local paths, tailnet hosts or keys in the sources |
+| `npm run licenses` | fail on a dependency licence outside the allow-list |
+| `npm run ci` | all of the above, as CI runs them |
+
+From the repository root: `just docs` (install and build), `just docs-check` (`npm run ci`) and
+`just docs-gen` (regenerate the reference pages, below). Rebuild `manthan-server` after
+rebuilding the site.
 
 ## Layout
 
 ```
 docs/site/
-  README.md              this file
-  content/
-    index.md             what Manthan is, who it is for, where to start
-    getting-started/     install, first run, configuration, first model, first admin, first API key, going public
-    connect/             OpenAI SDKs, curl, editor tools, the manthan CLI
-    admin/               people, invites and sign-up, models, plans, usage, email, sign-in, backups, upgrades, flags
-    cli/                 the manthan coding agent
-    troubleshooting.md   common failures and fixes
-    reference/README.md  where the generated API and settings references will live
+  astro.config.mjs        Starlight config: base /docs, sidebar, component overrides
+  ec.config.mjs           code block theme
+  src/content/docs/       the pages (Markdown with Starlight frontmatter)
+    index.mdx             home page (src/components/Home.astro)
+    getting-started/      install, first run, configuration, first model, first admin, first API key, going public
+    connect/              OpenAI SDKs, curl, editor tools, the manthan CLI
+    admin/                people, invites and sign-up, models, plans, usage, email, sign-in, backups, upgrades, flags
+    cli/                  the manthan coding agent
+    troubleshooting.md    common failures and fixes
+    reference/            GENERATED: flags.md, settings.md, api.md (index.md is hand-written)
+  src/components/         header, search, page title, footer and home overrides
+  src/scripts/            search (Pagefind) and the OS tabs and reference filters
+  src/styles/theme.css    the Instrument theme on Starlight's --sl-* variables
+  scripts/                build steps and checks
+  stubs/sharp/            stands in for sharp (LGPL binaries); images are not processed
 ```
 
 ## Rules
@@ -33,17 +58,28 @@ docs/site/
   `crates/manthan-server/src/cli.rs`, `docs/specs/config.md`, `docs/specs/flags.md`,
   `docs/specs/api.md` and the routes. Do not describe planned behaviour as if it worked: mark it
   with a short "Coming in a later release" note.
+- **Commands for every system.** Where a command differs on Windows, write the macOS and Linux
+  block with `title="macOS and Linux"` and follow it directly with a
+  `title="Windows (PowerShell)"` block; the site shows them as tabs and remembers the choice.
+  The PowerShell must be real and tested against `deploy/windows/` and `docs/ops/windows.md`.
 - **No fixed hosts, ports or model names.** Use placeholders such as
   `https://your-server.example` and say where the real value comes from (`exposure.public_url`,
   `server.bind`). Example model names are labelled as examples.
-- **No local paths, secrets or real email addresses.** Use `example.test` addresses.
+- **No local paths, secrets or real email addresses.** Use `example.test` addresses
+  (`npm run lint` checks).
 - **Task first.** Each page starts with what the reader will achieve, then short numbered steps.
   Headings in sentence case.
-- **Frontmatter:** `title`, `description`, and optionally `sidebar.order` (lower comes first).
+- **Frontmatter:** `title`, `description` (shown under the title), and optionally
+  `sidebar.order` (lower comes first).
 - **Links between pages** use directory-style relative URLs (`../first-run/`), the form
   Starlight serves, not `.md` file names. Links into the source repository (for example
   `docs/ops/`) are written as code paths, because the site does not serve them.
-- **Do not hand-write references.** The API reference and the settings and flags reference are
-  generated from the OpenAPI document and the flag catalogue (`content/reference/README.md`).
+- **Do not hand-write references.** `reference/flags.md`, `settings.md` and `api.md` are
+  generated by `manthan-server docs gen` (`just docs-gen`) from the flag catalogue, the config
+  schema with `docs/specs/config.md`, and the OpenAPI document. `cargo test` fails while they
+  are stale.
+- **Nothing from another origin.** The site loads no fonts, scripts or images from elsewhere
+  and has no inline scripts or styles (the server's `/docs` CSP forbids them); search runs in
+  the browser.
 - **Operator detail stays in `docs/ops/`.** Pages here may summarise it and point to it; they do
   not replace it.

@@ -1,0 +1,24 @@
+---
+// The docs header (design § 15): brand, search, "Open the console" and the theme select.
+// "Open the console" goes to `/`, which the server redirects to the console wherever
+// `ui.base_path` puts it, so no console path is written here.
+import ThemeSelect from '@astrojs/starlight/components/ThemeSelect.astro';
+import Search from './Search.astro';
+import SiteTitle from './SiteTitle.astro';
+---
+
+<div class="m-header">
+  <div class="m-header-title"><SiteTitle /></div>
+  <div class="m-header-search print:hidden"><Search /></div>
+  <div class="m-header-right print:hidden">
+    <a class="m-console" href="/">
+      Open the console
+      <svg class="m-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3 L13 3 L13 10 M13 3 L4 12"></path></svg>
+    </a>
+    <div class="m-theme"><ThemeSelect /></div>
+  </div>
+</div>
+
+<script>
+  import '../scripts/enhance.ts';
+</script>

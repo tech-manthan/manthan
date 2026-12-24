@@ -1,0 +1,15 @@
+---
+// Previous and next, then the site line. There is no "Edit this page" link: the docs are
+// served by the user's own server and name no repository host.
+import Pagination from '@astrojs/starlight/components/Pagination.astro';
+const { id } = Astro.locals.starlightRoute;
+---
+
+<footer class="m-footer">
+  {id !== '' && <Pagination />}
+  <div class="m-site-footer">
+    <span>Manthan documentation</span>
+    <a href="#_top">Back to top</a>
+    <span class="m-site-footer-end">Served by your Manthan server at /docs</span>
+  </div>
+</footer>
