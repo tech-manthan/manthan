@@ -61,6 +61,20 @@ flowchart TB
 ### 3.F Web chat UI — owns `web/chat`
 - ChatGPT-style page for end users: conversations, model picker (only allowed models), streaming, markdown/code rendering, file/image attach (with 3.G), conversation history, share links (flag), settings, API key page.
 - Same React + Vite stack as the web console (ADR-0019, which replaced Svelte); embedded in the binary; behind `features.web_chat_ui`.
+- White-labelled with the server theme, like the console. Design on the canvas (section 18) and get the user's approval before building.
+- Added at the user's request (2026-12-25), to match ChatGPT/Claude. Each item below is behind its own flag, and admins choose per plan:
+  - **Projects:** folders of chats with shared files and custom instructions.
+  - **Chat management:** search across chats, pin, rename, archive, delete, export.
+  - **Edit and regenerate**, with answer branches ("2/3") and a stop button.
+  - **Custom instructions / system prompt** per user and per project.
+  - **Artifacts panel:** code and documents in a side panel, with versions.
+  - **Tools in chat:** web search (provider from config), run code (sandboxed), MCP connectors. Reuses the agent's tool system and permission rules.
+  - **Memory:** a user-controlled on/off switch and a list the user can view and delete. The default is an open question for the user.
+  - **Voice input** (with the whisper.cpp sidecar from 3.G).
+  - **Slash commands** in the composer.
+  - **Quota/token meter** in the chat.
+  - **Admin:** per-plan chat features (tools, upload size, memory, sharing), conversation retention, and prompt-logging status shown read-only (off by default).
+- Open questions for the user: where conversations are stored and for how long, whether memory is on by default, and the web search provider.
 
 ### 3.G Extra APIs — owns `crates/manthan-gateway` (new routes), `crates/manthan-backends`
 - Embeddings + rerank endpoints, vision input on chat, audio transcription (whisper.cpp sidecar), Files API (upload once, reference by id).
@@ -77,5 +91,5 @@ flowchart TB
 2. Two orgs isolated from each other (tests); quotas enforced per plan.
 3. On a GPU machine (cloud rental is fine): vLLM backend serves ≥50 concurrent streams within the agreed latency targets; load-test report.
 4. `docker compose up` and `helm install` both bring up a working stack from published images.
-5. Web chat UI usable by an invited user.
+5. Web chat UI usable by an invited user, including projects, search, edit/regenerate, artifacts, uploads and the per-plan admin controls. Tools, memory and voice are each tested on and off.
 6. Launch checklist (3.L) complete and approved by the user before `auth.signup.mode = open` on any public deployment.
