@@ -229,6 +229,13 @@ pub async fn signup(
             }),
         )
             .into_response()),
+        SignupOutcome::CheckEmail => Ok((
+            StatusCode::ACCEPTED,
+            Json(WaitlistedResponse {
+                status: "check_email".to_owned(),
+            }),
+        )
+            .into_response()),
     }
 }
 

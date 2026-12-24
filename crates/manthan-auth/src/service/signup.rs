@@ -17,14 +17,17 @@ use serde_json::json;
 use uuid::Uuid;
 
 use super::login::client_kind;
-use super::{Account, Inner, MAX_DISPLAY_NAME, ip_subject, ip_text, optional};
+use super::{Account, DAY, Inner, MAX_DISPLAY_NAME, ip_subject, ip_text, optional};
 use crate::bounded::lock;
+use crate::emails;
 use crate::outbox::Producer;
 use crate::secrets::sha256_hex;
 use crate::text::{Email, free_text};
 use crate::{AuthError, RequestMeta, SignupOutcome};
 
 const MAX_WAITLIST_MESSAGE: usize = 1000;
+/// "Someone tried to sign up with this address" mails per address per day (request 10).
+const NOTICES_PER_EMAIL: u32 = 3;
 
 /// What a new account gets. Never taken from the request body (T-SIGN-04).
 struct Grant {
@@ -178,13 +181,19 @@ impl Inner {
         grant: Grant,
         meta: &RequestMeta,
     ) -> Result<SignupOutcome, AuthError> {
+        let hide = self
+            .flags
+            .auth_signup_hide_existing_accounts(&EvalContext::default());
         let taken = || AuthError::new(ErrorCode::EmailTaken).param("email");
-        // Saves a hash; the unique index decides.
-        let existing = self.repos.users.get_by_email(&email.normalized).await;
-        if optional(existing)?.is_some() {
-            return Err(taken());
+        let existing = optional(self.repos.users.get_by_email(&email.normalized).await)?;
+        if existing.is_some() && !hide {
+            return Err(taken()); // Saves a hash; the unique index decides.
         }
+        // Hashed for a taken address too, so that the answer takes as long (request 10).
         let phc = self.hasher.hash(Secret::new(req.password)).await?;
+        if let Some(owner) = existing {
+            return self.signup_taken(owner, &grant, meta).await;
+        }
         let now = self.now();
         let id = Uuid::now_v7();
         let new = NewUser {
@@ -213,6 +222,10 @@ impl Inner {
             .create(new, Some(phc.clone()), redeem)
             .await
         {
+            Err(RepoError::Conflict("email")) if hide => {
+                let owner = self.repos.users.get_by_email(&email.normalized).await?;
+                return self.signup_taken(owner, &grant, meta).await;
+            }
             Err(RepoError::Conflict("email")) => return Err(taken()),
             // Used up, revoked or expired since we looked.
             Err(RepoError::Conflict("invite")) => {
@@ -225,11 +238,15 @@ impl Inner {
         let required = self
             .flags
             .auth_email_verification_required(&EvalContext::default());
-        // Admins need a verified address whatever the flag says (R4-3).
-        if (required || row.role == Role::Admin)
+        // Admins need a verified address whatever the flag says (R4-3). With hidden accounts
+        // everybody does: the mail is the only way in.
+        if (required || hide || row.role == Role::Admin)
             && let Err(error) = self.mail_verification(&row).await
         {
             tracing::warn!(%error, "could not create a verification link; the user can resend it");
+        }
+        if hide {
+            return Ok(SignupOutcome::CheckEmail);
         }
 
         self.repos.users.touch_login(id, now).await?;
@@ -245,6 +262,59 @@ impl Inner {
             .open_session(&account, kind, now, meta, now, Some(&phc))
             .await?;
         Ok(SignupOutcome::Created(tokens))
+    }
+
+    /// A sign-up for an address that has an account, while `auth.signup.hide_existing_accounts`
+    /// is on: the account stays as it is, and the answer is the one a new address gets. An invite
+    /// is spent as a real sign-up would spend it, so that its use count does not tell either.
+    async fn signup_taken(
+        self: &Arc<Self>,
+        owner: UserRow,
+        grant: &Grant,
+        meta: &RequestMeta,
+    ) -> Result<SignupOutcome, AuthError> {
+        if let Some(invite) = &grant.invite {
+            match self.repos.invites.spend(invite.id, self.now()).await {
+                Err(RepoError::Conflict("invite")) => {
+                    return Err(invite_invalid("This invite is no longer valid."));
+                }
+                other => other?,
+            }
+        }
+        let invite = grant.invite.as_ref().map(|i| InviteId::from_uuid(i.id));
+        self.record(
+            meta,
+            Actor::Anonymous,
+            "user.signup_existing",
+            ("user", &UserId::from_uuid(owner.id)),
+            Outcome::Failure,
+            json!({"source": grant.source, "invite_id": invite}),
+        )
+        .await?;
+        self.queue_signup_notice(owner);
+        Ok(SignupOutcome::CheckEmail)
+    }
+
+    /// Tells the owner, in the background and at most [`NOTICES_PER_EMAIL`] times a day, so that
+    /// sign-up cannot be used to flood somebody's inbox.
+    fn queue_signup_notice(self: &Arc<Self>, owner: UserRow) {
+        let inner = Arc::clone(self);
+        self.outbox.spawn_for(Producer::Anonymous, async move {
+            if owner.status != UserStatus::Active {
+                return;
+            }
+            let subject = sha256_hex(&owner.email_normalized);
+            if inner
+                .attempt("signup_notice", subject, NOTICES_PER_EMAIL, DAY)
+                .is_err()
+            {
+                tracing::debug!("sign-up notice skipped: the address had enough today");
+                return;
+            }
+            let (sign_in, forgot) = (inner.link("/login"), inner.link("/forgot-password"));
+            let message = emails::signup_existing(&owner.email, &sign_in, &forgot);
+            inner.outbox.deliver(message).await;
+        });
     }
 
     async fn signup_recorded(

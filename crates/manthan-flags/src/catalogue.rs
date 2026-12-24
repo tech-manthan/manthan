@@ -13,7 +13,7 @@ use crate::accessors::{
 };
 use crate::{BackoffScope, CaptchaProvider, EvalContext, FlagDef, Flags, WhoCanInvite};
 
-/// The 83 fixed flags, in spec order.
+/// The 89 fixed flags, in spec order.
 pub static FIXED: &[FlagDef] = &[
     FlagDef {
         key: "auth.signup.mode",
@@ -86,6 +86,18 @@ pub static FIXED: &[FlagDef] = &[
         client_visible: false,
         restart_required: false,
         description: "Window for per_ip_limit",
+    },
+    FlagDef {
+        key: "auth.signup.hide_existing_accounts",
+        flag_type: FlagType::Bool,
+        default_json: "true",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Global],
+        client_visible: false,
+        restart_required: false,
+        description: "Sign-up answers 202 check_email for every address, so it never tells whether one has an account. An existing owner gets a notice mail instead (rate-limited per address); self sign-ups get no session and cannot log in until they verify their email. Off: 201 with a session, and 409 email_taken for a taken address (request 10, T-AUTH-05)",
     },
     FlagDef {
         key: "auth.waitlist.enabled",
@@ -1184,6 +1196,11 @@ pub trait FlagsExt: Flags {
     /// `auth.signup.per_ip_window`
     fn auth_signup_per_ip_window(&self, ctx: &EvalContext) -> Duration {
         duration(self, "auth.signup.per_ip_window", ctx)
+    }
+
+    /// `auth.signup.hide_existing_accounts`
+    fn auth_signup_hide_existing_accounts(&self, ctx: &EvalContext) -> bool {
+        truth(self, "auth.signup.hide_existing_accounts", ctx)
     }
 
     /// `auth.waitlist.enabled`

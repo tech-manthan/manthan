@@ -139,6 +139,8 @@ async fn auth_verify_token_cannot_reset_password() {
 #[tokio::test]
 async fn verification_can_be_resent_once_a_minute() {
     for w in worlds().await {
+        w.flags
+            .set("auth.signup.hide_existing_accounts", json!(false));
         w.flags.set("auth.signup.mode", json!("open"));
         w.signup(json!({"email": "a@x.test"})).await.unwrap();
         let who = w.session("a@x.test").await;

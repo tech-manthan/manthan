@@ -199,6 +199,9 @@ pub enum SignupOutcome {
     Created(IssuedTokens),
     /// Sign-up mode `approval`: an entry was added to the waitlist.
     Waitlisted,
+    /// `auth.signup.hide_existing_accounts`: the answer for a new address (account created,
+    /// verification mail sent, no session) and for a taken one (owner notified, nothing changed).
+    CheckEmail,
 }
 
 /// The auth flows of `docs/specs/api.md` § Auth. Throttling, CAPTCHA, audit and mail are inside.

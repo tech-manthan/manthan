@@ -52,11 +52,12 @@ impl std::fmt::Debug for SignupRequest {
     }
 }
 
-/// `202` body of sign-up in approval mode and of `POST /auth/waitlist`.
+/// `202` body of sign-up and of `POST /auth/waitlist`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct WaitlistedResponse {
-    /// `waitlisted`.
+    /// `waitlisted` (approval mode, the waitlist), or `check_email` for a sign-up while
+    /// `auth.signup.hide_existing_accounts` is on, whether or not the address had an account.
     pub status: String,
 }
 

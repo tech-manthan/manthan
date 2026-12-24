@@ -6,6 +6,8 @@ use serde_json::{Value, json};
 
 /// Unlimited per-IP sign-ups: every request in these tests comes from 127.0.0.1.
 const NO_IP_LIMIT: &str = "\n[flags.auth.signup]\nper_ip_limit = 0\n";
+/// The same, with the answers from before request 10: 201 with a session, 409 `email_taken`.
+const REVEALING: &str = "\n[flags.auth.signup]\nper_ip_limit = 0\nhide_existing_accounts = false\n";
 
 fn signup(email: &str, invite: Option<&str>) -> Value {
     let mut body = json!({"email": email, "password": PASSWORD, "token_delivery": "body"});
@@ -34,7 +36,7 @@ async fn invite(server: &Server, admin: &str, body: Value) -> (String, String) {
 #[tokio::test]
 #[allow(clippy::too_many_lines)]
 async fn signup_modes_follow_the_flag_live() {
-    let server = Server::start(NO_IP_LIMIT).await;
+    let server = Server::start(REVEALING).await;
     let (_, admin) = server.admin().await;
 
     let config = server.get("/auth/config", "").await;
@@ -158,7 +160,7 @@ async fn signup_modes_follow_the_flag_live() {
 /// plan. `invite.redeem` is audited.
 #[tokio::test]
 async fn invite_redemption() {
-    let server = Server::start(NO_IP_LIMIT).await;
+    let server = Server::start(REVEALING).await;
     let (_, admin) = server.admin().await;
 
     let (code, invite_id) = invite(&server, &admin, json!({"role": "member", "max_uses": 2})).await;
@@ -261,7 +263,7 @@ async fn invite_redemption() {
 /// unverified admin is refused on `/admin/*`.
 #[tokio::test]
 async fn signup_unverified_user_cannot_call_models() {
-    let server = Server::start(NO_IP_LIMIT).await;
+    let server = Server::start(REVEALING).await;
     let (_, admin) = server.admin().await;
     let (code, _) = invite(&server, &admin, json!({"role": "member"})).await;
     let r = server
@@ -346,5 +348,95 @@ async fn signup_unverified_user_cannot_call_models() {
     assert_eq!(r.status, 200, "{}", r.text);
     let r = server.get("/admin/users", &second).await;
     assert_eq!(r.status, 200, "{}", r.text);
+    server.stop().await;
+}
+
+/// Request 10, T-AUTH-05 (`auth.signup.hide_existing_accounts`, on by default): over HTTP, a new
+/// and a taken address get the same status, headers and body, with no session; the owner of the
+/// taken one gets a notice with links built from `public_url`, the new one a verification link,
+/// and the new account logs in only once verified.
+#[tokio::test]
+async fn signup_hides_existing_accounts() {
+    let server = Server::start(NO_IP_LIMIT).await;
+    let (_, admin) = server.admin().await;
+    server
+        .user(
+            "taken@example.test",
+            manthan_protocol::manthan::Role::Member,
+        )
+        .await;
+    server
+        .set_flag(&admin, "auth.signup.mode", json!("open"))
+        .await;
+    let taken = server
+        .post("/auth/signup", "", signup("taken@example.test", None))
+        .await;
+    let new = server
+        .post("/auth/signup", "", signup("new@example.test", None))
+        .await;
+    for r in [&taken, &new] {
+        assert_eq!(r.status, 202, "{}", r.text);
+        assert_eq!(r.body, json!({"status": "check_email"}));
+        assert!(r.cookies().is_empty(), "no session");
+    }
+    let names = |r: &manthan_e2e::Resp| {
+        let mut h: Vec<_> = r.headers.keys().map(ToString::to_string).collect();
+        h.retain(|n| n != "x-request-id" && n != "date");
+        h.sort();
+        h
+    };
+    assert_eq!(names(&taken), names(&new));
+
+    let secret = server.mail_secret("new@example.test", "#token=").await;
+    for _ in 0..100 {
+        if server
+            .mail_log()
+            .contains("Someone tried to sign up with this address")
+        {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    let log = server.mail_log();
+    let notice = log
+        .split("--- ")
+        .find(|m| m.contains("To: taken@example.test") && m.contains("Someone tried"))
+        .unwrap_or_else(|| panic!("no notice:\n{log}"));
+    // The links start like the verification link: `{public_url}{ui.base_path}`.
+    let verify = log
+        .split("--- ")
+        .find(|m| m.contains("To: new@example.test"))
+        .unwrap();
+    let at = verify.find("/verify-email#token=").unwrap();
+    let start = verify[..at].rfind("http").unwrap();
+    let prefix = &verify[start..at];
+    assert!(notice.contains(&format!("{prefix}/login\n")), "{notice}");
+    assert!(
+        notice.contains(&format!("{prefix}/forgot-password\n")),
+        "{notice}"
+    );
+    assert!(!notice.contains("#token="), "{notice}");
+
+    let login = json!({"email": "new@example.test", "password": manthan_e2e::PASSWORD,
+        "token_delivery": "body"});
+    let early = server.post("/auth/login", "", login.clone()).await;
+    assert_eq!(
+        (early.status, early.code().as_str()),
+        (401, "invalid_credentials")
+    );
+    let r = server
+        .post("/auth/verify-email", "", json!({"token": secret}))
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text);
+    let r = server.post("/auth/login", "", login).await;
+    assert_eq!(r.status, 200, "{}", r.text);
+
+    let audit = server.audit(&admin, "user.signup_existing").await;
+    assert_eq!(audit.len(), 1, "{audit:?}");
+    assert!(
+        !serde_json::to_string(&audit)
+            .unwrap()
+            .contains(manthan_e2e::PASSWORD)
+    );
     server.stop().await;
 }

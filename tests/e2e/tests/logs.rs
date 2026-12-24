@@ -100,8 +100,8 @@ async fn flow(server: &Server, email: &str) -> Secrets {
                    "token_delivery": "body"}),
         )
         .await;
-    assert_eq!(r.status, 201, "{}", r.text);
-    s.add("signup refresh token", &r.body["refresh_token"]);
+    // `auth.signup.hide_existing_accounts` (default): no session until the address is verified.
+    assert_eq!(r.status, 202, "{}", r.text);
     let verify = server.mail_secret(email, "#token=").await;
     s.add_str("verify token", &verify);
     let r = server
