@@ -1,0 +1,3 @@
+prompt = "Create a .gitignore for this Python project that ignores `__pycache__/` directories (at any depth), `*.pyc` files and the `.venv/` directory. Source files and tests must not be ignored."
+category = "config"
+language = "python"

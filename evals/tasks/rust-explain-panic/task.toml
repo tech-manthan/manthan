@@ -1,0 +1,3 @@
+prompt = "Calling `last_word` in src/lib.rs panics. Do not change any file. In your final answer, explain what the bug is and which expression causes the panic."
+category = "explain"
+language = "rust"

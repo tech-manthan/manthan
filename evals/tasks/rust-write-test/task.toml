@@ -1,0 +1,3 @@
+prompt = "Add an integration test file tests/clamp.rs for `clamp_percent` in src/lib.rs. The tests must check a value below 0, a value above 100, and values inside the range (including 0 and 100). `cargo test` must pass. Do not change src/lib.rs."
+category = "write-test"
+language = "rust"

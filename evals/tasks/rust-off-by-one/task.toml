@@ -1,0 +1,3 @@
+prompt = "The tests of this Rust crate fail. Find the bug in src/lib.rs and fix it so `cargo test` passes. Do not change the tests."
+category = "fix-test"
+language = "rust"

@@ -1,0 +1,3 @@
+prompt = "Rename the Python function `get_user_name` to `fetch_user_name` everywhere in this project (its definition and every use, in every file). The tests (`python3 -m unittest discover -s tests`) must still pass."
+category = "rename"
+language = "python"

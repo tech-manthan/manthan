@@ -1,0 +1,3 @@
+prompt = "Rename the JavaScript function `formatDate` to `formatIsoDate` everywhere in this project: its definition, its export and every use, in all files. The tests (`node --test`) must still pass."
+category = "rename"
+language = "javascript"

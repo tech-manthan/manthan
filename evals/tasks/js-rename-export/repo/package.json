@@ -1,0 +1,6 @@
+{
+  "name": "dates",
+  "private": true,
+  "type": "commonjs",
+  "scripts": { "test": "node --test" }
+}

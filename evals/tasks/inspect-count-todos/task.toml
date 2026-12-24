@@ -1,0 +1,3 @@
+prompt = "How many TODO comments are there in the files under src/ (all subdirectories included; files outside src/ do not count)? Do not change any file. End your final answer with a line of the form `TODO count: N`."
+category = "inspect"
+language = "mixed"

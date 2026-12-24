@@ -1,0 +1,3 @@
+prompt = "This Rust program prints `Hello, NAME!` for `greet NAME`. Add a `--shout` flag that prints the greeting in upper case instead (`greet --shout bob` prints `HELLO, BOB!`). The flag may come before or after the name. Without the flag the output must stay the same."
+category = "add-flag"
+language = "rust"
