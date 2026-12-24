@@ -4,7 +4,8 @@
 //  - CSS has no url(…) or @import pointing at another origin;
 //  - JS references no external origin: every http(s) URL in it must be one of the known
 //    non-resource strings (XML namespaces, React's error-decoder links in production messages);
-//  - no code of a package whose licence is still pending (check-licenses.mjs PENDING) is shipped.
+//  - no code of `isbot` is shipped: it is server-side (SSR) code only, allowed by licence for
+//    that use (request 121), and must never reach the browser bundle.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,8 +19,8 @@ const TEXT_ONLY_URLS = [
   /^https:\/\/react\.dev\/errors\/(\d+)?$/,
   /^http:\/\/localhost$/,
 ];
-// A string only the pending-licence package `isbot` contains (its bot pattern list).
-const PENDING_MARKERS = [['isbot', '(?<!cam)scan']];
+// A string only `isbot` contains (its bot pattern list).
+const SERVER_ONLY_MARKERS = [['isbot', '(?<!cam)scan']];
 const problems = [];
 
 function* walk(dir) {
@@ -53,7 +54,7 @@ for (const file of walk(dist)) {
       if (!TEXT_ONLY_URLS.some((re) => re.test(m[0]))) problems.push(`${name}: external URL ${m[0]}`);
     }
     if (/\beval\(|new Function\(/.test(js)) problems.push(`${name}: eval/new Function`);
-    for (const [pkg, marker] of PENDING_MARKERS) if (js.includes(marker)) problems.push(`${name}: contains ${pkg}, whose licence is pending`);
+    for (const [pkg, marker] of SERVER_ONLY_MARKERS) if (js.includes(marker)) problems.push(`${name}: contains ${pkg}, which must stay out of the bundle (request 121)`);
   }
 }
 

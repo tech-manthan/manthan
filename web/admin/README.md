@@ -59,11 +59,11 @@ default is used.
 | Script | What it does |
 |---|---|
 | `npm run dev` | Vite dev server. `MANTHAN_DEV_API` proxies API calls to a running server; `MANTHAN_UI_BASE` sets the base path. |
-| `npm run build` | Copies the logo files, builds to `dist/`, then `check-dist` (no inline scripts/styles, no external origins, no pending-licence code). |
+| `npm run build` | Copies the logo files, builds to `dist/`, then `check-dist` (no inline scripts/styles, no external origins, no `isbot` code). |
 | `npm run check` | `tsc --noEmit`. |
 | `npm run lint` | `check-source`: no raw-HTML APIs, `eval`, inline `style="…"`, `<style>`/`<script>` elements, web storage or external URLs in shipped source. |
 | `npm run test` | Vitest with Testing Library on happy-dom. |
-| `npm run licenses` | Every installed package must have an allowed licence (`isbot` is pending, request 121). |
+| `npm run licenses` | Every installed package must have an allowed licence (`isbot`, Unlicense, is allowed by name only, request 121). |
 | `npm run ci` | lint, check, test, build, licenses: what CI runs. |
 | `npm run gen:api` | Regenerates API types from the spec. |
 
