@@ -159,7 +159,7 @@ async fn user_cannot_revoke_other_users_api_key() {
 #[tokio::test]
 async fn user_cannot_revoke_other_users_invite() {
     let server = Server::start(
-        "\n[flags.auth.invites]\nwho_can_invite = \"members\"\n[flags.auth.signup]\nper_ip_limit = 0\n",
+        "\n[flags.auth.invites]\nwho_can_invite = \"members\"\n[flags.auth.signup]\nper_ip_limit = 0\nhide_existing_accounts = false\n",
     )
     .await;
     server.user("a@example.test", Role::Member).await;

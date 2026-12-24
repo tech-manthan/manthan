@@ -71,7 +71,7 @@ export function endpoints(c: ApiClient = api) {
     // Auth (20–34)
     authConfig: () => c.request<AuthConfig>('GET', '/auth/config', { auth: false }),
     signup: (body: { email: string; password: string; display_name?: string; invite_code?: string; captcha_token?: string }) =>
-      pub<TokenResponse | { status: 'waitlisted' }>('/auth/signup', { ...body, token_delivery: 'cookie' }),
+      pub<TokenResponse | { status: 'waitlisted' | 'check_email' }>('/auth/signup', { ...body, token_delivery: 'cookie' }),
     verifyEmail: (token: string) => pub<{ email_verified: boolean }>('/auth/verify-email', { token }),
     resendVerification: () => post<Record<string, never>>('/auth/verify-email/resend'),
     forgotPassword: (email: string) => pub<Record<string, never>>('/auth/password/forgot', { email }),

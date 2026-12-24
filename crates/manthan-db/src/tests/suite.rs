@@ -210,6 +210,24 @@ pub async fn user_create_redeems_the_invite_or_changes_nothing(r: Repos) {
     assert_eq!(late.await, conflict("invite"));
 }
 
+pub async fn invite_spend_counts_a_use_without_a_redemption(r: Repos) {
+    let invite = r.invites.create(new_invite(1, 1)).await.unwrap();
+    r.invites.spend(invite.id, at(1)).await.unwrap();
+    let row = r.invites.get(invite.id).await.unwrap();
+    assert_eq!(row.uses_count, 1);
+    assert_eq!(r.invites.redemptions(invite.id).await.unwrap().len(), 0);
+    assert_eq!(r.invites.spend(invite.id, at(2)).await, conflict("invite"));
+
+    let expired = r.invites.create(new_invite(2, 5)).await.unwrap();
+    assert_eq!(
+        r.invites.spend(expired.id, at(1000)).await,
+        conflict("invite")
+    );
+    let revoked = r.invites.create(new_invite(3, 5)).await.unwrap();
+    r.invites.revoke(revoked.id, None, at(1)).await.unwrap();
+    assert_eq!(r.invites.spend(revoked.id, at(2)).await, conflict("invite"));
+}
+
 pub async fn email_is_unique_until_the_user_is_deleted(r: Repos) {
     let id = user(&r, "a@x").await;
     let again = r.users.create(new_user("a@x"), None, None).await;

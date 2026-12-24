@@ -112,7 +112,7 @@ Every error response on `/v1/*`, `/auth/*`, `/admin/*` and the health routes use
 | 404 | not_found_error | `not_found` | Unknown route, or a resource id that does not exist / has the wrong prefix / belongs to another user |
 | 404 | not_found_error | `model_not_found` | `model` names no enabled model or alias visible to the caller (OpenAI uses the same code) |
 | 404 | not_found_error | `flag_not_found` | Unknown flag key |
-| 409 | conflict_error | `email_taken` | Sign-up or admin create with an email that already has an account (see threat model on enumeration) |
+| 409 | conflict_error | `email_taken` | Admin create with an email that already has an account; sign-up only while `auth.signup.hide_existing_accounts` is off (otherwise sign-up answers 202 `check_email` for every address: request 10, threat model T-AUTH-05) |
 | 409 | conflict_error | `already_exists` | Duplicate name: plan, model, alias, waitlist entry already pending |
 | 409 | conflict_error | `plan_in_use` | Deleting a plan that users or unexpired invites reference |
 | 409 | conflict_error | `plan_builtin` | Deleting a builtin plan |

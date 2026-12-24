@@ -24,12 +24,25 @@ impl World {
             .items
             .len()
     }
+
+    /// The behaviour before request 10: 201 with a session, 409 for a taken address.
+    fn reveal_existing_accounts(&self) {
+        self.flags
+            .set("auth.signup.hide_existing_accounts", json!(false));
+    }
 }
 
 fn created(outcome: Result<SignupOutcome, AuthError>) -> IssuedTokens {
     match outcome.unwrap() {
         SignupOutcome::Created(tokens) => tokens,
-        SignupOutcome::Waitlisted => panic!("waitlisted"),
+        other => panic!("not created: {other:?}"),
+    }
+}
+
+fn check_email(outcome: Result<SignupOutcome, AuthError>) {
+    match outcome.unwrap() {
+        SignupOutcome::CheckEmail => {}
+        other => panic!("not check_email: {other:?}"),
     }
 }
 
@@ -52,6 +65,7 @@ async fn auth_waitlist_always_202_for_existing_account() {
 #[tokio::test]
 async fn signup_email_taken_counts_against_per_ip_limit() {
     for w in worlds().await {
+        w.reveal_existing_accounts();
         w.user("a@x.test", Role::Member).await;
         w.flags.set("auth.signup.mode", json!("open"));
         for _ in 0..5 {
@@ -67,6 +81,7 @@ async fn signup_email_taken_counts_against_per_ip_limit() {
 #[tokio::test]
 async fn signup_mode_invite_only_rejects_without_invite() {
     for w in worlds().await {
+        w.reveal_existing_accounts();
         let refused = w.signup(json!({"email": "a@x.test"})).await;
         assert_eq!(code(refused), ErrorCode::SignupClosed);
         let invite = w.invite(json!({})).await;
@@ -196,6 +211,7 @@ async fn parallel_signups_use_an_invite_once() {
 #[tokio::test]
 async fn signup_ignores_role_and_plan_fields() {
     for w in worlds().await {
+        w.reveal_existing_accounts();
         w.flags.set("auth.signup.mode", json!("open"));
         let body = json!({"email": "a@x.test", "role": "admin", "plan": "admin"});
         let tokens = created(w.signup(body).await);
@@ -208,6 +224,7 @@ async fn signup_ignores_role_and_plan_fields() {
 #[tokio::test]
 async fn admin_created_is_audited_and_mailed() {
     for w in worlds().await {
+        w.reveal_existing_accounts();
         w.user("root@x.test", Role::Admin).await;
         w.user("member@x.test", Role::Member).await;
         let before = w.audited("user.admin_created").len();
@@ -239,6 +256,7 @@ async fn invite_email_lock_mismatch_rejected() {
 #[tokio::test]
 async fn invite_locked_signup_starts_unverified() {
     for w in worlds().await {
+        w.reveal_existing_accounts();
         let invite = w.invite(json!({"email": "A@x.test"})).await;
         assert_eq!(w.mails(EmailKind::Invite).await.len(), 1);
         let body = json!({"email": "a@x.test", "invite_code": invite.code});
@@ -273,6 +291,7 @@ async fn waitlist_can_be_off() {
 #[tokio::test]
 async fn approved_people_sign_up_with_the_mailed_link() {
     for w in worlds().await {
+        w.reveal_existing_accounts();
         w.join("first@x.test").await.unwrap();
         w.join("a@x.test").await.unwrap();
         w.join("last@x.test").await.unwrap();
@@ -302,5 +321,181 @@ async fn approved_people_sign_up_with_the_mailed_link() {
         let unknown = manthan_protocol::ids::WaitlistId::new_v7();
         let missing = w.svc.deny_waitlist(&Caller::Cli, unknown, decide(), meta());
         assert_eq!(code(missing.await), ErrorCode::NotFound);
+    }
+}
+
+/// Request 10, T-AUTH-05: a taken address gets the answer a new one gets, after the same hashing.
+#[tokio::test]
+async fn signup_hidden_same_answer_for_new_and_existing_email() {
+    for w in worlds().await {
+        w.flags.set("auth.signup.mode", json!("open"));
+        w.user("a@x.test", Role::Member).await;
+        let before = w.hasher.calls();
+        let taken = w.signup(json!({"email": "A@x.test", "password": NEW_PASSWORD}));
+        check_email(taken.await);
+        let taken_hashes = w.hasher.calls() - before;
+        let before = w.hasher.calls();
+        check_email(w.signup(json!({"email": "b@x.test"})).await);
+        assert_eq!(w.hasher.calls() - before, taken_hashes);
+        assert_eq!(taken_hashes, 1);
+        // Neither answer opened a session; the new account exists and waits for its email.
+        let b = w.repos.users.get_by_email("b@x.test").await.unwrap();
+        assert!(b.email_verified_at.is_none());
+        assert!(b.last_login_at.is_none());
+        assert_eq!(w.mails(EmailKind::VerifyEmail).await.len(), 1);
+    }
+}
+
+/// Request 10: the owner is told, with links from `public_url` and no secret in them.
+#[tokio::test]
+async fn signup_hidden_notifies_existing_owner() {
+    for w in worlds().await {
+        w.flags.set("auth.signup.mode", json!("open"));
+        w.user("a@x.test", Role::Member).await;
+        w.mailer.slow.store(true, Ordering::SeqCst);
+        let started = std::time::Instant::now();
+        check_email(w.signup(json!({"email": "a@x.test"})).await);
+        assert!(started.elapsed() < Duration::from_millis(500));
+        let notices = w.mails(EmailKind::SignupExisting).await;
+        assert_eq!(notices.len(), 1);
+        assert_eq!(notices[0].to, "a@x.test");
+        assert_eq!(
+            notices[0].subject,
+            "Someone tried to sign up with this address"
+        );
+        let body = &notices[0].text_body;
+        assert!(body.contains("https://manthan.test/login\n"));
+        assert!(body.contains("https://manthan.test/forgot-password\n"));
+        assert!(!body.contains('#'));
+        assert_eq!(w.mails(EmailKind::VerifyEmail).await.len(), 0);
+    }
+}
+
+/// Request 10: nothing about the existing account changes, and the audit entry has no password.
+#[tokio::test]
+async fn signup_hidden_leaves_existing_account_unchanged() {
+    for w in worlds().await {
+        w.flags.set("auth.signup.mode", json!("open"));
+        let id = w.user("a@x.test", Role::Member).await.uuid();
+        let row = w.repos.users.get(id).await.unwrap();
+        let hash = w.repos.credentials.get_password_hash(id).await.unwrap();
+        w.secs(60);
+        let body = json!({"email": "a@x.test", "password": NEW_PASSWORD, "display_name": "Eve"});
+        check_email(w.signup(body).await);
+        w.svc.drain().await;
+        assert_eq!(w.repos.users.get(id).await.unwrap(), row);
+        let after = w.repos.credentials.get_password_hash(id).await.unwrap();
+        assert_eq!(after, hash);
+        assert_eq!(
+            code(w.try_login("a@x.test", NEW_PASSWORD, IP).await),
+            ErrorCode::InvalidCredentials
+        );
+        w.login("a@x.test").await;
+        assert_eq!(w.audited("user.signup").len(), 0);
+        let attempts = w.audited("user.signup_existing");
+        assert_eq!(attempts, [json!({"source": "open", "invite_id": null})]);
+        let all = serde_json::to_string(
+            &w.audit
+                .events()
+                .iter()
+                .map(|e| &e.details)
+                .collect::<Vec<_>>(),
+        );
+        assert!(!all.unwrap().contains(NEW_PASSWORD));
+    }
+}
+
+/// Request 10: the notice cannot be used to flood somebody's inbox.
+#[tokio::test]
+async fn signup_hidden_notices_are_rate_limited_per_address() {
+    for w in worlds().await {
+        w.flags.set("auth.signup.mode", json!("open"));
+        w.flags.set("auth.signup.per_ip_limit", json!(0));
+        w.user("a@x.test", Role::Member).await;
+        for i in 0..6 {
+            let ip = format!("192.0.2.{}", 10 + i);
+            check_email(w.signup_from(json!({"email": "a@x.test"}), &ip).await);
+        }
+        assert_eq!(w.mails(EmailKind::SignupExisting).await.len(), 3);
+        assert_eq!(w.audited("user.signup_existing").len(), 6);
+        w.after(Duration::from_hours(24));
+        check_email(w.signup(json!({"email": "a@x.test"})).await);
+        assert_eq!(w.mails(EmailKind::SignupExisting).await.len(), 4);
+    }
+}
+
+/// Request 10: with the flag off, the old answers come back.
+#[tokio::test]
+async fn signup_hide_off_restores_email_taken() {
+    for w in worlds().await {
+        w.reveal_existing_accounts();
+        w.flags.set("auth.signup.mode", json!("open"));
+        w.user("a@x.test", Role::Member).await;
+        let taken = w.signup(json!({"email": "a@x.test"})).await.unwrap_err();
+        assert_eq!(
+            (taken.code, taken.param),
+            (ErrorCode::EmailTaken, Some("email"))
+        );
+        let tokens = created(w.signup(json!({"email": "b@x.test"})).await);
+        assert_eq!(w.who(&tokens).await.user.email, "b@x.test");
+        assert_eq!(w.mails(EmailKind::SignupExisting).await.len(), 0);
+    }
+}
+
+/// Request 10, invite-only mode: a taken address spends the invite like a new one would, so that
+/// neither the answer nor the use count tells; the account and the redemptions stay as they are.
+#[tokio::test]
+async fn signup_hidden_invite_for_existing_email() {
+    for w in worlds().await {
+        w.flags.set("auth.signup.per_ip_limit", json!(0));
+        w.user("a@x.test", Role::Member).await;
+        for lock in [Value::Null, json!("a@x.test")] {
+            let invite = w.invite(json!({"email": lock})).await;
+            let body = json!({"email": "a@x.test", "invite_code": invite.code});
+            check_email(w.signup(body).await);
+            let id = invite.invite.id.uuid();
+            assert_eq!(w.repos.invites.get(id).await.unwrap().uses_count, 1);
+            assert_eq!(w.repos.invites.redemptions(id).await.unwrap().len(), 0);
+            let body = json!({"email": "b@x.test", "invite_code": invite.code});
+            assert_eq!(code(w.signup(body).await), ErrorCode::InviteInvalid);
+        }
+        let new = w.invite(json!({})).await;
+        check_email(
+            w.signup(json!({"email": "c@x.test", "invite_code": new.code}))
+                .await,
+        );
+        let again = json!({"email": "d@x.test", "invite_code": new.code});
+        assert_eq!(code(w.signup(again).await), ErrorCode::InviteInvalid);
+        let details = w.audited("user.signup_existing");
+        assert_eq!(details.len(), 2);
+        assert_eq!(details[0]["source"], "invite");
+        assert_eq!(w.mails(EmailKind::SignupExisting).await.len(), 2);
+    }
+}
+
+/// Request 10: a self sign-up logs in only once verified, and until then the answer is the one a
+/// wrong password gets, so signing up and logging in does not tell whether the address was free.
+#[tokio::test]
+async fn signup_hidden_login_waits_for_verification() {
+    for w in worlds().await {
+        w.flags.set("auth.signup.mode", json!("open"));
+        check_email(w.signup(json!({"email": "b@x.test"})).await);
+        let early = w.try_login("b@x.test", PASSWORD, IP).await.unwrap_err();
+        let wrong = w.try_login("b@x.test", NEW_PASSWORD, IP).await.unwrap_err();
+        assert_eq!((early.code, early.message), (wrong.code, wrong.message));
+        assert_eq!(early.code, ErrorCode::InvalidCredentials);
+        let reasons = w.audited("auth.login.failure");
+        assert_eq!(reasons[0]["reason"], "email_not_verified");
+        let token = secret_of(&w.mails(EmailKind::VerifyEmail).await[0]);
+        w.svc
+            .verify_email(Secret::new(token), meta())
+            .await
+            .unwrap();
+        assert!(w.session("b@x.test").await.user.email_verified);
+        // Accounts an admin made are not self sign-ups.
+        let body = json!({"email": "c@x.test", "role": "member", "password": PASSWORD});
+        let made = w.svc.create_user(&Caller::Cli, request(body), meta());
+        made.await.unwrap();
+        w.login("c@x.test").await;
     }
 }

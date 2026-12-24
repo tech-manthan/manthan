@@ -194,6 +194,9 @@ pub trait InviteRepo: Send + Sync + 'static {
     /// `Some(user)` = must have created it, else `NotFound`. Idempotent.
     async fn revoke(&self, id: Uuid, by: Option<Uuid>, now: UnixMillis) -> Result<(), RepoError>;
     async fn redemptions(&self, id: Uuid) -> Result<Vec<RedemptionRow>, RepoError>;
+    /// Counts one use without an account, for a sign-up that found the address taken and must
+    /// not say so (request 10). `Conflict("invite")` once it is used up, revoked or expired.
+    async fn spend(&self, id: Uuid, now: UnixMillis) -> Result<(), RepoError>;
 }
 
 #[async_trait]

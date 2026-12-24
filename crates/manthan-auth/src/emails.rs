@@ -28,6 +28,19 @@ pub fn verify(to: &str, link: &str) -> EmailMessage {
     )
 }
 
+/// No secret in it: anybody can make the server send this mail, so it only points at the pages.
+pub fn signup_existing(to: &str, sign_in: &str, forgot: &str) -> EmailMessage {
+    let text = format!(
+        "Someone tried to sign up for Manthan with this email address, which already has an \
+         account. Nothing about your account was changed.\n\n\
+         If it was you, sign in here:\n\n{sign_in}\n\n\
+         Forgot your password? Choose a new one here:\n\n{forgot}\n\n\
+         If it was not you, you can ignore this message."
+    );
+    let subject = "Someone tried to sign up with this address";
+    message(to, EmailKind::SignupExisting, subject, text)
+}
+
 pub fn reset(to: &str, link: &str) -> EmailMessage {
     let text = format!(
         "Choose a new password for your Manthan account:\n\n{link}\n\nThis logs out every \

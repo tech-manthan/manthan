@@ -3,10 +3,11 @@
 use std::time::Duration;
 
 use manthan_config::Secret;
-use manthan_db::{Actor, AuditQuery, ClientKind, Outcome, PageReq};
+use manthan_db::{Actor, AuditQuery, ClientKind, Outcome, PageReq, UserRow};
 use manthan_flags::{BackoffScope, CaptchaProvider, EvalContext, FlagsExt as _};
 use manthan_protocol::error::ErrorCode;
 use manthan_protocol::ids::UserId;
+use manthan_protocol::manthan::SignupSource;
 use manthan_protocol::manthan::auth::{LoginRequest, TokenDelivery};
 use serde_json::json;
 use tokio::sync::OwnedMutexGuard;
@@ -245,6 +246,21 @@ impl Inner {
         Ok(phc.await?)
     }
 
+    /// While sign-up hides existing accounts, a self sign-up logs in only once its address is
+    /// verified: otherwise signing up with a password and logging in with it would tell whether
+    /// the address was free (request 10). The answer is the usual `invalid_credentials`.
+    fn must_verify_first(&self, row: &UserRow) -> bool {
+        let self_signup = matches!(
+            row.signup_source,
+            SignupSource::Open | SignupSource::Invite | SignupSource::Waitlist
+        );
+        self_signup
+            && row.email_verified_at.is_none()
+            && self
+                .flags
+                .auth_signup_hide_existing_accounts(&EvalContext::default())
+    }
+
     pub(super) async fn login(
         &self,
         req: LoginRequest,
@@ -294,6 +310,10 @@ impl Inner {
         let mut account = self.account(id).await?;
         if !account.is_active() {
             return Err(self.login_failed(&guess, known, "disabled", meta).await);
+        }
+        if self.must_verify_first(&account.row) {
+            let reason = "email_not_verified";
+            return Err(self.login_failed(&guess, known, reason, meta).await);
         }
 
         let now = self.now();

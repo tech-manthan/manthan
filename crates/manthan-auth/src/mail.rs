@@ -43,6 +43,8 @@ pub enum EmailKind {
     ApiKeyCreated,
     /// Tells the other admins that someone became admin.
     AdminCreated,
+    /// Tells an account owner that someone tried to sign up with their address (request 10).
+    SignupExisting,
 }
 
 /// Sends mail. A failure never fails the request that triggered it.

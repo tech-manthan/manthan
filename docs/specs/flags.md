@@ -83,6 +83,7 @@ Columns: **CV** = client-visible (returned by `GET /v1/flags`). **RR** = restart
 | `auth.signup.captcha` | enum `off` \| `turnstile` \| `hcaptcha` | `off` | global | yes | no | CAPTCHA on sign-up and waitlist. Phase 1 implements `turnstile`; `hcaptcha` is reserved and rejected with `invalid_flag_value` until implemented. Needs config `auth.turnstile.site_key` + secret |
 | `auth.signup.per_ip_limit` | int (0–10000) | `5` | global | no | no | Sign-up + waitlist attempts per client IP per window. 0 = unlimited |
 | `auth.signup.per_ip_window` | duration | `1h` | global | no | no | Window for `per_ip_limit` |
+| `auth.signup.hide_existing_accounts` | bool | `true` | global | no | no | Sign-up answers 202 `check_email` for every address, so it never tells whether one has an account. An existing owner gets a notice mail instead (rate-limited per address); self sign-ups get no session and cannot log in until they verify their email. Off: 201 with a session, and 409 `email_taken` for a taken address (request 10, T-AUTH-05) |
 | `auth.waitlist.enabled` | bool | `true` | global | yes | no | Allow `POST /auth/waitlist` while mode is `invite_only` or `closed`. In `approval` mode sign-up always uses the waitlist |
 | `auth.invites.enabled` | bool | `true` | global | yes | no | Invite links can be created and redeemed. Off: redemption fails with `invites_disabled` (except in `open` mode, where the invite is ignored and normal sign-up applies) |
 | `auth.invites.who_can_invite` | enum `admins` \| `members` | `admins` | global | yes | no | Who may create invites. `members` enables `/v1/me/invites` for members (member invites always grant role `member` and plan `plans.invited`) |
@@ -218,7 +219,7 @@ For every registered model `<name>` there are these keys: `models.<name>.enabled
 | `privacy.usage_retention_days` | int (1–3650) | `90` | global | no | no | Delete `usage_events` older than this |
 | `privacy.audit_retention_days` | int (30–3650) | `365` | global | no | no | Delete `audit_log` entries older than this |
 
-**Count:** 83 fixed keys + 5 templated per-model keys (so 5 per registered model). The 1.A registry test parses every catalogue row whose first cell is a dotted key, and asserts that the registry has exactly these 83 fixed keys and 5 templates, with the same type, default, scope and client-visible values. Rows in other tables (rule match fields, examples) are not counted.
+**Count:** 89 fixed keys + 5 templated per-model keys (so 5 per registered model). The 1.A registry test parses every catalogue row whose first cell is a dotted key, and asserts that the registry has exactly these 89 fixed keys and 5 templates, with the same type, default, scope and client-visible values. Rows in other tables (rule match fields, examples) are not counted.
 
 ## Login throttling semantics (GAP-23)
 
