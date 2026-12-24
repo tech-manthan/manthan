@@ -1,0 +1,7 @@
+input: {"new_string":"gamma","old_string":"     2\tbeta","path":"f.rs"}
+is_error: true
+---
+old_string was not found in f.rs. It starts its lines with line numbers and a tab as read shows them; those are not part of the file. Leave them out.
+--- file after ---
+alpha
+beta

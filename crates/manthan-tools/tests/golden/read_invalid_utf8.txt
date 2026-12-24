@@ -1,0 +1,4 @@
+input: {"path":"lat.txt"}
+is_error: false
+---
+     1	caf� au lait

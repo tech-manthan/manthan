@@ -1,0 +1,12 @@
+input: {"new_string":"中文","old_string":"日本語","path":"f.rs"}
+is_error: false
+---
+Edited f.rs: replaced 1 occurrence.
+     1	café ✓
+     2	中文のテキスト
+     3	emoji 🎉 end
+
+--- file after ---
+café ✓
+中文のテキスト
+emoji 🎉 end

@@ -2469,6 +2469,7 @@ dependencies = [
  "htmd",
  "ignore",
  "manthan-agent-protocol",
+ "manthan-tools",
  "portable-pty",
  "pretty_assertions",
  "reqwest",

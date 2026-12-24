@@ -1,0 +1,12 @@
+input: {"new_string":"uno\ndos\n","old_string":"one\ntwo\n","path":"f.rs"}
+is_error: false
+---
+Edited f.rs: replaced 1 occurrence (matched with the file's CRLF line endings).
+     1	uno
+     2	dos
+     3	three
+
+--- file after ---
+uno\r
+dos\r
+three\r

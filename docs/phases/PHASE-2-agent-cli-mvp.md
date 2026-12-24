@@ -54,10 +54,11 @@ flowchart TB
 - [x] Recorded-response tests (fixtures), plus a live test against the Phase 1 server with the tiny model. (301f95e: `tests/adapters.rs` over a mock server; 5e6dd26: `tests/live_manthan_server.rs`, skipped without `MANTHAN_TEST_TINY_MODEL`)
 
 ### 2.B Tools — owns `crates/manthan-tools`
-- [ ] `read` (line window with offset/limit, line numbers, binary detection), `write`, `edit` (exact-string replace, must be unique unless `replace_all`, clear errors the model can act on), `glob`, `grep` (ripgrep libraries: `grep-searcher`, `ignore`), `bash` (persistent shell in a PTY via `portable-pty`, timeout, output capture), `web_fetch` (HTML → markdown, size cap), `todo` (plan list).
-- [ ] Output discipline: large outputs saved to a temp file; the model gets head + tail + "N lines omitted, read with handle X".
-- [ ] Each tool declares read-only vs mutating and its permission target (path, command, domain).
-- [ ] Golden tests per tool, including tricky edit cases (CRLF, tabs, unicode, non-unique match).
+- [x] `read` (line window with offset/limit, line numbers, binary detection), `write`, `edit` (exact-string replace, must be unique unless `replace_all`, clear errors the model can act on), `glob`, `grep` (ripgrep libraries: `grep-searcher`, `ignore`), `bash` (persistent shell in a PTY via `portable-pty`, timeout, output capture), `web_fetch` (HTML → markdown, size cap), `todo` (plan list). (e935bbe, 23a9e1a, af0f802; `bash` needs a POSIX shell, on Windows a configured one, request 103/98 for spec and core follow-ups)
+- [x] Output discipline: large outputs saved to a temp file; the model gets head + tail + "N lines omitted, read with handle X". (e935bbe: `output::finish`, spill files owner-only under `spill_dir`, `read` takes the handle)
+- [x] Each tool declares read-only vs mutating and its permission target (path, command, domain). (e935bbe; `builtin_has_every_tool_with_its_kind` and per-tool target tests)
+- [x] Golden tests per tool, including tricky edit cases (CRLF, tabs, unicode, non-unique match). (23a9e1a: `crates/manthan-tools/tests/golden/`, plus empty file, missing file, binary, invalid UTF-8, changed since read)
+- Review fixes (2.B review): bash kills the whole process tree on timeout/cancel and reaps the shell, reports its real cwd (`pwd -P`), drops secret variables (`tools.bash_env_remove`), removes aliases before every command, writes owner-only scripts (359eb3a, a171690); symlink-resolved permission targets, atomic writes keeping the file mode, FIFOs refused, spill handles never follow symlinks (43caaba); grep/glob skip sensitive files (e13a942); web_fetch refuses names resolving to private addresses and URLs with credentials (334232c); overlapping edit matches are not unique (d7968fc); read caps the memory of one huge line (3ae5adf). Follow-ups: request 105.
 
 ### 2.C Permissions — owns `crates/manthan-permissions`
 - [ ] Modes: `plan`, `default`, `accept-edits`, `bypass` (bypass refused unless `MANTHAN_ALLOW_BYPASS=1`; auto mode needs the sandbox, so it comes in Phase 4).

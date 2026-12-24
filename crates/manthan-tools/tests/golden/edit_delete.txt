@@ -1,0 +1,10 @@
+input: {"new_string":"","old_string":"drop me\n","path":"f.rs"}
+is_error: false
+---
+Edited f.rs: replaced 1 occurrence.
+     1	keep
+     2	keep too
+
+--- file after ---
+keep
+keep too

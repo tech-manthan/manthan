@@ -1,0 +1,4 @@
+input: {"path":"sub"}
+is_error: true
+---
+sub is a directory, not a file. Use glob to list files in it.

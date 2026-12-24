@@ -1,0 +1,5 @@
+input: {"path":"l.txt"}
+is_error: false
+---
+     1	xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx… [20 more characters]
+     2	short

@@ -1,0 +1,59 @@
+input: {"command":"printf 'line1\\nline2\\n'"}
+is_error: false
+---
+line1
+line2
+
+input: {"command":"printf 'no newline'"}
+is_error: false
+---
+no newline
+
+input: {"command":"printf '\\033[31mred\\033[0m plain\\n'"}
+is_error: false
+---
+red plain
+
+input: {"command":"printf 'progress 10%%\\rprogress 100%%\\n'"}
+is_error: false
+---
+progress 100%
+
+input: {"command":"cat <<'EOF'\nheredoc $HOME stays\n  indented\nEOF"}
+is_error: false
+---
+heredoc $HOME stays
+  indented
+
+input: {"command":"for i in 1 2 3; do\n  echo \"n=$i\"\ndone"}
+is_error: false
+---
+n=1
+n=2
+n=3
+
+input: {"command":"read answer; echo \"got:[$answer]\""}
+is_error: false
+---
+got:[]
+
+input: {"command":"echo 'unicode: héllo ✓ 日本'"}
+is_error: false
+---
+unicode: héllo ✓ 日本
+
+input: {"command":"exit 3"}
+is_error: true
+---
+[The shell exited; the next command starts a new shell in the project root.]
+
+input: {"command":"echo after exit"}
+is_error: false
+---
+after exit
+
+input: {"command":"sh -c 'exit 42'"}
+is_error: true
+---
+[exit code 42]
+

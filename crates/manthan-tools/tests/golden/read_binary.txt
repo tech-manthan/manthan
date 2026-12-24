@@ -1,0 +1,4 @@
+input: {"path":"b.bin"}
+is_error: true
+---
+b.bin is a binary file (8 bytes); read shows text files only.

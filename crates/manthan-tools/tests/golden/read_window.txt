@@ -1,0 +1,10 @@
+input: {"limit":5,"offset":10,"path":"n.txt"}
+is_error: false
+---
+    10	line 10
+    11	line 11
+    12	line 12
+    13	line 13
+    14	line 14
+
+[n.txt: lines 10-14 of 50; continue with offset 15]

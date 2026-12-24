@@ -1,0 +1,4 @@
+input: {"new_string":"v3","old_string":"v2","path":"f.rs"}
+is_error: true
+---
+f.rs changed on disk since you last read it (a command, the user or another program changed it). Read it again, then retry with its current content.

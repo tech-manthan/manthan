@@ -1,0 +1,25 @@
+input: {"file_path":"n.txt"}
+is_error: false
+---
+     1	line 1
+     2	line 2
+     3	line 3
+     4	line 4
+     5	line 5
+     6	line 6
+     7	line 7
+     8	line 8
+     9	line 9
+    10	line 10
+    11	line 11
+    12	line 12
+    13	line 13
+    14	line 14
+    15	line 15
+    16	line 16
+    17	line 17
+    18	line 18
+    19	line 19
+    20	line 20
+
+[n.txt: lines 1-20 of 30; continue with offset 21]

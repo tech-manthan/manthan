@@ -1,0 +1,6 @@
+input: {"new_string":"x","old_string":"","path":"f.rs"}
+is_error: true
+---
+old_string is empty but f.rs is not. Give the exact text to replace, or use write to replace the whole file.
+--- file after ---
+content

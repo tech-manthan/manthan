@@ -1,0 +1,12 @@
+input: {"new_string":"\tlet x = 2;","old_string":"\tlet x = 1;","path":"f.rs"}
+is_error: false
+---
+Edited f.rs: replaced 1 occurrence.
+     1	fn f() {
+     2		let x = 2;
+     3	}
+
+--- file after ---
+fn f() {
+	let x = 2;
+}

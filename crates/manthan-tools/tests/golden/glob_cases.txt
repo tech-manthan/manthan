@@ -1,0 +1,51 @@
+input: {"pattern":"**/*.rs"}
+is_error: false
+---
+src/lib.rs
+src/main.rs
+src/nested/deep.rs
+
+
+input: {"pattern":"*.rs"}
+is_error: false
+---
+src/lib.rs
+src/main.rs
+src/nested/deep.rs
+
+
+input: {"pattern":"src/*.rs"}
+is_error: false
+---
+src/lib.rs
+src/main.rs
+
+
+input: {"pattern":"*.{toml,md}"}
+is_error: false
+---
+Cargo.toml
+docs/notes.md
+
+
+input: {"path":"src/nested","pattern":"*.rs"}
+is_error: false
+---
+src/nested/deep.rs
+
+
+input: {"pattern":"*.py"}
+is_error: false
+---
+No files under the project root match "*.py".
+
+input: {"pattern":"[unclosed"}
+is_error: true
+---
+Invalid glob pattern "[unclosed": error parsing glob '[unclosed': unclosed character class; missing ']'
+
+input: {"path":"missing","pattern":"*"}
+is_error: true
+---
+missing is not a directory (resolved to <root>/missing).
+
