@@ -424,3 +424,31 @@ async fn project_memory_never_imports_env_files_or_key_directories() {
         "{project}"
     );
 }
+
+#[tokio::test]
+async fn huge_memory_files_are_not_read_whole() {
+    let f = fixture();
+    // Sparse: 1 GiB on paper, nothing on disk. Reading it whole would take a gigabyte of RAM.
+    for name in ["AGENTS.md", "big.md"] {
+        let file = std::fs::File::create(f.root.join(name)).unwrap();
+        file.set_len(1 << 30).unwrap();
+    }
+    std::fs::write(f.root.join("CLAUDE.md"), "@big.md\n").unwrap();
+    let start = std::time::Instant::now();
+    let files = f.project(5).await;
+    assert!(
+        start.elapsed() < std::time::Duration::from_secs(2),
+        "{:?}",
+        start.elapsed()
+    );
+    assert!(
+        files[0].content.contains("binary file"),
+        "{}",
+        files[0].content
+    );
+    assert!(
+        files[1].content.contains("@big.md not imported"),
+        "{}",
+        files[1].content
+    );
+}

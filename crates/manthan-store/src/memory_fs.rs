@@ -31,7 +31,7 @@ const CLAUDE: &str = "CLAUDE.md";
 /// trusted) may import only inside the project root; user memory may also import from the
 /// Manthan home and the user's home directory. `credentials.json` and `sessions.db` are never
 /// imported, nor are `.env*` files and files under `.ssh`, `.gnupg`, `.aws`, `.git`, `.docker`
-/// or `.kube`. A project or directory `AGENTS.md`
+/// or `.kube`. Files are read at most up to the size limit. A project or directory `AGENTS.md`
 /// that is a link to a file outside the project is not read.
 #[derive(Debug, Clone)]
 pub struct FsMemoryLoader {
@@ -197,7 +197,7 @@ impl FsMemoryLoader {
                 path.display()
             ))));
         }
-        let bytes = std::fs::read(&canonical).map_err(|source| StoreError::Io {
+        let bytes = read_at_most(&canonical, self.max_bytes).map_err(|source| StoreError::Io {
             path: path.to_owned(),
             source,
         })?;
@@ -278,6 +278,17 @@ impl MemoryLoader for FsMemoryLoader {
             .await
             .map_err(|e| StoreError::Import(format!("loader task failed: {e}")))?
     }
+}
+
+/// The first `limit + 1` bytes of a file at most (one more than allowed shows it is too big),
+/// so a huge file in a repository is never read whole.
+fn read_at_most(path: &Path, limit: usize) -> std::io::Result<Vec<u8>> {
+    use std::io::Read as _;
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)?
+        .take(u64::try_from(limit).unwrap_or(u64::MAX).saturating_add(1))
+        .read_to_end(&mut bytes)?;
+    Ok(bytes)
 }
 
 /// Directories whose files are never imported (keys, cloud credentials, git config with
@@ -448,7 +459,7 @@ impl Expander<'_> {
         if depth >= self.loader.max_depth {
             return Err(Skip::TooDeep);
         }
-        let bytes = std::fs::read(&canonical).map_err(Skip::Unreadable)?;
+        let bytes = read_at_most(&canonical, self.budget).map_err(Skip::Unreadable)?;
         if bytes.contains(&0) {
             return Err(Skip::Binary);
         }
@@ -537,6 +548,16 @@ mod tests {
         ] {
             assert_eq!(is_sensitive(Path::new(path)), want, "{path}");
         }
+    }
+
+    #[test]
+    fn reads_at_most_one_byte_over_the_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("f");
+        std::fs::write(&path, vec![b'a'; 100]).unwrap();
+        assert_eq!(read_at_most(&path, 10).unwrap().len(), 11);
+        assert_eq!(read_at_most(&path, 100).unwrap().len(), 100);
+        assert_eq!(read_at_most(&path, 0).unwrap().len(), 1);
     }
 
     #[test]
