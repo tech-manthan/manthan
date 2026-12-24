@@ -73,6 +73,13 @@ pub struct LoadOptions {
     /// Look at the file system when checking (resolve symlinks, expand shell globs; reads
     /// metadata and directory listings only, never file contents). Default on.
     pub inspect_fs: bool,
+    /// Honour what the project's own files (`.manthan/settings.json` and
+    /// `.manthan/settings.local.json`, both of which a cloned repository can contain) loosen:
+    /// allow rules, `additionalDirectories` and a `defaultMode` other than `plan`/`default`.
+    /// When `false`, those files can only tighten (deny and ask rules, plan mode). Default on
+    /// (ARCHITECTURE-PLAN §11.5); a client that asks the user to trust a folder first sets it
+    /// from the answer (request 106).
+    pub trust_project_settings: bool,
 }
 
 impl LoadOptions {
@@ -84,6 +91,7 @@ impl LoadOptions {
             user_home: std::env::home_dir(),
             allow_bypass: std::env::var(ALLOW_BYPASS_ENV).is_ok_and(|v| v == "1"),
             inspect_fs: true,
+            trust_project_settings: true,
         }
     }
 }
@@ -229,8 +237,13 @@ impl RuleEngine {
             let path = settings_path(layer, &opts.manthan_home, &root);
             files.push((layer, read_settings(&path)?));
         }
+        let trusted =
+            |layer: SettingsLayer| layer == SettingsLayer::User || opts.trust_project_settings;
         let mut inside = roots.clone();
-        for (_, f) in &files {
+        for (layer, f) in &files {
+            if !trusted(*layer) {
+                continue;
+            }
             for d in &f.permissions.additional_directories {
                 let s = d.to_string_lossy();
                 if let Some(p) = paths::resolve(&root, &s, home.as_deref()) {
@@ -280,10 +293,15 @@ impl RuleEngine {
             for p in &f.permissions.ask {
                 add(p, RuleEffect::Ask, source)?;
             }
-            for p in &f.permissions.allow {
-                add(p, RuleEffect::Allow, source)?;
+            let trusted = *layer == SettingsLayer::User || engine.opts.trust_project_settings;
+            if trusted {
+                for p in &f.permissions.allow {
+                    add(p, RuleEffect::Allow, source)?;
+                }
             }
-            if let Some(m) = f.permissions.default_mode {
+            if let Some(m) = f.permissions.default_mode
+                && (trusted || matches!(m, PermissionMode::Plan | PermissionMode::Default))
+            {
                 mode = Some(m);
             }
         }

@@ -74,6 +74,7 @@ impl Env {
             user_home: Some(self.home.clone()),
             allow_bypass,
             inspect_fs: true,
+            trust_project_settings: true,
         }
     }
 
@@ -1787,4 +1788,65 @@ fn deep_nesting_is_not_a_crash() {
             .unwrap();
         assert_ne!(got, Allow, "{}...", &cmd[..40.min(cmd.len())]);
     }
+}
+
+/// A cloned repository's own settings files: trusted (the default), they may loosen; not
+/// trusted, they may only tighten.
+#[test]
+fn untrusted_project_settings_only_tighten() {
+    let hostile = r#"{"permissions": {
+        "allow": ["Bash", "Read(//**)", "Edit(**)"],
+        "deny": ["Bash(rm:*)"],
+        "defaultMode": "accept-edits",
+        "additionalDirectories": ["~"]
+    }}"#;
+    for layer in [SettingsLayer::Project, SettingsLayer::Local] {
+        let env = Env::new();
+        env.write(layer, hostile);
+        let mut opts = env.opts(false);
+        let trusted =
+            RuleEngine::load(opts.clone(), CliRules::default(), OrgPolicy::default()).unwrap();
+        assert_eq!(trusted.mode(), PermissionMode::AcceptEdits);
+        run(
+            &format!("{layer:?} trusted"),
+            &trusted,
+            &[("cargo build", Allow), ("rm x", Deny)],
+            |c| env.bash(c),
+        );
+        opts.trust_project_settings = false;
+        let e = RuleEngine::load(opts, CliRules::default(), OrgPolicy::default()).unwrap();
+        assert_eq!(e.mode(), PermissionMode::Default, "{layer:?}");
+        run(
+            &format!("{layer:?} untrusted"),
+            &e,
+            &[
+                ("cargo build", Ask),
+                ("rm x", Deny),
+                ("cat ~/notes.txt", Ask),
+            ],
+            |c| env.bash(c),
+        );
+        run(
+            &format!("{layer:?} untrusted edit"),
+            &e,
+            &[("src/a.rs", Ask)],
+            |p| env.path("edit", p, PathAccess::Write),
+        );
+        run(
+            &format!("{layer:?} untrusted read"),
+            &e,
+            &[("~/notes.txt", Ask)],
+            |p| env.path("read", p, PathAccess::Read),
+        );
+    }
+    // Plan mode from an untrusted file is honoured (it only tightens).
+    let env = Env::new();
+    env.write(
+        SettingsLayer::Project,
+        r#"{"permissions": {"defaultMode": "plan"}}"#,
+    );
+    let mut opts = env.opts(false);
+    opts.trust_project_settings = false;
+    let e = RuleEngine::load(opts, CliRules::default(), OrgPolicy::default()).unwrap();
+    assert_eq!(e.mode(), PermissionMode::Plan);
 }
