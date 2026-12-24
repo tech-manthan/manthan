@@ -30,8 +30,9 @@ const CLAUDE: &str = "CLAUDE.md";
 /// Allowed roots: project and directory memory (which come with a repository and are not
 /// trusted) may import only inside the project root; user memory may also import from the
 /// Manthan home and the user's home directory. `credentials.json` and `sessions.db` are never
-/// imported. A project or directory `AGENTS.md` that is a link to a file outside the project is
-/// not read.
+/// imported, nor are `.env*` files and files under `.ssh`, `.gnupg`, `.aws`, `.git`, `.docker`
+/// or `.kube`. A project or directory `AGENTS.md`
+/// that is a link to a file outside the project is not read.
 #[derive(Debug, Clone)]
 pub struct FsMemoryLoader {
     home: ManthanHome,
@@ -279,6 +280,25 @@ impl MemoryLoader for FsMemoryLoader {
     }
 }
 
+/// Directories whose files are never imported (keys, cloud credentials, git config with
+/// tokens), matched on any component below the allowed root.
+const SENSITIVE_DIRS: &[&str] = &[".ssh", ".gnupg", ".aws", ".git", ".docker", ".kube"];
+
+/// Whether a path (relative to the allowed root it is in) is a secret that memory must never
+/// pull into the context: a `.env*` file or anything under [`SENSITIVE_DIRS`]. The permission
+/// engine denies these to tools by default; memory loading does not go through it.
+fn is_sensitive(relative: &Path) -> bool {
+    let name = relative
+        .file_name()
+        .map(|n| n.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+    name.starts_with(".env")
+        || relative.components().any(|c| {
+            let c = c.as_os_str().to_string_lossy().to_ascii_lowercase();
+            SENSITIVE_DIRS.contains(&c.as_str())
+        })
+}
+
 /// The resolved directory, or `None` when it does not exist.
 fn canonical_dir(path: &Path) -> Option<PathBuf> {
     std::fs::canonicalize(path).ok().filter(|p| p.is_dir())
@@ -410,8 +430,11 @@ impl Expander<'_> {
         if self.denied.contains(&canonical) {
             return Err(Skip::Denied);
         }
-        if !self.roots.iter().any(|r| canonical.starts_with(r)) {
+        let Some(root) = self.roots.iter().find(|r| canonical.starts_with(r)) else {
             return Err(Skip::Outside);
+        };
+        if is_sensitive(canonical.strip_prefix(root).unwrap_or(&canonical)) {
+            return Err(Skip::Denied);
         }
         if !canonical.is_file() {
             return Err(Skip::NotAFile);
@@ -496,6 +519,23 @@ mod tests {
         ];
         for (line, want) in cases {
             assert_eq!(imports_in(line), *want, "{line:?}");
+        }
+    }
+
+    #[test]
+    fn sensitive_paths() {
+        for (path, want) in [
+            (".env", true),
+            ("config/.env.local", true),
+            (".ENVRC", true),
+            (".ssh/id_ed25519", true),
+            ("a/.git/config", true),
+            (".aws/credentials", true),
+            ("docs/env.md", false),
+            ("docs/.github/x.md", false),
+            ("notes.md", false),
+        ] {
+            assert_eq!(is_sensitive(Path::new(path)), want, "{path}");
         }
     }
 

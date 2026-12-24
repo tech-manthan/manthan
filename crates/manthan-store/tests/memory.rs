@@ -401,3 +401,26 @@ async fn directory_memory_loads_once_per_directory_outermost_first() {
         0
     );
 }
+
+#[tokio::test]
+async fn project_memory_never_imports_env_files_or_key_directories() {
+    let f = fixture();
+    write(&f.root.join(".env"), "API_KEY=SECRET1\n");
+    write(&f.root.join("config/.env.local"), "API_KEY=SECRET2\n");
+    write(&f.root.join(".ssh/id_ed25519"), "SECRET3\n");
+    write(&f.root.join("docs/ok.md"), "FINE\n");
+    write(
+        &f.root.join("AGENTS.md"),
+        "@.env\n@config/.env.local\n@.ssh/id_ed25519\n@docs/ok.md\n",
+    );
+    let project = f.project(5).await.remove(0).content;
+    assert!(project.contains("FINE"), "{project}");
+    assert!(!project.contains("SECRET"), "{project}");
+    assert_eq!(
+        project
+            .matches("not imported: this file is never imported")
+            .count(),
+        3,
+        "{project}"
+    );
+}
