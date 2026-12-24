@@ -1,7 +1,8 @@
 //! `bash`: commands in a persistent shell (one per thread) inside a PTY (`portable-pty`).
 //!
 //! The shell starts without rc files (`bash --noprofile --norc`, `zsh -f`, plain `sh`) and
-//! inherits the agent's environment, with pagers and colours turned off. Each command is
+//! inherits the agent's environment minus `tools.bash_env_remove` (its own settings and API
+//! keys), with pagers and colours turned off. Each command is
 //! written to a script file and sourced, so `cd`, `export` and functions persist between
 //! calls, multi-line commands and heredocs work, and stdin is `/dev/null` (a command that
 //! waits for input fails instead of hanging). Output is framed by markers that `printf`
@@ -26,7 +27,7 @@ use serde::Deserialize;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
-use crate::output::{create_private_dir, finish, model_error};
+use crate::output::{create_private_dir, finish, model_error, open_new_private};
 use crate::{PermissionTarget, Tool, ToolContext, ToolError, ToolKind, ToolOutput, input, paths};
 
 const DESCRIPTION: &str = "Run a shell command in a persistent shell: the working directory, \
@@ -54,8 +55,10 @@ pub struct BashInput {
 /// One shell process in a PTY.
 struct Shell {
     writer: Box<dyn std::io::Write + Send>,
-    child: Box<dyn Child + Send + Sync>,
-    _master: Box<dyn MasterPty + Send>,
+    /// `None` only while dropping.
+    child: Option<Box<dyn Child + Send + Sync>>,
+    /// `None` only while dropping.
+    master: Option<Box<dyn MasterPty + Send>>,
     rx: mpsc::UnboundedReceiver<Vec<u8>>,
     /// Bytes read after the last complete command.
     pending: Vec<u8>,
@@ -64,8 +67,72 @@ struct Shell {
 
 impl Drop for Shell {
     fn drop(&mut self) {
-        let _ = self.child.kill();
+        // Killing waits for the processes to exit, so it runs on its own thread, never on the
+        // async runtime.
+        let child = self.child.take();
+        let master = self.master.take();
+        let _ = std::thread::Builder::new()
+            .name("manthan-bash-kill".to_owned())
+            .spawn(move || kill_tree(child, master));
     }
+}
+
+/// Process ids whose controlling terminal is `tty` (`ps -t`; macOS `pkill -t` does not
+/// match PTYs).
+#[cfg(unix)]
+fn processes_on_tty(tty: &str) -> Vec<String> {
+    std::process::Command::new("ps")
+        .args(["-o", "pid=", "-t", tty])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .map(|o| {
+            String::from_utf8_lossy(&o.stdout)
+                .split_whitespace()
+                .filter(|p| p.chars().all(|c| c.is_ascii_digit()))
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Kills every process of a shell's session, then reaps the shell.
+///
+/// On Unix every process started from the shell (pipelines, background jobs, commands that
+/// ignore `SIGHUP`) has the PTY as its controlling terminal, so killing what `ps -t <tty>` lists reaches
+/// the whole tree; only a process that left the session (`setsid`, daemons) escapes. The PTY
+/// stays open until the kill is done, so its name cannot be reused by another program first.
+fn kill_tree(
+    child: Option<Box<dyn Child + Send + Sync>>,
+    master: Option<Box<dyn MasterPty + Send>>,
+) {
+    #[cfg(unix)]
+    if let Some(tty) = master.as_ref().and_then(|m| m.tty_name()) {
+        let tty = tty.to_string_lossy();
+        let tty = tty.strip_prefix("/dev/").unwrap_or(&tty).to_owned();
+        // A few rounds, in case a process forked while the first round ran.
+        for _ in 0..3 {
+            let pids = processes_on_tty(&tty);
+            if pids.is_empty() {
+                break;
+            }
+            let _ = std::process::Command::new("kill")
+                .arg("-KILL")
+                .args(&pids)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status();
+        }
+    }
+    if let Some(mut child) = child {
+        if !matches!(child.try_wait(), Ok(Some(_))) {
+            let _ = child.kill();
+        }
+        // Reap it, so no zombie is left.
+        let _ = child.wait();
+    }
+    drop(master);
 }
 
 /// A unique marker id.
@@ -130,9 +197,14 @@ type PtyParts = (
 );
 
 /// Opens a PTY, starts `program` in `cwd` inside it and a thread that forwards its output.
-async fn spawn_pty(program: &str, cwd: &Path) -> Result<PtyParts, ToolError> {
+async fn spawn_pty(
+    program: &str,
+    cwd: &Path,
+    env_remove: &[String],
+) -> Result<PtyParts, ToolError> {
     let program_owned = program.to_owned();
     let cwd_owned = cwd.to_path_buf();
+    let removed = env_removal(env_remove)?;
     tokio::task::spawn_blocking(move || {
         let pty = native_pty_system();
         let pair = pty
@@ -153,6 +225,11 @@ async fn spawn_pty(program: &str, cwd: &Path) -> Result<PtyParts, ToolError> {
             _ => {}
         }
         cmd.cwd(&cwd_owned);
+        for (name, _) in std::env::vars_os() {
+            if removed.is_match(&name) {
+                cmd.env_remove(&name);
+            }
+        }
         for (k, v) in [
             ("TERM", "dumb"),
             ("NO_COLOR", "1"),
@@ -200,17 +277,37 @@ async fn spawn_pty(program: &str, cwd: &Path) -> Result<PtyParts, ToolError> {
     .map_err(|e| ToolError::Internal(format!("shell start failed: {e}")))?
 }
 
+/// Matcher for the names in `tools.bash_env_remove`.
+fn env_removal(patterns: &[String]) -> Result<globset::GlobSet, ToolError> {
+    let mut set = globset::GlobSetBuilder::new();
+    for pattern in patterns {
+        let glob = globset::Glob::new(pattern).map_err(|e| {
+            ToolError::Internal(format!(
+                "tools.bash_env_remove: invalid pattern {pattern:?}: {e}"
+            ))
+        })?;
+        set.add(glob);
+    }
+    set.build()
+        .map_err(|e| ToolError::Internal(format!("tools.bash_env_remove: {e}")))
+}
+
 impl Shell {
     /// Starts `program` in `cwd` and waits until it is ready.
-    async fn start(program: &str, cwd: &Path, script_dir: PathBuf) -> Result<Self, ToolError> {
+    async fn start(
+        program: &str,
+        cwd: &Path,
+        script_dir: PathBuf,
+        env_remove: &[String],
+    ) -> Result<Self, ToolError> {
         create_private_dir(&script_dir)
             .map_err(|e| ToolError::Internal(format!("cannot create the bash script dir: {e}")))?;
-        let (writer, child, master, rx) = spawn_pty(program, cwd).await?;
+        let (writer, child, master, rx) = spawn_pty(program, cwd, env_remove).await?;
 
         let mut shell = Self {
             writer,
-            child,
-            _master: master,
+            child: Some(child),
+            master: Some(master),
             rx,
             pending: Vec::new(),
             script_dir,
@@ -351,13 +448,17 @@ async fn run_command(
     if !body.ends_with('\n') {
         body.push('\n');
     }
-    tokio::fs::write(&script, body)
-        .await
-        .map_err(|e| ToolError::Internal(format!("cannot write the command script: {e}")))?;
+    write_script(&script, body).await?;
     let script_arg = shell_quote(&script.to_string_lossy().replace('\\', "/"));
+    // `pwd -P`, not `$PWD`: a command can assign `PWD` without moving, and a symlinked
+    // directory must be reported where it really is (it becomes the next permission target).
+    // Aliases are removed and alias expansion turned off before every command: an alias made
+    // by one call would change what a later, harmless-looking command line runs, and the
+    // permission engine checks each command line on its own.
     let line = format!(
-        " printf '__MANTHAN_%s_START__\\n' {id}; . {script_arg} < /dev/null; \
-         __manthan_rc=$?; printf '__MANTHAN_%s_END__ %s %s\\n' {id} \"$__manthan_rc\" \"$PWD\"\n"
+        " {NO_ALIASES} printf '__MANTHAN_%s_START__\\n' {id}; . {script_arg} < /dev/null; \
+         __manthan_rc=$?; printf '__MANTHAN_%s_END__ %s %s\\n' {id} \"$__manthan_rc\" \
+         \"$(pwd -P 2>/dev/null)\"\n"
     );
     shell.pending.clear();
     shell.send(&line)?;
@@ -390,6 +491,16 @@ async fn run_command(
                         .to_owned();
                     shell.pending = capture.bytes.split_off(after + nl + 1);
                     capture.bytes.truncate(pos);
+                    // The last lines may have come in the same read as the marker.
+                    if let Some(progress) = &ctx.progress
+                        && capture.dropped == 0
+                        && sent_upto < pos
+                    {
+                        let text = clean(&capture.bytes[sent_upto..]);
+                        if !text.is_empty() {
+                            let _ = progress.send(text);
+                        }
+                    }
                     let (code, cwd) = tail.split_once(' ').unwrap_or((tail.as_str(), ""));
                     break End::Done {
                         code: code.trim().parse().unwrap_or(-1),
@@ -441,6 +552,37 @@ async fn run_command(
     let text = capture.text();
     Ok((text, result))
 }
+
+/// Writes a command script, owner-only (it may hold secrets the command line names).
+async fn write_script(path: &Path, body: String) -> Result<(), ToolError> {
+    let path = path.to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        let mut file = open_new_private(&path)?;
+        file.write_all(body.as_bytes())
+    })
+    .await
+    .map_err(|e| ToolError::Internal(format!("cannot write the command script: {e}")))?
+    .map_err(|e| ToolError::Internal(format!("cannot write the command script: {e}")))
+}
+
+/// The directory the shell reported, as the session sees it: inside the project it is
+/// rebased onto `project_root` as configured (which may itself contain a symlink).
+fn session_path(physical: PathBuf, ctx: &ToolContext) -> PathBuf {
+    match std::fs::canonicalize(&ctx.project_root) {
+        Ok(root) => match physical.strip_prefix(&root) {
+            Ok(rel) if rel.as_os_str().is_empty() => ctx.project_root.clone(),
+            Ok(rel) => ctx.project_root.join(rel),
+            Err(_) => physical,
+        },
+        Err(_) => physical,
+    }
+}
+
+/// Removes every alias and turns alias expansion off (`shopt` in bash, `setopt` in zsh; the
+/// other shells only have `unalias`). `\\unalias` so that an alias named `unalias` cannot
+/// stop it; none of these is a special builtin, so a missing one does not abort the line.
+const NO_ALIASES: &str = "\\unalias -a 2>/dev/null; \\shopt -u expand_aliases 2>/dev/null; \
+                          \\setopt NO_ALIASES 2>/dev/null;";
 
 /// Per-thread shell state.
 #[derive(Default)]
@@ -580,7 +722,12 @@ impl Tool for BashTool {
             }
             let started = tokio::select! {
                 () = ctx.cancel.cancelled() => return Err(ToolError::Cancelled),
-                s = Shell::start(&program, &cwd, ctx.spill_dir.join("bash")) => s?,
+                s = Shell::start(
+                    &program,
+                    &cwd,
+                    ctx.spill_dir.join("bash"),
+                    &ctx.config.bash_env_remove,
+                ) => s?,
             };
             self.set_cwd(&ctx.thread_id, cwd);
             guard.shell = Some(started);
@@ -601,7 +748,7 @@ impl Tool for BashTool {
         let out = text;
         let is_error = match end {
             End::Done { code, cwd } => {
-                if let Some(cwd) = cwd {
+                if let Some(cwd) = cwd.map(|c| session_path(c, &ctx)) {
                     if cwd != before {
                         let _ = write!(notes, "\n[cwd is now {}]", paths::display(&cwd, &ctx));
                     }

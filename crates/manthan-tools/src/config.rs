@@ -24,6 +24,10 @@ pub struct ToolsConfig {
     pub bash_max_timeout_secs: u64,
     /// Shell program for `bash` (`None`: `$SHELL`, else `/bin/sh`; `cmd.exe` is refused).
     pub shell: Option<String>,
+    /// Environment variables the `bash` shell does not inherit from the agent: names or globs
+    /// (`MANTHAN_*`), case-sensitive. The defaults keep the agent's own settings and API keys
+    /// out of commands; the core adds each provider's `api_key_env`.
+    pub bash_env_remove: Vec<String>,
     /// Largest response body `web_fetch` reads, in bytes.
     pub web_fetch_max_bytes: u64,
     /// `web_fetch` timeout, in seconds.
@@ -45,6 +49,15 @@ impl Default for ToolsConfig {
             bash_timeout_secs: 120,
             bash_max_timeout_secs: 600,
             shell: None,
+            bash_env_remove: [
+                "MANTHAN_*",
+                "*_API_KEY",
+                "*_API_TOKEN",
+                "*_ACCESS_TOKEN",
+                "*_SECRET_KEY",
+            ]
+            .map(str::to_owned)
+            .to_vec(),
             web_fetch_max_bytes: 5 * 1024 * 1024,
             web_fetch_timeout_secs: 30,
             max_results: 500,

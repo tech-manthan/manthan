@@ -297,3 +297,165 @@ fn clean_handles_crlf_carriage_returns_and_escapes() {
         assert_eq!(clean(input), want, "{input:?}");
     }
 }
+
+/// `true` while process `pid` exists and is not a zombie.
+fn alive(pid: &str) -> bool {
+    let out = std::process::Command::new("ps")
+        .args(["-o", "stat=", "-p", pid])
+        .output()
+        .unwrap();
+    let stat = String::from_utf8_lossy(&out.stdout);
+    let stat = stat.trim();
+    !stat.is_empty() && !stat.starts_with('Z')
+}
+
+/// `true` when `pid` still has a process-table entry (alive or zombie).
+fn exists(pid: &str) -> bool {
+    let out = std::process::Command::new("ps")
+        .args(["-o", "stat=", "-p", pid])
+        .output()
+        .unwrap();
+    !String::from_utf8_lossy(&out.stdout).trim().is_empty()
+}
+
+async fn wait_until(mut done: impl FnMut() -> bool) -> bool {
+    for _ in 0..50 {
+        if done() {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    done()
+}
+
+#[tokio::test]
+async fn timeout_kills_the_whole_process_tree_and_reaps_the_shell() {
+    let p = project_with_shell("/bin/sh");
+    let tool = BashTool::new();
+    let shell_pid = bash(&tool, &p, "echo $$").await.content;
+    // A background job and a foreground command, both ignoring SIGHUP.
+    let out = run(
+        &tool,
+        &p,
+        json!({
+            "command": "(trap '' HUP; exec sleep 60) & echo $! > bg.pid; \
+                        sh -c 'trap \"\" HUP; echo $$ > fg.pid; exec sleep 60'",
+            "timeout_secs": 1
+        }),
+    )
+    .await;
+    assert!(out.content.contains("timeout"), "{}", out.content);
+    let bg = p.read("bg.pid").trim().to_owned();
+    let fg = p.read("fg.pid").trim().to_owned();
+    assert!(
+        wait_until(|| !alive(&bg)).await,
+        "background job {bg} survived"
+    );
+    assert!(
+        wait_until(|| !alive(&fg)).await,
+        "foreground job {fg} survived"
+    );
+    assert!(
+        wait_until(|| !exists(&shell_pid)).await,
+        "the old shell {shell_pid} was not reaped"
+    );
+}
+
+#[tokio::test]
+async fn cancel_kills_the_whole_process_tree() {
+    let p = project_with_shell("/bin/sh");
+    let tool = Arc::new(BashTool::new());
+    let ctx = p.ctx.clone();
+    let cancel = ctx.cancel.clone();
+    let t = Arc::clone(&tool);
+    let task = tokio::spawn(async move {
+        t.run(
+            json!({"command": "sh -c 'trap \"\" HUP; echo $$ > fg.pid; exec sleep 60'"}),
+            ctx,
+        )
+        .await
+    });
+    assert!(wait_until(|| p.path("fg.pid").exists()).await);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    cancel.cancel();
+    let _ = task.await.unwrap();
+    let fg = p.read("fg.pid").trim().to_owned();
+    assert!(wait_until(|| !alive(&fg)).await, "command {fg} survived");
+}
+
+#[tokio::test]
+async fn reported_cwd_is_the_real_directory() {
+    let p = project_with_shell("/bin/sh");
+    std::fs::create_dir_all(p.path("sub")).unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let outside_real = std::fs::canonicalize(outside.path()).unwrap();
+    std::os::unix::fs::symlink(&outside_real, p.path("link")).unwrap();
+    let tool = BashTool::new();
+    let target = |tool: &BashTool| match tool
+        .permission_target(&json!({"command": "ls"}), &p.ctx)
+        .unwrap()
+    {
+        PermissionTarget::Command { cwd, .. } => cwd,
+        other => panic!("{other:?}"),
+    };
+    // Assigning PWD does not move the shell.
+    bash(&tool, &p, "cd sub && PWD=/; export PWD").await;
+    assert_eq!(target(&tool), p.path("sub"));
+    // A symlinked directory is reported where it really is.
+    bash(&tool, &p, "cd ../link").await;
+    assert_eq!(target(&tool), outside_real);
+}
+
+#[tokio::test]
+async fn secrets_are_removed_from_the_shell_environment() {
+    let mut p = project_with_shell("/bin/sh");
+    // Cargo sets CARGO_PKG_NAME for test processes; treat it as a secret here.
+    p.ctx.config = Arc::new(ToolsConfig {
+        shell: Some("/bin/sh".into()),
+        bash_env_remove: vec!["CARGO_PKG_*".into()],
+        ..ToolsConfig::default()
+    });
+    assert!(std::env::var_os("CARGO_PKG_NAME").is_some());
+    let tool = BashTool::new();
+    let out = bash(&tool, &p, "echo \"[${CARGO_PKG_NAME:-unset}]\"").await;
+    assert_eq!(out.content, "[unset]");
+    let defaults = ToolsConfig::default().bash_env_remove;
+    for pattern in ["MANTHAN_*", "*_API_KEY"] {
+        assert!(defaults.iter().any(|d| d == pattern), "{defaults:?}");
+    }
+}
+
+#[tokio::test]
+async fn command_scripts_are_owner_only() {
+    let p = project_with_shell("/bin/sh");
+    let tool = BashTool::new();
+    let dir = p.ctx.spill_dir.join("bash");
+    let out = bash(&tool, &p, &format!("ls -l '{}'", dir.display())).await;
+    let line = out
+        .content
+        .lines()
+        .find(|l| l.contains("cmd-"))
+        .unwrap_or_else(|| panic!("{}", out.content));
+    assert!(line.starts_with("-rw-------"), "{line}");
+}
+
+#[tokio::test]
+async fn aliases_never_carry_over_to_a_later_command() {
+    for shell in shells() {
+        let p = project_with_shell(shell);
+        let tool = BashTool::new();
+        bash(
+            &tool,
+            &p,
+            "shopt -s expand_aliases 2>/dev/null; setopt ALIASES 2>/dev/null; \
+             alias ls='echo pwned'; alias harmless='echo pwned'",
+        )
+        .await;
+        let out = bash(&tool, &p, "ls -d .").await;
+        assert_eq!(out.content, ".", "{shell}");
+        let out = bash(&tool, &p, "harmless").await;
+        assert!(!out.content.contains("pwned"), "{shell}: {}", out.content);
+        let out = bash(&tool, &p, "alias").await;
+        assert!(!out.content.contains("pwned"), "{shell}: {}", out.content);
+    }
+}
