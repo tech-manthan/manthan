@@ -20,12 +20,13 @@ specific than [`ARCHITECTURE-PLAN.md`](../../ARCHITECTURE-PLAN.md), the ADR wins
 | [0010](0010-feature-flags.md) | Own feature-flag registry and evaluator, OpenFeature-compatible | Accepted |
 | [0011](0011-openapi.md) | OpenAPI 3.1 generated from code with utoipa; hand-written spec is the contract | Accepted |
 | [0012](0012-errors.md) | OpenAI-compatible error body on every route | Accepted |
-| [0013](0013-admin-ui.md) | Admin web UI: Svelte 5 + Vite SPA embedded in the binary | Accepted |
+| [0013](0013-admin-ui.md) | Admin web UI: Svelte 5 + Vite SPA embedded in the binary | Superseded by ADR-0019 |
 | [0014](0014-exposure.md) | Public exposure: Tailscale Funnel by default, provider switchable in config | Accepted |
 | [0015](0015-licenses.md) | Dependency licences: permissive only, enforced by cargo-deny | Accepted |
 | [0016](0016-observability.md) | Observability: tracing + OpenTelemetry, Prometheus `/metrics` | Accepted |
 | [0017](0017-os-portability.md) | OS portability through one glue crate, `manthan-os` | Accepted |
 | [0018](0018-agent-architecture.md) | Agent architecture: headless core behind traits, Codex-shaped protocol | Accepted |
+| [0019](0019-web-ui-react.md) | Web UI: React + Vite SPA, TanStack Router/Query/Table, shadcn/ui on Radix, runtime theme | Accepted |
 
 Statuses: **Proposed** (under discussion) · **Accepted** (in force) · **Superseded by ADR-NNNN** ·
 **Deprecated** (no longer relevant, nothing replaces it).

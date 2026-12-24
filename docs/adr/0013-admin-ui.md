@@ -1,6 +1,6 @@
 # ADR-0013: Admin web UI: Svelte 5 + Vite SPA embedded in the binary
 
-- **Status:** Accepted
+- **Status:** Superseded by [ADR-0019](0019-web-ui-react.md) (2026-12-24: the UI is rebuilt in React; the embedding, CSP and security rules below still apply)
 - **Date:** 2026-12-19
 - **Deciders:** project owner (ARCHITECTURE-PLAN §1.2, §3; PHASE-0 table)
 

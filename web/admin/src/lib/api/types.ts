@@ -102,6 +102,11 @@ export interface AuthConfig {
    */
   captcha: { provider: string; site_key: string | null; script_url?: string | null };
   device_flow: boolean;
+  /**
+   * The white-label theme (`ui.theme.*`), once the server publishes it (request 120). Untrusted:
+   * always passed through `parseTheme`.
+   */
+  theme?: unknown;
 }
 
 export interface ApiKey {

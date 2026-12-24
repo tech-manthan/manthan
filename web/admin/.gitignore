@@ -2,6 +2,8 @@ node_modules/
 dist/
 *.local
 .vite/
+# Copied from assets/brand by scripts/copy-brand.mjs.
+public/brand/
 # npm run gen:api: the downloaded document and its generated types are not committed.
 openapi.json
 src/lib/api/generated.ts
