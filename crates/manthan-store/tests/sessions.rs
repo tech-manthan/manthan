@@ -833,3 +833,20 @@ async fn a_torn_line_longer_than_the_scan_chunk_is_cut_whole() {
     );
     assert!(std::fs::read(&path).unwrap().starts_with(&whole));
 }
+
+#[tokio::test]
+async fn processes_opening_a_new_database_at_once_all_succeed() {
+    for _ in 0..5 {
+        let dir = tempfile::tempdir().unwrap();
+        let home = ManthanHome::new(dir.path().join("home"));
+        let opens: Vec<_> = (0..8)
+            .map(|_| {
+                let home = home.clone();
+                tokio::spawn(async move { SqliteSessionStore::open(&home).await.map(|_| ()) })
+            })
+            .collect();
+        for open in opens {
+            open.await.unwrap().unwrap();
+        }
+    }
+}

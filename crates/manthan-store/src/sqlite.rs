@@ -27,6 +27,8 @@ static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
 const BUSY_TIMEOUT: Duration = Duration::from_secs(10);
 /// Connections in the pool. Several CLI processes may share the file (WAL mode).
 const MAX_CONNECTIONS: u32 = 4;
+/// Extra tries when another process applies the migrations at the same time.
+const MIGRATE_ATTEMPTS: u32 = 5;
 /// Tokens of context in a search snippet.
 const SNIPPET_TOKENS: i64 = 16;
 
@@ -58,12 +60,14 @@ fn corrupt(what: &str, e: impl std::fmt::Display) -> StoreError {
 impl SqliteSessionStore {
     /// Opens (creating owner-only) `sessions.db` under `home` and applies pending migrations.
     pub async fn open(home: &ManthanHome) -> Result<Self, StoreError> {
-        home.ensure()?;
         let path = home.database_file();
-        let file = path.clone();
-        tokio::task::spawn_blocking(move || restrict_files(&file, true))
-            .await
-            .map_err(db_error)??;
+        let (file, dir) = (path.clone(), home.clone());
+        tokio::task::spawn_blocking(move || {
+            dir.ensure()?;
+            restrict_files(&file, true)
+        })
+        .await
+        .map_err(db_error)??;
         let options = SqliteConnectOptions::new()
             .filename(&path)
             .create_if_missing(true)
@@ -76,7 +80,7 @@ impl SqliteSessionStore {
             .connect_with(options)
             .await
             .map_err(db_error)?;
-        MIGRATOR.run(&pool).await.map_err(db_error)?;
+        migrate(&pool).await?;
         // SQLite made `-wal` and `-shm` just now; on Unix they copy the main file's mode, on
         // Windows they inherit the private directory's ACL. Check anyway.
         tokio::task::spawn_blocking(move || restrict_files(&path, false))
@@ -139,6 +143,24 @@ impl SqliteSessionStore {
         .await
         .map_err(db_error)?;
         Ok(())
+    }
+}
+
+/// Applies pending migrations. SQLite migrations take no lock, so two processes opening a new
+/// database at once both try to apply the first one and one fails ("table already exists");
+/// it tries again, and then sees the migration applied.
+async fn migrate(pool: &SqlitePool) -> Result<(), StoreError> {
+    let mut attempt = 0;
+    loop {
+        match MIGRATOR.run(pool).await {
+            Ok(()) => return Ok(()),
+            Err(e) if attempt < MIGRATE_ATTEMPTS => {
+                attempt += 1;
+                tracing::debug!(error = %e, attempt, "sessions.db migration raced; retrying");
+                tokio::time::sleep(Duration::from_millis(20 * u64::from(attempt))).await;
+            }
+            Err(e) => return Err(db_error(format!("sessions.db migration: {e}"))),
+        }
     }
 }
 
