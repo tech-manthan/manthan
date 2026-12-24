@@ -14,7 +14,7 @@ use crate::redact::{self, Prompts};
 use crate::{AuditEvent, AuditSink, Metrics};
 
 /// Every audited action, as in api.md § Audit actions.
-pub const AUDIT_ACTIONS: [&str; 44] = [
+pub const AUDIT_ACTIONS: [&str; 45] = [
     "auth.login.success",
     "auth.login.failure",
     "auth.logout",
@@ -59,6 +59,7 @@ pub const AUDIT_ACTIONS: [&str; 44] = [
     "catalog.download.start",
     "catalog.download.cancel",
     "catalog.ollama.import",
+    "email.test",
 ];
 
 /// A client chooses its user agent, so it is cut to this many characters.

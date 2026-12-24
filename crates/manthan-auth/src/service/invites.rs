@@ -20,7 +20,7 @@ use uuid::Uuid;
 use super::{Inner, optional, require_own_session, require_session};
 use crate::secrets::{INVITE_PREFIX, new_invite_code, sha256_hex};
 use crate::text::{Email, free_text};
-use crate::{AuthError, Caller, Principal, RequestMeta, emails};
+use crate::{AuthError, Caller, Principal, RequestMeta};
 
 const MAX_NOTE: usize = 500;
 /// The column's CHECK.
@@ -229,7 +229,7 @@ impl Inner {
             .await?;
         // Members pass the link on themselves: they cannot make the server write to strangers.
         if let Some(email) = email.filter(|_| member.is_none()) {
-            self.outbox.send(emails::invite(&email.shown, &url));
+            self.outbox.send(self.letters().invite(&email.shown, &url));
         }
         Ok(CreatedInvite {
             invite: invite_view(&row, &draft.plan.name, row.created_at),
@@ -335,7 +335,7 @@ impl Inner {
         let decision = WaitlistDecision::Approve { by, note, invite };
         let row = self.decide(id, decision).await?;
         self.outbox
-            .send(emails::waitlist_approved(&row.email, &url));
+            .send(self.letters().waitlist_approved(&row.email, &url));
         self.record(
             meta,
             caller.actor(),

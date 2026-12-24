@@ -17,7 +17,7 @@ use super::{DAY, Inner, ip_subject, optional, require_own_session, require_sessi
 use crate::outbox::Producer;
 use crate::secrets::{new_token, sha256_hex};
 use crate::text::Email;
-use crate::{AuthError, Principal, RequestMeta, breached, emails};
+use crate::{AuthError, Principal, RequestMeta, breached};
 
 // api.md fixes the resend limits and asks for forgot limits without numbers; none has a flag.
 const RESEND_PER_MINUTE: u32 = 1;
@@ -140,7 +140,7 @@ impl Inner {
 
     pub(super) async fn mail_verification(&self, row: &UserRow) -> Result<(), AuthError> {
         let link = self.email_link(row, EmailTokenPurpose::VerifyEmail).await?;
-        self.outbox.send(emails::verify(&row.email, &link));
+        self.outbox.send(self.letters().verify(&row.email, &link));
         Ok(())
     }
 
@@ -174,7 +174,7 @@ impl Inner {
         let row = self.repos.users.get_by_email(email).await?;
         if row.status == UserStatus::Active {
             let link = self.email_link(&row, EmailTokenPurpose::PasswordReset);
-            let message = emails::reset(&row.email, &link.await?);
+            let message = self.letters().reset(&row.email, &link.await?);
             self.outbox.deliver(message).await;
         }
         Ok(())

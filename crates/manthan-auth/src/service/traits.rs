@@ -11,7 +11,8 @@ use manthan_config::Secret;
 use manthan_protocol::error::{DeviceTokenError, DeviceTokenErrorCode, ErrorCode};
 use manthan_protocol::ids::{ApiKeyId, InviteId, UserId, WaitlistId};
 use manthan_protocol::manthan::admin::{
-    AdminUser, CreateUserRequest, UpdateUserRequest, WaitlistDecisionRequest, WaitlistEntry,
+    AdminUser, CreateUserRequest, EmailStatus, EmailTestRequest, EmailTestResult,
+    UpdateUserRequest, WaitlistDecisionRequest, WaitlistEntry,
 };
 use manthan_protocol::manthan::auth::{
     ChangePasswordRequest, DeviceApproveRequest, DeviceApproveResponse, DeviceCodeRequest,
@@ -300,6 +301,22 @@ impl Accounts for AuthService {
         let meta = meta.clone();
         let caller = caller.clone();
         finish(async move { inner.send_password_reset(&caller, id, &meta).await }).await
+    }
+
+    async fn email_status(&self, caller: &Caller) -> Result<EmailStatus> {
+        self.0.email_status(caller)
+    }
+
+    async fn send_test_email(
+        &self,
+        caller: &Caller,
+        req: EmailTestRequest,
+        meta: &RequestMeta,
+    ) -> Result<EmailTestResult> {
+        let inner = Arc::clone(&self.0);
+        let meta = meta.clone();
+        let caller = caller.clone();
+        finish(async move { inner.send_test_email(&caller, req, &meta).await }).await
     }
 
     async fn user_view(&self, id: UserId) -> Result<User> {

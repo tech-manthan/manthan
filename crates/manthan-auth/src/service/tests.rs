@@ -2,6 +2,7 @@
 //! repositories and again on a real SQLite file.
 
 mod device;
+mod email;
 mod keys;
 mod login;
 mod mappings;
@@ -301,6 +302,7 @@ fn build(
             ui_base_path: "/".to_owned(),
             device_client_ids: vec![CLIENT.to_owned()],
             login_queue_timeout: Duration::from_secs(10),
+            mail: super::MailSettings::default(),
         },
     })
 }

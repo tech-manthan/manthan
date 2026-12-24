@@ -1,0 +1,8 @@
+A new API key was created for your Manthan account.
+
+Name: laptop <script>
+Key: mk_AbCd...
+Time: 2026-12-19 08:00 UTC
+From: 198.51.100.7
+
+If this was not you, reset your password now: that revokes every key.

@@ -17,7 +17,7 @@ use uuid::Uuid;
 
 use super::{Account, Inner, MAX_DISPLAY_NAME, optional, require_admin};
 use crate::text::{Email, free_text, utc};
-use crate::{AuthError, Caller, RequestMeta, emails};
+use crate::{AuthError, Caller, RequestMeta};
 
 const ADMIN_PAGE: u32 = 200;
 
@@ -124,7 +124,9 @@ impl Inner {
             let page = self.repos.users.list(filter.clone(), page).await?;
             let others = page.items.iter().filter(|a| a.id != new_admin.id);
             for admin in others.filter(|a| a.email_verified_at.is_some()) {
-                let mail = emails::admin_created(&admin.email, new_admin, when);
+                let mail = self
+                    .letters()
+                    .admin_created(&admin.email, &new_admin.email, when);
                 self.outbox.deliver(mail).await;
             }
             after = page.items.last().map(|a| a.id);
@@ -202,7 +204,7 @@ impl Inner {
         let link = self
             .email_link(row, EmailTokenPurpose::PasswordReset)
             .await?;
-        self.outbox.send(emails::reset(&row.email, &link));
+        self.outbox.send(self.letters().reset(&row.email, &link));
         Ok(())
     }
 

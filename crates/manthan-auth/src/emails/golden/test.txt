@@ -1,0 +1,6 @@
+This is a test message from Manthan. If you can read it, email delivery works.
+
+Sent by: admin@example.test
+Time: 2026-12-19 08:00 UTC
+
+Nothing else needs to be done. You can delete this message.

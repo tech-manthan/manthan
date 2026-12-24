@@ -535,7 +535,10 @@ fn email_sender_branding_and_retry_are_validated() {
     for (toml, key) in [
         ("[email]\nfrom = \"no address\"", "email.from"),
         ("[email]\nfrom = \"Manthan <a@b>\"", "email.from"),
-        ("[email]\nfrom = \"Ma<nthan <a@example.test>\"", "email.from"),
+        (
+            "[email]\nfrom = \"Ma<nthan <a@example.test>\"",
+            "email.from",
+        ),
         ("[email]\nreply_to = \"help\"", "email.reply_to"),
         ("[email]\nproduct_name = \"\"", "email.product_name"),
         ("[email]\naccent = \"orange\"", "email.accent"),

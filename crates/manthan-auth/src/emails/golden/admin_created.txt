@@ -1,0 +1,3 @@
+ravi@example.test became an administrator of Manthan at 2026-12-19 08:00 UTC.
+
+If you did not expect this, check the audit log.

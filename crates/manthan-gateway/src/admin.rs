@@ -18,9 +18,9 @@ use manthan_protocol::ids::{
     UsageKind, UserId, UserKind, WaitlistId, WaitlistKind,
 };
 use manthan_protocol::manthan::admin::{
-    AdminStats, AdminUser, AuditEntry, CreateUserRequest, ModelCounts, ModelState,
-    UpdateUserRequest, UsageBucket, UsageEvent, UserCounts, WaitlistDecisionRequest, WaitlistEntry,
-    WaitlistStatus,
+    AdminStats, AdminUser, AuditEntry, CreateUserRequest, EmailStatus, EmailTestRequest,
+    EmailTestResult, ModelCounts, ModelState, UpdateUserRequest, UsageBucket, UsageEvent,
+    UserCounts, WaitlistDecisionRequest, WaitlistEntry, WaitlistStatus,
 };
 use manthan_protocol::manthan::common::ListPage;
 use manthan_protocol::manthan::me::{ApiKey, CreateInviteRequest, CreatedInvite, Invite, Plan};
@@ -1059,4 +1059,31 @@ pub async fn stats(State(state): State<AppState>, _: Admin) -> Result<Json<Admin
         version: env!("CARGO_PKG_VERSION").to_owned(),
         uptime_s: u64::try_from(uptime).unwrap_or(0),
     }))
+}
+
+/// `GET /admin/email/status`: the mailer in use and how delivery went; never the password.
+///
+/// # Errors
+/// Only the admin checks.
+pub async fn email_status(
+    State(state): State<AppState>,
+    Admin(caller): Admin,
+) -> Result<Json<EmailStatus>, ApiError> {
+    Ok(Json(state.accounts.email_status(&acting(&caller)).await?))
+}
+
+/// `POST /admin/email/test`: one test mail now; 200 whether or not the mail server took it.
+///
+/// # Errors
+/// 400 `invalid_email`; 429 `too_many_attempts` (flag `email.test.per_hour`).
+pub async fn email_test(
+    State(state): State<AppState>,
+    Admin(caller): Admin,
+    ApiJson(req): ApiJson<EmailTestRequest>,
+) -> Result<Json<EmailTestResult>, ApiError> {
+    let result = state
+        .accounts
+        .send_test_email(&acting(&caller), req, &caller.meta)
+        .await?;
+    Ok(Json(result))
 }

@@ -1,0 +1,6 @@
+Choose a new password for your Manthan account:
+
+https://manthan.example.test/ui/reset-password#token=SECRET-1
+
+This logs out every device and revokes every API key.
+If you did not ask for this, ignore this message.

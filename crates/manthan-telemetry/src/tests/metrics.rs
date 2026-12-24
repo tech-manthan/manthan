@@ -60,6 +60,9 @@ fn other_crates(metrics: &Metrics, wait: f64) {
         )
         .record(wait);
         ::metrics::histogram!("manthan_cancel_seconds", "model" => "tiny").record(0.02);
+        // manthan-auth's outbox.
+        ::metrics::counter!("manthan_mail_sent_total").increment(1);
+        ::metrics::counter!("manthan_mail_failed_total", "reason" => "auth").increment(1);
     });
 }
 
@@ -112,7 +115,7 @@ fn metrics_have_no_user_identifying_labels() {
     let text = metrics.render();
     let allowed = [
         "model", "route", "method", "status", "endpoint", "code", "state", "phase", "priority",
-        "le",
+        "reason", "le",
     ];
     let mut names = BTreeSet::new();
     for line in text

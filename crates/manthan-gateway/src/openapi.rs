@@ -403,6 +403,18 @@ pub const ENDPOINTS: &[(&str, &str, Auth, &str)] = &[
     ("GET", "/admin/usage/events", Auth::Admin, "Usage events"),
     ("GET", "/admin/audit", Auth::Admin, "Audit log"),
     ("GET", "/admin/stats", Auth::Admin, "Dashboard numbers"),
+    (
+        "GET",
+        "/admin/email/status",
+        Auth::Admin,
+        "Mailer in use and delivery health",
+    ),
+    (
+        "POST",
+        "/admin/email/test",
+        Auth::Admin,
+        "Send a test email",
+    ),
 ];
 
 fn method(name: &str) -> HttpMethod {
@@ -484,9 +496,9 @@ const JSON: &str = "application/json";
 fn bodies(verb: &str, path: &str, s: &mut Schemas) -> Bodies {
     use manthan_protocol::error::DeviceTokenError;
     use manthan_protocol::manthan::admin::{
-        AdminModel, AdminStats, AdminUser, AuditEntry, CreateUserRequest, ModelAlias,
-        UpdateModelRequest, UpdateUserRequest, UsageBucket, UsageEvent, WaitlistDecisionRequest,
-        WaitlistEntry,
+        AdminModel, AdminStats, AdminUser, AuditEntry, CreateUserRequest, EmailStatus,
+        EmailTestRequest, EmailTestResult, ModelAlias, UpdateModelRequest, UpdateUserRequest,
+        UsageBucket, UsageEvent, WaitlistDecisionRequest, WaitlistEntry,
     };
     use manthan_protocol::manthan::auth::{
         AuthConfig, ChangePasswordRequest, DeviceApproveRequest, DeviceApproveResponse,
@@ -610,6 +622,10 @@ fn bodies(verb: &str, path: &str, s: &mut Schemas) -> Bodies {
         ("GET", "/admin/usage") => b.json("200", s.page::<UsageBucket>()),
         ("GET", "/admin/usage/events") => b.json("200", s.page::<UsageEvent>()),
         ("GET", "/admin/stats") => b.json("200", s.of::<AdminStats>()),
+        ("GET", "/admin/email/status") => b.json("200", s.of::<EmailStatus>()),
+        ("POST", "/admin/email/test") => b
+            .request(s.of::<EmailTestRequest>())
+            .json("200", s.of::<EmailTestResult>()),
         _ => b,
     }
 }

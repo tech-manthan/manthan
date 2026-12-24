@@ -1,0 +1,5 @@
+Confirm this email address to finish setting up your Manthan account:
+
+https://manthan.example.test/ui/reset-password#token=SECRET-1
+
+If you did not sign up, ignore this message.

@@ -317,9 +317,7 @@ pub fn mailbox_address(text: &str) -> Option<&str> {
 
 /// `#rrggbb`.
 fn is_hex_colour(text: &str) -> bool {
-    text.len() == 7
-        && text.starts_with('#')
-        && text[1..].bytes().all(|b| b.is_ascii_hexdigit())
+    text.len() == 7 && text.starts_with('#') && text[1..].bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 fn check_email(c: &Config, f: &mut Findings) {
@@ -343,9 +341,7 @@ fn check_email(c: &Config, f: &mut Findings) {
     );
     let name = email.product_name.trim();
     f.require(
-        !name.is_empty()
-            && name.chars().count() <= 60
-            && !name.chars().any(char::is_control),
+        !name.is_empty() && name.chars().count() <= 60 && !name.chars().any(char::is_control),
         "email.product_name",
         "must be 1-60 characters without control characters",
     );
