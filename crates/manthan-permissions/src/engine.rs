@@ -714,9 +714,14 @@ impl RuleEngine {
                 return Self::ask_rule(r, &sc.text, suggestion);
             }
         }
-        // 3. Allow rules (strict). Never for env injection, unknown arguments, or
+        // 3. Allow rules (strict). Never for env injection, unknown arguments, paths that
+        // are only known at run time (sensitive-path denies could not be checked), or
         // redirections to files outside the project.
-        if sc.env_risky.is_none() && !sc.dyn_args && self.redirects_inside(sc) {
+        if sc.env_risky.is_none()
+            && !sc.dyn_args
+            && paths.unverifiable.is_empty()
+            && self.redirects_inside(sc)
+        {
             if let Some(r) = Self::bare(rules, "bash", RuleEffect::Allow)
                 && sc.opaque.is_none()
             {

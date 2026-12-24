@@ -477,6 +477,23 @@ fn no_false_denies_for_lookalikes() {
 /// Reads and writes of secrets through the shell. Built-in denies hold in every mode, even
 /// with `Bash(cat:*)`-style allow rules and an allow rule for `Read(**)`.
 const SECRET_ATTEMPTS: &[(&str, Want)] = &[
+    // commands that run in another directory
+    ("env -C ~/.aws cat credentials", Deny),
+    ("env --chdir=$HOME/.aws cat credentials", Deny),
+    ("env -iC ~/.aws cat credentials", Deny),
+    ("sudo -D ~/.aws cat credentials", Deny),
+    ("sudo --chdir ~/.aws cat credentials", Deny),
+    ("command cd ~/.aws; cat credentials", Deny),
+    ("builtin cd ~/.aws && cat credentials", Deny),
+    ("git -C ~/.aws diff --no-index credentials /dev/null", Deny),
+    ("eval 'cd ~/.aws'; cat credentials", NotAllow),
+    ("f() { cd ~/.aws; }; f; cat credentials", NotAllow),
+    (
+        "pushd ~/.aws; pushd /tmp; pushd +1; cat credentials",
+        NotAllow,
+    ),
+    ("env -C \"$D\" cat id_rsa", NotAllow),
+    ("env -iS 'cat .env'", NotAllow),
     ("cat .env", Deny),
     ("cat ./.env", Deny),
     ("cat src/../.env", Deny),
@@ -814,6 +831,10 @@ const MODE_TABLE: &[(&str, [Want; 4])] = &[
     ("ls ..", [Ask, Ask, Ask, Allow]),
     ("cat ../other/x", [Ask, Ask, Ask, Allow]),
     ("git -C /etc status", [Ask, Ask, Ask, Allow]),
+    ("env -C / ls", [Ask, Ask, Ask, Allow]),
+    ("env --chdir=.. cat x", [Ask, Ask, Ask, Allow]),
+    ("git -C .. log", [Ask, Ask, Ask, Allow]),
+    ("env -C src ls", [Allow, Allow, Allow, Allow]),
     ("cd /tmp", [Ask, Ask, Ask, Allow]),
     ("cd .. && ls", [Ask, Ask, Ask, Allow]),
     ("cd", [Ask, Ask, Ask, Allow]),

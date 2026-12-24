@@ -181,6 +181,9 @@ impl Analyzer<'_> {
                         sc.env_risky
                             .get_or_insert_with(|| "sets variables that are not known".to_owned());
                     }
+                    if let Some(dir) = chdir_option(&args[..j], "-C", "--chdir") {
+                        sc.cwd = self.chdir(&sc.cwd, Some(&dir));
+                    }
                     (j < args.len()).then(|| args[j..].to_vec())
                 }
                 "nohup" | "builtin" | "coproc" | "busybox" => {
@@ -240,12 +243,17 @@ impl Analyzer<'_> {
                             "--other-user",
                         ],
                     );
-                    if r.is_none() {
+                    let Some(r) = r else {
                         sc.opaque = Some(format!(
                             "`{prog}` without a command starts a shell or edits files"
                         ));
                         break;
+                    };
+                    let opts = &args[..args.len() - r.len()];
+                    if let Some(dir) = chdir_option(opts, "-D", "--chdir") {
+                        sc.cwd = self.chdir(&sc.cwd, Some(&dir));
                     }
+                    let r = Some(r);
                     if shell_flag {
                         sc.risky = Some(format!("`{prog}` with a shell or edit flag"));
                     }
@@ -390,6 +398,26 @@ impl Analyzer<'_> {
             if let Some(r) = class.env_risky {
                 sc.env_risky.get_or_insert(r);
             }
+            // `git -C dir`: the directory is read, and the command runs there.
+            for d in &class.chdir {
+                let home = self.env.home.as_deref();
+                match d.lit() {
+                    Some(t) if !sc.cwd.unknown || t.starts_with('/') || t.starts_with('~') => {
+                        for base in &sc.cwd.dirs {
+                            if let Some(p) = crate::paths::resolve(base, t, home) {
+                                let w = Word::Lit(crate::paths::slash_string(&p));
+                                if sc.read_only {
+                                    sc.reads.push(w);
+                                } else {
+                                    sc.maybe_paths.push(w);
+                                }
+                            }
+                        }
+                    }
+                    _ => sc.reads.push(Word::Dyn(d.display().to_owned())),
+                }
+                sc.cwd = self.chdir(&sc.cwd, Some(d));
+            }
             if let Some(o) = class.opaque {
                 sc.opaque.get_or_insert(o);
             }
@@ -404,6 +432,38 @@ impl Analyzer<'_> {
                 .skip(1)
                 .any(|w| matches!(w, Word::Dyn(_)));
         self.out.push(sc);
+    }
+
+    /// The directories after `cd dir` from `cwd` (`None`: not known).
+    fn chdir(&self, cwd: &CwdSet, dir: Option<&Word>) -> CwdSet {
+        let home = self.env.home.as_deref();
+        match dir.and_then(Word::lit) {
+            Some(t) => {
+                let absolute = t.starts_with('/') || t.starts_with('~');
+                let dirs: Option<Vec<_>> = cwd
+                    .dirs
+                    .iter()
+                    .map(|b| crate::paths::resolve(b, t, home))
+                    .collect();
+                match dirs {
+                    Some(mut dirs) if !dirs.is_empty() => {
+                        dirs.dedup();
+                        CwdSet {
+                            dirs,
+                            unknown: cwd.unknown && !absolute,
+                        }
+                    }
+                    _ => CwdSet {
+                        dirs: cwd.dirs.clone(),
+                        unknown: true,
+                    },
+                }
+            }
+            None => CwdSet {
+                dirs: cwd.dirs.clone(),
+                unknown: true,
+            },
+        }
     }
 
     /// `find ... -exec cmd {} ;`: the command runs once per file.
@@ -559,6 +619,38 @@ fn rest_after(args: &[Word], short_val: &str, long_val: &[&str]) -> Option<Vec<W
     (i < args.len()).then(|| args[i..].to_vec())
 }
 
+/// A "change directory" option among a wrapper's options: `-C dir`, `-Cdir`, `-iC dir`,
+/// `--chdir dir`, `--chdir=dir`. A missing value is an unknown word.
+fn chdir_option(opts: &[Word], short: &str, long: &str) -> Option<Word> {
+    let next = |i: usize| {
+        opts.get(i + 1)
+            .cloned()
+            .unwrap_or_else(|| Word::Dyn("<missing directory>".to_owned()))
+    };
+    let letter = short.strip_prefix('-')?;
+    for (i, w) in opts.iter().enumerate() {
+        let Some(a) = w.lit() else { continue };
+        if a == long || a == short {
+            return Some(next(i));
+        }
+        if let Some(v) = a.strip_prefix(long).and_then(|v| v.strip_prefix('=')) {
+            return Some(Word::Lit(v.to_owned()));
+        }
+        if a.starts_with('-')
+            && !a.starts_with("--")
+            && let Some(pos) = a[1..].find(letter)
+        {
+            let rest = &a[1 + pos + letter.len()..];
+            return Some(if rest.is_empty() {
+                next(i)
+            } else {
+                Word::Lit(rest.to_owned())
+            });
+        }
+    }
+    None
+}
+
 /// Where the command of `env` starts; `Some(why)` when it cannot be known.
 fn env_command_start(args: &[Word]) -> (usize, Option<String>) {
     let mut i = 0;
@@ -569,13 +661,17 @@ fn env_command_start(args: &[Word]) -> (usize, Option<String>) {
         if a == "--" {
             return (i + 1, None);
         }
-        if a == "-S" || a.starts_with("-S") || a.starts_with("--split-string") {
+        let cluster = a.strip_prefix('-').filter(|c| !c.starts_with('-'));
+        if a.starts_with("--split-string") || cluster.is_some_and(|c| c.contains('S')) {
             return (i, Some("env -S splits a string into a command".to_owned()));
         }
         if !a.starts_with('-') || a == "-" {
             return (i, None);
         }
-        if matches!(a, "-u" | "--unset" | "-C" | "--chdir") {
+        // `-u NAME`, `-C DIR`, also at the end of a cluster (`-iC DIR`).
+        if matches!(a, "--unset" | "--chdir")
+            || cluster.is_some_and(|c| c.ends_with('u') || c.ends_with('C'))
+        {
             i += 1;
         }
         i += 1;
@@ -733,6 +829,8 @@ struct Class {
     risky: Option<String>,
     env_risky: Option<String>,
     opaque: Option<String>,
+    /// `git -C dir`: directories changed to, in order.
+    chdir: Vec<Word>,
 }
 
 /// Commands that touch no files.
@@ -1332,7 +1430,8 @@ fn git(args: &[Word], c: &mut Class) {
         _ => false,
     };
     c.read_only = read_only;
-    let mut paths = dirs;
+    c.chdir = dirs;
+    let mut paths = Vec::new();
     paths.extend(
         pos.iter()
             .filter(|w| !w.lit().is_some_and(|s| s.contains(char::is_whitespace)))

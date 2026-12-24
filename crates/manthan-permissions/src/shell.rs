@@ -293,6 +293,8 @@ impl Walker<'_> {
                     let mut inner = cwd.clone();
                     self.statement(body, &mut inner, redirects);
                 }
+                // Calling the function later may change the directory (`f() { cd x; }; f`).
+                cwd.unknown = true;
             }
             "subshell" | "command_substitution" | "process_substitution" => {
                 let mut inner = cwd.clone();
@@ -902,7 +904,11 @@ fn has_brace_expansion(s: &str) -> bool {
 
 /// Updates the possible working directories after `cd`/`pushd`/`popd`.
 fn follow_cd(raw: &RawCommand, cwd: &mut CwdSet, env: &ShellEnv) {
-    let Some(Word::Lit(name)) = raw.words.first() else {
+    follow_cd_words(&raw.words, cwd, env);
+}
+
+fn follow_cd_words(words: &[Word], cwd: &mut CwdSet, env: &ShellEnv) {
+    let Some(Word::Lit(name)) = words.first() else {
         return;
     };
     match name.as_str() {
@@ -911,14 +917,36 @@ fn follow_cd(raw: &RawCommand, cwd: &mut CwdSet, env: &ShellEnv) {
             cwd.unknown = true;
             return;
         }
+        // `command cd x`, `builtin cd x` change the directory too.
+        "command" | "builtin" => {
+            let rest = words[1..]
+                .iter()
+                .position(|w| !w.lit().is_some_and(|s| s.starts_with('-')))
+                .map_or(&[][..], |i| &words[1 + i..]);
+            follow_cd_words(rest, cwd, env);
+            return;
+        }
+        // `eval 'cd x'` runs in this shell; where it ends up is not followed.
+        "eval" => {
+            if words[1..].iter().any(|w| {
+                w.display()
+                    .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                    .any(|t| matches!(t, "cd" | "pushd" | "popd"))
+            }) {
+                cwd.unknown = true;
+            }
+            return;
+        }
         _ => return,
     }
-    let target = raw.words[1..]
+    let target = words[1..]
         .iter()
         .find(|w| !w.lit().is_some_and(|s| s.starts_with('-') && s.len() > 1));
     let new_dirs: Option<Vec<PathBuf>> = match target {
         None => env.home.clone().map(|h| vec![crate::paths::normalize(&h)]),
         Some(Word::Lit(t)) if t == "-" => None,
+        // `pushd +1` rotates the directory stack.
+        Some(Word::Lit(t)) if name == "pushd" && t.starts_with('+') => None,
         Some(Word::Lit(t)) => Some(
             cwd.dirs
                 .iter()
