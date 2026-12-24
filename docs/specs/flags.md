@@ -121,6 +121,13 @@ Columns: **CV** = client-visible (returned by `GET /v1/flags`). **RR** = restart
 | `auth.api_keys.default_expiry` | duration | `90d` | global | no | no | Expiry when the creator gives none. `0s` = never |
 | `auth.api_keys.max_expiry` | duration | `365d` | global | no | no | Longest allowed expiry. `0s` = unlimited (allows never-expiring keys) |
 
+### `email.*`
+
+| Key | Type | Default | Scopes | CV | RR | Description |
+|---|---|---|---|---|---|---|
+| `email.html` | bool | `true` | global | no | no | Every mail carries a branded HTML part next to its plain text (same content, no remote images or tracking). Off: plain text only |
+| `email.test.per_hour` | int (1–100) | `5` | global | no | no | Test mails (`POST /admin/email/test`) one admin may send per hour; more is 429 `too_many_attempts` |
+
 ### `plans.*`
 
 | Key | Type | Default | Scopes | CV | RR | Description |

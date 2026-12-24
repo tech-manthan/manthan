@@ -532,6 +532,30 @@ pub static FIXED: &[FlagDef] = &[
         description: "Longest allowed expiry. 0s = unlimited (allows never-expiring keys)",
     },
     FlagDef {
+        key: "email.html",
+        flag_type: FlagType::Bool,
+        default_json: "true",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Global],
+        client_visible: false,
+        restart_required: false,
+        description: "Every mail carries a branded HTML part next to its plain text (same content, no remote images or tracking). Off: plain text only",
+    },
+    FlagDef {
+        key: "email.test.per_hour",
+        flag_type: FlagType::Int,
+        default_json: "5",
+        allowed: &[],
+        min: Some(1),
+        max: Some(100),
+        scopes: &[FlagScope::Global],
+        client_visible: false,
+        restart_required: false,
+        description: "Test mails (POST /admin/email/test) one admin may send per hour; more is 429 too_many_attempts",
+    },
+    FlagDef {
         key: "plans.open_signup",
         flag_type: FlagType::String,
         default_json: "\"free\"",
@@ -1393,6 +1417,16 @@ pub trait FlagsExt: Flags {
     /// `auth.api_keys.max_expiry`
     fn auth_api_keys_max_expiry(&self, ctx: &EvalContext) -> Duration {
         duration(self, "auth.api_keys.max_expiry", ctx)
+    }
+
+    /// `email.html`
+    fn email_html(&self, ctx: &EvalContext) -> bool {
+        truth(self, "email.html", ctx)
+    }
+
+    /// `email.test.per_hour`
+    fn email_test_per_hour(&self, ctx: &EvalContext) -> u32 {
+        number(self, "email.test.per_hour", ctx)
     }
 
     /// `plans.open_signup`
