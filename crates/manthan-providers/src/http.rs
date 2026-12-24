@@ -440,15 +440,21 @@ pub(crate) fn retry_after(headers: &HeaderMap) -> Option<Duration> {
         && ms.is_finite()
         && ms >= 0.0
     {
-        return Some(Duration::from_secs_f64(ms / 1000.0));
+        return Some(secs_f64(ms / 1000.0));
     }
     let value = get("retry-after")?;
     if let Ok(secs) = value.parse::<f64>() {
-        return (secs.is_finite() && secs >= 0.0).then(|| Duration::from_secs_f64(secs));
+        return (secs.is_finite() && secs >= 0.0).then(|| secs_f64(secs));
     }
     let at = parse_http_date(value)?;
     let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
     Some(Duration::from_secs(at.saturating_sub(now)))
+}
+
+/// A finite, non-negative number of seconds as a `Duration`; one too large for it (a server's
+/// `1e300`) saturates instead of panicking, so it reads as longer than any allowed wait.
+fn secs_f64(secs: f64) -> Duration {
+    Duration::try_from_secs_f64(secs).unwrap_or(Duration::MAX)
 }
 
 /// Parses an IMF-fixdate (`Sun, 06 Nov 1994 08:49:37 GMT`) into Unix seconds.
@@ -471,7 +477,12 @@ pub(crate) fn parse_http_date(value: &str) -> Option<u64> {
         "Dec" => 12,
         _ => return None,
     };
-    let year: i64 = parts.next()?.parse().ok()?;
+    // Four-digit years only (as the format says), so the arithmetic below cannot overflow.
+    let year: i64 = parts
+        .next()?
+        .parse()
+        .ok()
+        .filter(|y| (1970..=9999).contains(y))?;
     let mut hms = parts.next()?.split(':').map(str::parse::<u64>);
     let (h, m, s) = (hms.next()?.ok()?, hms.next()?.ok()?, hms.next()?.ok()?);
     if parts.next()? != "GMT" || !(1..=31).contains(&day) || h > 23 || m > 59 || s > 60 {
@@ -644,6 +655,29 @@ mod tests {
         );
         assert_eq!(retry_after(&headers(&[("retry-after", "-1")])), None);
         assert_eq!(retry_after(&headers(&[])), None);
+    }
+
+    #[test]
+    fn absurd_retry_after_values_do_not_panic() {
+        let one = |name: &'static str, value: &'static str| {
+            let mut map = HeaderMap::new();
+            map.insert(name, HeaderValue::from_static(value));
+            retry_after(&map)
+        };
+        // Too large for a `Duration`: treated as "longer than any wait" (fails at once).
+        assert_eq!(one("retry-after-ms", "1e300"), Some(Duration::MAX));
+        assert_eq!(one("retry-after", "1e300"), Some(Duration::MAX));
+        assert_eq!(one("retry-after", "NaN"), None);
+        assert_eq!(one("retry-after", "inf"), None);
+        // Years far outside any real date neither overflow nor parse.
+        assert_eq!(
+            parse_http_date("Sun, 06 Nov 9223372036854775807 08:49:37 GMT"),
+            None
+        );
+        assert_eq!(
+            parse_http_date("Sun, 06 Nov -9223372036854775807 08:49:37 GMT"),
+            None
+        );
     }
 
     #[test]
