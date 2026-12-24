@@ -2,7 +2,7 @@
 title: Backups
 description: Back up and restore the Manthan Server data folder and configuration.
 sidebar:
-  order: 10
+  order: 12
 ---
 
 This page shows what to back up and how to restore it.

@@ -2,7 +2,7 @@
 title: Feature flags
 description: Change Manthan Server settings while it runs, and target them at roles, plans, users or a percentage of users.
 sidebar:
-  order: 9
+  order: 11
 ---
 
 This page shows how to read and change feature flags. Flags hold every setting an admin may

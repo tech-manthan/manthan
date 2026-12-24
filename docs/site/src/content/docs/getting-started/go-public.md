@@ -113,5 +113,7 @@ Windows specifics, is in `docs/ops/hosting.md` in the source repository.
 
 ## Also do this once you are public
 
-- Switch mail from `log` to SMTP so people get their links: [Email](../../admin/email/).
+- Use an address on your own domain: [Use your own domain for the server](../own-domain/).
+- Switch mail from `log` to SMTP so people get their links:
+  [Send email from your own domain](../../admin/own-domain-email/).
 - Consider a CAPTCHA on sign-up and login: [Sign-in and security](../../admin/sign-in/).
