@@ -4,6 +4,7 @@
 #            shellcheck, systemd-analyze and pwsh; scripts/test-tooling.ps1 on Windows)
 #   deny     Linux only: cargo deny check (licences, advisories, bans, sources; config in deny.toml)
 #   web      the admin SPA (web/admin): source lint, svelte-check, vitest, build + bundle check, licences
+#   docs     the documentation site (docs/site): source check, build + dist check, links, licences
 #   actionlint  lints the workflow files themselves
 # The same gates run locally with `just check`.
 #
@@ -169,6 +170,44 @@ jobs:
       # scripts/styles and external origins.
       - name: build
         run: npm run build
+
+      - name: licences
+        run: npm run licenses
+
+  docs:
+    name: docs site (docs/site)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: docs/site
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: docs/site/package-lock.json
+
+      # No install scripts run (sharp, the only package that wants one, is replaced by a stub).
+      - name: install
+        run: npm ci --ignore-scripts
+
+      # Fails on absolute local paths, tailnet hosts and keys in the sources.
+      - name: lint
+        run: npm run lint
+
+      # Builds into docs/site/dist (what the gateway embeds at /docs), moves inline scripts and
+      # styles into files, then checks for anything inline or from another origin.
+      - name: build
+        run: npm run build
+
+      # Every internal link and anchor, and the console's docs links (web/admin/src/lib/docsLinks.ts).
+      - name: links
+        run: npm run links
 
       - name: licences
         run: npm run licenses

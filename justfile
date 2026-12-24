@@ -52,6 +52,19 @@ web:
 web-check:
     cd web/admin && npm ci --ignore-scripts && npm run ci
 
+# Build the documentation site (docs/site) into docs/site/dist, which the gateway embeds at /docs.
+docs:
+    cd docs/site && npm ci --ignore-scripts && npm run build
+
+# Docs site checks as CI runs them: source check, build + dist check, link check, licences.
+docs-check:
+    cd docs/site && npm ci --ignore-scripts && npm run ci
+
+# Regenerate the reference pages (flags, settings, HTTP API) from the code. `just test` fails
+# while they are stale (test `docs_reference_is_current`).
+docs-gen:
+    cargo run -q -p manthan-server -- docs gen docs/site/src/content/docs
+
 # Install the lefthook pre-commit hook (rustfmt + clippy on changed crates). Needs `brew install lefthook`.
 hooks:
     lefthook install
