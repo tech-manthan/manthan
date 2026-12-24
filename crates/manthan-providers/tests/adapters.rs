@@ -165,7 +165,13 @@ async fn llama_server_style_stream_normalises() {
         &Credentials::None,
     )
     .unwrap();
-    let events = ok(collect(provider.as_ref(), request("tiny")).await.unwrap());
+    let mut events = ok(collect(provider.as_ref(), request("tiny")).await.unwrap());
+    // The second call has no id: one is made up (checked in `made_up_tool_call_ids_...`).
+    let ProviderEvent::ToolCallStart { id, .. } = &mut events[4] else {
+        panic!("{events:?}")
+    };
+    assert!(id.0.starts_with("call_"), "{id:?}");
+    id.0 = "call_1".into();
     assert_eq!(
         events,
         vec![
@@ -198,6 +204,29 @@ async fn llama_server_style_stream_normalises() {
         ]
     );
     assert!(!server.requests()[0].headers.contains_key("authorization"));
+}
+
+/// A made-up id must not repeat in later responses: the agent keys tool results by call id, and
+/// the history of a thread holds every turn's calls.
+#[tokio::test]
+async fn made_up_tool_call_ids_are_unique_across_responses() {
+    let body = fixture("openai/llama_server_reasoning_tools.sse");
+    let server = MockServer::start(vec![Reply::sse(&body), Reply::sse(&body)]).await;
+    let provider = build(
+        "local",
+        &config("openai-compatible", &server, json!({})),
+        &Credentials::None,
+    )
+    .unwrap();
+    let mut ids = Vec::new();
+    for _ in 0..2 {
+        let events = ok(collect(provider.as_ref(), request("tiny")).await.unwrap());
+        let calls = assembled(&events);
+        assert_eq!(calls[0].0, "8mDxGh3kq0", "a server id is kept");
+        ids.push(calls[1].0.clone());
+    }
+    assert!(ids.iter().all(|id| id.starts_with("call_")), "{ids:?}");
+    assert_ne!(ids[0], ids[1]);
 }
 
 /// Some OpenAI-compatible servers (Ollama's compatibility layer, for one) number the tool calls

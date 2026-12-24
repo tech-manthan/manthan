@@ -8,14 +8,15 @@
 //!
 //! Stream mapping: `delta.content` → `text_delta`, `delta.reasoning_content` (or `reasoning`)
 //! → `reasoning_delta`, `delta.tool_calls[i]` fragments → `tool_call_start`/`_delta`/`_end` per
-//! `index` (an id is made up when the server sends none; a new id at an index already in use
+//! `index` (an id unique to the stream is made up when the server sends none; a new id at an index already in use
 //! starts a new call, for servers that number each chunk's calls from 0), the final usage chunk → `usage`
 //! (`input_tokens` = `prompt_tokens` − cached), `finish_reason` → `stop` once `[DONE]` (or the
 //! end of the body) arrives, so usage comes first. A `stop` finish after tool calls is reported
 //! as `tool_use` (some servers send `stop` there).
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
 use manthan_agent_protocol::{ToolCallId, Usage};
@@ -147,7 +148,7 @@ impl ModelProvider for OpenAiProvider {
                 Some(&request.model),
             )
             .await?;
-        Ok(http::event_stream(response, ChunkDecoder::default()))
+        Ok(http::event_stream(response, ChunkDecoder::new()))
     }
 
     async fn count_tokens(&self, request: &ChatRequest) -> Result<TokenCount, ProviderError> {
@@ -370,12 +371,28 @@ pub(crate) struct ChunkDecoder {
     tools: BTreeMap<u32, ToolState>,
     /// The position of the call each wire `index` currently feeds.
     slots: BTreeMap<u32, u32>,
+    /// Prefix of made-up tool call ids (unique per stream), for servers that send none.
+    id_prefix: String,
     finish: Option<StopReason>,
     usage: Option<Usage>,
     finished: bool,
 }
 
+/// Streams started by this process, so made-up tool call ids never repeat within it.
+static STREAMS: AtomicU64 = AtomicU64::new(0);
+
 impl ChunkDecoder {
+    fn new() -> Self {
+        let millis = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis());
+        let stream = STREAMS.fetch_add(1, Ordering::Relaxed);
+        Self {
+            id_prefix: format!("call_{millis:x}{stream:x}_"),
+            ..Self::default()
+        }
+    }
+
     fn start_ready(&mut self, index: u32, out: &mut Vec<ProviderEvent>) {
         let Some(tool) = self.tools.get_mut(&index) else {
             return;
@@ -389,7 +406,11 @@ impl ChunkDecoder {
         tool.started = true;
         out.push(ProviderEvent::ToolCallStart {
             index,
-            id: ToolCallId(tool.id.clone().unwrap_or_else(|| format!("call_{index}"))),
+            id: ToolCallId(
+                tool.id
+                    .clone()
+                    .unwrap_or_else(|| format!("{}{index}", self.id_prefix)),
+            ),
             name,
         });
         let pending = std::mem::take(&mut tool.pending);
