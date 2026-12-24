@@ -2,7 +2,7 @@
 // Paths are copied from the spec's endpoint index (numbers in comments).
 import { api, type ApiClient, type Query } from './client';
 import type {
-  AdminModel, AdminStats, CatalogModel, CatalogRepo, CuratedModel, Download, DownloadRequest, DownloadStatus,
+  AdminModel, AdminStats, EmailStatus, EmailTestResult, CatalogModel, CatalogRepo, CuratedModel, Download, DownloadRequest, DownloadStatus,
   OllamaImportRequest, OllamaListing, AdminUser, ApiKey, AuditEntry, AuthConfig, CreateApiKeyRequest,
   CreatedApiKey, CreatedInvite, CreateModelRequest, CreatePlanRequest, CreateUserRequest, ModelAlias, PlanFields,
   UsageBucket, UsageEvent, UsageGroupBy, CreateInviteRequest, DeviceLookup, FlagExplanation, FlagRule,
@@ -178,6 +178,10 @@ export function endpoints(c: ApiClient = api) {
       q: { actor?: string; action?: string; target_kind?: string; target_id?: string; from?: number; to?: number } & Page = {},
     ) => get<ListPage<AuditEntry>>('/admin/audit', q),
     stats: () => get<AdminStats>('/admin/stats'),
+
+    // Admin: email (90–91)
+    emailStatus: () => get<EmailStatus>('/admin/email/status'),
+    sendTestEmail: (to?: string) => post<EmailTestResult>('/admin/email/test', to ? { to } : {}),
   };
 }
 
