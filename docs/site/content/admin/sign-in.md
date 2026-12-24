@@ -1,0 +1,67 @@
+---
+title: Sign-in and security
+description: How sign-in, sessions, login throttling, CAPTCHA and device login work, and the settings that control them.
+sidebar:
+  order: 8
+---
+
+This page explains how people sign in and how the server protects accounts, so you can tune it
+and answer questions from your users.
+
+## Sign-in in the browser
+
+People sign in at `{public_url}/ui/login` with email and password. A session keeps them signed
+in for up to `auth.session.refresh_idle_ttl` (30 days) without use, and at most
+`auth.session.refresh_max_lifetime` (90 days) in all. The flag `auth.providers.password.enabled`
+turns password sign-in and sign-up off.
+
+Programs that cannot use the browser use API keys. A script can also sign in with
+`POST /auth/login` and `"token_delivery": "body"` to get an access token and refresh token in
+the response instead of cookies.
+
+## Throttling
+
+Failed sign-ins slow down; they never lock the real owner out:
+
+- After `auth.login.max_failures_per_account` (5) failures for one account, further tries
+  from the IPs that failed wait `auth.login.lockout_base` (30 s), doubling up to
+  `auth.login.lockout_max` (15 min). `auth.login.backoff_scope = "account"` applies the wait to
+  every IP instead.
+- One IP gets `429 too_many_attempts` after `auth.login.max_failures_per_ip` (20) failures in
+  `auth.login.ip_window` (15 min).
+- After `auth.login.max_failures_per_account_global` (50) failures for an account from all IPs
+  in 24 hours, signing in to it needs a CAPTCHA (when one is configured).
+
+Counters are kept in memory and reset when the server restarts.
+
+## CAPTCHA (Cloudflare Turnstile)
+
+1. Create a Turnstile widget in Cloudflare and note the site key and secret.
+2. In the config: `auth.turnstile.site_key = "<site key>"`; the secret goes in
+   `MANTHAN_AUTH__TURNSTILE__SECRET` or `..._SECRET_FILE`. Restart.
+3. Set the flag `auth.signup.captcha` to `turnstile` to require it on sign-up and the waitlist.
+   Sign-in asks for it only past the global failure limit above.
+
+`doctor` warns when the server is public without a CAPTCHA.
+
+## Device login
+
+The device login (RFC 8628) lets a program on another device, such as the `manthan` CLI, sign
+in after the person approves a short code at `{public_url}/ui/device`. Approving shows where the
+request came from; only approve a code you started yourself. Flags: `auth.device_flow.enabled`
+(on), `auth.device_flow.code_ttl` (10 min), and `auth.device_flow.allow_admin` (off: device
+sessions cannot use the admin API). Device sessions can never create API keys or invites. The
+accepted client ids are the config key `auth.device_flow.client_ids` (default `["manthan-cli"]`).
+
+## API keys
+
+Keys start with `mk_live_`. They are shown once, can be limited to scopes and given an expiry,
+and are revoked on **Your account** (or by an admin through the API). The flag
+`auth.api_keys.enabled` is a kill switch: off, every key stops working at once. A password
+reset revokes all the person's keys.
+
+## Sign-in keys and the JWT signing key
+
+The server signs short-lived access tokens (`auth.session.access_ttl`, 15 min at most) with an
+Ed25519 key in the data folder (`auth.jwt.key_file`, generated on first start). To rotate it, see
+`docs/ops/hosting.md` § "Rotate the JWT signing key" in the source repository.
