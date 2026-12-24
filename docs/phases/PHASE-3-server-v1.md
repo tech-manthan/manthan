@@ -74,7 +74,11 @@ flowchart TB
   - **Slash commands** in the composer.
   - **Quota/token meter** in the chat.
   - **Admin:** per-plan chat features (tools, upload size, memory, sharing), conversation retention, and prompt-logging status shown read-only (off by default).
-- Open questions for the user: where conversations are stored and for how long, whether memory is on by default, and the web search provider.
+- User decisions (2026-12-25):
+  - Conversations are stored in the server database (SQLite single-node, Postgres in cluster mode), with migrations.
+  - Memory is off by default.
+  - Web search must be free: pluggable `web_search.provider`. The default is a self-hosted SearXNG run as a separate service over HTTP (AGPL-3.0, not linked into Manthan). API providers can be added by config. A built-in "fetch page" tool reads a URL (respecting robots.txt, size limits, no private-network addresses). No web search runs unless an admin turns it on.
+- Still open: how long conversations are kept by default (proposal: until the user deletes them, with an admin retention setting).
 
 ### 3.G Extra APIs — owns `crates/manthan-gateway` (new routes), `crates/manthan-backends`
 - Embeddings + rerank endpoints, vision input on chat, audio transcription (whisper.cpp sidecar), Files API (upload once, reference by id).
