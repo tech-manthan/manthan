@@ -1821,6 +1821,7 @@ fn deep_nesting_is_not_a_crash() {
         format!("echo {}x{}", "\"$(echo ".repeat(n / 8), ")\"".repeat(n / 8)),
         format!("echo $(({}1{}))", "(".repeat(n), ")".repeat(n)),
         format!("find .{} rm x", " -exec find .".repeat(n / 16)),
+        format!("cat {}.env", "**/".repeat(n)),
     ];
     for cmd in inputs {
         let e2 = e.clone();
@@ -1894,4 +1895,23 @@ fn untrusted_project_settings_only_tighten() {
     opts.trust_project_settings = false;
     let e = RuleEngine::load(opts, CliRules::default(), OrgPolicy::default()).unwrap();
     assert_eq!(e.mode(), PermissionMode::Plan);
+}
+
+/// Many globs or paths in one line must not keep the check busy for seconds (it runs on the
+/// agent's async runtime): the file-system work of one check is bounded.
+#[test]
+fn many_globs_are_bounded() {
+    let env = Env::new();
+    let e = env.engine(PermissionMode::Default, &[], &[], &["Read(./secrets/**)"]);
+    let n = 60 * 1024;
+    for cmd in [
+        format!("cat {}", "/*/*/*/* ".repeat(n / 9)),
+        format!("cat {}", "src/* ".repeat(n / 6)),
+        format!("ls {}secrets/key", "a ".repeat(n / 2)),
+    ] {
+        let t = std::time::Instant::now();
+        let d = e.check(&env.bash(&cmd));
+        assert_ne!(outcome(&d), Allow, "{}", &cmd[..20]);
+        assert!(t.elapsed() < std::time::Duration::from_secs(20), "{:?}", t.elapsed());
+    }
 }

@@ -268,6 +268,10 @@ impl PathPattern {
     /// component by component, ignoring case; `**` spans any number of components.
     pub(crate) fn may_overlap(&self, shell_glob: &str) -> bool {
         let g = components(shell_glob);
+        if g.len() > MAX_GLOB_COMPONENTS {
+            // Not worth comparing; assume the worst.
+            return true;
+        }
         self.patterns.iter().any(|p| {
             let mut r = components(p);
             let base = overlaps(&r, &g);
@@ -357,16 +361,36 @@ fn comp_overlap(a: &str, b: &str) -> bool {
     a == b || one_matches(a, &sample(b)) || one_matches(b, &sample(a))
 }
 
+/// Longest shell glob (in components) [`PathPattern::may_overlap`] compares.
+const MAX_GLOB_COMPONENTS: usize = 256;
+
+/// Can some path match both component lists? `**` spans any number of components.
+/// Dynamic programming over suffixes (no recursion, no exponential blow-up).
 fn overlaps(a: &[Comp], b: &[Comp]) -> bool {
-    match (a.first(), b.first()) {
-        (None, None) => true,
-        (Some(Comp::Any), _) => overlaps(&a[1..], b) || (!b.is_empty() && overlaps(a, &b[1..])),
-        (_, Some(Comp::Any)) => overlaps(a, &b[1..]) || (!a.is_empty() && overlaps(&a[1..], b)),
-        (Some(Comp::One(x)), Some(Comp::One(y))) => {
-            comp_overlap(x, y) && overlaps(&a[1..], &b[1..])
+    let (la, lb) = (a.len(), b.len());
+    let width = lb + 1;
+    // dp[i * width + j]: a[i..] and b[j..] can overlap.
+    let mut dp = vec![false; (la + 1) * width];
+    let mut cache: std::collections::HashMap<(&str, &str), bool> = std::collections::HashMap::new();
+    for i in (0..=la).rev() {
+        for j in (0..=lb).rev() {
+            let at = |i: usize, j: usize| dp[i * width + j];
+            let v = match (a.get(i), b.get(j)) {
+                (None, None) => true,
+                (Some(Comp::Any), _) => at(i + 1, j) || (j < lb && at(i, j + 1)),
+                (_, Some(Comp::Any)) => at(i, j + 1) || (i < la && at(i + 1, j)),
+                (Some(Comp::One(x)), Some(Comp::One(y))) => {
+                    at(i + 1, j + 1)
+                        && *cache
+                            .entry((x.as_str(), y.as_str()))
+                            .or_insert_with(|| comp_overlap(x, y))
+                }
+                _ => false,
+            };
+            dp[i * width + j] = v;
         }
-        _ => false,
     }
+    dp[0]
 }
 
 /// Most directory entries [`expand_glob`] looks at before giving up.
@@ -374,7 +398,9 @@ const MAX_GLOB_ENTRIES: usize = 10_000;
 
 /// Expands an absolute shell glob on disk, as bash would (case folded, dot files included,
 /// `**` as `*`). `None` when a directory cannot be read or too many entries are involved.
-pub(crate) fn expand_glob(pattern: &str) -> Option<Vec<PathBuf>> {
+/// `budget` is the number of directory entries still allowed for the whole check; it is
+/// shared by every glob of one command so a line of many globs cannot stall the check.
+pub(crate) fn expand_glob(pattern: &str, budget: &std::cell::Cell<usize>) -> Option<Vec<PathBuf>> {
     let mut current = vec![PathBuf::from("/")];
     let mut seen = 0usize;
     for comp in pattern.split('/').filter(|c| !c.is_empty()) {
@@ -397,9 +423,10 @@ pub(crate) fn expand_glob(pattern: &str) -> Option<Vec<PathBuf>> {
                 };
                 for entry in entries {
                     seen += 1;
-                    if seen > MAX_GLOB_ENTRIES {
+                    if seen > MAX_GLOB_ENTRIES || budget.get() == 0 {
                         return None;
                     }
+                    budget.set(budget.get() - 1);
                     let name = entry.ok()?.file_name();
                     if glob.is_match(&name) {
                         next.push(dir.join(name));

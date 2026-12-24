@@ -1,5 +1,6 @@
 //! The rule engine: [`RuleEngine`], [`load`], [`CliRules`], [`OrgPolicy`].
 
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -688,9 +689,10 @@ impl RuleEngine {
         let parsed = shell::parse(command, &CwdSet::single(cwd), &env);
         let (subs, nested_error) = commands::analyze(&parsed.commands, &env, 0);
         let mut out = Vec::new();
+        let budget = Budget::default();
         // Deny rules are checked on whatever could be read even when parsing failed.
         for sc in &subs {
-            let v = self.check_sub(rules, mode, sc);
+            let v = self.check_sub(rules, mode, sc, &budget);
             if matches!(v, Verdict::Deny(_)) || (parsed.error.is_none() && nested_error.is_none()) {
                 out.push(v);
             }
@@ -712,7 +714,13 @@ impl RuleEngine {
     }
 
     #[allow(clippy::too_many_lines)]
-    fn check_sub(&self, rules: &[CompiledRule], mode: PermissionMode, sc: &SubCommand) -> Verdict {
+    fn check_sub(
+        &self,
+        rules: &[CompiledRule],
+        mode: PermissionMode,
+        sc: &SubCommand,
+        budget: &Budget,
+    ) -> Verdict {
         let mut maybe_deny: Option<&CompiledRule> = None;
         // 1. Deny: command rules on every form.
         for r in rules.iter().filter(|r| r.rule.effect == RuleEffect::Deny) {
@@ -728,7 +736,7 @@ impl RuleEngine {
             }
         }
         // 1b. Deny: paths and URLs.
-        let paths = self.sub_paths(sc);
+        let paths = self.sub_paths(sc, budget);
         for (forms, write) in &paths.concrete {
             if let Some(r) = Self::path_hit(rules, "bash", forms, *write, RuleEffect::Deny) {
                 return Self::deny(r, &sc.text);
@@ -908,7 +916,7 @@ impl RuleEngine {
     }
 
     /// Resolves a sub-command's path words.
-    fn sub_paths(&self, sc: &SubCommand) -> SubPaths {
+    fn sub_paths(&self, sc: &SubCommand, budget: &Budget) -> SubPaths {
         let home = self.opts.user_home.as_deref();
         let mut out = SubPaths::default();
         let placeholder = PathBuf::from("/<unknown directory>");
@@ -923,6 +931,12 @@ impl RuleEngine {
         ];
         for (words, write, primary) in groups {
             for w in words {
+                // Past the budget a path is not looked at, so it cannot be checked now.
+                if budget.paths.get() == 0 {
+                    out.unverifiable.push(w.display().to_owned());
+                    continue;
+                }
+                budget.paths.set(budget.paths.get() - 1);
                 match w {
                     Word::Lit(s) => {
                         for (i, v) in variants(s).iter().enumerate() {
@@ -972,7 +986,10 @@ impl RuleEngine {
                                 let abs = format!("{escaped}{sep}{rest}");
                                 // Expand on disk when possible (what bash would see); otherwise
                                 // compare the pattern with the rules.
-                                match on_disk.then(|| paths::expand_glob(&abs)).flatten() {
+                                match on_disk
+                                    .then(|| paths::expand_glob(&abs, &budget.glob_entries))
+                                    .flatten()
+                                {
                                     Some(found) => {
                                         for p in found {
                                             let pf = paths::forms(&p, true);
@@ -998,6 +1015,27 @@ impl RuleEngine {
             }
         }
         out
+    }
+}
+
+/// Most path words one check resolves; later ones are only known at run time (so the call
+/// asks). Together with the glob budget this bounds the file-system work of one check.
+const MAX_PATHS_PER_CHECK: usize = 1000;
+/// Most directory entries the shell globs of one check may list in total.
+const MAX_GLOB_ENTRIES_PER_CHECK: usize = 20_000;
+
+/// File-system work left for one check.
+struct Budget {
+    paths: Cell<usize>,
+    glob_entries: Cell<usize>,
+}
+
+impl Default for Budget {
+    fn default() -> Self {
+        Self {
+            paths: Cell::new(MAX_PATHS_PER_CHECK),
+            glob_entries: Cell::new(MAX_GLOB_ENTRIES_PER_CHECK),
+        }
     }
 }
 
