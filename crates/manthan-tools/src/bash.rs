@@ -216,9 +216,14 @@ impl Shell {
             script_dir,
         };
         let id = nonce();
+        // Only builtins this shell has: a failing special builtin may abort the whole line.
+        let specific = match shell_name(program).as_str() {
+            "bash" => " set +o emacs +o vi;",
+            "zsh" => " PROMPT=''; RPROMPT=''; unsetopt PROMPT_SP PROMPT_CR ZLE;",
+            _ => "",
+        };
         let init = format!(
-            " stty -echo 2>/dev/null; PS1=''; PS2=''; PROMPT=''; RPROMPT=''; \
-             unsetopt PROMPT_SP PROMPT_CR ZLE 2>/dev/null; set +o emacs +o vi 2>/dev/null; \
+            " stty -echo 2>/dev/null; PS1=''; PS2='';{specific} \
              printf '__MANTHAN_%s_READY__\\n' {id}\n"
         );
         shell.send(&init)?;

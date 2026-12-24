@@ -25,7 +25,7 @@ fn project_with_shell(shell: &str) -> Project {
 
 /// The shells present on this machine.
 fn shells() -> Vec<&'static str> {
-    ["/bin/sh", "/bin/bash", "/bin/zsh"]
+    ["/bin/sh", "/bin/bash", "/bin/zsh", "/bin/dash", "/bin/ksh"]
         .into_iter()
         .filter(|s| std::path::Path::new(s).exists())
         .collect()
