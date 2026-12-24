@@ -1,0 +1,293 @@
+---
+import Base from '../layouts/Base.astro';
+import Logo from '../components/Logo.astro';
+import Browser from '../components/Browser.astro';
+import Terminal from '../components/Terminal.astro';
+import Lights from '../components/Lights.astro';
+import Arrow from '../components/Arrow.astro';
+import Chev from '../components/Chev.astro';
+import { DOCS, page } from '../config';
+import { LICENCE_FAQ } from '../content/site';
+
+const faq = [
+  LICENCE_FAQ,
+  {
+    question: 'Which models can I run?',
+    answer: 'Open-weight models in GGUF format through llama.cpp. vLLM and SGLang come later.',
+  },
+  {
+    question: 'What hardware do I need?',
+    answer:
+      'macOS on Apple silicon, Linux or Windows, with memory for the model you pick. As a guide, a 4–8B model in 4-bit fits on a 16 GB machine.',
+  },
+  {
+    question: 'Are there installers or prebuilt binaries?',
+    answer: 'Not yet. You build it with a Rust toolchain; the docs have the steps for each system.',
+  },
+  {
+    question: 'Does anything leave my machine?',
+    answer:
+      'Not from the server. The agent sends prompts only to the provider you choose, which can be your own server.',
+  },
+  {
+    question: 'Can I put my own name and logo on it?',
+    answer:
+      'Partly today: emails carry your product name and accent colour. A theme that sets the name, logo and colours of the console and the docs is planned; the console already has a preview of it.',
+  },
+];
+
+const roadmap = [
+  { n: 0, state: 'done', title: 'Foundation', text: 'Workspace, specs, decisions, test models' },
+  { n: 1, state: 'done', title: 'Server MVP', text: 'Streaming API, accounts, invites, keys, flags' },
+  { n: 2, state: 'now', title: 'Agent and CLI MVP', text: 'Agent loop, tools, permissions, sessions' },
+  { n: 3, state: '', title: 'Server v1', text: 'More sign-in methods, orgs and roles, vLLM, Docker and Helm, web chat' },
+  { n: 4, state: '', title: 'Agent v1', text: 'Sandbox, MCP, hooks, skills, subagents' },
+  { n: 5, state: '', title: 'Editor extensions', text: 'VS Code extension, ACP for Zed, JetBrains, Neovim' },
+  { n: 6, state: '', title: 'Manthan Editor', text: 'An editor with the agent built in; signed releases' },
+  { n: 7, state: '', title: 'Platform and scale', text: 'MCP gateway, skills registry, remote agents' },
+];
+const stateLabel = (s: string) => (s === 'done' ? ' · done' : s === 'now' ? ' · in progress' : '');
+---
+<Base
+  title="Manthan: your own AI server, behind the OpenAI API"
+  description="Manthan Server runs open-weight models through llama.cpp behind an OpenAI-compatible API, with accounts, invites, API keys and quotas. The manthan coding agent works in your terminal."
+>
+  <section class="band hero-band" aria-labelledby="hero-title">
+    <div class="wrap">
+      <div class="hero">
+        <p class="eyebrow"><span class="lamp"></span><span>Self-hosted. Open-weight models. Built in Rust.</span></p>
+        <h1 id="hero-title">Your own AI server, on your own hardware, behind the OpenAI API.</h1>
+        <p class="lede">Manthan Server runs open-weight models through llama.cpp and gives your team accounts, invites, API keys and quotas. The <code>manthan</code> coding agent works in your terminal and uses it as its model.</p>
+        <div class="btns">
+          <a href={DOCS.home} class="btn pri">Read the docs<Arrow /></a>
+          <a href={DOCS.install} class="btn">Install</a>
+        </div>
+        <p class="mu hero-note">Build from source with a Rust toolchain on macOS, Linux or Windows. There are no prebuilt releases yet.</p>
+      </div>
+
+      <div class="vis">
+        <Browser url="your-server.example/ui/admin/models" label="The admin console, Models page (sample data)">
+          <div class="cbody">
+            <div class="cside" aria-hidden="true">
+              <div class="cbrand"><Logo size={22} />Manthan</div>
+              <span>Overview</span><span class="cur">Models</span><span>Usage</span><span>People</span><span>Keys</span><span>Settings</span>
+            </div>
+            <div class="cmain">
+              <div class="head-row"><b>Models</b><span class="mu"><span class="lamp"></span>2 loaded, 1 on demand</span><span class="fake-btn">Add a model</span></div>
+              <div class="mrow"><span class="lamp"></span><span class="mono">qwen3-4b</span><span class="tag">chat</span><span class="tag">tools</span><span class="mu end">Q4_K_M · context 32k · loaded</span></div>
+              <div class="mrow"><span class="lamp"></span><span class="mono">qwen3-embedding-0.6b</span><span class="tag">embeddings</span><span class="mu end">loaded</span></div>
+              <div class="mrow"><span class="lamp lamp-off"></span><span class="mono">gemma-3-4b</span><span class="tag">chat</span><span class="mu end">loads on first request</span></div>
+              <div class="cells">
+                <div class="cell"><div class="mu">Memory used by models</div><div class="bar"><span class="w41"></span></div></div>
+                <div class="cell"><div class="mu">Queue</div><div class="mono">0 waiting</div></div>
+                <div class="cell"><div class="mu">Backend</div><div class="mono">llama-server</div></div>
+              </div>
+            </div>
+          </div>
+        </Browser>
+        <Terminal title="manthan · ~/projects/api" label="Terminal running the manthan agent (sample session)" class="term">
+<pre><span class="p">&gt; </span>add a /healthz route and a test for it
+
+<span class="k">●</span> read  src/routes.rs
+<span class="k">●</span> grep  "Router::new" src/
+<span class="k">●</span> edit  src/routes.rs  <span class="ok">+9</span> <span class="c">−1</span>
+
+<span class="hi">Allow this command?</span>
+  <span class="s">cargo test routes::healthz</span>
+  <span class="hl"> [y] once </span>  [s] session  [a] always in project  [n] deny  [e] edit
+<span class="c">default mode · qwen3-4b on your-server.example</span></pre>
+        </Terminal>
+      </div>
+      <p class="mu note">Sample data. The terminal shows the <code>manthan</code> CLI, which is being finished now.</p>
+    </div>
+  </section>
+
+  <section class="band band-top" aria-labelledby="parts">
+    <div class="wrap">
+      <h2 class="sh" id="parts">Two parts that work together, or alone</h2>
+      <p class="sub">Run the server for a team or for yourself. Use the agent with it, or point the agent at another provider.</p>
+      <div class="two">
+        <div class="part">
+          <h3>Manthan Server <span class="chip"><span class="lamp"></span>Works today</span></h3>
+          <p>An OpenAI-compatible gateway in front of llama.cpp. Clients call <code>/v1/chat/completions</code> and <code>/v1/models</code> exactly as they would call OpenAI.</p>
+          <ul>
+            <li>Accounts, invites, a waitlist and open sign-up, each behind a switch</li>
+            <li>Per-person API keys, plans and quotas</li>
+            <li>Several models, loaded on demand, with a queue</li>
+            <li>Web admin console and docs at <code>/docs</code></li>
+          </ul>
+          <a href={page('server/')} class="btn">About the server</a>
+        </div>
+        <div class="part">
+          <h3>The <code>manthan</code> agent <span class="chip">Being built now</span></h3>
+          <p>A coding agent for the terminal. It reads and searches your project, edits files and runs commands, and asks before it changes anything.</p>
+          <ul>
+            <li>Terminal interface with streaming replies and diffs</li>
+            <li>Four modes, from read-only plan to bypass</li>
+            <li>Allow, ask and deny rules; deny always wins</li>
+            <li>Sessions you can resume and search</li>
+          </ul>
+          <a href={page('agent/')} class="btn">About the agent</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="band band-tight" aria-labelledby="how">
+    <div class="wrap">
+      <h2 class="sh" id="how">How it works</h2>
+      <p class="sub">Every request goes through Manthan Server, which checks the key and the quota, then hands it to a model running on the same machine.</p>
+      <div class="dg" role="img" aria-label="Clients send OpenAI API requests to Manthan Server, which runs llama.cpp models on your hardware">
+        <div class="node">
+          <h3>Your clients</h3>
+          <ul><li>OpenAI Python and JS SDKs</li><li>curl and plain HTTP</li><li>Editors and chat apps</li><li>The <code>manthan</code> agent</li></ul>
+        </div>
+        <div class="arr" aria-hidden="true"><span></span><svg class="ico" viewBox="0 0 16 16"><path d="M5 3 L11 8 L5 13"></path></svg></div>
+        <div class="hw">
+          <span class="hwl">Your hardware</span>
+          <div class="node node-main">
+            <h3><span class="lamp"></span>Manthan Server</h3>
+            <ul><li>API keys and sign-in</li><li>Plans, quotas and rate limits</li><li>Model router and queue</li><li>Feature flags, usage records, audit log</li></ul>
+          </div>
+          <div class="arr" aria-hidden="true"><span></span><svg class="ico" viewBox="0 0 16 16"><path d="M5 3 L11 8 L5 13"></path></svg></div>
+          <div class="node">
+            <h3>llama.cpp models</h3>
+            <ul><li><code>llama-server</code>, one per model</li><li>Bound to 127.0.0.1 only</li><li>Metal on Apple silicon; GPU or CPU elsewhere</li><li>vLLM and SGLang later</li></ul>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="band band-tight" aria-labelledby="today">
+    <div class="wrap">
+      <h2 class="sh" id="today">What the server does today</h2>
+      <p class="sub">Everything below is in the server on <code>main</code>. Each setting is a runtime feature flag, so you change behaviour without a restart.</p>
+      <div class="fg">
+        <div class="f"><h3>OpenAI-compatible API</h3><p>Streaming chat completions, completions, embeddings and model listing. Existing SDKs work with a new base URL.</p></div>
+        <div class="f"><h3>Accounts and invites</h3><p>Invite-only, waitlist with approval, or open sign-up. Email verification and password reset.</p></div>
+        <div class="f"><h3>API keys</h3><p>Each person makes their own keys, shown once. Revoke one without touching the others.</p></div>
+        <div class="f"><h3>Plans and quotas</h3><p>Requests per minute, tokens per day, parallel streams and a context cap, per plan.</p></div>
+        <div class="f"><h3>Several models</h3><p>Load models on demand, unload idle ones, and queue requests when the machine is busy.</p></div>
+        <div class="f"><h3>Model catalog</h3><p>Find a GGUF model, check that it fits your memory, and install it from the console.</p></div>
+        <div class="f"><h3>Admin console</h3><p>People, invites, models, usage, settings and the audit log, in the browser.</p></div>
+        <div class="f"><h3>Email in your name</h3><p>Invites, verification and password resets go out over SMTP with your product name and accent colour.</p></div>
+        <div class="f"><h3>Observability</h3><p>Prometheus metrics, OpenTelemetry traces and an audit log of every admin action.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="band band-tight" aria-labelledby="who">
+    <div class="wrap">
+      <h2 class="sh" id="who">Who it is for</h2>
+      <div class="two who">
+        <div><h3>Company admins</h3><p>Give a team private AI without sending prompts to a third party. People join by invite, each gets their own keys and limits, and you see usage and every admin change.</p></div>
+        <div><h3>Solo developers</h3><p>Put a local model behind a proper API with keys, quotas and a console, then reach it from your laptop or from anywhere through a tunnel you control.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="band dark privacy" aria-labelledby="privacy">
+    <div class="wrap">
+      <p class="eyebrow"><span class="lamp"></span><span class="mu">Privacy</span></p>
+      <h2 class="sh" id="privacy">The models and every prompt stay on your machine.</h2>
+      <p class="mu lead">Nothing is sent to a model vendor. You decide who can reach the server and what is kept.</p>
+      <div class="pv">
+        <div><h3>Prompts are not logged</h3><p>Logging prompts is a flag, off by default.</p></div>
+        <div><h3>Models stay local</h3><p>Each llama-server listens on 127.0.0.1 only.</p></div>
+        <div><h3>Traces carry no prompts</h3><p>OpenTelemetry export strips prompt text, even with logging on.</p></div>
+        <div><h3>You set retention</h3><p>Usage records 90 days and audit log 365 days by default; both are flags.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="band" aria-labelledby="works">
+    <div class="wrap ww">
+      <div>
+        <h2 class="sh" id="works">Works with what you already use</h2>
+        <p class="sub">Any tool that takes an OpenAI-compatible base URL and an API key can use your models.</p>
+        <div class="tools">
+          <div class="tool"><b>OpenAI Python SDK</b><span>set <code>base_url</code></span></div>
+          <div class="tool"><b>OpenAI JS and TS SDK</b><span>set <code>baseURL</code></span></div>
+          <div class="tool"><b>curl and HTTP</b><span>Bearer key, JSON body</span></div>
+          <div class="tool"><b>Editors and chat apps</b><span>"OpenAI-compatible" provider</span></div>
+        </div>
+      </div>
+      <figure class="win" data-tabs aria-label="Code example: call your server with an OpenAI client">
+        <div class="wb code-wb">
+          <Lights />
+          <div class="tabs" role="tablist" aria-label="Language">
+            <button type="button" role="tab" id="tab-py" aria-controls="code-py" aria-selected="true">Python</button>
+            <button type="button" role="tab" id="tab-js" aria-controls="code-js" aria-selected="false" tabindex="-1">JavaScript</button>
+            <button type="button" role="tab" id="tab-curl" aria-controls="code-curl" aria-selected="false" tabindex="-1">curl</button>
+          </div>
+          <button type="button" class="copy" data-copy hidden>Copy</button>
+        </div>
+<pre role="tabpanel" id="code-py" aria-labelledby="tab-py" tabindex="0"><span class="k">from</span> openai <span class="k">import</span> OpenAI
+
+client = OpenAI(
+    base_url=<span class="s">"https://your-server.example/v1"</span>,
+    api_key=<span class="s">"mk_live_..."</span>,
+)
+
+reply = client.chat.completions.create(
+    model=<span class="s">"qwen3-4b"</span>,
+    messages=[&#123;<span class="s">"role"</span>: <span class="s">"user"</span>, <span class="s">"content"</span>: <span class="s">"Say hello."</span>&#125;],
+)
+print(reply.choices[0].message.content)</pre>
+<pre role="tabpanel" id="code-js" aria-labelledby="tab-js" tabindex="0" hidden><span class="k">import</span> OpenAI <span class="k">from</span> <span class="s">"openai"</span>;
+
+<span class="k">const</span> client = <span class="k">new</span> OpenAI(&#123;
+  baseURL: <span class="s">"https://your-server.example/v1"</span>,
+  apiKey: <span class="s">"mk_live_..."</span>,
+&#125;);
+
+<span class="k">const</span> reply = <span class="k">await</span> client.chat.completions.create(&#123;
+  model: <span class="s">"qwen3-4b"</span>,
+  messages: [&#123; role: <span class="s">"user"</span>, content: <span class="s">"Say hello."</span> &#125;],
+&#125;);
+console.log(reply.choices[0].message.content);</pre>
+<pre role="tabpanel" id="code-curl" aria-labelledby="tab-curl" tabindex="0" hidden>curl https://your-server.example/v1/chat/completions \
+  -H <span class="s">"Authorization: Bearer mk_live_..."</span> \
+  -H <span class="s">"Content-Type: application/json"</span> \
+  -d <span class="s">'&#123;"model": "qwen3-4b",
+       "messages": [&#123;"role": "user", "content": "Say hello."&#125;]&#125;'</span></pre>
+      </figure>
+    </div>
+  </section>
+
+  <section class="band band-top" id="roadmap" aria-labelledby="roadmap-title">
+    <div class="wrap">
+      <h2 class="sh" id="roadmap-title">Roadmap</h2>
+      <p class="sub">Built in phases. Each ends with a report and a review before the next begins.</p>
+      <ol class="rm">
+        {roadmap.map((s, i) => (
+          <li class:list={['st', s.state && `is-${s.state}`]}>
+            <span class="ln" aria-hidden="true"><span class="nd"></span>{i < roadmap.length - 1 && <span class="rl"></span>}</span>
+            <div><small>Phase {s.n}{stateLabel(s.state)}</small><h3>{s.title}</h3><p>{s.text}</p></div>
+          </li>
+        ))}
+      </ol>
+    </div>
+  </section>
+
+  <section class="band band-tight" id="faq" aria-labelledby="faq-title">
+    <div class="wrap">
+      <div class="faq-box">
+        <h2 class="sh" id="faq-title">Questions</h2>
+        <div class="faq">
+          {faq.map((q, i) => (
+            <details open={i === 0}>
+              <summary>{q.question}<Chev /></summary>
+              <p>{q.answer}</p>
+            </details>
+          ))}
+        </div>
+      </div>
+    </div>
+  </section>
+</Base>
+
+<script>
+  import '../scripts/tabs';
+</script>

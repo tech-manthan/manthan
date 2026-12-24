@@ -1,0 +1,13 @@
+---
+import Base from '../layouts/Base.astro';
+import { DOCS, page } from '../config';
+---
+<Base title="Page not found · Manthan" description="There is no page at this address.">
+  <section class="band nf" aria-labelledby="nf-title">
+    <div class="wrap">
+      <h1 id="nf-title">There is no page here.</h1>
+      <p class="lede">The address may be mistyped, or the page has moved.</p>
+      <div class="btns"><a href={page()} class="btn pri">Go to the home page</a><a href={DOCS.home} class="btn">Read the docs</a></div>
+    </div>
+  </section>
+</Base>

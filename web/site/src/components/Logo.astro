@@ -1,0 +1,11 @@
+---
+// The Manthan mark, from assets/brand (copied into public/brand by scripts/copy-brand.mjs).
+import { page } from '../config';
+
+interface Props {
+  size?: number;
+  dark?: boolean;
+}
+const { size = 30, dark = false } = Astro.props;
+---
+<img src={page(dark ? 'brand/mark-on-dark.svg' : 'brand/mark.svg')} width={size} height={size} alt="" />

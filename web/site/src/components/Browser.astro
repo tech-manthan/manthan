@@ -1,0 +1,15 @@
+---
+// A light browser window around a console mock-up: macOS buttons and an address bar.
+import Lights from './Lights.astro';
+
+interface Props {
+  url: string;
+  label: string;
+  class?: string;
+}
+const { url, label, class: extra } = Astro.props;
+---
+<figure class:list={['con', extra]} aria-label={label}>
+  <div class="wb"><Lights /><span class="url mono">{url}</span></div>
+  <slot />
+</figure>
