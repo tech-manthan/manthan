@@ -18,12 +18,12 @@ how much they may use, and how the server is kept healthy.
 
 ## Pages
 
-- [People](../people/): accounts, roles, disabling and deleting.
-- [Invites and sign-up](../invites-and-signup/): who can join and how.
-- [Models](../models/): loading, memory, aliases and who may use which model.
-- [Plans and quotas](../plans-and-quotas/): rate and token limits.
-- [Usage and audit](../usage-and-audit/): what was used, and who changed what.
-- [Email](../email/): sending invite, verification and reset mails.
-- [Sign-in and security](../sign-in/): passwords, sessions, throttling, CAPTCHA, device login.
-- [Feature flags](../feature-flags/): changing settings while the server runs.
-- [Backups](../backups/) and [Upgrades](../upgrades/).
+- [People](people/): accounts, roles, disabling and deleting.
+- [Invites and sign-up](invites-and-signup/): who can join and how.
+- [Models](models/): loading, memory, aliases and who may use which model.
+- [Plans and quotas](plans-and-quotas/): rate and token limits.
+- [Usage and audit](usage-and-audit/): what was used, and who changed what.
+- [Email](email/): sending invite, verification and reset mails.
+- [Sign-in and security](sign-in/): passwords, sessions, throttling, CAPTCHA, device login.
+- [Feature flags](feature-flags/): changing settings while the server runs.
+- [Backups](backups/) and [Upgrades](upgrades/).

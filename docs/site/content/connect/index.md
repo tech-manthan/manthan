@@ -14,7 +14,7 @@ that accept an "OpenAI base URL" work unchanged.
 | | Value |
 |---|---|
 | Base URL | `{public_url}/v1`, for example `https://your-server.example/v1`. On the server machine before going public: `http://<server.bind>/v1` (with the default bind, `http://127.0.0.1:8080/v1`). Ask your admin for the address |
-| API key | an `mk_live_...` key from **Your account** in the web console ([Make an API key](../../getting-started/first-api-key/)) |
+| API key | an `mk_live_...` key from **Your account** in the web console ([Make an API key](../getting-started/first-api-key/)) |
 | Model | a model name or alias your plan may use. `GET /v1/models` lists them |
 
 Send the key as `Authorization: Bearer mk_live_...`.
@@ -46,15 +46,15 @@ Send the key as `Authorization: Bearer mk_live_...`.
 - Rate-limit headers use OpenAI's names (`x-ratelimit-remaining-requests`, ...); every 429 has
   `retry-after`.
 - Errors use OpenAI's error body, so SDK exceptions work as usual. See
-  [Troubleshooting](../../troubleshooting/) for common codes.
+  [Troubleshooting](../troubleshooting/) for common codes.
 
 There is **no Anthropic-compatible endpoint** (`/v1/messages`), and no Files, Batch, Assistants
 or Responses API.
 
 ## Pages
 
-- [Python (OpenAI SDK)](../python/)
-- [JavaScript and TypeScript (OpenAI SDK)](../javascript/)
-- [curl and plain HTTP](../curl/)
-- [Editors and other tools](../editors/)
-- [The manthan CLI](../manthan-cli/)
+- [Python (OpenAI SDK)](python/)
+- [JavaScript and TypeScript (OpenAI SDK)](javascript/)
+- [curl and plain HTTP](curl/)
+- [Editors and other tools](editors/)
+- [The manthan CLI](manthan-cli/)

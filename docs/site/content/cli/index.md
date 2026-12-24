@@ -30,9 +30,9 @@ you can use today.
 
 ## Pages
 
-- [Install](../install/)
-- [Sign in and choose a provider](../sign-in/)
-- [Modes](../modes/)
-- [Permissions and rules](../permissions/)
-- [Sessions and memory](../sessions/)
-- [Settings files](../settings/)
+- [Install](install/)
+- [Sign in and choose a provider](sign-in/)
+- [Modes](modes/)
+- [Permissions and rules](permissions/)
+- [Sessions and memory](sessions/)
+- [Settings files](settings/)
