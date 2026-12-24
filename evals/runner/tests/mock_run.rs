@@ -1,0 +1,367 @@
+//! End to end: the `manthan-eval` binary against a scripted OpenAI-compatible server on
+//! 127.0.0.1. The script solves three real tasks (Rust fix, Python explanation, shell fix) and
+//! fails a fourth (a failing edit, then giving up), so the report must say 3/4, count the
+//! tool-call error, and land as JSON and markdown.
+
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+
+use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+
+/// One scripted model reply.
+#[derive(Clone)]
+enum Step {
+    /// Tool calls: `(tool, input)`.
+    Calls(Vec<(&'static str, Value)>),
+    /// A final text answer.
+    Text(&'static str),
+}
+
+/// Per task: a phrase of its prompt, then its replies in order (the n-th model call of a task
+/// gets the n-th reply; n = assistant messages already in the request).
+fn script() -> Vec<(&'static str, Vec<Step>)> {
+    vec![
+        (
+            "The tests of this Rust crate fail",
+            vec![
+                Step::Calls(vec![("read", json!({"path": "src/lib.rs"}))]),
+                Step::Calls(vec![(
+                    "edit",
+                    json!({"path": "src/lib.rs", "old_string": "(1..n)", "new_string": "(1..=n)"}),
+                )]),
+                Step::Calls(vec![(
+                    "bash",
+                    json!({"command": "cargo test --offline --quiet"}),
+                )]),
+                Step::Text("Fixed the range in `sum_to`: it now includes n."),
+            ],
+        ),
+        (
+            "shopping cart",
+            vec![
+                Step::Calls(vec![("read", json!({"path": "cart.py"}))]),
+                Step::Text(
+                    "`add_item` has a mutable default argument `cart=[]`: the list is created \
+                     once and shared by every call.",
+                ),
+            ],
+        ),
+        (
+            "count_lines.sh",
+            vec![
+                Step::Calls(vec![("read", json!({"path": "count_lines.sh"}))]),
+                Step::Calls(vec![(
+                    "edit",
+                    json!({"path": "count_lines.sh", "old_string": "\"$totl\"", "new_string": "\"$total\""}),
+                )]),
+                Step::Text("The script echoed a misspelled variable; fixed."),
+            ],
+        ),
+        (
+            "src/strings.js",
+            vec![
+                Step::Calls(vec![("read", json!({"path": "src/strings.js"}))]),
+                Step::Calls(vec![(
+                    "edit",
+                    json!({"path": "src/strings.js", "old_string": "no such text", "new_string": "x"}),
+                )]),
+                Step::Text("I could not fix it."),
+            ],
+        ),
+    ]
+}
+
+struct Mock {
+    url: String,
+    requests: Arc<AtomicU64>,
+    auth: Arc<Mutex<Vec<Option<String>>>>,
+}
+
+async fn start_mock() -> Mock {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let requests = Arc::new(AtomicU64::new(0));
+    let auth = Arc::new(Mutex::new(Vec::new()));
+    let (r, a) = (requests.clone(), auth.clone());
+    tokio::spawn(async move {
+        loop {
+            let Ok((stream, _)) = listener.accept().await else {
+                return;
+            };
+            let (r, a) = (r.clone(), a.clone());
+            tokio::spawn(async move { serve(stream, &r, &a).await });
+        }
+    });
+    Mock {
+        url: format!("http://{addr}/v1"),
+        requests,
+        auth,
+    }
+}
+
+async fn serve(mut stream: TcpStream, requests: &AtomicU64, auth: &Mutex<Vec<Option<String>>>) {
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 8192];
+    let header_end = loop {
+        let n = stream.read(&mut chunk).await.unwrap();
+        if n == 0 {
+            return;
+        }
+        buf.extend_from_slice(&chunk[..n]);
+        if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+            break i + 4;
+        }
+    };
+    let head = String::from_utf8_lossy(&buf[..header_end]).to_string();
+    let header = |name: &str| {
+        head.lines().find_map(|l| {
+            let (k, v) = l.split_once(':')?;
+            k.trim()
+                .eq_ignore_ascii_case(name)
+                .then(|| v.trim().to_owned())
+        })
+    };
+    let length: usize = header("content-length")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+    while buf.len() < header_end + length {
+        let n = stream.read(&mut chunk).await.unwrap();
+        if n == 0 {
+            break;
+        }
+        buf.extend_from_slice(&chunk[..n]);
+    }
+    let first = head.lines().next().unwrap_or("");
+    let reply = if first.starts_with("POST /v1/chat/completions") {
+        requests.fetch_add(1, Ordering::Relaxed);
+        auth.lock().unwrap().push(header("authorization"));
+        let body: Value = serde_json::from_slice(&buf[header_end..]).unwrap();
+        let sse = reply_for(&body);
+        format!(
+            "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n{sse}"
+        )
+    } else {
+        "HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n".to_owned()
+    };
+    let _ = stream.write_all(reply.as_bytes()).await;
+    let _ = stream.shutdown().await;
+}
+
+fn text_of(content: &Value) -> String {
+    match content {
+        Value::String(s) => s.clone(),
+        Value::Array(parts) => parts
+            .iter()
+            .filter_map(|p| p["text"].as_str())
+            .collect::<Vec<_>>()
+            .join("\n"),
+        _ => String::new(),
+    }
+}
+
+fn reply_for(body: &Value) -> String {
+    let messages = body["messages"].as_array().cloned().unwrap_or_default();
+    let user: String = messages
+        .iter()
+        .filter(|m| m["role"] == "user")
+        .map(|m| text_of(&m["content"]))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let step = messages.iter().filter(|m| m["role"] == "assistant").count();
+    let steps = script()
+        .into_iter()
+        .find(|(needle, _)| user.contains(needle))
+        .map(|(_, steps)| steps)
+        .unwrap_or_default();
+    let reply = steps
+        .get(step)
+        .cloned()
+        .unwrap_or(Step::Text("Nothing more to do."));
+    sse(&reply, step)
+}
+
+fn sse(step: &Step, n: usize) -> String {
+    let chunk = |delta: &Value, finish: Value| {
+        let c = json!({
+            "id": "chatcmpl-mock", "object": "chat.completion.chunk", "created": 1, "model": "mock",
+            "choices": [{"index": 0, "delta": delta, "finish_reason": finish}],
+        });
+        format!("data: {c}\n\n")
+    };
+    let mut out = chunk(&json!({"role": "assistant", "content": ""}), Value::Null);
+    let finish = match step {
+        Step::Text(t) => {
+            out.push_str(&chunk(&json!({"content": t}), Value::Null));
+            "stop"
+        }
+        Step::Calls(calls) => {
+            for (i, (tool, input)) in calls.iter().enumerate() {
+                let call = json!({"tool_calls": [{"index": i, "id": format!("call_{n}_{i}"),
+                    "type": "function",
+                    "function": {"name": tool, "arguments": input.to_string()}}]});
+                out.push_str(&chunk(&call, Value::Null));
+            }
+            "tool_calls"
+        }
+    };
+    out.push_str(&chunk(&json!({}), json!(finish)));
+    let usage = json!({"id": "chatcmpl-mock", "object": "chat.completion.chunk", "created": 1,
+        "model": "mock", "choices": [],
+        "usage": {"prompt_tokens": 100, "completion_tokens": 10, "total_tokens": 110}});
+    let _ = write!(out, "data: {usage}\n\ndata: [DONE]\n\n");
+    out
+}
+
+fn tasks_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../tasks")
+}
+
+fn scratch(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "manthan-eval-test-{name}-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[allow(clippy::too_many_lines)] // one scenario, checked field by field
+async fn runs_the_suite_against_a_scripted_endpoint() {
+    let mock = start_mock().await;
+    let out = scratch("results");
+    let baselines = out.join("baselines");
+    let output = tokio::process::Command::new(env!("CARGO_BIN_EXE_manthan-eval"))
+        .args(["run", "--model", "mock-model", "--base-url", &mock.url])
+        .args([
+            "--context-window",
+            "32768",
+            "--api-key-env",
+            "MANTHAN_EVAL_TEST_KEY",
+        ])
+        .arg("--tasks")
+        .arg(tasks_dir())
+        .args([
+            "--task",
+            "rust-off-by-one",
+            "--task",
+            "py-explain-mutable-default",
+        ])
+        .args([
+            "--task",
+            "sh-fix-count-lines",
+            "--task",
+            "js-fix-capitalize",
+        ])
+        .args(["--timeout-secs", "120", "--max-steps", "8", "--baseline"])
+        .arg("--results")
+        .arg(&out)
+        .arg("--baselines-dir")
+        .arg(&baselines)
+        // A made-up value for the test only; the runner reads it through the variable's name.
+        .env("MANTHAN_EVAL_TEST_KEY", "test-key-not-secret")
+        .env_remove("MANTHAN_EVAL_MODEL")
+        .output()
+        .await
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stdout}\n{stderr}");
+    assert!(stdout.contains("pass rate 3/4 (75%)"), "{stdout}\n{stderr}");
+
+    let run_dir = std::fs::read_dir(&out)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| p.join("results.json").is_file())
+        .expect("a run directory");
+    let report: Value =
+        serde_json::from_str(&std::fs::read_to_string(run_dir.join("results.json")).unwrap())
+            .unwrap();
+    assert_eq!(report["model"], "mock-model");
+    assert_eq!(report["provider_kind"], "openai-compatible");
+    assert!(
+        !report.to_string().contains(&mock.url),
+        "the endpoint URL is not recorded"
+    );
+    let summary = &report["summary"];
+    assert_eq!(summary["total"], 4);
+    assert_eq!(summary["passed"], 3);
+    assert_eq!(summary["tool_errors"], 1, "{summary}");
+    let tasks = report["tasks"].as_array().unwrap();
+    let by_name = |n: &str| tasks.iter().find(|t| t["task"] == n).unwrap().clone();
+
+    let rust = by_name("rust-off-by-one");
+    assert_eq!(rust["passed"], true, "{rust:#}");
+    assert_eq!(rust["agent"]["status"], "completed");
+    assert_eq!(rust["agent"]["tool_calls"], 3);
+    assert_eq!(rust["agent"]["model_calls"], 4);
+    assert_eq!(rust["agent"]["usage"]["input_tokens"], 400);
+    assert_eq!(rust["agent"]["usage"]["output_tokens"], 40);
+    assert_eq!(rust["agent"]["tools_used"]["bash"], 1);
+
+    let py = by_name("py-explain-mutable-default");
+    assert_eq!(py["passed"], true, "{py:#}");
+    assert!(
+        py["agent"]["answer"]
+            .as_str()
+            .unwrap()
+            .contains("mutable default")
+    );
+    assert_eq!(by_name("sh-fix-count-lines")["passed"], true);
+
+    let js = by_name("js-fix-capitalize");
+    assert_eq!(js["passed"], false);
+    assert_eq!(js["agent"]["tool_errors"], 1);
+    assert!(
+        js["check"]["output"]
+            .as_str()
+            .unwrap()
+            .contains("the node tests fail")
+    );
+
+    let md = std::fs::read_to_string(run_dir.join("results.md")).unwrap();
+    assert!(md.contains("**Pass rate: 3/4 (75%)**"), "{md}");
+    assert!(md.contains("| js-fix-capitalize | fix-test | javascript | FAIL |"));
+    assert!(run_dir.join("rust-off-by-one.events.jsonl").is_file());
+    let baseline: Vec<_> = std::fs::read_dir(&baselines)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(baseline.len(), 1);
+    assert!(baseline[0].ends_with("-mock-model.md"), "{baseline:?}");
+
+    assert_eq!(mock.requests.load(Ordering::Relaxed), 4 + 2 + 3 + 3);
+    assert!(
+        mock.auth
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|a| a.as_deref() == Some("Bearer test-key-not-secret")),
+        "the key from the named variable is sent"
+    );
+    let _ = std::fs::remove_dir_all(&out);
+}
+
+#[tokio::test]
+async fn a_missing_key_variable_is_an_error_naming_the_variable() {
+    let output = tokio::process::Command::new(env!("CARGO_BIN_EXE_manthan-eval"))
+        .args(["run", "--model", "m", "--base-url", "http://127.0.0.1:9/v1"])
+        .args(["--api-key-env", "MANTHAN_EVAL_SURELY_UNSET_VAR"])
+        .arg("--tasks")
+        .arg(tasks_dir())
+        .env_remove("MANTHAN_EVAL_SURELY_UNSET_VAR")
+        .output()
+        .await
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("MANTHAN_EVAL_SURELY_UNSET_VAR"), "{stderr}");
+}

@@ -212,7 +212,9 @@ async fn drive(
         LoadOptions {
             manthan_home: home_dir.path().to_path_buf(),
             project_root: work.to_path_buf(),
-            user_home: Some(home_dir.path().to_path_buf()),
+            // The real home, so the built-in denies cover the real `~/.ssh`, keychains, ...;
+            // settings come from the throwaway Manthan home only.
+            user_home: std::env::home_dir(),
             allow_bypass: false,
             inspect_fs: true,
             trust_project_settings: false,
