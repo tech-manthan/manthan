@@ -95,9 +95,33 @@ pub struct Approval {
     pub editing: Option<(EditKind, String)>,
     /// A problem with the last edit.
     pub error: Option<String>,
+    /// A reminder of the answer keys (after a key that does not answer, such as Enter).
+    pub hint: Option<String>,
     /// First line of the prompt shown when it is taller than its box (Up/Down scroll it;
     /// the renderer clamps it).
     pub scroll: usize,
+}
+
+/// What the approval prompt says after a key that does not answer it (Enter).
+pub const ANSWER_HINT: &str = "press y to allow, n to deny";
+
+/// The answer to "trust this folder?" for a key: `Some(true)` only for a plain `y`;
+/// `n`, Esc, Ctrl+C and Ctrl+D are "don't trust"; anything else (Enter included) is no answer.
+pub fn trust_answer(key: &KeyEvent) -> Option<bool> {
+    if key.kind == KeyEventKind::Release {
+        return None;
+    }
+    let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+    let plain = !key
+        .modifiers
+        .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
+    match key.code {
+        KeyCode::Char('c' | 'd') if ctrl => Some(false),
+        KeyCode::Char('y' | 'Y') if plain => Some(true),
+        KeyCode::Char('n' | 'N') if plain => Some(false),
+        KeyCode::Esc => Some(false),
+        _ => None,
+    }
 }
 
 /// A slash command.
@@ -235,6 +259,9 @@ pub struct App {
     pub approval: Option<Approval>,
     /// Waiting for "trust this folder?" (the project root).
     pub trust_prompt: Option<PathBuf>,
+    /// The project's settings are not trusted, so they are not loaded next time: "always
+    /// allow in this project" is a session approval and the prompt says so.
+    pub always_session_only: bool,
     /// Lines scrolled up from the bottom.
     pub scroll: usize,
     /// Show reasoning blocks.
@@ -274,6 +301,7 @@ impl App {
             thread: None,
             approval: None,
             trust_prompt: None,
+            always_session_only: false,
             scroll: 0,
             show_reasoning,
             color,
@@ -328,6 +356,7 @@ impl App {
             input,
             editing: None,
             error: None,
+            hint: None,
             scroll: 0,
         });
         self.scroll = 0;
@@ -761,6 +790,7 @@ impl App {
         vec![Action::Send(text)]
     }
 
+    #[allow(clippy::too_many_lines)] // one arm per answer key
     fn approval_key(&mut self, key: KeyEvent) -> Vec<Action> {
         let Some(approval) = &mut self.approval else {
             return Vec::new();
@@ -785,7 +815,22 @@ impl App {
             return Vec::new();
         }
         let rules = approval.request.prompt.suggested_rules.clone();
+        // Answer letters count only unmodified (Shift is fine): Ctrl+A, Ctrl+E, ... are line
+        // editing habits and must not approve anything.
+        let plain = !key
+            .modifiers
+            .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
         match key.code {
+            KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                vec![Action::Interrupt]
+            }
+            KeyCode::Char(_) if !plain => Vec::new(),
+            KeyCode::Enter => {
+                // Enter never approves: it is what a user presses after typing, or what a
+                // paste ends with.
+                approval.hint = Some(ANSWER_HINT.into());
+                Vec::new()
+            }
             KeyCode::Up | KeyCode::Down | KeyCode::PageUp | KeyCode::PageDown => {
                 approval.scroll = match key.code {
                     KeyCode::Up => approval.scroll.saturating_sub(1),
@@ -795,7 +840,7 @@ impl App {
                 };
                 Vec::new()
             }
-            KeyCode::Char('y' | 'Y') | KeyCode::Enter => self.answer(ApprovalDecision::AllowOnce),
+            KeyCode::Char('y' | 'Y') => self.answer(ApprovalDecision::AllowOnce),
             KeyCode::Char('s' | 'S') if !rules.is_empty() => self.answer_rules(&rules, false),
             KeyCode::Char('a' | 'A') if !rules.is_empty() => self.answer_rules(&rules, true),
             KeyCode::Char('n' | 'N') | KeyCode::Esc => {
@@ -818,9 +863,6 @@ impl App {
                 };
                 approval.editing = start;
                 Vec::new()
-            }
-            KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                vec![Action::Interrupt]
             }
             _ => Vec::new(),
         }
@@ -864,6 +906,7 @@ impl App {
         let Some(first) = rules.first().cloned() else {
             return Vec::new();
         };
+        let always = always && !self.always_session_only;
         let decision = if always {
             ApprovalDecision::AllowAlways { rule: first }
         } else {
@@ -975,6 +1018,127 @@ mod tests {
                 PermissionMode::Plan,
                 PermissionMode::Default
             ]
+        );
+    }
+
+    fn ctrl(c: char) -> KeyEvent {
+        KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL)
+    }
+
+    fn open_ask(app: &mut App, rules: &[&str]) -> oneshot::Receiver<ApprovalDecision> {
+        use manthan_agent_protocol::{
+            ApprovalId, ApprovalPrompt, PermissionTarget, ThreadId, ToolCallId, ToolKind, TurnId,
+        };
+        let (reply, answer) = oneshot::channel();
+        app.ask(PendingAsk {
+            request: ApprovalRequest {
+                approval_id: ApprovalId::new_v7(),
+                thread_id: ThreadId::new_v7(),
+                turn_id: TurnId::new_v7(),
+                call_id: ToolCallId("c1".into()),
+                prompt: ApprovalPrompt {
+                    tool: "bash".into(),
+                    kind: ToolKind::Execute,
+                    target: PermissionTarget::None,
+                    summary: "npm test".into(),
+                    reason: "commands need approval".into(),
+                    detail: ApprovalDetail::Command {
+                        command: "npm test".into(),
+                        cwd: "/w".into(),
+                    },
+                    suggested_rules: rules.iter().map(|r| (*r).to_owned()).collect(),
+                },
+            },
+            reply,
+        });
+        answer
+    }
+
+    /// F7: Enter (and modified letters such as Ctrl+A or Ctrl+Y, which are line-editing
+    /// habits) never answer an approval; they leave it open and say which key does.
+    #[test]
+    fn only_a_plain_y_approves_once() {
+        for stray in [
+            key(KeyCode::Enter),
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::ALT),
+            ctrl('y'),
+            ctrl('a'),
+            ctrl('s'),
+            ctrl('e'),
+            ctrl('d'),
+            KeyEvent::new(KeyCode::Char('y'), KeyModifiers::ALT),
+        ] {
+            let mut app = App::new("p".into(), true, false);
+            let mut answer = open_ask(&mut app, &["Bash(npm test:*)"]);
+            assert!(app.on_key(stray).is_empty(), "{stray:?}");
+            assert!(app.approval.is_some(), "{stray:?} closed the prompt");
+            assert!(
+                answer.try_recv().is_err(),
+                "{stray:?} answered the approval"
+            );
+            let approval = app.approval.as_ref().unwrap();
+            assert!(approval.editing.is_none(), "{stray:?} opened an editor");
+            if stray.code == KeyCode::Enter {
+                assert_eq!(
+                    approval.hint.as_deref(),
+                    Some("press y to allow, n to deny"),
+                    "{stray:?}"
+                );
+            }
+        }
+        let mut app = App::new("p".into(), true, false);
+        let mut answer = open_ask(&mut app, &[]);
+        app.on_key(key(KeyCode::Char('y')));
+        assert!(app.approval.is_none());
+        assert_eq!(answer.try_recv().unwrap(), ApprovalDecision::AllowOnce);
+    }
+
+    /// F7: the trust prompt takes only a plain y as yes; Ctrl+C and Esc are "don't trust".
+    #[test]
+    fn trust_prompt_keys() {
+        for (event, want) in [
+            (key(KeyCode::Char('y')), Some(true)),
+            (key(KeyCode::Char('Y')), Some(true)),
+            (key(KeyCode::Char('n')), Some(false)),
+            (key(KeyCode::Esc), Some(false)),
+            (ctrl('c'), Some(false)),
+            (ctrl('d'), Some(false)),
+            (ctrl('y'), None),
+            (key(KeyCode::Enter), None),
+            (key(KeyCode::Char('x')), None),
+        ] {
+            assert_eq!(trust_answer(&event), want, "{event:?}");
+        }
+    }
+
+    /// F6: in a folder that is not trusted, [a] is a session approval (the local settings file
+    /// would not be loaded next time), and so are the extra rules.
+    #[test]
+    fn always_is_session_only_in_an_untrusted_folder() {
+        let mut app = App::new("p".into(), true, false);
+        app.always_session_only = true;
+        let mut answer = open_ask(&mut app, &["Bash(npm test:*)", "Bash(ls:*)"]);
+        let actions = app.on_key(key(KeyCode::Char('a')));
+        assert_eq!(
+            answer.try_recv().unwrap(),
+            ApprovalDecision::AllowSession {
+                rule: "Bash(npm test:*)".into()
+            }
+        );
+        let [Action::RecordRules { rules, always, .. }] = actions.as_slice() else {
+            panic!("{actions:?}")
+        };
+        assert_eq!(rules, &vec!["Bash(ls:*)".to_owned()]);
+        assert!(!always);
+
+        let mut app = App::new("p".into(), true, false);
+        let mut answer = open_ask(&mut app, &["Bash(npm test:*)"]);
+        app.on_key(key(KeyCode::Char('a')));
+        assert_eq!(
+            answer.try_recv().unwrap(),
+            ApprovalDecision::AllowAlways {
+                rule: "Bash(npm test:*)".into()
+            }
         );
     }
 

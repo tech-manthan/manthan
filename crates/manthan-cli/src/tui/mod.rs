@@ -15,7 +15,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crossterm::event::{Event as TermEvent, KeyCode, KeyEventKind};
+use crossterm::event::Event as TermEvent;
 use futures::StreamExt;
 use futures::stream::BoxStream;
 use manthan_agent_core::{Agent, ThreadHandle};
@@ -225,11 +225,9 @@ pub async fn run_loop<B: Backend>(
                 draw(terminal, app)?;
                 trusted = loop {
                     match input.recv().await {
-                        Some(TermEvent::Key(k)) if k.kind != KeyEventKind::Release => {
-                            match k.code {
-                                KeyCode::Char('y' | 'Y') => break true,
-                                KeyCode::Char('n' | 'N') | KeyCode::Esc => break false,
-                                _ => {}
+                        Some(TermEvent::Key(k)) => {
+                            if let Some(answer) = app::trust_answer(&k) {
+                                break answer;
                             }
                         }
                         Some(_) => {}
@@ -245,6 +243,7 @@ pub async fn run_loop<B: Backend>(
             state => trusted = state.trusted(),
         }
     }
+    app.always_session_only = !trusted;
 
     let (ui, mut asks) = ChannelApprovalUi::new();
     let server = options.config.server.url.clone();
