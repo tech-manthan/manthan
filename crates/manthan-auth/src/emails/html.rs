@@ -49,10 +49,10 @@ fn accent(brand: &Brand) -> String {
 
 fn paragraph(out: &mut String, text: &str) {
     let lines: Vec<String> = text.lines().map(escape).collect();
-    let _ = write!(
+    let _ = writeln!(
         out,
         "<tr><td style=\"padding:16px 32px 0 32px;\"><p style=\"margin:0;font-family:{SANS};\
-         font-size:15px;line-height:1.6;color:{INK};\">{}</p></td></tr>\n",
+         font-size:15px;line-height:1.6;color:{INK};\">{}</p></td></tr>",
         lines.join("<br>")
     );
 }
@@ -63,7 +63,7 @@ fn link(out: &mut String, label: &str, url: &str) {
         return;
     }
     let (label, url) = (escape(label), escape(url));
-    let _ = write!(
+    let _ = writeln!(
         out,
         "<tr><td style=\"padding:20px 32px 0 32px;\">\
          <table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"><tr>\
@@ -74,25 +74,25 @@ fn link(out: &mut String, label: &str, url: &str) {
          <p style=\"margin:12px 0 0 0;font-family:{SANS};font-size:13px;line-height:1.5;\
          color:{MUTED};\">Or copy this link into your browser:<br>\
          <a href=\"{url}\" style=\"color:{INK};word-break:break-all;\">{url}</a></p>\
-         </td></tr>\n"
+         </td></tr>"
     );
 }
 
 fn facts(out: &mut String, facts: &[(&str, String)]) {
-    let _ = write!(
+    let _ = writeln!(
         out,
         "<tr><td style=\"padding:16px 32px 0 32px;\">\
          <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" \
-         border=\"0\" style=\"border-top:1px solid {LINE};\">\n"
+         border=\"0\" style=\"border-top:1px solid {LINE};\">"
     );
     for (label, value) in facts {
-        let _ = write!(
+        let _ = writeln!(
             out,
             "<tr><td style=\"padding:8px 16px 8px 0;border-bottom:1px solid {LINE};\
              font-family:{SANS};font-size:13px;color:{MUTED};white-space:nowrap;\
              vertical-align:top;\">{}</td><td style=\"padding:8px 0;border-bottom:1px solid \
              {LINE};font-family:{MONO};font-size:13px;color:{INK};word-break:break-all;\">{}\
-             </td></tr>\n",
+             </td></tr>",
             escape(label),
             escape(value)
         );

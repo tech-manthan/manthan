@@ -88,6 +88,8 @@ Every route needs an admin's sign-in token. API keys are never accepted here.
 <tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-admin-catalog-ollama-import" href="#post-admin-catalog-ollama-import">/admin/catalog/ollama/import</a></th><td class="ref-muted"><code>admin</code></td><td>Import a model from Ollama</td><td><span class="ref-muted">—</span></td><td><span class="ref-muted">—</span></td></tr>
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-admin-catalog-repos-owner-repo-files" href="#get-admin-catalog-repos-owner-repo-files">/admin/catalog/repos/{owner}/{repo}/files</a></th><td class="ref-muted"><code>admin</code></td><td>Installable files of a repo</td><td><span class="ref-muted">—</span></td><td><span class="ref-muted">—</span></td></tr>
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-admin-catalog-search" href="#get-admin-catalog-search">/admin/catalog/search</a></th><td class="ref-muted"><code>admin</code></td><td>Search Hugging Face GGUF models</td><td><span class="ref-muted">—</span></td><td><span class="ref-muted">—</span></td></tr>
+<tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-admin-email-status" href="#get-admin-email-status">/admin/email/status</a></th><td class="ref-muted"><code>admin</code></td><td>Mailer in use and delivery health</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-emailstatus">EmailStatus</a></td></tr>
+<tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-admin-email-test" href="#post-admin-email-test">/admin/email/test</a></th><td class="ref-muted"><code>admin</code></td><td>Send a test email</td><td><a href="#schema-emailtestrequest">EmailTestRequest</a></td><td><span class="ref-status">200</span> <a href="#schema-emailtestresult">EmailTestResult</a></td></tr>
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-admin-flags" href="#get-admin-flags">/admin/flags</a></th><td class="ref-muted"><code>admin</code></td><td>List flags</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> object</td></tr>
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-admin-flags-key" href="#get-admin-flags-key">/admin/flags/{key}</a></th><td class="ref-muted"><code>admin</code></td><td>One flag</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-flagview">FlagView</a></td></tr>
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-admin-flags-key-explain" href="#get-admin-flags-key-explain">/admin/flags/{key}/explain</a></th><td class="ref-muted"><code>admin</code></td><td>Explain a flag</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-flagexplanation">FlagExplanation</a></td></tr>
@@ -586,6 +588,51 @@ The request and response bodies named above, with their fields. Required fields 
 <tr><th scope="row"><code>client_id</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Public client id.</td></tr>
 <tr><th scope="row"><code>device_code</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>The device code.</td></tr>
 <tr><th scope="row"><code>grant_type</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td><code>urn:ietf:params:oauth:grant-type:device_code</code>.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-emailerrorclass" class="ref-schema"><code>EmailErrorClass</code></h3>
+
+<p>Why a mail was not delivered: a class, never the server's own words (they may quote the</p>
+
+<p>Type: <code>connect</code> | <code>timeout</code> | <code>tls</code> | <code>auth</code> | <code>temporary</code> | <code>rejected</code> | <code>invalid</code></p>
+
+<h3 id="schema-emailstatus" class="ref-schema"><code>EmailStatus</code></h3>
+
+<p><code>GET /admin/email/status</code>. Never carries the SMTP password.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>authenticated</code> <span class="ref-req">required</span></th><td class="ref-type">boolean</td><td>Whether a username (and so a password) is configured.</td></tr>
+<tr><th scope="row"><code>failed</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Mails given up on since the server started.</td></tr>
+<tr><th scope="row"><code>from</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td><code>email.from</code>.</td></tr>
+<tr><th scope="row"><code>host</code></th><td class="ref-type">string | null</td><td>SMTP host (<code>smtp</code> only).</td></tr>
+<tr><th scope="row"><code>html</code> <span class="ref-req">required</span></th><td class="ref-type">boolean</td><td>Flag <code>email.html</code>: mails carry an HTML part.</td></tr>
+<tr><th scope="row"><code>last_error</code></th><td class="ref-type">null | <a href="#schema-emailerrorclass">EmailErrorClass</a></td><td></td></tr>
+<tr><th scope="row"><code>last_failure_at</code></th><td class="ref-type">integer | null</td><td>Unix seconds of the last failed attempt.</td></tr>
+<tr><th scope="row"><code>last_success_at</code></th><td class="ref-type">integer | null</td><td>Unix seconds of the last delivery.</td></tr>
+<tr><th scope="row"><code>mailer</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td><code>log</code> or <code>smtp</code> (<code>email.mailer</code>).</td></tr>
+<tr><th scope="row"><code>port</code></th><td class="ref-type">integer | null</td><td>SMTP port (<code>smtp</code> only).</td></tr>
+<tr><th scope="row"><code>reply_to</code></th><td class="ref-type">string | null</td><td><code>email.reply_to</code>, if set.</td></tr>
+<tr><th scope="row"><code>sent</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Mails delivered since the server started.</td></tr>
+<tr><th scope="row"><code>tls</code></th><td class="ref-type">string | null</td><td><code>starttls</code>, <code>tls</code> or <code>none</code> (<code>smtp</code> only).</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-emailtestrequest" class="ref-schema"><code>EmailTestRequest</code></h3>
+
+<p><code>POST /admin/email/test</code>.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>to</code></th><td class="ref-type">string | null</td><td>Recipient; default the signed-in admin's own address.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-emailtestresult" class="ref-schema"><code>EmailTestResult</code></h3>
+
+<p>Answer of <code>POST /admin/email/test</code>: whether the mail server accepted the message.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>error</code></th><td class="ref-type">null | <a href="#schema-emailerrorclass">EmailErrorClass</a></td><td></td></tr>
+<tr><th scope="row"><code>hint</code></th><td class="ref-type">string | null</td><td>What to check, in words, when it was not sent.</td></tr>
+<tr><th scope="row"><code>sent</code> <span class="ref-req">required</span></th><td class="ref-type">boolean</td><td>The mail server accepted it (<code>log</code>: it was written to <code>mail.log</code>).</td></tr>
+<tr><th scope="row"><code>to</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>The recipient.</td></tr>
 </tbody></table></div>
 
 <h3 id="schema-embedding" class="ref-schema"><code>Embedding</code></h3>
