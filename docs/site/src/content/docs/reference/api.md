@@ -1487,8 +1487,8 @@ The request and response bodies named above, with their fields. Required fields 
 
 <h3 id="schema-waitlistedresponse" class="ref-schema"><code>WaitlistedResponse</code></h3>
 
-<p><code>202</code> body of sign-up in approval mode and of <code>POST /auth/waitlist</code>.</p>
+<p><code>202</code> body of sign-up and of <code>POST /auth/waitlist</code>.</p>
 
 <div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
-<tr><th scope="row"><code>status</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td><code>waitlisted</code>.</td></tr>
+<tr><th scope="row"><code>status</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td><code>waitlisted</code> (approval mode, the waitlist), or <code>check_email</code> for a sign-up while <code>auth.signup.hide_existing_accounts</code> is on, whether or not the address had an account.</td></tr>
 </tbody></table></div>
