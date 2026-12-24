@@ -106,6 +106,28 @@ describe('sign up', () => {
     await waitFor(() => expect(calls.find((c) => c.path === '/auth/signup')?.body).toMatchObject({ captcha_token: 'tok-1' }));
   });
 
+  it.each(['new@x.test', 'taken@x.test'])('says check your email for %s, a new or a taken address alike (request 10)', async (email) => {
+    const { calls } = await renderApp('/signup', { handler: (c) => (c.path === '/auth/signup' ? [202, { status: 'check_email' }] : undefined) });
+    await userEvent.type(await screen.findByLabelText('Email'), email);
+    await userEvent.type(screen.getByLabelText('Password'), 'long-enough-pw');
+    await userEvent.click(screen.getByRole('button', { name: 'Create account' }));
+    await screen.findByRole('heading', { name: 'Check your email' });
+    expect(screen.getByText(email)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Send it again' })).toBeNull();
+    expect(calls.some((c) => c.path === '/auth/verify-email/resend')).toBe(false);
+    await userEvent.click(screen.getByRole('button', { name: 'Use another email' }));
+    await screen.findByRole('heading', { name: 'Create your account' });
+  });
+
+  it('still explains 409 email_taken when the server reveals accounts', async () => {
+    await renderApp('/signup', { handler: (c) => (c.path === '/auth/signup' ? apiError(409, 'email_taken', 'Taken.') : undefined) });
+    await userEvent.type(await screen.findByLabelText('Email'), 'a@x.test');
+    await userEvent.type(screen.getByLabelText('Password'), 'long-enough-pw');
+    await userEvent.click(screen.getByRole('button', { name: 'Create account' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('already has an account');
+    expect(screen.getByRole('heading', { name: 'Create your account' })).toBeTruthy();
+  });
+
   it('reads the invite from the fragment, clears it and sends it', async () => {
     window.location.hash = '#invite=mki_secret';
     const me = makeUser('member', { email_verified: false });

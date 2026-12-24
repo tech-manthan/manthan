@@ -1,6 +1,8 @@
 // /signup#invite=mki_…: create an account (with an invite, open sign-up or approval), join the
 // waitlist, or learn that sign-up is closed. Then "check your email" (or straight to the first
-// key when no verification is needed). The invite code is read from the fragment, never sent
+// key when no verification is needed). While the server hides existing accounts (flag
+// auth.signup.hide_existing_accounts, request 10) it answers 202 check_email for a new and a taken
+// address alike, with no session, so the page says the same in both cases. The invite code is read from the fragment, never sent
 // in a URL, and removed from the address bar.
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
@@ -23,7 +25,7 @@ import { OnlineLine, SplitLayout } from './layout';
 import { StrengthMeter } from './Password';
 import { passwordStrength } from './strength';
 
-type Step = 'form' | 'check' | 'waitlisted' | 'done';
+type Step = 'form' | 'check' | 'mailed' | 'waitlisted' | 'done';
 
 function SignUpPanel({ invite }: { invite: boolean }) {
   return (
@@ -87,6 +89,9 @@ export function SignUp() {
       setError(info ? CAPTCHA_FAILED : CAPTCHA_UNAVAILABLE);
       setCaptchaToken(null);
       setAttempt((a) => a + 1);
+    } else if (err instanceof ApiError && err.code === 'email_taken') {
+      // Only while the server reveals existing accounts (the flag is off).
+      setError('This email already has an account. Sign in, or reset your password from the sign-in page.');
     } else setError(errorText(err));
   }
 
@@ -106,7 +111,7 @@ export function SignUp() {
       if ('access_token' in res) {
         api.acceptTokens(res);
         setStep(res.user.email_verified ? 'done' : 'check');
-      } else setStep('waitlisted');
+      } else setStep(res.status === 'check_email' ? 'mailed' : 'waitlisted');
     } catch (err) {
       failed(err);
     } finally {
@@ -183,6 +188,28 @@ export function SignUp() {
         <Button variant="primary" onClick={() => void navigate({ to: '/account', search: { welcome: 'verify' } })}>
           Go to your account
         </Button>
+      </section>
+    );
+  else if (step === 'mailed')
+    body = (
+      <section className="form" aria-labelledby="mailed-h">
+        <MailCheck size={56} aria-hidden="true" />
+        <div>
+          <h1 id="mailed-h">Check your email</h1>
+          <p className="sub">
+            We sent a message to <strong>{email.trim()}</strong>. Open the link in it to finish signing up, then sign in.
+          </p>
+        </div>
+        <p className="hint">
+          Already have an account with this address? The message says how to sign in or reset your password. Nothing after a few
+          minutes? Look in spam, or ask your admin: this server may not send email yet.
+        </p>
+        <div className="row-gap">
+          <Button variant="ghost" onClick={() => setStep('form')}>
+            Use another email
+          </Button>
+        </div>
+        <Link to="/login">Back to sign in</Link>
       </section>
     );
   else if (step === 'waitlisted')

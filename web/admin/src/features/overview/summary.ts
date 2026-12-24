@@ -97,6 +97,7 @@ const AUDIT: Record<string, string> = {
   'auth.logout': 'Signed out',
   'auth.refresh.reuse_detected': 'A stolen session token was used; all sessions were signed out',
   'user.signup': 'Signed up',
+  'user.signup_existing': 'Tried to sign up with an address that has an account',
   'user.create': 'Created an account',
   'user.admin_created': 'A new admin was made',
   'user.update': 'Changed an account',
