@@ -54,10 +54,10 @@ flowchart TB
 - [ ] Recorded-response tests (fixtures), plus a live test against the Phase 1 server with the tiny model.
 
 ### 2.B Tools — owns `crates/manthan-tools`
-- [ ] `read` (line window with offset/limit, line numbers, binary detection), `write`, `edit` (exact-string replace, must be unique unless `replace_all`, clear errors the model can act on), `glob`, `grep` (ripgrep libraries: `grep-searcher`, `ignore`), `bash` (persistent shell in a PTY via `portable-pty`, timeout, output capture), `web_fetch` (HTML → markdown, size cap), `todo` (plan list).
-- [ ] Output discipline: large outputs saved to a temp file; the model gets head + tail + "N lines omitted, read with handle X".
-- [ ] Each tool declares read-only vs mutating and its permission target (path, command, domain).
-- [ ] Golden tests per tool, including tricky edit cases (CRLF, tabs, unicode, non-unique match).
+- [x] `read` (line window with offset/limit, line numbers, binary detection), `write`, `edit` (exact-string replace, must be unique unless `replace_all`, clear errors the model can act on), `glob`, `grep` (ripgrep libraries: `grep-searcher`, `ignore`), `bash` (persistent shell in a PTY via `portable-pty`, timeout, output capture), `web_fetch` (HTML → markdown, size cap), `todo` (plan list). (e935bbe, 23a9e1a, af0f802; `bash` needs a POSIX shell, on Windows a configured one, request 97/98 for spec and core follow-ups)
+- [x] Output discipline: large outputs saved to a temp file; the model gets head + tail + "N lines omitted, read with handle X". (e935bbe: `output::finish`, spill files owner-only under `spill_dir`, `read` takes the handle)
+- [x] Each tool declares read-only vs mutating and its permission target (path, command, domain). (e935bbe; `builtin_has_every_tool_with_its_kind` and per-tool target tests)
+- [x] Golden tests per tool, including tricky edit cases (CRLF, tabs, unicode, non-unique match). (23a9e1a: `crates/manthan-tools/tests/golden/`, plus empty file, missing file, binary, invalid UTF-8, changed since read)
 
 ### 2.C Permissions — owns `crates/manthan-permissions`
 - [ ] Modes: `plan`, `default`, `accept-edits`, `bypass` (bypass refused unless `MANTHAN_ALLOW_BYPASS=1`; auto mode needs the sandbox, so it comes in Phase 4).
