@@ -56,7 +56,8 @@ accepted client ids are the config key `auth.device_flow.client_ids` (default `[
 ## API keys
 
 Keys start with `mk_live_`. They are shown once, can be limited to scopes and given an expiry,
-and are revoked on **Your account** (or by an admin through the API). The flag
+and are revoked on **Your account** (or by an admin: **People** → **Manage** → **Revoke their
+keys**). The flag
 `auth.api_keys.enabled` is a kill switch: off, every key stops working at once. A password
 reset revokes all the person's keys.
 
@@ -65,3 +66,10 @@ reset revokes all the person's keys.
 The server signs short-lived access tokens (`auth.session.access_ttl`, 15 min at most) with an
 Ed25519 key in the data folder (`auth.jwt.key_file`, generated on first start). To rotate it, see
 `docs/ops/hosting.md` § "Rotate the JWT signing key" in the source repository.
+
+## In the console
+
+**Settings** → **Sign-in methods** turns password sign-in and device sign-in (for the CLI and
+editors) on or off, decides whether admins may sign in on a device, whether people must confirm
+their email address, and the sign-up check (`auth.signup.captcha`). Passkeys, two-step codes and
+single sign-on are not available yet.

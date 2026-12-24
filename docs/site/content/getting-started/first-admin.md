@@ -61,8 +61,9 @@ binary; see the install page for your OS.
 ## 3. Sign in
 
 Go to `/ui/login`, enter the email and password, and sign in. As an admin you see the
-**Dashboard** and the admin pages: Models, Model catalog, Users, Invites, Waitlist, Plans,
-Flags, Usage and Audit log. Every account, admin or not, also has **Your account**
+**Overview** and the admin sections: **Models** (on this server, catalog, aliases), **Usage**,
+**People** (people, invites and waitlist, plans) and **Settings** (general, sign-in methods,
+email, appearance, feature flags, audit log). Every account, admin or not, also has **Your account**
 (`/ui/account`) for its own API keys, invites and password.
 
 Forgot the password? The login page has a "forgot password" form that mails a reset link.

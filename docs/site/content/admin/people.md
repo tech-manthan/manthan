@@ -19,8 +19,9 @@ audit entry, logs a warning and mails every other active admin.
 
 ## Add a person
 
-**In the console:** **Users** → **New user**: email, display name, role, plan. You can set a
-password or have a reset link mailed so they choose their own.
+**In the console:** **People** → **Add an account**: email, display name, role, plan. By
+default a reset link is mailed so they choose their own password; you can also mark the email
+address as confirmed.
 
 **From the command line:**
 
@@ -34,17 +35,21 @@ to `mail.log`). Add `--admin` for an admin and `--plan <name>` to pick a plan (d
 
 ## Change a person
 
-On **Users**, filter by email or name, change the role, plan or status (active or disabled) in
-the row, and **Save**. Changing the role or status signs the person out everywhere. You cannot
-demote or disable yourself or the last active admin.
+On **People**, search by email or name or filter by role, status and plan, then choose
+**Manage** on a person. The panel that opens shows their usage today, keys and sign-ins; change
+the role or plan and **Save**. Changing the role or status signs the person out everywhere. You
+cannot demote or disable yourself or the last active admin.
 
-Row actions:
+Actions in the panel:
 
-- **Sign out**: ends all of the person's sessions (their API keys keep working).
-- **Reset link**: mails them a password reset link. From the command line:
+- **Mark email as confirmed**, if they have not confirmed it yet.
+- **Sign out everywhere**: ends all of the person's sessions (their API keys keep working).
+- **Revoke their keys**: revokes every active API key of the person (it asks first).
+- **Send a reset link**: mails them a password reset link. From the command line:
   `manthan-server --config <config> admin reset-password --email person@example.test`.
-- **Delete**: a soft delete. The person can no longer sign in, and their sessions and API keys
-  are revoked. Usage history stays.
+- **Disable** / **Enable** the account.
+- **Delete**: a soft delete (it asks first). The person can no longer sign in, and their
+  sessions and API keys are revoked. Usage history stays.
 
 A disabled person gets the same "Invalid email or password." answer as a wrong password.
 
@@ -54,11 +59,8 @@ A disabled person gets the same "Invalid email or password." answer as a wrong p
 email address, name, password and other personal data, keeping usage records without them. It
 cannot be undone.
 
-:::note[Coming in a later release]
-The web console does not offer this action, or a list of another person's API keys, yet. Use
-the admin API (`/admin/users/{user_id}/anonymise`, `/admin/users/{user_id}/api-keys`,
-`DELETE /admin/api-keys/{key_id}`) with an admin access token.
-:::
+In the console it is **Erase personal data** at the end of a person's panel; type their email
+address to confirm.
 
 ## Password rules
 

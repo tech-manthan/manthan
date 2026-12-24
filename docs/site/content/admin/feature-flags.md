@@ -30,8 +30,17 @@ required" (for example `features.admin_ui`); an override of those is stored and 
 
 ## In the console
 
-**Flags** lists every flag with its value and source. Open one to **Save override** or
-**Clear override**, **Add rule**, see its history, or **Explain** how it resolves for one user.
+**Settings** → **Feature flags** lists every flag with its value and where it comes from.
+Search by name or description, filter by type, or tick **Only changed** to see the flags set in
+the config file or here. Open one to see the value in effect, the config and default values,
+**Apply override** (with an optional note for the history) or **Remove the override**, add,
+turn off or delete rules for roles, plans, named people or a share of people (**Add rule**;
+leave the priority empty for the default), check **What one person gets**, and read its
+history.
+
+The other Settings pages (General, Sign-in methods, Email) and **People** → **Invites** and
+**Plans** show the flags that matter there as plain controls. Each one says where its value
+comes from, has **Use the config value** when it is overridden, and links to the flag's page.
 
 ## From the command line
 

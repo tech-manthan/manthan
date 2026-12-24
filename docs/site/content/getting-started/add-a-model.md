@@ -53,7 +53,8 @@ To check the file's checksum: `shasum -a 256 <file>` (macOS), `sha256sum <file>`
 ## From a file in the admin console
 
 1. Put the `.gguf` file under `backends.models_dir`.
-2. Sign in as an admin ([Create the first admin](../first-admin/)) and open **Models**.
+2. Sign in as an admin ([Create the first admin](../first-admin/)) and open **Models** →
+   **On this server**.
 3. Choose **Add a model**, fill in the name, the file path (relative to the models folder),
    capabilities, context size and load mode, and save.
 4. Use **Load** to start it now, or let it load on the first request.
@@ -70,12 +71,16 @@ makes outbound requests.
    manthan-server --config <config> flags set models.catalog.enabled true
    ```
 
-   or open **Flags** in the admin console and override `models.catalog.enabled`.
+   or open **Settings** → **Feature flags** in the admin console and override
+   `models.catalog.enabled`. While it is off, the **Catalog** tab says so and links to the flag.
 
-2. In the admin console, open **Model catalog**. Search, pick a repository, then pick a variant:
-   each shows its quantisation, size, memory estimate and whether it fits
-   `models.memory_budget_mb`. Accept the model's licence, name it, and install. The download
-   appears under **Downloads**; the model shows on **Models** once it is done.
+2. In the admin console, open **Models** → **Catalog**. **Picked for this server** lists
+   curated models; **Hugging Face** searches, or **Install from a link** opens one repository.
+   Each file shows its quantisation, size, memory estimate and whether it fits
+   `models.memory_budget_mb`. Name the model, read and accept its licence, and choose
+   **Download and install**. The download shows at the top of the Catalog tab with its
+   progress and steps, and can be cancelled; the model shows on **On this server** once it is
+   done.
 
    Or from the command line (the command waits until the download finishes):
 
@@ -108,7 +113,7 @@ Ollama or contacts Ollama's registry.
    manthan-server --config <config> flags set models.ollama.import_enabled true
    ```
 
-2. In the admin console, open **Model catalog** and use the **Ollama** section, or:
+2. In the admin console, open **Models** → **Catalog** and use the **Ollama** section, or:
 
    ```bash
    manthan-server --config <config> models ollama-list

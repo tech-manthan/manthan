@@ -12,7 +12,7 @@ how much they may use, and how the server is kept healthy.
 
 | Tool | Where | Notes |
 |---|---|---|
-| Web console | `{public_url}/ui/admin` | Dashboard, Models, Model catalog, Users, Invites, Waitlist, Plans, Flags, Usage, Audit log. Needs an admin account with a verified email |
+| Web console | `{public_url}/ui/admin` | Overview, Models (on this server, catalog, aliases), Usage, People (people, invites and waitlist, plans), Settings (general, sign-in methods, email, appearance, feature flags, audit log). Needs an admin account with a verified email. Works on a phone |
 | `manthan-server` commands | on the server machine | `admin`, `flags`, `models`, `migrate`, `doctor`, `config show`. Work on the database directly, need no account, and are audited as `cli` |
 | Admin API | `{public_url}/admin/...` | JSON, for scripts. Needs a signed-in admin's access token; **API keys are never accepted** on `/admin/*`. Described in the generated API reference |
 

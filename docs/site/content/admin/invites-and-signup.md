@@ -18,7 +18,7 @@ The flag `auth.signup.mode` decides what happens when someone signs up **without
 | `invite_only` (default) | refused | the invite's role and plan |
 | `closed` | refused | refused |
 
-Change it without a restart, in the console (**Flags** → `auth.signup.mode`) or:
+Change it without a restart, in the console (**People** → **Invites** → **How people join**) or:
 
 ```bash
 manthan-server --config <config> flags set auth.signup.mode open --note "public beta"
@@ -33,9 +33,10 @@ models or make keys), `auth.signup.email_domains_allow` and `auth.signup.email_d
 
 ## Invite someone
 
-**In the console:** **Invites** → **New invite**. Choose the role (member or admin), plan,
-number of uses, expiry, an optional email lock and a note, and **Create invite**. The link is
-shown **once**: copy it and send it. It looks like
+**In the console:** **People** → **Invite people**. Enter one or more email addresses (one
+invite each, locked to that address and usable once) or none for a single open link, choose
+the role, plan and expiry, and create. The links are shown **once**: copy them and send them;
+the server does not mail them yet. It looks like
 `{public_url}/ui/signup#invite=mki_...`.
 
 **From the command line:**
@@ -52,7 +53,8 @@ Rules:
 - Expiry defaults to `auth.invites.default_expiry` (7 days) and may be at most
   `auth.invites.max_expiry` (30 days).
 - An admin invite works only while the admin who made it is still an active admin.
-- Revoke an unused invite on the **Invites** page.
+- Revoke an unused invite on **People** → **Invites**. The waitlist is on the same page: **Let
+  in** sends an invite with the plan you choose, **Turn down** records a note.
 
 ## Let members invite
 

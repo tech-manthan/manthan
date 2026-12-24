@@ -27,17 +27,28 @@ fresh random key. Manthan builds every request to it itself; clients never reach
 
 ## The Models page
 
-**Models** in the admin console lists each model with its state (`unloaded`, `loading`,
-`ready`, `unloading`, `error`, `disabled`), slots and queue. Per model you can:
+**Models** → **On this server** in the admin console shows the memory the loaded models take
+against `models.memory_budget_mb`, and a card for each model with its state (not loaded,
+loading, ready, unloading, failed, off), context size, parallel slots, queue and the time it
+was loaded. It refreshes every few seconds. Per model you can:
 
-- **Load** / **Unload** it now.
-- **Enable** / **Disable** it. A disabled model and its aliases disappear from `/v1/models` and
-  answer `model_not_found`; requests already running finish.
-- **Delete** it, if it was added in the console or through the catalog (`source: admin`).
+- **Load** / **Unload** it now. Unloading asks first; tick **Stop requests that are running**
+  to unload without waiting for them.
+- Turn **Apps can use it** on or off. A model that is off, and its aliases, disappear from
+  `/v1/models` and answer `model_not_found`; requests already running finish.
+- **Keep loaded** (load mode `always`) or let it load on first use and unload when idle.
+- **Remove** it, if it was added in the console or through the catalog (`source: admin`).
+
+When a model fails to start, its card turns into a notice with the last lines of the
+`llama-server` log, what usually helps, and **Load it again**.
+
+**Add a model** registers a GGUF file that is already on the server machine (path, context
+size, capabilities, load mode). **Aliases** lists config aliases (read only) and lets you add,
+change and remove your own; an alias cannot have the name of a model.
 
 Load mode, idle unload, allowed plans and context cap are per-model flags:
 `models.<name>.load_mode`, `.idle_unload`, `.allowed_plans`, `.max_context` (and `.enabled`).
-Change them on **Flags** (search for `models.<name>`), with
+Change them on **Settings** → **Feature flags** (search for `models.<name>`), with
 `manthan-server --config <config> flags set models.<name>.idle_unload 0s`, or in `[flags]`:
 
 ```toml
@@ -48,7 +59,7 @@ load_mode = "always"
 Models from `manthan.toml` (`source: config`) keep their file settings (path, context size,
 slots) in the config; edit it and restart to change those.
 
-The **Dashboard** shows models at work and the health checks.
+The **Overview** shows models at work and the health checks.
 
 ## Who may use a model
 
