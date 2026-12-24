@@ -124,7 +124,11 @@ async fn stream_json_runs_a_tool_and_answers() {
     let Event::ThreadStarted { thread } = &events[0].event else {
         unreachable!()
     };
-    assert!(text.contains(&thread.id.to_string()), "{text}");
+    assert!(
+        text.contains(&thread.id.to_string()),
+        "{text} {}",
+        String::from_utf8_lossy(&list.stderr)
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -218,10 +222,15 @@ async fn ctrl_c_interrupts_a_hanging_request() {
     // A server that accepts connections and never answers.
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
+    let (accepted_tx, accepted) = tokio::sync::oneshot::channel::<()>();
     let hold = tokio::spawn(async move {
+        let mut accepted_tx = Some(accepted_tx);
         let mut open = Vec::new();
         while let Ok((socket, _)) = listener.accept().await {
             open.push(socket);
+            if let Some(tx) = accepted_tx.take() {
+                let _ = tx.send(());
+            }
         }
     });
     let home = TempDir::new("exec-sigint-home");
@@ -241,7 +250,12 @@ async fn ctrl_c_interrupts_a_hanging_request() {
         .spawn()
         .unwrap();
     let pid = child.id().unwrap().to_string();
-    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+    // The request is in flight (so the turn, and the Ctrl-C handler, are running).
+    tokio::time::timeout(std::time::Duration::from_secs(30), accepted)
+        .await
+        .expect("exec never called the model")
+        .unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
     let sent = std::process::Command::new("kill")
         .args(["-INT", &pid])
         .status()
