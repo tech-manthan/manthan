@@ -1704,6 +1704,14 @@ pre.snippet {
   overflow-wrap: anywhere;
 }
 
+.snippet-copy {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 6px;
+}
+
 /* ---------- Responsive ---------- */
 
 @media (max-width: 1180px) {
