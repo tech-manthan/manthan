@@ -77,6 +77,7 @@ From [`docs/phases/README.md`](docs/phases/README.md) §5:
 - Tests first where practical (unit tests in the crate, integration tests in `tests/`).
 - `just check` passes: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, `cargo deny check`, `scripts/test-tooling.sh`.
 - Public items documented; module header says what the module is for.
+- **Code style**: no internal plan labels (phase/workstream/request numbers like 2.F or request 106) in code or code comments; say what is meant in plain words. Labels belong in `docs/phases` and `docs/specs`.
 - Spec/doc updated if behaviour changed. New behaviour is **behind a feature flag** (see ARCHITECTURE-PLAN §12.3).
 - The phase doc's checklist item is ticked with the commit hash.
 - **Verify before claiming done**: run the command, read the output. Report failures as failures.
