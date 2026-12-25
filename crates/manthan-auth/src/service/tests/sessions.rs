@@ -3,7 +3,8 @@ use pretty_assertions::assert_eq;
 
 use super::*;
 use crate::service::DAY;
-use manthan_db::RepoError;
+use manthan_db::{ClientKind, RepoError};
+use crate::AuthMethod;
 use uuid::Uuid;
 
 impl World {
@@ -171,11 +172,21 @@ async fn sessions_survive_a_restart() {
     for mut w in worlds().await {
         w.user("a@x.test", Role::Member).await;
         let tokens = w.login("a@x.test").await;
+        let kept = w.login("a@x.test").await;
+        let first = Arc::clone(&w.svc);
+        // A restarted process, or another replica, reads the family from the database.
         w.restart();
-        let access = w.bearer(tokens.access_token.expose()).await;
-        assert_eq!(code(access), ErrorCode::AccessTokenExpired);
+        let who = w.who(&tokens).await;
+        let AuthMethod::AccessToken { client_kind, .. } = who.via else {
+            panic!("{:?}", who.via)
+        };
+        assert_eq!(client_kind, ClientKind::Cli, "body delivery is the CLI");
         let tokens = w.refresh(&tokens).await.unwrap();
         w.who(&tokens).await;
+        // A family the other process revoked is refused at once, without waiting for a sync.
+        first.logout(kept.refresh_token.clone(), &meta()).await.unwrap();
+        let access = w.bearer(kept.access_token.expose()).await;
+        assert_eq!(code(access), ErrorCode::InvalidAccessToken);
     }
 }
 

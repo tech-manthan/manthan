@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use manthan_db::ClientKind;
@@ -31,15 +31,36 @@ struct Family {
     until: UnixMillis,
 }
 
+/// Tells the other replicas of a cluster what this one revoked, so their copies of the registry
+/// refuse the same tokens at once (instead of at their next database sync). One server has none.
+///
+/// Called while a lock may be held: implementations queue the message and return.
+pub trait RevocationPeer: Send + Sync + 'static {
+    /// A session family was revoked here.
+    fn family_revoked(&self, family: Uuid, at: UnixMillis);
+    /// Every credential of a user was revoked here.
+    fn user_revoked(&self, user: Uuid, at: UnixMillis);
+}
+
 /// The session families behind live access tokens. Shared by [`crate::JwtService`], which refuses
 /// revoked families, and [`crate::AuthService`], which keeps it up to date and reads the kind of
 /// client from it.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct SessionRegistry {
     families: Mutex<Table>,
     /// When every credential of a user was last revoked. Device codes approved before that are
     /// void.
     users: Mutex<HashMap<Uuid, UnixMillis>>,
+    /// The other replicas, in a cluster.
+    peer: OnceLock<Arc<dyn RevocationPeer>>,
+}
+
+impl std::fmt::Debug for SessionRegistry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SessionRegistry")
+            .field("peer", &self.peer.get().is_some())
+            .finish_non_exhaustive()
+    }
 }
 
 #[derive(Debug, Default)]
@@ -70,9 +91,37 @@ impl SessionRegistry {
         self.update(family, now, |f| f.kind = Some(kind));
     }
 
-    /// The family was revoked.
+    /// The family was revoked here: also tells the other replicas.
     pub(crate) fn revoke(&self, family: Uuid, now: UnixMillis) {
+        self.mark_revoked(family, now);
+        if let Some(peer) = self.peer.get() {
+            peer.family_revoked(family, now);
+        }
+    }
+
+    /// The family is revoked (found in the database, or told by another replica).
+    pub(crate) fn mark_revoked(&self, family: Uuid, now: UnixMillis) {
         self.update(family, now, |f| f.revoked = true);
+    }
+
+    /// Connects the other replicas; once, at startup.
+    pub fn set_peer(&self, peer: Arc<dyn RevocationPeer>) {
+        if self.peer.set(peer).is_err() {
+            tracing::warn!("the session registry already has a peer");
+        }
+    }
+
+    /// Another replica revoked `family`.
+    pub fn apply_family_revoked(&self, family: Uuid, now: UnixMillis) {
+        self.mark_revoked(family, now);
+    }
+
+    /// Another replica revoked every credential of `user` at `at`.
+    pub fn apply_user_revoked(&self, user: Uuid, at: UnixMillis, now: UnixMillis) {
+        let mut users = lock(&self.users);
+        users.retain(|_, t| t.saturating_add(KEEP) > now);
+        let entry = users.entry(user).or_insert(at);
+        *entry = (*entry).max(at);
     }
 
     fn update(&self, family: Uuid, now: UnixMillis, change: impl FnOnce(&mut Family)) {
@@ -91,11 +140,16 @@ impl SessionRegistry {
         change(row);
     }
 
-    /// Every credential of the user was revoked.
+    /// Every credential of the user was revoked here: also tells the other replicas.
     pub(crate) fn revoke_user(&self, user: Uuid, now: UnixMillis) {
-        let mut users = lock(&self.users);
-        users.retain(|_, at| at.saturating_add(KEEP) > now);
-        users.insert(user, now);
+        {
+            let mut users = lock(&self.users);
+            users.retain(|_, at| at.saturating_add(KEEP) > now);
+            users.insert(user, now);
+        }
+        if let Some(peer) = self.peer.get() {
+            peer.user_revoked(user, now);
+        }
     }
 
     /// Whether something the user approved at `at` is void by now.
@@ -120,6 +174,35 @@ mod tests {
         let later = UnixMillis(0).saturating_add(KEEP * 2);
         registry.issued(Uuid::now_v7(), ClientKind::Cli, later);
         assert_eq!(registry.state(family), FamilyState::Unknown);
+    }
+
+    #[derive(Default)]
+    struct Told(Mutex<Vec<(&'static str, Uuid)>>);
+
+    impl RevocationPeer for Told {
+        fn family_revoked(&self, family: Uuid, _: UnixMillis) {
+            lock(&self.0).push(("family", family));
+        }
+        fn user_revoked(&self, user: Uuid, _: UnixMillis) {
+            lock(&self.0).push(("user", user));
+        }
+    }
+
+    #[test]
+    fn own_revocations_are_told_to_the_peer_and_theirs_are_applied() {
+        let (a, b) = (SessionRegistry::new(), SessionRegistry::new());
+        let told = Arc::new(Told::default());
+        a.set_peer(told.clone());
+        let (family, user) = (Uuid::now_v7(), Uuid::now_v7());
+        a.issued(family, ClientKind::Browser, UnixMillis(0));
+        a.revoke(family, UnixMillis(1));
+        a.mark_revoked(Uuid::now_v7(), UnixMillis(1));
+        a.revoke_user(user, UnixMillis(2));
+        assert_eq!(*lock(&told.0), [("family", family), ("user", user)]);
+        b.apply_family_revoked(family, UnixMillis(3));
+        b.apply_user_revoked(user, UnixMillis(2), UnixMillis(3));
+        assert_eq!(b.state(family), FamilyState::Revoked);
+        assert!(b.revoked_since(user, UnixMillis(2)));
     }
 
     #[test]

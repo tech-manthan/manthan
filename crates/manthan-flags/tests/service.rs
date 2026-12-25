@@ -590,3 +590,34 @@ async fn an_unknown_model_is_off_for_everyone() {
     assert_eq!(flags.model_allowed_plans("nope", &admin()), [""; 0]);
     assert!(flags.model_enabled("qwen3.5-4b", &admin()));
 }
+
+/// Two replicas on one database, polling off: a write on one is live on the other through the
+/// change feed alone.
+#[tokio::test]
+async fn a_change_on_one_replica_reaches_the_other_through_the_feed() {
+    use manthan_flags::{FlagChangeFeed, LocalFlagChangeFeed};
+
+    let s = Setup::new("");
+    let (a, b) = (s.start().await, s.start().await);
+    let feed: Arc<dyn FlagChangeFeed> = Arc::new(LocalFlagChangeFeed::new());
+    a.connect_feed("a".to_owned(), feed.clone());
+    b.connect_feed("b".to_owned(), feed.clone());
+    let key = "auth.signup.mode";
+    let before = b.evaluate(key, &EvalContext::default()).unwrap().value;
+    s.set(key, json!("closed")).await;
+    a.refresh().await.unwrap();
+    assert_eq!(a.evaluate(key, &EvalContext::default()).unwrap().value, json!("closed"));
+    let mut seen = false;
+    for _ in 0..100 {
+        if b.evaluate(key, &EvalContext::default()).unwrap().value == json!("closed") {
+            seen = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(seen, "was {before}, never became closed");
+    // A replica's own message does not make it reload again (nothing to assert but no loop).
+    let mut own = feed.subscribe();
+    b.refresh().await.unwrap();
+    assert_eq!(own.recv().await.unwrap().origin, "b");
+}

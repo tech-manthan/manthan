@@ -57,6 +57,6 @@ pub use service::{
     AuthDeps, AuthService, AuthSettings, MailSettings, api_key_view, invite_view, require_admin,
     waitlist_view,
 };
-pub use sessions::{FamilyState, SessionRegistry};
+pub use sessions::{FamilyState, RevocationPeer, SessionRegistry};
 pub use signin::{ProviderFactory, SignIn, SignInDeps, SignedIn, StandardProviders};
 pub use smtp::SmtpMailer;
