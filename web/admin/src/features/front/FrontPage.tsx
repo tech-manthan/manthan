@@ -15,6 +15,7 @@ import { errorText } from '../../lib/format';
 import { qk } from '../../lib/query';
 import { useSession } from '../../lib/session';
 import { useTheme } from '../../lib/theme/provider';
+import { useScrolledFlag } from '../../lib/sticky';
 import { Mark } from '../../components/Mark';
 import { Button } from '../../components/ui/button';
 import { CopyButton } from '../../components/ui/copy-button';
@@ -291,6 +292,7 @@ export function FrontPage({ standalone = false }: { standalone?: boolean }) {
   const info = q.data;
   const health = useQuery({ queryKey: qk.health, queryFn: () => ep.health(), refetchInterval: POLL, retry: false });
   const docs = info?.docs_enabled ?? false;
+  useScrolledFlag();
 
   return (
     <div className="fp">
