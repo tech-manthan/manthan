@@ -2009,14 +2009,30 @@ dialog.dlg.drawer {
 .pv-btn.primary { background: var(--fg); color: var(--bg); }
 .pv-btn.accent { background: var(--accent-ink); color: #fff; }
 .preview figcaption { margin: 0; }
+.pv-plate-muted { color: var(--plate-muted); font-size: 12px; border-left: 1px solid var(--plate-line); padding-left: 8px; }
+.pv-card { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); }
+.pv-field { padding: 6px 10px; border: 1px solid var(--field); border-radius: var(--radius); color: var(--muted); font-size: 13px; }
+.pv-status { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; font-size: 12.5px; }
+.pv-ok { color: var(--ok); }
+.pv-err { color: var(--err); }
+.pv-code { background: var(--hl); padding: 1px 6px; border-radius: 4px; }
+.preview-col { position: sticky; top: 20px; }
+.logo-thumb.on-dark { background: var(--plate); border-color: var(--plate-line); }
+.file-input { max-width: 100%; min-width: 0; font-size: 13px; }
+.palette-box { box-shadow: none; }
+.palette-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.palette { gap: 12px; min-width: 0; }
+.colour-row .w-code { flex: 0 1 120px; min-width: 0; }
 
 @media (max-width: 1000px) {
   .appearance, .two-col { grid-template-columns: minmax(0, 1fr); }
+  .preview-col { position: static; }
 }
 
 /* Phones (designed at 390 px): one column, full-width actions, tables scroll sideways. */
 @media (max-width: 700px) {
   .form-grid { grid-template-columns: minmax(0, 1fr); }
+  .palette-cols { grid-template-columns: minmax(0, 1fr); }
   .sec { padding: 18px; }
   .sec-aside { margin-left: 0; }
   .model-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }

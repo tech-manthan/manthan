@@ -286,3 +286,33 @@ async fn openapi_bodies_are_component_schemas() {
             .starts_with("^usr_")
     );
 }
+
+/// `GET /auth/config` has no `theme` while every `ui.theme.*` flag keeps its default, and then
+/// exactly the fields that were changed, in snake_case, trimmed.
+#[tokio::test]
+async fn auth_config_publishes_only_the_changed_theme_fields() {
+    let app = crate::common::app();
+    let body = json(send(&app.state, get("/auth/config", None)).await).await;
+    assert!(body.get("theme").is_none(), "{body}");
+
+    app.flags.set("ui.theme.product_name", json!("  Acme AI "));
+    app.flags.set("ui.theme.accent", json!("#0A7"));
+    app.flags.set("ui.theme.mode", json!("dark"));
+    app.flags.set("ui.theme.font", json!("plex"));
+    app.flags
+        .set("ui.theme.logo.light", json!("/brand/logo.svg"));
+    app.flags.set("ui.theme.dark.plate_fg", json!("#FAFAFA"));
+    // A value that slipped past the checks (here: set straight into the fake) is never published.
+    app.flags.set("ui.theme.light.bg", json!("red"));
+    let body = json(send(&app.state, get("/auth/config", None)).await).await;
+    assert_eq!(
+        body["theme"],
+        json!({
+            "product_name": "Acme AI",
+            "accent": "#0A7",
+            "mode": "dark",
+            "logo": {"light": "/brand/logo.svg"},
+            "dark": {"plate_fg": "#FAFAFA"},
+        }),
+    );
+}

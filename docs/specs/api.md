@@ -373,9 +373,21 @@ Public, so that the sign-up and login pages can render. 200:
   "password_min_length": 8,
   "password_max_length": 128,
   "captcha": { "provider": "off", "site_key": null, "script_url": null },
-  "device_flow": true
+  "device_flow": true,
+  "theme": {
+    "product_name": "Acme AI",
+    "accent": "#0A7F5A",
+    "mode": "dark",
+    "font": "system",
+    "sign_in_headline": "Acme's private models.",
+    "logo": { "light": "data:image/svg+xml;base64,PHN2Zy…", "dark": "/brand/logo-dark.svg" },
+    "light": { "bg": "#F7F7F5", "fg": "#111111" },
+    "dark": { "plate_fg": "#FAFAFA" }
+  }
 }
 ```
+
+`theme` is the web UI's white-label theme, from the flags `ui.theme.*` (flags.md § `ui.*`). It is **absent** while every theme flag keeps its default, and inside it every field is optional: a field is absent when its flag keeps the default (an empty string, `system` for `mode`, `plex` for `font`), and the UI then keeps its built-in value. Keys are snake_case. `logo` has `light` and `dark`; `light` and `dark` are palettes with any of `bg`, `surface`, `fg`, `muted`, `line`, `field`, `plate`, `plate_fg`, `plate_muted`, `plate_line`, `ok`, `err`, `hl`. The values were checked when the flags were set (colours `#rgb`/`#rrggbb`; `product_name` ≤ 60 and `sign_in_headline` ≤ 120 characters of one-line text, trimmed; logos a same-origin path or a base64 `data:image/png|svg+xml|webp` URL of at most 60 000 characters), and a value that does not pass is never published. The UI checks them again (`parseTheme`) and keeps its default for anything it does not accept. The example shows every field; a real response has only those that were changed.
 
 `captcha.provider` is what sign-up requires (flag `auth.signup.captcha`). `site_key` and `script_url` (`{auth.turnstile.script_origin}/turnstile/v0/api.js?render=explicit`) are set whenever a captcha is configured, whatever `provider` says, because a login may also ask for one; otherwise both are `null`.
 
@@ -677,7 +689,7 @@ Auth none. The same answer for every caller (a bearer changes nothing). Throttle
 | `show_powered_by` | flag `ui.front_page.show_powered_by` |
 | `models` | only while `ui.front_page.show_models` is on (absent otherwise): the models an account on the sign-up plan (`plans.open_signup`) would see in `GET /v1/models`, without aliases, with `id`, `capabilities` and `state` (`ready`, `loading`, `unloaded`, `error`; `unloaded` starts on the first request). `[]` if that plan cannot be read |
 
-Nothing else: no secrets, no user data, no counts of users, no internal hosts, ports or paths, no context sizes or backend details. The name and logo are not here: they are part of the theme (request 120), which the SPA already reads.
+Nothing else: no secrets, no user data, no counts of users, no internal hosts, ports or paths, no context sizes or backend details. The name and logo are not here: they are part of the theme (`theme` in `GET /auth/config`), which the SPA already reads.
 
 ## Documentation site
 

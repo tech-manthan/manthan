@@ -329,3 +329,47 @@ async fn email_status_and_test_are_admin_only() {
     .await;
     assert_eq!(error(refused).await.0, StatusCode::BAD_REQUEST);
 }
+
+/// Theme values are checked on the way in, as the web UI checks what it receives.
+#[tokio::test]
+async fn theme_flags_refuse_unsafe_values() {
+    let app = admin_app().await;
+    let put = |key: &str, value: serde_json::Value| {
+        json_req(
+            "PUT",
+            &format!("/admin/flags/{key}/override"),
+            Some(ADMIN),
+            &json!({"value": value}),
+        )
+    };
+    for (key, value) in [
+        ("ui.theme.accent", json!("orange")),
+        ("ui.theme.light.bg", json!("#fff;background:url(//x)")),
+        (
+            "ui.theme.logo.light",
+            json!("https://elsewhere.example/logo.png"),
+        ),
+        ("ui.theme.logo.dark", json!("//elsewhere.example/logo.png")),
+        ("ui.theme.logo.light", json!("data:image/gif;base64,R0lGOD")),
+        ("ui.theme.product_name", json!("Acme\nAI")),
+        ("ui.theme.sign_in_headline", json!("x".repeat(121))),
+        ("ui.theme.mode", json!("sepia")),
+    ] {
+        let response = send(&app.state, put(key, value.clone())).await;
+        assert_eq!(
+            error(response).await,
+            (StatusCode::BAD_REQUEST, "invalid_flag_value".to_owned()),
+            "{key} = {value}"
+        );
+    }
+    let logo = format!("data:image/png;base64,{}", "A".repeat(50_000));
+    for (key, value) in [
+        ("ui.theme.accent", json!("#FF5B1F")),
+        ("ui.theme.logo.light", json!(logo)),
+        ("ui.theme.product_name", json!("Acme AI")),
+        ("ui.theme.dark.hl", json!("")),
+    ] {
+        let response = send(&app.state, put(key, value)).await;
+        assert_eq!(response.status(), StatusCode::OK, "{key}");
+    }
+}

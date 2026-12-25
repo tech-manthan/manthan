@@ -2,7 +2,7 @@
 title: Server front page
 description: The public page at the root of your server, its flags, exactly what it makes public, and where signed-in users go.
 sidebar:
-  order: 14
+  order: 15
 ---
 
 When someone opens your server's address without being signed in, they see its **front page**:
@@ -45,8 +45,9 @@ which shows the CAPTCHA, instead of posting the form itself.
 
 ## Flags
 
-All of them take effect at once, without a restart. Change them in **Settings → Feature flags**,
-or with the CLI:
+All of them take effect at once, without a restart. Change the last three in **Settings →
+Appearance** (the **Front page** section, with an **Open the front page** link to check the
+result), any of them in **Settings → Feature flags**, or with the CLI:
 
 ```sh
 manthan-server --config <config> flags set ui.brand.description '"Private models for the research group."'
@@ -65,7 +66,7 @@ brand, together with the theme's name, logo and colours.
 :::
 
 The name and logo are not flags of their own: they come from the theme, the same one the
-sign-in pages and the console use.
+sign-in pages and the console use. See [Appearance and branding](../appearance/).
 
 ## What is public
 

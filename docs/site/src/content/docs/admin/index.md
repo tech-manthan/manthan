@@ -25,5 +25,6 @@ how much they may use, and how the server is kept healthy.
 - [Usage and audit](usage-and-audit/): what was used, and who changed what.
 - [Email](email/): sending invite, verification and reset mails.
 - [Sign-in and security](sign-in/): passwords, sessions, throttling, CAPTCHA, device login.
+- [Appearance and branding](appearance/): your name, logo and colours, and the front page.
 - [Feature flags](feature-flags/): changing settings while the server runs.
 - [Backups](backups/) and [Upgrades](upgrades/).

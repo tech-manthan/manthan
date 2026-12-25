@@ -15,7 +15,8 @@ describe('docs links', () => {
     expect(docsForPath('/admin/settings/flags/auth.signup.mode')).toBe(DOCS.flags);
     expect(docsForPath('/admin/settings/audit')).toBe(DOCS.usage);
     expect(docsForPath('/keys')).toBe(DOCS.keys);
-    expect(docsForPath('/admin/settings/appearance')).toBeNull();
+    expect(docsForPath('/admin/settings/appearance')).toBe(DOCS.appearance);
+    expect(docsForPath('/admin/settings/general')).toBeNull();
     expect(docsForPath('/keysmith')).toBeNull();
   });
 

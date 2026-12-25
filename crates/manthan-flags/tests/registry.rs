@@ -100,7 +100,7 @@ fn catalogue_matches_the_spec() {
         .partition(|k| k.contains("<name>"));
     assert_eq!(fixed, spec_fixed);
     assert_eq!(templates, spec_templates);
-    assert_eq!((fixed.len(), templates.len()), (96, 5));
+    assert_eq!((fixed.len(), templates.len()), (129, 5));
 
     for row in &rows {
         let key = unquote(&row[0]);
@@ -183,8 +183,12 @@ fn no_flag_holds_an_outbound_url() {
             def.flag_type,
             FlagType::String | FlagType::List | FlagType::Json
         );
+        // The theme: colours, labels and logos the web UI shows. Each value is checked when it
+        // is set (hex colours, one-line text, same-origin paths or data: images), and the server
+        // never connects anywhere with it.
+        let theme = def.key.starts_with("ui.theme.");
         assert!(
-            !free || reviewed_free_text.contains(&def.key),
+            !free || theme || reviewed_free_text.contains(&def.key),
             "{} takes free text: review it for URLs (T-SSRF-04)",
             def.key
         );
