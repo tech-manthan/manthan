@@ -36,6 +36,7 @@ pub fn api_key_view(row: &ApiKeyRow) -> ApiKey {
         expires_at: row.expires_at.map(UnixMillis::as_secs),
         last_used_at: row.last_used_at.map(UnixMillis::as_secs),
         revoked_at: row.revoked_at.map(UnixMillis::as_secs),
+        org_id: row.org_id.map(manthan_protocol::ids::OrgId::from_uuid),
     }
 }
 
@@ -169,8 +170,9 @@ impl Inner {
             session_family: who.map(|(_, session)| session.family),
             max_active: Some(u64::from(limit)),
         };
+        // The gateway checks the membership in `org_id` before it calls this.
         let template = NewApiKey {
-            org_id: None,
+            org_id: req.org_id.map(|org| org.uuid()),
             id: Uuid::now_v7(),
             user_id: id,
             name,

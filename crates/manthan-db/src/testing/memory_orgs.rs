@@ -125,6 +125,9 @@ impl OrgRepo for MemoryOrgs {
     async fn count_owners(&self, org_id: Uuid) -> Result<u64> {
         self.app.count_owners(org_id).await
     }
+    async fn count_members(&self, org_id: Uuid) -> Result<u64> {
+        self.app.count_members(org_id).await
+    }
     async fn create_team(&self, new: NewTeam) -> Result<TeamRow> {
         self.app.create_team(new).await
     }

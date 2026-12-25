@@ -238,6 +238,7 @@ pub trait OrgRepo: Send + Sync + 'static {
         external_id: &str,
     ) -> Result<MembershipRow, RepoError>;
     async fn count_owners(&self, org_id: Uuid) -> Result<u64, RepoError>;
+    async fn count_members(&self, org_id: Uuid) -> Result<u64, RepoError>;
 
     /// `Conflict("slug")` within the org.
     async fn create_team(&self, new: NewTeam) -> Result<TeamRow, RepoError>;

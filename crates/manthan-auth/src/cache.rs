@@ -109,6 +109,7 @@ mod tests {
         let cache = TtlCredentialCache::new(Arc::clone(&clock) as Arc<dyn Clock>);
         let user = Arc::new(crate::testing::user(Role::Member));
         let key = Arc::new(ApiKeyAuth {
+            org_id: None,
             id: Uuid::now_v7(),
             user_id: user.id,
             prefix: "p".to_owned(),

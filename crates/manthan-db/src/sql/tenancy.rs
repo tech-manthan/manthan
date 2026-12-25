@@ -348,6 +348,11 @@ impl OrgRepo for SqlRepos {
         self.number(sql, args![org_id]).await
     }
 
+    async fn count_members(&self, org_id: Uuid) -> Result<u64> {
+        let sql = "SELECT COUNT(*) AS n FROM org_memberships WHERE org_id = $1";
+        self.number(sql, args![org_id]).await
+    }
+
     async fn create_team(&self, new: NewTeam) -> Result<TeamRow> {
         let mut tx = self.begin().await?;
         tx.lock_live_org(new.org_id).await?;

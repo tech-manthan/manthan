@@ -148,6 +148,7 @@ pub async fn members_and_the_last_owner(r: Repos) {
     assert!(matches!(ghost, Err(RepoError::ForeignKey(_))), "{ghost:?}");
     assert_eq!(r.orgs.members(org.id, FIRST).await.unwrap().items.len(), 2);
     assert_eq!(r.orgs.count_owners(org.id).await, Ok(1));
+    assert_eq!(r.orgs.count_members(org.id).await, Ok(2));
 
     assert_eq!(
         r.orgs.set_role(org.id, alice, OrgRole::Admin, at(1)).await,
@@ -253,7 +254,7 @@ pub async fn teams_hold_only_members_of_their_org(r: Repos) {
     r.orgs.add_team_member(member(alice)).await.unwrap();
     assert_eq!(r.orgs.team_members(a.id, team.id).await.unwrap().len(), 1);
     assert_eq!(r.orgs.teams_of(a.id, alice).await.unwrap()[0].id, team.id);
-    assert!(r.orgs.teams_of(b.id, alice).await.unwrap().is_empty());
+    assert_eq!(r.orgs.teams_of(b.id, alice).await.unwrap().len(), 0);
 
     let patch = TeamPatch {
         slug: Some("platform".to_owned()),
@@ -300,7 +301,7 @@ pub async fn teams_hold_only_members_of_their_org(r: Repos) {
         r.orgs.get_team(a.id, team.id).await,
         Err(RepoError::NotFound)
     );
-    assert!(r.orgs.teams(a.id).await.unwrap().is_empty());
+    assert_eq!(r.orgs.teams(a.id).await.unwrap().len(), 0);
     // The slug is free again.
     r.orgs
         .create_team(new_team(a.id, "platform"))
@@ -372,7 +373,7 @@ pub async fn removing_a_member_revokes_their_org_keys(r: Repos) {
         r.orgs.membership(org.id, alice).await,
         Err(RepoError::NotFound)
     );
-    assert!(r.orgs.list_for_user(alice).await.unwrap().is_empty());
+    assert_eq!(r.orgs.list_for_user(alice).await.unwrap().len(), 0);
     assert_eq!(
         r.orgs.scim_token_by_prefix(&token.prefix).await,
         Err(RepoError::NotFound)
@@ -412,7 +413,7 @@ pub async fn scim_tokens_are_found_by_prefix_until_revoked(r: Repos) {
         r.orgs.scim_tokens(a.id).await.unwrap()[0].last_used_at,
         Some(at(3))
     );
-    assert!(r.orgs.scim_tokens(b.id).await.unwrap().is_empty());
+    assert_eq!(r.orgs.scim_tokens(b.id).await.unwrap().len(), 0);
     assert_eq!(
         r.orgs.revoke_scim_token(b.id, t.id, at(4)).await,
         Err(RepoError::NotFound),

@@ -108,6 +108,9 @@ pub struct ApiKey {
     /// Unix seconds.
     #[serde(default)]
     pub revoked_at: Option<i64>,
+    /// The organisation the key acts in; absent = the owner's personal context.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_id: Option<crate::ids::OrgId>,
 }
 
 /// `POST /v1/me/api-keys`.
@@ -128,6 +131,10 @@ pub struct CreateApiKeyRequest {
     /// Needed when the session's `auth_time` is more than 5 minutes ago.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub current_password: Option<String>,
+    /// An organisation the caller is a member (or more) of: the key then always acts in it,
+    /// and stops working when the caller leaves it. Needs `orgs.enabled`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_id: Option<crate::ids::OrgId>,
 }
 
 impl std::fmt::Debug for CreateApiKeyRequest {
@@ -137,6 +144,7 @@ impl std::fmt::Debug for CreateApiKeyRequest {
             .field("scopes", &self.scopes)
             .field("expires_in_days", &self.expires_in_days)
             .field("priority", &self.priority)
+            .field("org_id", &self.org_id)
             .field("current_password", &format_args!("<redacted>"))
             .finish()
     }

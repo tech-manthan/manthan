@@ -103,6 +103,7 @@ Every error response on `/v1/*`, `/auth/*`, `/admin/*` and the health routes use
 | 403 | permission_error | `api_key_limit_reached` | User already has `auth.api_keys.max_per_user` active keys |
 | 403 | permission_error | `feature_disabled` | A route or capability is turned off by a flag (`features.embeddings`, `features.legacy_completions`, `auth.device_flow.enabled`, `auth.api_keys.enabled`, ...); `param` = flag key |
 | 403 | permission_error | `csrf_failed` | Cookie route without a matching `x-csrf-token` header or with a foreign `Origin` |
+| 403 | permission_error | `org_role_required` | The caller is a member of the organisation, but their role there does not allow the action (`manthan_auth::org_authz`): for example a viewer sending a model request in the org, or a member managing teams. Callers who are not members get 404 `not_found` instead |
 | 403 | permission_error | `priority_not_allowed` | `x-manthan-priority` above the plan's `priority_max` (only when flag `ops.queue.reject_priority_overreach = true`; otherwise it is clamped silently) |
 
 ### Not found and conflict
@@ -118,6 +119,7 @@ Every error response on `/v1/*`, `/auth/*`, `/admin/*` and the health routes use
 | 409 | conflict_error | `plan_builtin` | Deleting a builtin plan |
 | 409 | conflict_error | `already_decided` | Waitlist entry or device code already approved/denied |
 | 409 | conflict_error | `download_finished` | Cancelling a catalog download that is already `registering` (its files are in place; delete the model instead), `done`, `failed` or `cancelled` |
+| 409 | conflict_error | `last_owner` | Removing or demoting the last owner of an organisation, or the last owner leaving it; make someone else owner first |
 | 409 | conflict_error | `read_only_resource` | Editing static fields of a `source = config` model or alias (change `manthan.toml` instead) |
 
 ### Limits (429)
@@ -127,7 +129,7 @@ All carry `Retry-After`.
 | Status | Type | Code | When |
 |---|---|---|---|
 | 429 | rate_limit_error | `rate_limit_exceeded` | Plan `rpm` exceeded (OpenAI uses the same code) |
-| 429 | rate_limit_error | `tokens_per_day_exceeded` | Plan `tokens_per_day` used up; `Retry-After` = seconds to next UTC midnight |
+| 429 | rate_limit_error | `tokens_per_day_exceeded` | Plan `tokens_per_day` used up; `Retry-After` = seconds to next UTC midnight. Also, with `param` = `tokens_per_month`, the plan's monthly tokens (flag `plans.monthly_quota.enabled`), and with `param` = `budget_tokens_per_month`, the organisation's monthly budget (flag `orgs.budgets.enabled`); then `Retry-After` = seconds to the next UTC month |
 | 429 | rate_limit_error | `concurrency_limit_exceeded` | Plan `concurrent_streams` or flag `limits.max_concurrent_per_key` reached |
 | 429 | rate_limit_error | `queue_full` | Model queue has `ops.queue.max_depth` waiting requests |
 | 429 | rate_limit_error | `too_many_attempts` | Login, sign-up, waitlist, password-forgot, verify-resend, device-code or device-approve throttles (`auth.login.*`, `auth.signup.per_ip_*`, `auth.device_flow.*`), or the password-hash queue waited longer than `auth.password.hash_queue_timeout` |

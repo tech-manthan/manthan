@@ -184,6 +184,8 @@ error_codes! {
     CsrfFailed => "csrf_failed", 403, Permission;
     /// Priority above the plan's maximum.
     PriorityNotAllowed => "priority_not_allowed", 403, Permission;
+    /// The caller's role in the organisation does not allow this.
+    OrgRoleRequired => "org_role_required", 403, Permission;
     /// Unknown route or resource.
     NotFound => "not_found", 404, NotFound;
     /// Unknown model.
@@ -204,6 +206,8 @@ error_codes! {
     ReadOnlyResource => "read_only_resource", 409, Conflict;
     /// The catalog download already finished.
     DownloadFinished => "download_finished", 409, Conflict;
+    /// The organisation would be left without an owner.
+    LastOwner => "last_owner", 409, Conflict;
     /// Plan RPM exceeded.
     RateLimitExceeded => "rate_limit_exceeded", 429, RateLimit;
     /// Daily tokens used up.

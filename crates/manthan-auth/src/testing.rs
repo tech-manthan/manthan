@@ -94,6 +94,7 @@ pub fn session(user: UserAuth, auth_time: UnixMillis) -> Principal {
 /// `user` with an unexpired API key.
 pub fn api_key(user: UserAuth, scopes: Vec<ApiKeyScope>) -> Principal {
     let key = ApiKeyAuth {
+        org_id: None,
         id: Uuid::now_v7(),
         user_id: user.id,
         prefix: "testprefix00".to_owned(),
@@ -426,6 +427,7 @@ impl Accounts for StaticAuth {
         ];
         self.outcome(CreatedApiKey {
             api_key: ApiKey {
+                org_id: req.org_id,
                 id: ApiKeyId::new_v7(),
                 object: "api_key".to_owned(),
                 name: req.name,

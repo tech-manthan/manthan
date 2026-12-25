@@ -462,6 +462,10 @@ impl OrgRepo for MemoryAppDb {
         self.read(|s| Ok(s.owners(org_id) as u64))
     }
 
+    async fn count_members(&self, org_id: Uuid) -> Result<u64> {
+        self.read(|s| Ok(s.members.iter().filter(|m| m.org_id == org_id).count() as u64))
+    }
+
     async fn create_team(&self, new: NewTeam) -> Result<TeamRow> {
         self.write(|s| {
             s.live_org(new.org_id)?;

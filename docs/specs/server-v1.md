@@ -71,6 +71,7 @@ erDiagram
 | Read the org, its members and teams | yes | yes | yes | yes |
 | Use the org's models and plan; create keys that act in the org | | yes | yes | yes |
 | See org usage; change name, plan budget, MFA rule; manage members (up to admin), teams, SSO and SCIM | | | yes | yes |
+| Open and export the chats, projects and files made in the org, also those of people who left (`ReadOrgContent`; each read audited) | | | yes | yes |
 | Make or remove owners; delete the org | | | | yes |
 
 - Nobody gives a role above their own (`may_assign`). The last owner cannot leave, be removed or
