@@ -198,6 +198,7 @@ pub async fn config(State(state): State<AppState>) -> Json<AuthConfig> {
             script_url,
         },
         device_flow: f.auth_device_flow_enabled(&who),
+        theme: f.ui_theme(&who),
     })
 }
 

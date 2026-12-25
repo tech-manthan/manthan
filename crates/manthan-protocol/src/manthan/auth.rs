@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::common::SignupMode;
+use super::common::{SignupMode, ThemeFont, ThemeMode};
 use super::me::User;
 
 /// Where tokens go: browser cookie or response body.
@@ -165,6 +165,138 @@ pub struct AuthConfig {
     pub captcha: CaptchaConfig,
     /// Flag `auth.device_flow.enabled`.
     pub device_flow: bool,
+    /// The web UI's white-label theme (flags `ui.theme.*`). Absent while every theme flag keeps
+    /// its default; inside it, a field is absent when its flag keeps the default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme: Option<Theme>,
+}
+
+/// White-label theme of the web UI, part of [`AuthConfig`]. Every field is optional: the UI keeps
+/// its built-in value for any field that is absent. Values are checked when the flag is set:
+/// colours are `#rgb` or `#rrggbb`, logos a same-origin path or a base64 PNG/SVG/WebP data URL.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct Theme {
+    /// Flag `ui.theme.product_name`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub product_name: Option<String>,
+    /// Flag `ui.theme.accent`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accent: Option<String>,
+    /// Flag `ui.theme.mode`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<ThemeMode>,
+    /// Flag `ui.theme.font`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font: Option<ThemeFont>,
+    /// Flag `ui.theme.sign_in_headline`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sign_in_headline: Option<String>,
+    /// Flags `ui.theme.logo.light` and `ui.theme.logo.dark`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub logo: Option<ThemeLogo>,
+    /// Flags `ui.theme.light.*`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub light: Option<ThemePalette>,
+    /// Flags `ui.theme.dark.*`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dark: Option<ThemePalette>,
+}
+
+/// Logo part of [`Theme`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ThemeLogo {
+    /// Logo on light backgrounds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub light: Option<String>,
+    /// Logo on dark backgrounds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dark: Option<String>,
+}
+
+/// One colour scheme of [`Theme`]: hex colours, each optional.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ThemePalette {
+    /// Page ground.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bg: Option<String>,
+    /// Cards, fields and dialogs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub surface: Option<String>,
+    /// Text, primary buttons and rules.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fg: Option<String>,
+    /// Secondary text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub muted: Option<String>,
+    /// Thin rules and borders.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<String>,
+    /// Field borders.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field: Option<String>,
+    /// The dark instrument plate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plate: Option<String>,
+    /// Text on the plate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plate_fg: Option<String>,
+    /// Secondary text on the plate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plate_muted: Option<String>,
+    /// Rules on the plate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plate_line: Option<String>,
+    /// Success text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ok: Option<String>,
+    /// Error text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub err: Option<String>,
+    /// Code and highlight backgrounds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hl: Option<String>,
+}
+
+impl ThemePalette {
+    /// The palette's field names, as in the flag keys `ui.theme.<scheme>.<name>`.
+    pub const FIELDS: [&'static str; 13] = [
+        "bg",
+        "surface",
+        "fg",
+        "muted",
+        "line",
+        "field",
+        "plate",
+        "plate_fg",
+        "plate_muted",
+        "plate_line",
+        "ok",
+        "err",
+        "hl",
+    ];
+
+    /// The field called `name` (one of [`ThemePalette::FIELDS`]).
+    pub fn field_mut(&mut self, name: &str) -> Option<&mut Option<String>> {
+        Some(match name {
+            "bg" => &mut self.bg,
+            "surface" => &mut self.surface,
+            "fg" => &mut self.fg,
+            "muted" => &mut self.muted,
+            "line" => &mut self.line,
+            "field" => &mut self.field,
+            "plate" => &mut self.plate,
+            "plate_fg" => &mut self.plate_fg,
+            "plate_muted" => &mut self.plate_muted,
+            "plate_line" => &mut self.plate_line,
+            "ok" => &mut self.ok,
+            "err" => &mut self.err,
+            "hl" => &mut self.hl,
+            _ => return None,
+        })
+    }
 }
 
 /// CAPTCHA part of [`AuthConfig`].

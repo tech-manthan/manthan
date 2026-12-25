@@ -103,6 +103,28 @@ closed_enum! {
     }
 }
 
+closed_enum! {
+    /// Value of flag `ui.theme.mode`: the web UI's colour scheme.
+    pub enum ThemeMode {
+        /// Always light.
+        Light,
+        /// Always dark.
+        Dark,
+        /// Follow each device's own setting.
+        System,
+    }
+}
+
+closed_enum! {
+    /// Value of flag `ui.theme.font`: the web UI's fonts (bundled sets only).
+    pub enum ThemeFont {
+        /// IBM Plex Sans and Plex Mono, served by the server itself.
+        Plex,
+        /// The device's own fonts.
+        System,
+    }
+}
+
 /// API key scope.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]

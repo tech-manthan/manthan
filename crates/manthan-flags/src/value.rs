@@ -110,6 +110,10 @@ fn canonical(def: &FlagDef, value: &Value) -> Result<Value, String> {
         }
         FlagType::String => {
             let text = value.as_str().ok_or_else(|| wrong_type("text"))?;
+            if def.key.starts_with(crate::theme::PREFIX) {
+                crate::theme::check(def.key, text)?;
+                return Ok(text.into());
+            }
             check_text(text)?;
             let required = def.key.starts_with("plans.") || def.key == "ops.log_level";
             if required && text.trim().is_empty() {

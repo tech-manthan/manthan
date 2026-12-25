@@ -29,6 +29,7 @@ mod service;
 mod source;
 #[cfg(feature = "test-util")]
 pub mod testing;
+pub mod theme;
 mod value;
 
 pub use catalogue::FlagsExt;

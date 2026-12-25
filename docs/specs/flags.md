@@ -228,17 +228,55 @@ For every registered model `<name>` there are these keys: `models.<name>.enabled
 | `privacy.usage_retention_days` | int (1–3650) | `90` | global | no | no | Delete `usage_events` older than this |
 | `privacy.audit_retention_days` | int (30–3650) | `365` | global | no | no | Delete `audit_log` entries older than this |
 
-**Count:** 96 fixed keys + 5 templated per-model keys (so 5 per registered model). The 1.A registry test parses every catalogue row whose first cell is a dotted key, and asserts that the registry has exactly these 96 fixed keys and 5 templates, with the same type, default, scope and client-visible values. Rows in other tables (rule match fields, examples) are not counted.
+**Count:** 129 fixed keys + 5 templated per-model keys (so 5 per registered model). The 1.A registry test parses every catalogue row whose first cell is a dotted key, and asserts that the registry has exactly these 129 fixed keys and 5 templates, with the same type, default, scope and client-visible values. Rows in other tables (rule match fields, examples) are not counted.
 
-### `ui.*` (the public front page, [api.md § Public info](api.md#get-publicinfo))
+### `ui.*` (the public front page, [api.md § Public info](api.md#get-publicinfo), and the web UI's theme, [api.md § GET /auth/config](api.md#get-authconfig))
 
 | Key | Type | Default | Scopes | CV | RR | Description |
 |---|---|---|---|---|---|---|
 | `ui.brand.description` | string | `""` | global | no | no | One line under the name on the front page, e.g. what the server is for. Plain text, at most 200 characters. Empty: no line |
 | `ui.front_page.show_models` | bool | `true` | global | no | no | The front page and GET /public/info list the names, capabilities and state of the models a new account gets. Off: no model names are public |
 | `ui.front_page.show_powered_by` | bool | `true` | global | no | no | The small "Runs on Manthan" line in the front page footer. Admins may turn it off |
+| `ui.theme.product_name` | string | `""` | global | no | no | The product name in the web UI: header, tab title and sign-in page. Plain text, at most 60 characters. Empty: Manthan |
+| `ui.theme.accent` | string | `""` | global | no | no | Accent colour of the web UI (lamps, fills, progress), as #rgb or #rrggbb. Empty: the built-in orange |
+| `ui.theme.mode` | enum `light` \| `dark` \| `system` | `system` | global | no | no | Light or dark web UI. light, dark: always. system: follow each device's own setting |
+| `ui.theme.font` | enum `plex` \| `system` | `plex` | global | no | no | Fonts of the web UI. plex: IBM Plex Sans and Plex Mono, served by this server. system: the device's own fonts |
+| `ui.theme.sign_in_headline` | string | `""` | global | no | no | Headline on the sign-in page. Plain text, at most 120 characters. Empty: the built-in line |
+| `ui.theme.logo.light` | string | `""` | global | no | no | Logo on light backgrounds, also the tab icon: an absolute same-origin path such as /brand/logo.svg, or a base64 data:image/png, data:image/svg+xml or data:image/webp URL of at most 60000 characters. Empty: the Manthan mark |
+| `ui.theme.logo.dark` | string | `""` | global | no | no | Logo on dark backgrounds, in the same form as ui.theme.logo.light. Empty: the light logo |
+| `ui.theme.light.bg` | string | `""` | global | no | no | Light colour scheme: page ground, as #rgb or #rrggbb. Empty: the built-in colour |
+| `ui.theme.light.surface` | string | `""` | global | no | no | Light colour scheme: cards, fields and dialogs, as #rgb or #rrggbb. Empty: the built-in colour |
+| `ui.theme.light.fg` | string | `""` | global | no | no | Light colour scheme: text, primary buttons and rules, as #rgb or #rrggbb. Empty: the built-in colour |
+| `ui.theme.light.muted` | string | `""` | global | no | no | Light colour scheme: secondary text, as #rgb or #rrggbb. Empty: the built-in colour |
+| `ui.theme.light.line` | string | `""` | global | no | no | Light colour scheme: thin rules and borders, as #rgb or #rrggbb. Empty: the built-in colour |
+| `ui.theme.light.field` | string | `""` | global | no | no | Light colour scheme: field borders, as #rgb or #rrggbb. Empty: the built-in colour |
+| `ui.theme.light.plate` | string | `""` | global | no | no | Light colour scheme: the dark instrument plate, as #rgb or #rrggbb. Empty: the built-in colour |
+| `ui.theme.light.plate_fg` | string | `""` | global | no | no | Light colour scheme: text on the plate, as #rgb or #rrggbb. Empty: the built-in colour |
+| `ui.theme.light.plate_muted` | string | `""` | global | no | no | Light colour scheme: secondary text on the plate, as #rgb or #rrggbb. Empty: the built-in colour |
+| `ui.theme.light.plate_line` | string | `""` | global | no | no | Light colour scheme: rules on the plate, as #rgb or #rrggbb. Empty: the built-in colour |
+| `ui.theme.light.ok` | string | `""` | global | no | no | Light colour scheme: success text, as #rgb or #rrggbb. Empty: the built-in colour |
+| `ui.theme.light.err` | string | `""` | global | no | no | Light colour scheme: error text, as #rgb or #rrggbb. Empty: the built-in colour |
+| `ui.theme.light.hl` | string | `""` | global | no | no | Light colour scheme: code and highlight backgrounds, as #rgb or #rrggbb. Empty: the built-in colour |
+| `ui.theme.dark.bg` | string | `""` | global | no | no | Dark colour scheme: page ground, as #rgb or #rrggbb. Empty: the built-in colour |
+| `ui.theme.dark.surface` | string | `""` | global | no | no | Dark colour scheme: cards, fields and dialogs, as #rgb or #rrggbb. Empty: the built-in colour |
+| `ui.theme.dark.fg` | string | `""` | global | no | no | Dark colour scheme: text, primary buttons and rules, as #rgb or #rrggbb. Empty: the built-in colour |
+| `ui.theme.dark.muted` | string | `""` | global | no | no | Dark colour scheme: secondary text, as #rgb or #rrggbb. Empty: the built-in colour |
+| `ui.theme.dark.line` | string | `""` | global | no | no | Dark colour scheme: thin rules and borders, as #rgb or #rrggbb. Empty: the built-in colour |
+| `ui.theme.dark.field` | string | `""` | global | no | no | Dark colour scheme: field borders, as #rgb or #rrggbb. Empty: the built-in colour |
+| `ui.theme.dark.plate` | string | `""` | global | no | no | Dark colour scheme: the dark instrument plate, as #rgb or #rrggbb. Empty: the built-in colour |
+| `ui.theme.dark.plate_fg` | string | `""` | global | no | no | Dark colour scheme: text on the plate, as #rgb or #rrggbb. Empty: the built-in colour |
+| `ui.theme.dark.plate_muted` | string | `""` | global | no | no | Dark colour scheme: secondary text on the plate, as #rgb or #rrggbb. Empty: the built-in colour |
+| `ui.theme.dark.plate_line` | string | `""` | global | no | no | Dark colour scheme: rules on the plate, as #rgb or #rrggbb. Empty: the built-in colour |
+| `ui.theme.dark.ok` | string | `""` | global | no | no | Dark colour scheme: success text, as #rgb or #rrggbb. Empty: the built-in colour |
+| `ui.theme.dark.err` | string | `""` | global | no | no | Dark colour scheme: error text, as #rgb or #rrggbb. Empty: the built-in colour |
+| `ui.theme.dark.hl` | string | `""` | global | no | no | Dark colour scheme: code and highlight backgrounds, as #rgb or #rrggbb. Empty: the built-in colour |
 
-The organisation's name and logo come from the theme (`ui.theme.*`, request 120), not from these flags. `ui.brand.description` refuses newlines and other control characters (`invalid_flag_value`).
+The organisation's name and logo come from the theme (`ui.theme.*`), not from separate brand flags; `ui.brand.description` stays its own flag because only the front page shows it. `ui.brand.description` refuses newlines and other control characters (`invalid_flag_value`).
+
+**Theme flags (`ui.theme.*`).** The web console's Settings → Appearance page edits them; `GET /auth/config` publishes them as `theme`. An empty string (and `system` / `plex` for `mode` / `font`) means "keep the built-in value": such a field is left out of `theme`, and `theme` itself is left out while every theme flag keeps its default. A value is checked when it is set, with the same rules the web UI applies to what it receives, otherwise 400 `invalid_flag_value`:
+- colours (`accent`, `light.*`, `dark.*`): `#rgb` or `#rrggbb` only, no colour names or other CSS;
+- `product_name` (at most 60 characters) and `sign_in_headline` (at most 120): one line, no control or bidi-override characters, not only spaces;
+- `logo.light` / `logo.dark`: an absolute same-origin path of URL-safe characters (`A–Z a–z 0–9 . _ ~ - /`, no `.` or `..` segment, not `//`), or `data:image/png;base64,…`, `data:image/svg+xml;base64,…` or `data:image/webp;base64,…`; at most 60 000 characters (about 44 kB of image, so the override fits the 64 KiB body limit of admin routes). Never another origin (the web UI's CSP allows `img-src 'self' data:` only).
 
 ## Login throttling semantics (GAP-23)
 
