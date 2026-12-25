@@ -336,6 +336,7 @@ The request and response bodies named above, with their fields. Required fields 
 <tr><th scope="row"><code>last_used_at</code></th><td class="ref-type">integer | null</td><td>Unix seconds.</td></tr>
 <tr><th scope="row"><code>name</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Name given by the user.</td></tr>
 <tr><th scope="row"><code>object</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td><code>api_key</code>.</td></tr>
+<tr><th scope="row"><code>org_id</code></th><td class="ref-type">null | <a href="#schema-id_org">Id_org</a></td><td></td></tr>
 <tr><th scope="row"><code>prefix</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Display prefix, <code>mk_live_</code> + 12 chars.</td></tr>
 <tr><th scope="row"><code>priority</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-priority">Priority</a></td><td>Default priority class.</td></tr>
 <tr><th scope="row"><code>revoked_at</code></th><td class="ref-type">integer | null</td><td>Unix seconds.</td></tr>
@@ -724,6 +725,7 @@ The request and response bodies named above, with their fields. Required fields 
 <tr><th scope="row"><code>current_password</code></th><td class="ref-type">string | null</td><td>Needed when the session's <code>auth_time</code> is more than 5 minutes ago.</td></tr>
 <tr><th scope="row"><code>expires_in_days</code></th><td class="ref-type">integer | null</td><td>Days until expiry; <code>0</code> = never.</td></tr>
 <tr><th scope="row"><code>name</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Name.</td></tr>
+<tr><th scope="row"><code>org_id</code></th><td class="ref-type">null | <a href="#schema-id_org">Id_org</a></td><td></td></tr>
 <tr><th scope="row"><code>priority</code></th><td class="ref-type">null | <a href="#schema-priority">Priority</a></td><td></td></tr>
 <tr><th scope="row"><code>scopes</code></th><td class="ref-type">array of <a href="#schema-apikeyscope">ApiKeyScope</a> | null</td><td>Scopes (default: all).</td></tr>
 </tbody></table></div>
