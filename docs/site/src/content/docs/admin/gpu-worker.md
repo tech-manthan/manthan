@@ -220,6 +220,57 @@ Prices change often; check the provider's own pricing page. Billing usually runs
 **stop and delete** the machine, and storage may be charged while it is stopped. A full test
 (setup, model download, load test) takes about 2–3 hours on one RTX 4090: roughly $1–3.
 
+### RunPod step by step
+
+1. **Tailscale key (on your own computer).** In the Tailscale admin page, open
+   **Settings → Keys → Generate auth key**. Turn on **Ephemeral** (the machine disappears from
+   your network when the pod is deleted) and copy the key. Keep it private.
+2. **Create the pod.** In the RunPod console choose **Pods → Deploy**:
+   - GPU: **RTX 4090** (24 GB). **Community Cloud** is the cheapest; Secure Cloud is more reliable.
+   - Template: **Runpod PyTorch** (any recent CUDA 12 version).
+   - **Container disk: 50 GB** (vLLM and the model need room). A volume is not needed for a test.
+   - Leave the HTTP port list as it is; you will not open vLLM to the internet.
+   - Deploy, then open **Connect → Web terminal** (or SSH).
+3. **Install vLLM** in the pod (it already has Python and the NVIDIA driver):
+
+   ```sh
+   pip install vllm
+   nvidia-smi
+   ```
+
+4. **Join Tailscale.** A pod is a container without a full system, so Tailscale runs in
+   "userspace" mode. Connections from your network then reach programs listening on
+   `127.0.0.1` inside the pod:
+
+   ```sh
+   curl -fsSL https://tailscale.com/install.sh | sh
+   (tailscaled --tun=userspace-networking --state=mem: > /tmp/tailscaled.log 2>&1 &)
+   tailscale up --authkey='<the auth key>' --hostname=gpu-pod
+   ```
+
+5. **Start the model** as in Step 4, with two changes: use `--host 127.0.0.1`, and a bigger
+   model fits on 24 GB:
+
+   ```sh
+   export VLLM_API_KEY="$(openssl rand -hex 32)"; echo "$VLLM_API_KEY"
+   vllm serve Qwen/Qwen3-8B --served-model-name gpu-qwen \
+     --host 127.0.0.1 --port 8000 --api-key "$VLLM_API_KEY" \
+     --max-model-len 16384 --gpu-memory-utilization 0.90 \
+     --enable-auto-tool-choice --tool-call-parser hermes
+   ```
+
+6. **Connect Manthan** as in Step 5 with `url = "http://gpu-pod:8000/v1"` and
+   `max_context = 16384`, then run the load test (Step 6).
+7. **Finish:** copy the load-test output, then **Terminate** the pod in the console. A stopped
+   pod still charges for its disk; a terminated one charges nothing.
+
+With $0.34–0.89 an hour, $7 of credit covers about 8–20 hours of an RTX 4090.
+
+**Simpler but public:** RunPod can also publish a port at
+`https://<pod id>-8000.proxy.runpod.net`. That skips Tailscale, but vLLM is then on the
+internet, protected only by its key. Use it only for a short test, with `--host 0.0.0.0` and
+`8000` added to the pod's HTTP ports, and terminate the pod right after.
+
 ## Troubleshooting
 
 - **`nvidia-smi` not found in WSL:** update the Windows NVIDIA driver and run `wsl --update`.
