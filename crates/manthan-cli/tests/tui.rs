@@ -426,13 +426,47 @@ impl Rig {
 
     /// Waits until a transcript under the home contains `needle`.
     async fn wait_for(&self, needle: &str) {
-        let deadline = Instant::now() + Duration::from_secs(10);
+        assert!(
+            self.seen_within(needle, Duration::from_secs(10)).await,
+            "timed out waiting for {needle}"
+        );
+    }
+
+    /// Whether a transcript under the home contains `needle` within `budget`.
+    async fn seen_within(&self, needle: &str, budget: Duration) -> bool {
+        let deadline = Instant::now() + budget;
         loop {
             if transcripts(&self.home.0.join(".manthan/projects")).contains(needle) {
-                return;
+                return true;
             }
-            assert!(Instant::now() < deadline, "timed out waiting for {needle}");
+            if Instant::now() >= deadline {
+                return false;
+            }
             tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    /// Answers an approval with `answer`. The request reaches the transcript before the TUI
+    /// opens its prompt, so a key sent at once can land in the input instead: retry until the
+    /// turn completes, then clear whatever reached the input.
+    async fn answer_approval(&self, tx: &mpsc::UnboundedSender<TermEvent>, answer: char) {
+        self.wait_for("approval_request").await;
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            tx.send(key(KeyCode::Char(answer))).unwrap();
+            if self
+                .seen_within("turn_completed", Duration::from_millis(500))
+                .await
+            {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "timed out waiting for turn_completed"
+            );
+        }
+        for _ in 0..20 {
+            tx.send(key(KeyCode::Backspace)).unwrap();
         }
     }
 }
@@ -497,9 +531,7 @@ async fn edit_is_approved_in_the_prompt_and_shown_as_a_diff() {
         send_text(&tx, "/mode default");
         rig.wait_for("\"mode\":\"default\"").await;
         send_text(&tx, "Greet manthan instead");
-        rig.wait_for("approval_request").await;
-        tx.send(key(KeyCode::Char('y'))).unwrap();
-        rig.wait_for("turn_completed").await;
+        rig.answer_approval(&tx, 'y').await;
         tokio::time::sleep(Duration::from_millis(100)).await;
         quit(&tx);
     };
@@ -710,9 +742,7 @@ async fn always_in_an_untrusted_project_lasts_for_this_session_only() {
         tx.send(key(KeyCode::Char('n'))).unwrap();
         rig.wait_for("\"thread\"").await;
         send_text(&tx, "say hi");
-        rig.wait_for("approval_request").await;
-        tx.send(key(KeyCode::Char('a'))).unwrap();
-        rig.wait_for("turn_completed").await;
+        rig.answer_approval(&tx, 'a').await;
         tokio::time::sleep(Duration::from_millis(100)).await;
         quit(&tx);
     };
