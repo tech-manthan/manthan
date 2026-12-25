@@ -1693,6 +1693,8 @@ class Passkey(_PasskeyRequired, total=False):
     """A registered passkey (`GET /v1/me/passkeys`)."""
     #: Unix seconds.
     last_used_at: Optional[int]
+    #: Registered while `public_url` had another host: it no longer works here. Add a new
+    outdated: bool
 
 
 class _PasskeyLoginFinishRequired(TypedDict):
@@ -2640,10 +2642,14 @@ class TopLogprob(_TopLogprobRequired, total=False):
     bytes: Optional[List[int]]
 
 
-class TotpCodeRequest(TypedDict):
-    """`POST /auth/totp/enable` and `POST /auth/recovery-codes/regenerate`: a current code."""
+class _TotpCodeRequestRequired(TypedDict):
     #: Authenticator app code.
     code: str
+
+
+class TotpCodeRequest(_TotpCodeRequestRequired, total=False):
+    """`POST /auth/totp/enable` and `POST /auth/recovery-codes/regenerate`: a current code."""
+    challenge_id: Optional["Id_chl"]
 
 
 class TotpDisableRequest(TypedDict, total=False):
@@ -2664,6 +2670,11 @@ class TotpSetup(TypedDict):
     period: int
     #: Base32 secret, for typing in by hand.
     secret: str
+
+
+class TotpSetupRequest(TypedDict, total=False):
+    """`POST /auth/totp/setup`: empty with an access token. Without one, the pending sign-in of a"""
+    challenge_id: Optional["Id_chl"]
 
 
 class _TranscriptionRequired(TypedDict):

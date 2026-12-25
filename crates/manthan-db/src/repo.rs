@@ -464,6 +464,8 @@ pub struct Repos {
     pub health: Arc<dyn HealthRepo>,
     /// Catalog jobs.
     pub downloads: Arc<dyn DownloadRepo>,
+    /// Sign-in methods beyond the password (`identity`).
+    pub identity: Arc<dyn crate::identity::IdentityRepo>,
     /// Organisations, memberships, teams and SCIM tokens.
     pub orgs: Arc<dyn crate::tenancy::OrgRepo>,
     /// Uploaded files (metadata only; the bytes are in a `FileStore`).

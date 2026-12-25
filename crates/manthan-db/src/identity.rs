@@ -269,6 +269,16 @@ pub trait IdentityRepo: Send + Sync + 'static {
         token_hash: &str,
         now: UnixMillis,
     ) -> Result<AuthChallengeRow, RepoError>;
+    /// A live (unused, unexpired) challenge by id, without using it up: the second sign-in step
+    /// reads its challenge first, so that a wrong code only counts an attempt.
+    async fn challenge(&self, id: Uuid, now: UnixMillis) -> Result<AuthChallengeRow, RepoError>;
+    /// Replaces `data` of a live challenge (a second step that was set up while it was pending).
+    async fn set_challenge_data(
+        &self,
+        id: Uuid,
+        data: Value,
+        now: UnixMillis,
+    ) -> Result<(), RepoError>;
     /// Counts a wrong guess (email codes); returns the new count. At `max_attempts` the challenge
     /// is marked used.
     async fn fail_challenge(

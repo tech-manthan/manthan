@@ -6,9 +6,10 @@
 //!
 //! [`tenancy`], [`identity`], [`chat`], [`files`], [`cluster`] and [`reports`] hold the traits of
 //! organisations, sign-in methods, web chat, uploads, cluster state and abuse reports
-//! (`docs/specs/server-v1.md`). They have in-memory fakes in `testing`. [`tenancy`] and
-//! [`files`] have their SQL implementations and are [`Repos::orgs`] and [`Repos::files`]; the
-//! others have none yet, so they are not part of [`Repos`].
+//! (`docs/specs/server-v1.md`). They have in-memory fakes in `testing`. [`identity`],
+//! [`tenancy`] and [`files`] have their SQL implementations and are [`Repos::identity`],
+//! [`Repos::orgs`] and [`Repos::files`]; the others have none yet, so they are not part of
+//! [`Repos`].
 //! No other crate writes SQL.
 
 #[macro_use]

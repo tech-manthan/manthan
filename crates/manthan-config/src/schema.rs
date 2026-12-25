@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use ipnet::IpNet;
 use manthan_protocol::manthan::admin::{BackendKind, LoadMode};
+use manthan_protocol::manthan::signin::{ProviderKind, ProviderPreset};
 use serde::{Deserialize, Serialize};
 use url::Url;
 
@@ -32,7 +33,18 @@ pub struct Config {
     pub images: ImagesConfig,
     pub catalog: CatalogConfig,
     pub telemetry: TelemetryConfig,
+    pub secrets: SecretsConfig,
     pub flags: BTreeMap<String, serde_json::Value>,
+}
+
+/// `[secrets]`: keys that protect stored secrets.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct SecretsConfig {
+    /// One or more base64 keys of 32 bytes, separated by commas or spaces. The first seals; the
+    /// others still open what they sealed (rotation).
+    pub sealing_key: Option<Secret<String>>,
+    pub sealing_key_file: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -202,6 +214,29 @@ pub struct AuthConfig {
     pub password: PasswordConfig,
     pub turnstile: TurnstileConfig,
     pub device_flow: DeviceFlowConfig,
+    /// `[auth.identity_providers.<slug>]`: sign-in providers defined in config (read-only in the
+    /// admin API except `enabled`).
+    pub identity_providers: BTreeMap<String, IdentityProviderConfig>,
+}
+
+/// One `[auth.identity_providers.<slug>]` table. Every field has a default so that the loader
+/// can check each key on its own; `kind` is required by validation.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct IdentityProviderConfig {
+    pub kind: Option<ProviderKind>,
+    pub preset: Option<ProviderPreset>,
+    /// Button text; default: the preset's name or the slug.
+    pub display_name: String,
+    /// Only when the row is first created; afterwards an admin switches it.
+    pub enabled: bool,
+    pub jit_provisioning: bool,
+    /// Protocol settings (`docs/specs/server-v1.md` § Provider settings).
+    pub settings: serde_json::Map<String, serde_json::Value>,
+    pub client_secret: Option<Secret<String>>,
+    pub client_secret_file: Option<PathBuf>,
+    pub bind_password: Option<Secret<String>>,
+    pub bind_password_file: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

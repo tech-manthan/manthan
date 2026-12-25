@@ -15,6 +15,7 @@ export const DOCS = {
   keys: '/docs/connect/',
   newKey: '/docs/getting-started/first-api-key/#send-a-first-request',
   signIn: '/docs/admin/sign-in/',
+  providers: '/docs/admin/identity-providers/',
   email: '/docs/admin/email/',
   appearance: '/docs/admin/appearance/',
   flags: '/docs/admin/feature-flags/',

@@ -6,9 +6,10 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use manthan_auth::sealer::sealer_from_config;
 use manthan_auth::{
     Argon2Hasher, AuthDeps, AuthService, AuthSettings, CaptchaVerifier, JwtService, LogMailer,
-    Mailer, MemoryAttemptLimiter, SessionRegistry, SmtpMailer, TtlCredentialCache,
+    Mailer, MemoryAttemptLimiter, SessionRegistry, SignInDeps, SmtpMailer, TtlCredentialCache,
     TurnstileVerifier,
 };
 use manthan_backends::SidecarManager;
@@ -192,20 +193,28 @@ impl Core {
             sessions.clone(),
         )?;
         let attempts = Arc::new(MemoryAttemptLimiter::new(clock.clone()));
-        let auth = Arc::new(AuthService::new(AuthDeps {
-            repos: repos.clone(),
-            flags: flags.clone(),
-            audit: audit.clone(),
-            clock: clock.clone(),
-            hasher: Arc::new(Argon2Hasher::new(&config.auth.password)?),
-            tokens: Arc::new(tokens),
-            sessions,
-            attempts: attempts.clone(),
-            cache: Arc::new(TtlCredentialCache::new(clock.clone())),
-            captcha: captcha(config)?,
-            mailer: mailer(config)?,
-            settings: AuthSettings::from_config(config, public_url.clone()),
-        }));
+        let signin = sign_in_deps(config, clock.clone())?;
+        let auth = Arc::new(AuthService::with_sign_in(
+            AuthDeps {
+                repos: repos.clone(),
+                flags: flags.clone(),
+                audit: audit.clone(),
+                clock: clock.clone(),
+                hasher: Arc::new(Argon2Hasher::new(&config.auth.password)?),
+                tokens: Arc::new(tokens),
+                sessions,
+                attempts: attempts.clone(),
+                cache: Arc::new(TtlCredentialCache::new(clock.clone())),
+                captcha: captcha(config)?,
+                mailer: mailer(config)?,
+                settings: AuthSettings::from_config(config, public_url.clone()),
+            },
+            signin,
+        ));
+        // Boxed: the sync's future would make every caller's much larger.
+        Box::pin(auth.sync_identity_providers(&config.auth.identity_providers))
+            .await
+            .map_err(|e| format!("[auth.identity_providers]: {}", e.code.as_str()))?;
         Ok(Self {
             loaded,
             db,
@@ -241,6 +250,25 @@ impl Core {
     pub async fn finish(&self) {
         self.finish_within(COMMAND_BUDGET).await;
     }
+}
+
+/// The sealer from `secrets.sealing_key`, the standard providers, and the secrets of the
+/// providers in `[auth.identity_providers]`.
+fn sign_in_deps(config: &Config, clock: Arc<dyn Clock>) -> Result<SignInDeps, Error> {
+    let sealer =
+        sealer_from_config(&config.secrets).map_err(|e| format!("secrets.sealing_key: {}", e.0))?;
+    let mut deps = SignInDeps::new(clock);
+    deps.sealer = sealer;
+    for (slug, provider) in &config.auth.identity_providers {
+        if let Some(secret) = provider
+            .client_secret
+            .as_ref()
+            .or(provider.bind_password.as_ref())
+        {
+            deps.config_secrets.insert(slug.clone(), secret.clone());
+        }
+    }
+    Ok(deps)
 }
 
 /// How long a CLI command waits for its mail and usage rows before it exits.
@@ -339,6 +367,7 @@ impl Server {
             flags: core.flags.clone(),
             auth: core.auth.clone(),
             accounts: core.auth.clone(),
+            signin: core.auth.clone(),
             attempts: core.attempts.clone(),
             router: router.clone(),
             quotas,

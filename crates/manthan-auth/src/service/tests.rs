@@ -8,6 +8,7 @@ mod login;
 mod mappings;
 mod passwords;
 mod sessions;
+mod signin;
 mod signup;
 mod users;
 
@@ -18,7 +19,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use manthan_config::{DatabaseConfig, JwtConfig, Secret};
-use manthan_db::testing::MemoryDb;
+use manthan_db::testing::{MemoryAppDb, MemoryDb};
 use manthan_db::{Database, Repos};
 use manthan_flags::testing::StaticFlags;
 use manthan_protocol::error::ErrorCode;
@@ -34,7 +35,7 @@ use tempfile::TempDir;
 use url::Url;
 
 use super::{AuthDeps, AuthService, AuthSettings};
-use crate::testing::{PlainHasher, RecordingMailer};
+use crate::testing::{FakeSealer, PlainHasher, RecordingMailer, StaticIdentityProviders};
 use crate::{
     Accounts as _, Auth as _, AuthError, Caller, CaptchaError, CaptchaVerifier, EmailKind,
     EmailMessage, IssuedTokens, JwtService, MailError, Mailer, MemoryAttemptLimiter, PasswordCheck,
@@ -116,6 +117,10 @@ struct World {
     hasher: Arc<CountingHasher>,
     mailer: Arc<SlowMailer>,
     dir: Arc<TempDir>,
+    /// The providers the sign-in methods build, by slug.
+    idps: Arc<StaticIdentityProviders>,
+    /// Organisations, for their MFA rule and group roles.
+    orgs: Arc<MemoryAppDb>,
 }
 
 fn request<T: DeserializeOwned>(body: Value) -> T {
@@ -156,10 +161,14 @@ impl World {
         let clock = Arc::new(FakeClock::new(UnixMillis(1_797_700_000_000)));
         let audit = Arc::new(RecordingAuditSink::default());
         let (hasher, mailer) = (Arc::default(), Arc::default());
+        let (idps, orgs) = (Arc::default(), MemoryAppDb::new());
+        let extra = (&idps, &orgs);
         Self {
             svc: Arc::new(build(
-                &repos, &flags, &audit, &clock, &hasher, &mailer, &dir,
+                &repos, &flags, &audit, &clock, &hasher, &mailer, &dir, extra,
             )),
+            idps,
+            orgs,
             repos,
             flags,
             audit,
@@ -175,7 +184,8 @@ impl World {
         let (flags, audit) = (&self.flags, &self.audit);
         let (clock, hasher, mailer) = (&self.clock, &self.hasher, &self.mailer);
         let dir = &self.dir;
-        let svc = build(&self.repos, flags, audit, clock, hasher, mailer, dir);
+        let extra = (&self.idps, &self.orgs);
+        let svc = build(&self.repos, flags, audit, clock, hasher, mailer, dir, extra);
         self.svc = Arc::new(svc);
     }
 
@@ -275,6 +285,7 @@ fn build(
     hasher: &Arc<CountingHasher>,
     mailer: &Arc<SlowMailer>,
     dir: &Arc<TempDir>,
+    (idps, orgs): (&Arc<StaticIdentityProviders>, &Arc<MemoryAppDb>),
 ) -> AuthService {
     let public_url = Url::parse("https://manthan.test").unwrap();
     let sessions = Arc::new(SessionRegistry::new());
@@ -285,26 +296,35 @@ fn build(
         flags.clone(),
         Arc::clone(&sessions),
     );
-    AuthService::new(AuthDeps {
-        repos: repos.clone(),
-        flags: flags.clone(),
-        audit: audit.clone(),
-        clock: clock.clone(),
-        hasher: hasher.clone(),
-        tokens: Arc::new(tokens.unwrap()),
-        sessions,
-        attempts: Arc::new(MemoryAttemptLimiter::new(clock.clone())),
-        cache: Arc::new(TtlCredentialCache::new(clock.clone())),
-        captcha: Arc::new(FakeCaptcha),
-        mailer: mailer.clone(),
-        settings: AuthSettings {
-            public_url,
-            ui_base_path: "/".to_owned(),
-            device_client_ids: vec![CLIENT.to_owned()],
-            login_queue_timeout: Duration::from_secs(10),
-            mail: super::MailSettings::default(),
+    let signin = crate::SignInDeps {
+        sealer: Arc::new(FakeSealer),
+        orgs: Some(orgs.clone()),
+        providers: idps.clone(),
+        config_secrets: std::collections::BTreeMap::new(),
+    };
+    AuthService::with_sign_in(
+        AuthDeps {
+            repos: repos.clone(),
+            flags: flags.clone(),
+            audit: audit.clone(),
+            clock: clock.clone(),
+            hasher: hasher.clone(),
+            tokens: Arc::new(tokens.unwrap()),
+            sessions,
+            attempts: Arc::new(MemoryAttemptLimiter::new(clock.clone())),
+            cache: Arc::new(TtlCredentialCache::new(clock.clone())),
+            captcha: Arc::new(FakeCaptcha),
+            mailer: mailer.clone(),
+            settings: AuthSettings {
+                public_url,
+                ui_base_path: "/".to_owned(),
+                device_client_ids: vec![CLIENT.to_owned()],
+                login_queue_timeout: Duration::from_secs(10),
+                mail: super::MailSettings::default(),
+            },
         },
-    })
+        signin,
+    )
 }
 
 async fn sqlite() -> World {

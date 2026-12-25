@@ -605,3 +605,118 @@ export interface OllamaListing {
   dir_found: boolean;
   data: OllamaModel[];
 }
+
+// Sign-in methods (docs/specs/api.md rows 93–119; Rust `manthan_protocol::manthan::signin`).
+
+export type ProviderKind = 'oidc' | 'oauth' | 'saml' | 'ldap';
+export type ProviderPreset = 'google' | 'github' | 'microsoft' | 'apple' | 'gitlab' | 'keycloak' | 'zitadel' | 'authentik' | 'entra';
+export type MfaMethod = 'totp' | 'recovery_code' | 'passkey';
+
+export interface SignInProvider {
+  slug: string;
+  kind: ProviderKind;
+  display_name: string;
+  preset?: ProviderPreset | null;
+}
+
+/** `GET /auth/providers`: what the sign-in page offers. */
+export interface SignInMethods {
+  object: 'sign_in_methods';
+  password: boolean;
+  passkey: boolean;
+  magic_link: boolean;
+  email_code: boolean;
+  providers: SignInProvider[];
+}
+
+/** 202 from a sign-in route: a second step is due. */
+export interface MfaRequired {
+  status: 'mfa_required';
+  challenge_id: string;
+  methods: MfaMethod[];
+  expires_at: Unix;
+  /** The account must turn on an authenticator app before it can finish signing in. */
+  setup_required?: boolean;
+}
+
+export interface TotpSetup {
+  secret: string;
+  otpauth_uri: string;
+  digits: number;
+  period: number;
+}
+
+export interface RecoveryCodes {
+  codes: string[];
+}
+
+export interface PasskeyOptions {
+  challenge_id: string;
+  public_key: Record<string, unknown>;
+}
+
+export interface Passkey {
+  id: string;
+  object: 'passkey';
+  name: string;
+  backup_eligible: boolean;
+  transports: string[];
+  created_at: Unix;
+  last_used_at?: Unix | null;
+  /** Made for an earlier address of this server: it no longer works and should be added again. */
+  outdated?: boolean;
+}
+
+export interface EmailLoginStarted {
+  status: 'sent';
+  challenge_id?: string | null;
+}
+
+export interface LinkedIdentity {
+  id: string;
+  object: 'identity';
+  provider: string;
+  provider_name: string;
+  kind: ProviderKind;
+  email: string;
+  created_at: Unix;
+  last_login_at?: Unix | null;
+}
+
+export interface IdentityProvider {
+  id: string;
+  object: 'identity_provider';
+  slug: string;
+  kind: ProviderKind;
+  preset?: ProviderPreset | null;
+  display_name: string;
+  org_id?: string | null;
+  enabled: boolean;
+  /** `config` (read-only here except `enabled`) or `admin`. */
+  source: 'config' | 'admin';
+  settings: Record<string, unknown>;
+  has_secret: boolean;
+  jit_provisioning: boolean;
+  created_at: Unix;
+  updated_at: Unix;
+}
+
+export interface CreateIdentityProvider {
+  slug: string;
+  kind: ProviderKind;
+  preset?: ProviderPreset;
+  display_name: string;
+  settings: Record<string, unknown>;
+  secret?: string;
+  enabled: boolean;
+  jit_provisioning: boolean;
+}
+
+export interface UpdateIdentityProvider {
+  display_name?: string;
+  enabled?: boolean;
+  settings?: Record<string, unknown>;
+  secret?: string;
+  clear_secret?: boolean;
+  jit_provisioning?: boolean;
+}

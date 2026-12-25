@@ -80,6 +80,14 @@ sha2 = "0.11.0"
 subtle = "2.6.1"
 rand = "0.10.5"
 base64 = "0.23.1"
+# Sign-in methods: the sealer's AEAD; RSA, ECDSA and Ed25519 signature
+# checks, HMAC-SHA1 and key generation through the aws-lc-rs that rustls already uses (webauthn-rs,
+# openidconnect and samael need OpenSSL or the `rsa` crate, both refused by cargo deny); LDAP.
+chacha20poly1305 = "0.11.0"
+aws-lc-rs = { version = "1.20.0", default-features = false, features = ["aws-lc-sys", "alloc"] }
+# A private CA for LDAP over TLS (`tls_ca_pem`); the rustls that reqwest and ldap3 use.
+rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "std"] }
+ldap3 = { version = "0.12.1", default-features = false, features = ["tls-rustls-aws-lc-rs"] }
 lettre = { version = "0.11.26", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls", "aws-lc-rs", "rustls-platform-verifier"] }
 
 # Telemetry

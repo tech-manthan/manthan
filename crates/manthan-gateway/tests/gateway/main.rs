@@ -12,5 +12,6 @@ mod planned;
 mod public;
 mod scim;
 mod server;
+mod signin;
 mod ui;
 mod v1;

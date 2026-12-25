@@ -26,12 +26,26 @@ const TOOL_PREFIXES: [&str; 2] = ["MANTHAN_DOCTOR_", "MANTHAN_CLI_"];
 const DEFAULT_PATH: &str = "manthan.toml";
 
 /// Keys whose value is always a secret: never in the TOML file, never shown.
-const SECRET_KEYS: [&str; 4] = [
+const SECRET_KEYS: [&str; 5] = [
     "auth.turnstile.secret",
     "catalog.hf.token",
     "email.smtp.password",
+    "secrets.sealing_key",
     "telemetry.metrics.token",
 ];
+/// Secret fields of every `[auth.identity_providers.<slug>]` table.
+const PROVIDER_SECRETS: [&str; 2] = ["client_secret", "bind_password"];
+
+fn is_secret_key(key: &str) -> bool {
+    if SECRET_KEYS.contains(&key) {
+        return true;
+    }
+    let Some(rest) = key.strip_prefix("auth.identity_providers.") else {
+        return false;
+    };
+    rest.split_once('.')
+        .is_some_and(|(_, field)| PROVIDER_SECRETS.contains(&field))
+}
 /// Secret only when it holds a password.
 const DATABASE_URL: &str = "database.url";
 const REDACTED: &str = "<redacted>";
@@ -280,7 +294,7 @@ impl Loader {
                     self.leaf(key, &item.to_json(), source);
                 }
             }
-            _ if SECRET_KEYS.contains(&key) => self.secret_in_toml(key, source),
+            _ if is_secret_key(key) => self.secret_in_toml(key, source),
             _ => self.leaf(key, &item.to_json(), source),
         }
     }
@@ -507,9 +521,27 @@ impl Loader {
                 "catalog.hf.token",
                 &mut c.catalog.hf.token,
             ),
+            (
+                &c.secrets.sealing_key_file,
+                "secrets.sealing_key_file",
+                "secrets.sealing_key",
+                &mut c.secrets.sealing_key,
+            ),
         ] {
             if let Some(secret) = read(file.as_ref(), file_key, key) {
                 *slot = Some(secret);
+            }
+        }
+        for (slug, p) in &mut c.auth.identity_providers {
+            let base = format!("auth.identity_providers.{slug}");
+            for (file, field, slot) in [
+                (&p.client_secret_file, "client_secret", &mut p.client_secret),
+                (&p.bind_password_file, "bind_password", &mut p.bind_password),
+            ] {
+                let file_key = format!("{base}.{field}_file");
+                if let Some(secret) = read(file.as_ref(), &file_key, &format!("{base}.{field}")) {
+                    *slot = Some(secret);
+                }
             }
         }
         let key = "server.proxy_secret_file";
@@ -529,6 +561,7 @@ fn clear_empty_paths(c: &mut Config) {
         &mut c.email.smtp.password_file,
         &mut c.telemetry.metrics.token_file,
         &mut c.catalog.hf.token_file,
+        &mut c.secrets.sealing_key_file,
     ] {
         path.take_if(|p| p.as_os_str().is_empty());
     }
@@ -537,8 +570,15 @@ fn clear_empty_paths(c: &mut Config) {
         &mut c.email.smtp.password,
         &mut c.telemetry.metrics.token,
         &mut c.catalog.hf.token,
+        &mut c.secrets.sealing_key,
     ] {
         secret.take_if(|s| s.expose().is_empty());
+    }
+    for p in c.auth.identity_providers.values_mut() {
+        p.client_secret_file.take_if(|p| p.as_os_str().is_empty());
+        p.bind_password_file.take_if(|p| p.as_os_str().is_empty());
+        p.client_secret.take_if(|s| s.expose().is_empty());
+        p.bind_password.take_if(|s| s.expose().is_empty());
     }
 }
 
@@ -551,7 +591,7 @@ fn check_leaf(key: &str, value: &Value) -> Result<(), String> {
     let nested = key
         .rsplit('.')
         .fold(value.clone(), |inner, part| json!({ part: inner }));
-    let secret = SECRET_KEYS.contains(&key) || key == DATABASE_URL;
+    let secret = is_secret_key(key) || key == DATABASE_URL;
     match serde_json::from_value::<Config>(nested) {
         Ok(_) => Ok(()),
         Err(_) if secret => Err("must be text".into()),

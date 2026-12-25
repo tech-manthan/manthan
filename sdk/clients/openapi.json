@@ -5161,6 +5161,10 @@
             "description": "Always `passkey`.",
             "type": "string"
           },
+          "outdated": {
+            "description": "Registered while `public_url` had another host: it no longer works here. Add a new\npasskey and remove this one.",
+            "type": "boolean"
+          },
           "transports": {
             "description": "Transports the authenticator reported (`internal`, `hybrid`, `usb`, ...).",
             "items": {
@@ -7892,6 +7896,17 @@
       "TotpCodeRequest": {
         "description": "`POST /auth/totp/enable` and `POST /auth/recovery-codes/regenerate`: a current code.",
         "properties": {
+          "challenge_id": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Id_chl",
+                "description": "`enable` only, without an access token: the pending sign-in of the setup. After it,\n`POST /auth/mfa/verify` with this `challenge_id` (and no code) finishes the sign-in."
+              }
+            ]
+          },
           "code": {
             "description": "Authenticator app code.",
             "type": "string"
@@ -7952,6 +7967,23 @@
           "digits",
           "period"
         ],
+        "type": "object"
+      },
+      "TotpSetupRequest": {
+        "description": "`POST /auth/totp/setup`: empty with an access token. Without one, the pending sign-in of a\n202 `mfa_required` with `setup_required: true`.",
+        "properties": {
+          "challenge_id": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Id_chl",
+                "description": "The pending sign-in that must set up a second step first."
+              }
+            ]
+          }
+        },
         "type": "object"
       },
       "Transcription": {
@@ -12691,6 +12723,16 @@
             },
             "description": "See docs/specs/api.md"
           },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MfaRequired"
+                }
+              }
+            },
+            "description": "See docs/specs/api.md"
+          },
           "default": {
             "content": {
               "application/json": {
@@ -12792,6 +12834,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/TokenResponse"
+                }
+              }
+            },
+            "description": "See docs/specs/api.md"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MfaRequired"
                 }
               }
             },
@@ -13360,6 +13412,16 @@
       "post": {
         "description": "Auth: jwt. See docs/specs/api.md.",
         "operationId": "post_auth_totp_setup",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TotpSetupRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {

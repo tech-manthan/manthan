@@ -217,6 +217,31 @@ impl<'a> Composer<'a> {
         self.finish(to, EmailKind::AdminCreated, &letter)
     }
 
+    /// A sign-in link. `minutes` is how long it works.
+    pub fn sign_in_link(&self, to: &str, link: &str, minutes: u64) -> EmailMessage {
+        let letter = Letter::new(format!("Sign in to {}", self.name()))
+            .text(format!(
+                "Open this link to sign in to {}. It works once, for {minutes} minutes:",
+                self.name()
+            ))
+            .link("Sign in", link)
+            .text("If you did not ask to sign in, ignore this message.");
+        self.finish(to, EmailKind::SignInLink, &letter)
+    }
+
+    /// A sign-in code, typed on the sign-in page.
+    pub fn sign_in_code(&self, to: &str, code: &str, minutes: u64) -> EmailMessage {
+        let letter = Letter::new(format!("Your {} sign-in code", self.name()))
+            .text(format!(
+                "Enter this code on the sign-in page. It works once, for {minutes} minutes:"
+            ))
+            .facts(vec![("Code", code.to_owned())])
+            .text(
+                "If you did not ask to sign in, ignore this message. Never tell anyone this code.",
+            );
+        self.finish(to, EmailKind::SignInCode, &letter)
+    }
+
     /// `POST /admin/email/test`.
     pub fn test(&self, to: &str, by: &str, when: &str) -> EmailMessage {
         let name = self.name();

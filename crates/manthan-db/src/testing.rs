@@ -18,6 +18,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 mod memory_app;
+mod memory_identity;
 mod memory_orgs;
 pub use memory_app::{MemoryAppDb, MemoryFileStore, MemoryLeader, MemoryLeases};
 pub use memory_orgs::MemoryOrgs;
@@ -78,6 +79,7 @@ impl MemoryDb {
             device_codes: self.clone(),
             health: self.clone(),
             downloads: self.clone(),
+            identity: Arc::new(memory_identity::MemoryIdentity(self.clone())),
             orgs: Arc::new(MemoryOrgs {
                 db: self.clone(),
                 app: MemoryAppDb::new(),
@@ -129,6 +131,8 @@ struct State {
     email_tokens: Vec<EmailTokenRow>,
     device_codes: Vec<DeviceCodeRow>,
     downloads: Vec<DownloadRow>,
+    /// The sign-in method tables, which live in the other fake; shared by every copy.
+    identity: Arc<MemoryAppDb>,
     /// Counts committed writes, so a unit of work sees whether others wrote meanwhile.
     generation: u64,
 }

@@ -186,7 +186,7 @@ relying party: people sign in another way and register again; `doctor` reports p
 
 **External providers.** One `IdentityProvider` per provider (ADR-0021): OIDC for Google,
 Microsoft, Apple, GitLab, Keycloak, Zitadel, Authentik, Entra and any other issuer; plain OAuth 2.0
-for GitHub; SAML 2.0; LDAP. The redirect URI is always `{public_url}/auth/callback/{slug}`. Identities
+for GitHub; SAML 2.0 (waits: no XML-signature library passes `cargo deny`, requests.md row 155; the metadata route stays 501); LDAP. The redirect URI is always `{public_url}/auth/callback/{slug}`. Identities
 are linked by `(provider_id, subject)`, never by email alone.
 
 - Just-in-time accounts: only with `auth.sso.jit_provisioning` **and** the provider's
@@ -380,7 +380,9 @@ it to `Repos` and the shared db test suite, so the suite runs on SQLite and Post
 Recorded for the coordinator and the user; none blocks the workstreams.
 
 1. The AEAD crate for `SecretSealer` and the crates for OIDC, SAML, LDAP, WebAuthn, TOTP and Valkey
-   are not chosen. Candidates are listed in requests.md; all must pass `cargo deny`.
+   are not chosen. Candidates are listed in requests.md; all must pass `cargo deny`. Sign-in
+   chose `chacha20poly1305`, `aws-lc-rs` (WebAuthn, id tokens, TOTP written on it) and `ldap3`;
+   SAML waits (requests.md rows 150 and 155).
 2. Ownership of the SQL repositories: `manthan-db` belongs to 3.D, but 3.A, 3.B and 3.F need their
    repositories. Proposal: each writes its own module's SQL in `manthan-db` under 3.D's review.
 3. `usage_events.org_id` and `team_id` exist but nothing writes them yet; 3.B extends

@@ -42,6 +42,7 @@ pub async fn start(
     for warning in &loaded.warnings {
         tracing::warn!(%warning, "configuration");
     }
+    // Boxed: the start-up state is large and would grow every caller's future.
     let core = Box::pin(Core::start(
         loaded,
         env,

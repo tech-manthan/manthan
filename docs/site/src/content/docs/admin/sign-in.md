@@ -8,6 +8,20 @@ sidebar:
 This page explains how people sign in and how the server protects accounts, so you can tune it
 and answer questions from your users.
 
+## Ways to sign in
+
+Each method has its own flag, and the sign-in page shows only the ones that are on:
+
+| Method | Flag | Page |
+|---|---|---|
+| Email and password | `auth.providers.password.enabled` (on) | this page |
+| Passkeys | `auth.providers.passkey.enabled` | [Passkeys](../passkeys/) |
+| Sign-in link or code by email | `auth.providers.magic_link.enabled`, `auth.providers.email_code.enabled` | [Sign-in by email](../email-sign-in/) |
+| Google, GitHub, Microsoft, Apple, GitLab | `auth.providers.social.enabled` | [Identity providers](../identity-providers/) |
+| Company single sign-on (OpenID Connect) | `auth.providers.oidc.enabled` | [Identity providers](../identity-providers/) |
+| LDAP and Active Directory | `auth.providers.ldap.enabled` | [LDAP and Active Directory](../providers/ldap/) |
+| Second step: authenticator app | `auth.mfa.totp.enabled`, `auth.mfa.required` | [Two-step sign-in](../two-step-sign-in/) |
+
 ## Sign-in in the browser
 
 People sign in at `{public_url}/ui/login` with email and password. A session keeps them signed
@@ -69,7 +83,8 @@ Ed25519 key in the data folder (`auth.jwt.key_file`, generated on first start). 
 
 ## In the console
 
-**Settings** → **Sign-in methods** turns password sign-in and device sign-in (for the CLI and
-editors) on or off, decides whether admins may sign in on a device, whether people must confirm
-their email address, and the sign-up check (`auth.signup.captcha`). Passkeys, two-step codes and
-single sign-on are not available yet.
+**Settings** → **Sign-in methods** turns each sign-in method on or off, sets two-step
+sign-in, adds and edits identity providers, decides whether admins may sign in on a device,
+whether people must confirm their email address, and the sign-up check
+(`auth.signup.captcha`). People manage their own two-step sign-in, passkeys and linked
+sign-ins on **Your account**.

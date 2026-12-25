@@ -1696,6 +1696,11 @@ export interface Passkey {
   name: string;
   /** Always `passkey`. */
   object: string;
+  /**
+   * Registered while `public_url` had another host: it no longer works here. Add a new
+   * passkey and remove this one.
+   */
+  outdated?: boolean;
   /** Transports the authenticator reported (`internal`, `hybrid`, `usb`, ...). */
   transports: Array<string>;
 }
@@ -2603,6 +2608,7 @@ export interface TopLogprob {
 
 /** `POST /auth/totp/enable` and `POST /auth/recovery-codes/regenerate`: a current code. */
 export interface TotpCodeRequest {
+  challenge_id?: null | Id_chl;
   /** Authenticator app code. */
   code: string;
 }
@@ -2625,6 +2631,14 @@ export interface TotpSetup {
   period: number;
   /** Base32 secret, for typing in by hand. */
   secret: string;
+}
+
+/**
+ * `POST /auth/totp/setup`: empty with an access token. Without one, the pending sign-in of a
+ * 202 `mfa_required` with `setup_required: true`.
+ */
+export interface TotpSetupRequest {
+  challenge_id?: null | Id_chl;
 }
 
 /** `json` and `verbose_json` answers. */

@@ -38,7 +38,7 @@ async fn detached<T: Send + 'static>(work: impl Future<Output = T> + Send + 'sta
         .ok()
 }
 
-async fn finish<T: Send + 'static>(
+pub(super) async fn finish<T: Send + 'static>(
     work: impl Future<Output = Result<T>> + Send + 'static,
 ) -> Result<T> {
     let done = detached(work).await;
@@ -57,10 +57,18 @@ impl Auth for AuthService {
         finish(async move { inner.signup(req, &meta).await }).await
     }
 
+    /// A second step cannot be done through this call: such accounts are refused here and sign
+    /// in through [`crate::SignIn::password_login`].
     async fn login(&self, req: LoginRequest, meta: &RequestMeta) -> Result<IssuedTokens> {
         let inner = Arc::clone(&self.0);
         let meta = meta.clone();
-        finish(async move { inner.login(req, &meta).await }).await
+        match finish(async move { inner.login(req, &meta).await }).await? {
+            crate::SignedIn::Tokens(tokens) => Ok(tokens),
+            crate::SignedIn::SecondStep(_) => {
+                Err(AuthError::new(ErrorCode::ReauthenticationRequired)
+                    .message("This account needs a second sign-in step."))
+            }
+        }
     }
 
     async fn refresh(&self, token: Secret<String>, meta: &RequestMeta) -> Result<IssuedTokens> {

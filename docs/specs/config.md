@@ -112,6 +112,28 @@ If `public_url` is empty, `serve` uses `http://<server.bind>` and logs a warning
 | `auth.turnstile.script_origin` | https origin | `"https://challenges.cloudflare.com"` | `MANTHAN_AUTH__TURNSTILE__SCRIPT_ORIGIN` | Where the widget script and frame come from. Added to the SPA CSP (`script-src`, `frame-src`) only while a captcha is configured, and used for `script_url` in `GET /auth/config` |
 | `auth.device_flow.client_ids` | list | `["manthan-cli"]` | `MANTHAN_AUTH__DEVICE_FLOW__CLIENT_IDS` | Accepted `client_id` values (public clients, no secret) |
 
+#### `[auth.identity_providers.<slug>]` (sign-in providers from config)
+
+One table per provider; `<slug>` is lowercase letters, digits and dashes and is part of the redirect URL `{public_url}/auth/callback/<slug>`. At start these are copied into `identity_providers` with `source = "config"`; the console and API may then change only `enabled`. Set-up guides: docs site, Administration › Identity providers.
+
+| Key | Type | Default | Env | Notes |
+|---|---|---|---|---|
+| `kind` | `oidc` \| `oauth` \| `ldap` \| `saml` | — (required) | — | `saml` is refused at start while SAML waits for a library |
+| `preset` | `google` \| `github` \| `microsoft` \| `apple` \| `gitlab` \| `keycloak` \| `zitadel` \| `authentik` \| `entra` | none | — | Defaults and the flag the provider needs |
+| `display_name` | string | the slug | — | Button text on the sign-in page |
+| `enabled` | bool | `false` | — | Used when the row is first made; afterwards the console switches it |
+| `jit_provisioning` | bool | `false` | — | Also needs flag `auth.sso.jit_provisioning` |
+| `settings` | table | `{}` | — | Provider settings (`client_id`, `issuer`, `tenant`, `team_id`, `key_id`, `allowed_orgs`, `allowed_email_domains`, `claims`, `scopes`, `trust_email`, `group_roles`; LDAP `url`, `bind_dn`, `search_base`, `user_filter`, `*_attribute`, `starttls`, `tls_ca_pem`). Never secrets |
+| `client_secret` | string (**secret**) | — | per slug: `MANTHAN_AUTH__IDENTITY_PROVIDERS__<SLUG>__CLIENT_SECRET` / `…__CLIENT_SECRET_FILE` | OIDC and OAuth client secret; Apple: the `.p8` key. Also `client_secret_file` in TOML |
+| `bind_password` | string (**secret**) | — | per slug: `MANTHAN_AUTH__IDENTITY_PROVIDERS__<SLUG>__BIND_PASSWORD` / `…__BIND_PASSWORD_FILE` | LDAP service account password. Also `bind_password_file` in TOML |
+
+### `[secrets]`
+
+| Key | Type | Default | Env | Notes |
+|---|---|---|---|---|
+| `secrets.sealing_key` | string (**secret**) | — | `MANTHAN_SECRETS__SEALING_KEY` / `MANTHAN_SECRETS__SEALING_KEY_FILE` | One or more base64 32-byte keys separated by commas or white space (`openssl rand -base64 32`). The first seals new values (XChaCha20-Poly1305, `v1:<key id>:<b64>`); the others still open old ones, for rotation. Needed for authenticator apps, provider sign-in and secrets stored through the console; without it those answer 403 `feature_disabled` with `param` `secrets.sealing_key` |
+| `secrets.sealing_key_file` | path | — | `MANTHAN_SECRETS__SEALING_KEY_FILE` | File with the key(s); `doctor` checks it is 0600 |
+
 ### `[email]`
 
 | Key | Type | Default | Env | Description |
@@ -325,6 +347,8 @@ Secrets come **only** from env vars or `*_file` paths and are never read from th
 | Proxy shared secret | — | `server.proxy_secret_file` / `MANTHAN_SERVER__PROXY_SECRET_FILE` |
 | Hugging Face token | `MANTHAN_CATALOG__HF__TOKEN` | `MANTHAN_CATALOG__HF__TOKEN_FILE` |
 | Metrics bearer token | `MANTHAN_TELEMETRY__METRICS__TOKEN` | `MANTHAN_TELEMETRY__METRICS__TOKEN_FILE` |
+| Sealing key | `MANTHAN_SECRETS__SEALING_KEY` | `MANTHAN_SECRETS__SEALING_KEY_FILE` |
+| Identity provider client secret / bind password | `MANTHAN_AUTH__IDENTITY_PROVIDERS__<SLUG>__CLIENT_SECRET`, `…__BIND_PASSWORD` | `…__CLIENT_SECRET_FILE`, `…__BIND_PASSWORD_FILE` |
 | Upstream API keys for `openai_compat` models | the env var named by `[[models]].api_key_env` | — |
 
 `*_FILE` contents are trimmed of a trailing newline.

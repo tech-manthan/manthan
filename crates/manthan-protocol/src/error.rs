@@ -204,6 +204,8 @@ error_codes! {
     AlreadyDecided => "already_decided", 409, Conflict;
     /// Config-sourced resource is read-only.
     ReadOnlyResource => "read_only_resource", 409, Conflict;
+    /// Removing the account's last way to sign in (password, passkey or linked provider).
+    LastSignInMethod => "last_sign_in_method", 409, Conflict;
     /// The catalog download already finished.
     DownloadFinished => "download_finished", 409, Conflict;
     /// The organisation would be left without an owner.

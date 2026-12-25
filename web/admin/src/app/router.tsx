@@ -19,6 +19,7 @@ const page = {
   verify: lazyRouteComponent(() => import('../features/auth/VerifyEmail'), 'VerifyEmail'),
   forgot: lazyRouteComponent(() => import('../features/auth/Password'), 'ForgotPassword'),
   reset: lazyRouteComponent(() => import('../features/auth/Password'), 'ResetPassword'),
+  emailLogin: lazyRouteComponent(() => import('../features/auth/EmailLogin'), 'EmailLogin'),
   device: lazyRouteComponent(() => import('../features/auth/Device'), 'Device'),
   overview: lazyRouteComponent(() => import('../features/overview/Overview'), 'Overview'),
   account: lazyRouteComponent(() => import('../features/account/Account'), 'Account'),
@@ -95,6 +96,7 @@ const signupRoute = createRoute({ getParentRoute: () => rootRoute, path: 'signup
 const verifyRoute = createRoute({ getParentRoute: () => rootRoute, path: 'verify-email', component: page.verify });
 const forgotRoute = createRoute({ getParentRoute: () => rootRoute, path: 'forgot-password', component: page.forgot });
 const resetRoute = createRoute({ getParentRoute: () => rootRoute, path: 'reset-password', component: page.reset });
+const emailLoginRoute = createRoute({ getParentRoute: () => rootRoute, path: 'login/email', component: page.emailLogin });
 
 // Signed in, focused (no shell): the CLI device sign-in.
 const deviceRoute = createRoute({
@@ -193,6 +195,7 @@ const routeTree = rootRoute.addChildren([
   verifyRoute,
   forgotRoute,
   resetRoute,
+  emailLoginRoute,
   deviceRoute,
   shellRoute.addChildren([accountRoute, keysRoute, adminRoute.addChildren(adminChildren)]),
 ]);

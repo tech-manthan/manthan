@@ -17,18 +17,24 @@ mod credentials;
 mod emails;
 pub mod identity;
 mod jwt;
+pub mod ldap;
 mod limiter;
 mod mail;
+pub mod oidc;
 pub mod org_authz;
 mod outbox;
 mod password;
+pub mod sealer;
 mod secrets;
 mod service;
 mod sessions;
+pub mod signin;
 mod smtp;
 #[cfg(any(test, feature = "test-util"))]
 pub mod testing;
 mod text;
+pub mod totp;
+pub mod webauthn;
 
 pub use accounts::{Accounts, Caller};
 pub use auth::{
@@ -52,4 +58,5 @@ pub use service::{
     waitlist_view,
 };
 pub use sessions::{FamilyState, SessionRegistry};
+pub use signin::{ProviderFactory, SignIn, SignInDeps, SignedIn, StandardProviders};
 pub use smtp::SmtpMailer;

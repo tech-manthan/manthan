@@ -12,7 +12,7 @@ use tower_http::cors::{AllowOrigin, CorsLayer};
 use crate::{
     AppState, admin, admin_catalog as catalog, admin_flags as flags, admin_models as models,
     auth_routes as auth, docs, edge, extra_apis, files_api, health, me, openapi, orgs, planned,
-    public, scim, ui, v1,
+    public, scim, signin_routes as signin, ui, v1,
 };
 
 /// Headers a browser may send cross-origin.
@@ -98,6 +98,27 @@ pub const ROUTES: &[&str] = &[
     "/auth/device/token",
     "/auth/device/approve",
     "/auth/device/lookup",
+    "/auth/providers",
+    "/auth/mfa/verify",
+    "/auth/totp/setup",
+    "/auth/totp/enable",
+    "/auth/totp/disable",
+    "/auth/recovery-codes/regenerate",
+    "/auth/passkeys/register/start",
+    "/auth/passkeys/register/finish",
+    "/auth/passkeys/login/start",
+    "/auth/passkeys/login/finish",
+    "/v1/me/passkeys",
+    "/v1/me/passkeys/{passkey_id}",
+    "/auth/email-login/start",
+    "/auth/email-login/finish",
+    "/auth/sso/{provider}/start",
+    "/auth/callback/{provider}",
+    "/auth/ldap/{provider}/login",
+    "/v1/me/identities",
+    "/v1/me/identities/{identity_id}",
+    "/admin/identity-providers",
+    "/admin/identity-providers/{idp_id}",
     "/admin/users",
     "/admin/users/{user_id}",
     "/admin/users/{user_id}/revoke-sessions",
@@ -265,7 +286,7 @@ pub fn router(state: AppState) -> Router {
         .route("/auth/config", get(auth::config))
         .route("/public/info", get(public::info))
         .route("/auth/signup", post(auth::signup))
-        .route("/auth/login", post(auth::login))
+        .route("/auth/login", post(signin::login))
         .route("/auth/logout", post(auth::logout))
         .route("/auth/refresh", post(auth::refresh))
         .route("/auth/verify-email", post(auth::verify_email))
@@ -278,6 +299,7 @@ pub fn router(state: AppState) -> Router {
         .route("/auth/device/token", post(auth::device_token))
         .route("/auth/device/approve", post(auth::device_approve))
         .route("/auth/device/lookup", get(auth::device_lookup))
+        .merge(signin_routes())
         .merge(admin_routes())
         .merge(planned::routes());
     routes
@@ -289,6 +311,63 @@ pub fn router(state: AppState) -> Router {
 }
 
 /// `/admin/*` (api.md § Admin API).
+fn signin_routes() -> Router<AppState> {
+    Router::new()
+        .route("/auth/providers", get(signin::providers))
+        .route("/auth/mfa/verify", post(signin::mfa_verify))
+        .route("/auth/totp/setup", post(signin::totp_setup))
+        .route("/auth/totp/enable", post(signin::totp_enable))
+        .route("/auth/totp/disable", post(signin::totp_disable))
+        .route(
+            "/auth/recovery-codes/regenerate",
+            post(signin::regenerate_recovery_codes),
+        )
+        .route(
+            "/auth/passkeys/register/start",
+            post(signin::passkey_register_start),
+        )
+        .route(
+            "/auth/passkeys/register/finish",
+            post(signin::passkey_register_finish),
+        )
+        .route(
+            "/auth/passkeys/login/start",
+            post(signin::passkey_login_start),
+        )
+        .route(
+            "/auth/passkeys/login/finish",
+            post(signin::passkey_login_finish),
+        )
+        .route("/v1/me/passkeys", get(signin::passkeys))
+        .route(
+            "/v1/me/passkeys/{passkey_id}",
+            patch(signin::rename_passkey).delete(signin::delete_passkey),
+        )
+        .route("/auth/email-login/start", post(signin::email_login_start))
+        .route("/auth/email-login/finish", post(signin::email_login_finish))
+        .route("/auth/sso/{provider}/start", get(signin::sso_start))
+        .route(
+            "/auth/callback/{provider}",
+            get(signin::callback_get).post(signin::callback_post),
+        )
+        .route("/auth/ldap/{provider}/login", post(signin::ldap_login))
+        .route("/v1/me/identities", get(signin::identities))
+        .route(
+            "/v1/me/identities/{identity_id}",
+            delete(signin::unlink_identity),
+        )
+        .route(
+            "/admin/identity-providers",
+            get(signin::admin_providers).post(signin::create_provider),
+        )
+        .route(
+            "/admin/identity-providers/{idp_id}",
+            get(signin::admin_provider)
+                .patch(signin::update_provider)
+                .delete(signin::delete_provider),
+        )
+}
+
 fn admin_routes() -> Router<AppState> {
     Router::new()
         .route("/admin/users", get(admin::users).post(admin::create_user))

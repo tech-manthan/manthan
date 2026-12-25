@@ -821,3 +821,56 @@ fn catalog_and_ollama_model_names_are_reserved() {
         Setup::new(&toml).rejects("models[0].name");
     }
 }
+
+#[test]
+fn identity_providers_come_from_config_with_secrets_from_env_or_files() {
+    let toml = r#"
+[auth.identity_providers.corp]
+kind = "oidc"
+preset = "keycloak"
+display_name = "Corp"
+jit_provisioning = true
+
+[auth.identity_providers.corp.settings]
+issuer = "https://sso.example.test/realms/corp"
+client_id = "manthan"
+group_roles = [{ group = "devs", org = "acme", role = "member" }]
+
+[auth.identity_providers.directory]
+kind = "ldap"
+settings = { url = "ldaps://ldap.example.test", bind_dn = "cn=svc" }
+"#;
+    let s = Setup::new(toml);
+    let bind = s.file("bind", "pw\n");
+    let s = s
+        .env(
+            "MANTHAN_AUTH__IDENTITY_PROVIDERS__CORP__CLIENT_SECRET",
+            "s3cret",
+        )
+        .env(
+            "MANTHAN_AUTH__IDENTITY_PROVIDERS__DIRECTORY__BIND_PASSWORD_FILE",
+            &bind,
+        )
+        .env("MANTHAN_SECRETS__SEALING_KEY", "a,b");
+    let loaded = s.load().unwrap();
+    let corp = &loaded.config.auth.identity_providers["corp"];
+    assert_eq!(corp.settings["client_id"], "manthan");
+    assert_eq!(corp.settings["group_roles"][0]["role"], "member");
+    assert!(corp.jit_provisioning);
+    assert_eq!(corp.client_secret.as_ref().unwrap().expose(), "s3cret");
+    let directory = &loaded.config.auth.identity_providers["directory"];
+    assert_eq!(directory.bind_password.as_ref().unwrap().expose(), "pw");
+    assert_eq!(
+        loaded.config.secrets.sealing_key.as_ref().unwrap().expose(),
+        "a,b"
+    );
+
+    // Secrets never in the file; a kind is required; names are lowercase.
+    let in_file = "[auth.identity_providers.corp]\nkind = \"oidc\"\nclient_secret = \"x\"\n";
+    Setup::new(in_file).rejects("auth.identity_providers.corp.client_secret");
+    Setup::new("[secrets]\nsealing_key = \"x\"\n").rejects("secrets.sealing_key");
+    Setup::new("[auth.identity_providers.corp]\ndisplay_name = \"x\"\n")
+        .rejects("auth.identity_providers.corp.kind");
+    Setup::new("[auth.identity_providers.Corp]\nkind = \"oidc\"\n")
+        .rejects("auth.identity_providers.Corp");
+}

@@ -286,6 +286,11 @@
       "type": "conflict_error"
     },
     {
+      "code": "last_sign_in_method",
+      "status": 409,
+      "type": "conflict_error"
+    },
+    {
       "code": "download_finished",
       "status": 409,
       "type": "conflict_error"
@@ -378,195 +383,11 @@
   ],
   "planned": [
     {
-      "flags": [],
-      "method": "GET",
-      "path": "/auth/providers"
-    },
-    {
-      "flags": [
-        "auth.mfa.totp.enabled"
-      ],
-      "method": "POST",
-      "path": "/auth/mfa/verify"
-    },
-    {
-      "flags": [
-        "auth.mfa.totp.enabled"
-      ],
-      "method": "POST",
-      "path": "/auth/totp/setup"
-    },
-    {
-      "flags": [
-        "auth.mfa.totp.enabled"
-      ],
-      "method": "POST",
-      "path": "/auth/totp/enable"
-    },
-    {
-      "flags": [
-        "auth.mfa.totp.enabled"
-      ],
-      "method": "POST",
-      "path": "/auth/totp/disable"
-    },
-    {
-      "flags": [
-        "auth.mfa.totp.enabled"
-      ],
-      "method": "POST",
-      "path": "/auth/recovery-codes/regenerate"
-    },
-    {
-      "flags": [
-        "auth.providers.passkey.enabled"
-      ],
-      "method": "POST",
-      "path": "/auth/passkeys/register/start"
-    },
-    {
-      "flags": [
-        "auth.providers.passkey.enabled"
-      ],
-      "method": "POST",
-      "path": "/auth/passkeys/register/finish"
-    },
-    {
-      "flags": [
-        "auth.providers.passkey.enabled"
-      ],
-      "method": "POST",
-      "path": "/auth/passkeys/login/start"
-    },
-    {
-      "flags": [
-        "auth.providers.passkey.enabled"
-      ],
-      "method": "POST",
-      "path": "/auth/passkeys/login/finish"
-    },
-    {
-      "flags": [
-        "auth.providers.passkey.enabled"
-      ],
-      "method": "GET",
-      "path": "/v1/me/passkeys"
-    },
-    {
-      "flags": [
-        "auth.providers.passkey.enabled"
-      ],
-      "method": "PATCH",
-      "path": "/v1/me/passkeys/{passkey_id}"
-    },
-    {
-      "flags": [
-        "auth.providers.passkey.enabled"
-      ],
-      "method": "DELETE",
-      "path": "/v1/me/passkeys/{passkey_id}"
-    },
-    {
-      "flags": [
-        "auth.providers.magic_link.enabled",
-        "auth.providers.email_code.enabled"
-      ],
-      "method": "POST",
-      "path": "/auth/email-login/start"
-    },
-    {
-      "flags": [
-        "auth.providers.magic_link.enabled",
-        "auth.providers.email_code.enabled"
-      ],
-      "method": "POST",
-      "path": "/auth/email-login/finish"
-    },
-    {
-      "flags": [
-        "auth.providers.social.enabled",
-        "auth.providers.oidc.enabled",
-        "auth.providers.saml.enabled"
-      ],
-      "method": "GET",
-      "path": "/auth/sso/{provider}/start"
-    },
-    {
-      "flags": [
-        "auth.providers.social.enabled",
-        "auth.providers.oidc.enabled",
-        "auth.providers.saml.enabled"
-      ],
-      "method": "GET",
-      "path": "/auth/callback/{provider}"
-    },
-    {
-      "flags": [
-        "auth.providers.social.enabled",
-        "auth.providers.oidc.enabled",
-        "auth.providers.saml.enabled"
-      ],
-      "method": "POST",
-      "path": "/auth/callback/{provider}"
-    },
-    {
       "flags": [
         "auth.providers.saml.enabled"
       ],
       "method": "GET",
       "path": "/auth/saml/{provider}/metadata"
-    },
-    {
-      "flags": [
-        "auth.providers.ldap.enabled"
-      ],
-      "method": "POST",
-      "path": "/auth/ldap/{provider}/login"
-    },
-    {
-      "flags": [
-        "auth.providers.social.enabled",
-        "auth.providers.oidc.enabled",
-        "auth.providers.saml.enabled",
-        "auth.providers.ldap.enabled"
-      ],
-      "method": "GET",
-      "path": "/v1/me/identities"
-    },
-    {
-      "flags": [
-        "auth.providers.social.enabled",
-        "auth.providers.oidc.enabled",
-        "auth.providers.saml.enabled",
-        "auth.providers.ldap.enabled"
-      ],
-      "method": "DELETE",
-      "path": "/v1/me/identities/{identity_id}"
-    },
-    {
-      "flags": [],
-      "method": "GET",
-      "path": "/admin/identity-providers"
-    },
-    {
-      "flags": [],
-      "method": "POST",
-      "path": "/admin/identity-providers"
-    },
-    {
-      "flags": [],
-      "method": "GET",
-      "path": "/admin/identity-providers/{idp_id}"
-    },
-    {
-      "flags": [],
-      "method": "PATCH",
-      "path": "/admin/identity-providers/{idp_id}"
-    },
-    {
-      "flags": [],
-      "method": "DELETE",
-      "path": "/admin/identity-providers/{idp_id}"
     },
     {
       "flags": [

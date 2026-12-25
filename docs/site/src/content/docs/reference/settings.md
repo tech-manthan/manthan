@@ -83,6 +83,13 @@ Environment variables are the key in upper case with `__` between levels, after 
 <tr><th scope="row"><a class="ref-key" id="cfg-auth.turnstile.secret_file" href="#cfg-auth.turnstile.secret_file">auth.turnstile.secret_file</a></th><td class="ref-type"></td><td></td><td class="ref-env"><code>MANTHAN_AUTH__TURNSTILE__SECRET_FILE</code></td><td></td></tr>
 </tbody></table></div>
 
+## `[secrets]`
+
+<div class="ref-scroll"><table class="ref-table" data-ref="settings"><thead><tr><th scope="col">Key</th><th scope="col">Type</th><th scope="col">Default</th><th scope="col">Environment</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><a class="ref-key" id="cfg-secrets.sealing_key" href="#cfg-secrets.sealing_key">secrets.sealing_key</a></th><td class="ref-type">string (<strong>secret</strong>)</td><td>—</td><td class="ref-env"><code>MANTHAN_SECRETS__SEALING_KEY</code> / <code>MANTHAN_SECRETS__SEALING_KEY_FILE</code></td><td>One or more base64 32-byte keys separated by commas or white space (<code>openssl rand -base64 32</code>). The first seals new values (XChaCha20-Poly1305, <code>v1:&lt;key id&gt;:&lt;b64&gt;</code>); the others still open old ones, for rotation. Needed for authenticator apps, provider sign-in and secrets stored through the console; without it those answer 403 <code>feature_disabled</code> with <code>param</code> <code>secrets.sealing_key</code></td></tr>
+<tr><th scope="row"><a class="ref-key" id="cfg-secrets.sealing_key_file" href="#cfg-secrets.sealing_key_file">secrets.sealing_key_file</a></th><td class="ref-type">path</td><td>—</td><td class="ref-env"><code>MANTHAN_SECRETS__SEALING_KEY_FILE</code></td><td>File with the key(s); <code>doctor</code> checks it is 0600</td></tr>
+</tbody></table></div>
+
 ## `[email]`
 
 <div class="ref-scroll"><table class="ref-table" data-ref="settings"><thead><tr><th scope="col">Key</th><th scope="col">Type</th><th scope="col">Default</th><th scope="col">Environment</th><th scope="col">Description</th></tr></thead><tbody>

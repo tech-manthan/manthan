@@ -712,3 +712,15 @@ async fn doctor_fails_on_world_readable_secret_files() {
     }
     assert!(report.failed());
 }
+
+#[tokio::test]
+async fn providers_without_a_sealing_key_are_reported() {
+    let extra = r#"
+[auth.identity_providers.corp]
+kind = "oidc"
+settings = { issuer = "https://idp.example.test", client_id = "manthan" }
+"#;
+    let (_tmp, loaded) = config(extra);
+    let (_, text) = run(&loaded, &offline()).await;
+    assert!(text.contains("secrets.sealing_key is not"), "{text}");
+}

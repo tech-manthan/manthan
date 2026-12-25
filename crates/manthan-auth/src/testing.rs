@@ -949,6 +949,21 @@ impl crate::identity::IdentityProviders for StaticIdentityProviders {
     }
 }
 
+/// Builds the registered provider of a row's slug, whatever the row says, so the sign-in flows
+/// run without traffic.
+impl crate::signin::ProviderFactory for StaticIdentityProviders {
+    fn build(
+        &self,
+        row: &manthan_db::IdentityProviderRow,
+        _secret: Option<Secret<String>>,
+    ) -> Result<Arc<dyn crate::identity::IdentityProvider>, crate::identity::IdentityError> {
+        use crate::identity::IdentityProviders as _;
+        self.get(&row.slug).ok_or_else(|| {
+            crate::identity::IdentityError::Misconfigured(format!("no fake for {}", row.slug))
+        })
+    }
+}
+
 /// A sealer that only labels: `fake:<context>:<hex>`. Opening checks the context. Not secret.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct FakeSealer;
@@ -979,5 +994,314 @@ impl crate::identity::SecretSealer for FakeSealer {
             .map(|i| u8::from_str_radix(&hex[i..i + 2], 16))
             .collect();
         bytes.map(Secret::new).map_err(|_| invalid)
+    }
+}
+
+// --- passkeys ------------------------------------------------------------------------------------
+
+/// A software passkey (ES256) that answers WebAuthn ceremonies like a browser with a platform
+/// authenticator: `create` and `get` return what `PublicKeyCredential.toJSON()` would.
+pub struct SoftAuthenticator {
+    origin: String,
+    rp_id: String,
+    key: aws_lc_rs::signature::EcdsaKeyPair,
+    credential: [u8; 16],
+    count: u32,
+}
+
+impl std::fmt::Debug for SoftAuthenticator {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SoftAuthenticator")
+            .field("rp_id", &self.rp_id)
+            .finish_non_exhaustive()
+    }
+}
+
+impl SoftAuthenticator {
+    /// A new key for `rp_id`, used from `origin`.
+    pub fn new(origin: &str, rp_id: &str) -> Self {
+        use aws_lc_rs::signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair};
+        let key = EcdsaKeyPair::generate(&ECDSA_P256_SHA256_ASN1_SIGNING)
+            .unwrap_or_else(|_| unreachable!("P-256 key generation"));
+        Self {
+            origin: origin.to_owned(),
+            rp_id: rp_id.to_owned(),
+            key,
+            credential: *Uuid::now_v7().as_bytes(),
+            count: 0,
+        }
+    }
+
+    /// The credential id, base64url.
+    pub fn credential_id(&self) -> String {
+        b64(&self.credential)
+    }
+
+    fn client_data(&self, kind: &str, challenge: &[u8]) -> Vec<u8> {
+        serde_json::json!({
+            "type": kind,
+            "challenge": b64(challenge),
+            "origin": self.origin,
+            "crossOrigin": false,
+        })
+        .to_string()
+        .into_bytes()
+    }
+
+    fn auth_data(&mut self, attested: Option<Vec<u8>>) -> Vec<u8> {
+        use sha2::{Digest as _, Sha256};
+        self.count += 1;
+        let mut out = Sha256::digest(self.rp_id.as_bytes()).to_vec();
+        // UP, UV, BE, BS, and AT when a credential is attached.
+        let flags = 0x01 | 0x04 | 0x08 | 0x10 | if attested.is_some() { 0x40 } else { 0 };
+        out.push(flags);
+        out.extend(self.count.to_be_bytes());
+        if let Some(attested) = attested {
+            out.extend(attested);
+        }
+        out
+    }
+
+    /// The `navigator.credentials.create()` answer to a challenge.
+    pub fn create(&mut self, challenge: &[u8], _user_handle: &[u8]) -> serde_json::Value {
+        use crate::webauthn::Cbor;
+        use aws_lc_rs::signature::KeyPair as _;
+        let point = self.key.public_key().as_ref().to_vec();
+        let cose = Cbor::Map(vec![
+            (Cbor::Int(1), Cbor::Int(2)),
+            (Cbor::Int(3), Cbor::Int(-7)),
+            (Cbor::Int(-1), Cbor::Int(1)),
+            (Cbor::Int(-2), Cbor::Bytes(point[1..33].to_vec())),
+            (Cbor::Int(-3), Cbor::Bytes(point[33..].to_vec())),
+        ]);
+        let mut attested = vec![0_u8; 16];
+        attested.extend(16_u16.to_be_bytes());
+        attested.extend(self.credential);
+        attested.extend(cose.encode());
+        let auth = self.auth_data(Some(attested));
+        let object = Cbor::Map(vec![
+            (Cbor::Text("fmt".into()), Cbor::Text("none".into())),
+            (Cbor::Text("attStmt".into()), Cbor::Map(vec![])),
+            (Cbor::Text("authData".into()), Cbor::Bytes(auth)),
+        ]);
+        serde_json::json!({
+            "id": self.credential_id(),
+            "rawId": self.credential_id(),
+            "type": "public-key",
+            "authenticatorAttachment": "platform",
+            "clientExtensionResults": {},
+            "response": {
+                "clientDataJSON": b64(&self.client_data("webauthn.create", challenge)),
+                "attestationObject": b64(&object.encode()),
+                "transports": ["internal", "hybrid"],
+            },
+        })
+    }
+
+    /// The `navigator.credentials.get()` answer to a challenge.
+    pub fn get(&mut self, challenge: &[u8], user_handle: Option<&[u8]>) -> serde_json::Value {
+        use sha2::{Digest as _, Sha256};
+        let client_data = self.client_data("webauthn.get", challenge);
+        let auth = self.auth_data(None);
+        let mut signed = auth.clone();
+        signed.extend(Sha256::digest(&client_data));
+        let rng = aws_lc_rs::rand::SystemRandom::new();
+        let signature = self
+            .key
+            .sign(&rng, &signed)
+            .unwrap_or_else(|_| unreachable!("P-256 signature"));
+        serde_json::json!({
+            "id": self.credential_id(),
+            "rawId": self.credential_id(),
+            "type": "public-key",
+            "clientExtensionResults": {},
+            "response": {
+                "clientDataJSON": b64(&client_data),
+                "authenticatorData": b64(&auth),
+                "signature": b64(signature.as_ref()),
+                "userHandle": user_handle.map(b64),
+            },
+        })
+    }
+}
+
+fn b64(bytes: &[u8]) -> String {
+    use base64::Engine as _;
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
+}
+
+// --- sign-in methods on the static fake ----------------------------------------------------------
+
+mod static_sign_in {
+    use async_trait::async_trait;
+    use manthan_protocol::error::ErrorCode;
+    use manthan_protocol::ids::{IdentityId, IdpId, PasskeyId};
+    use manthan_protocol::manthan::auth::LoginRequest;
+    use manthan_protocol::manthan::signin::{
+        CreateIdentityProvider, EmailLoginFinish, EmailLoginStart, EmailLoginStarted,
+        IdentityProvider, LdapLoginRequest, LinkedIdentity, MfaVerifyRequest, Passkey,
+        PasskeyLoginFinish, PasskeyLoginStart, PasskeyOptions, PasskeyRegisterFinish,
+        RecoveryCodes, RenamePasskey, SignInMethods, TotpCodeRequest, TotpDisableRequest,
+        TotpSetup, TotpSetupRequest, UpdateIdentityProvider,
+    };
+    use url::Url;
+
+    use super::StaticAuth;
+    use crate::identity::CallbackParams;
+    use crate::signin::{SignIn, SignedIn};
+    use crate::{Auth as _, AuthError, Principal, RequestMeta};
+
+    type R<T> = Result<T, AuthError>;
+
+    fn off<T>() -> R<T> {
+        Err(ErrorCode::NotImplemented.into())
+    }
+
+    /// The password login of [`StaticAuth`]; no other method is set up, so the rest answer
+    /// `not_implemented`. The real flows are tested against `AuthService`.
+    #[async_trait]
+    impl SignIn for StaticAuth {
+        async fn methods(&self) -> R<SignInMethods> {
+            Ok(SignInMethods {
+                object: "sign_in_methods".to_owned(),
+                password: true,
+                passkey: false,
+                magic_link: false,
+                email_code: false,
+                providers: Vec::new(),
+            })
+        }
+        async fn password_login(&self, req: LoginRequest, meta: &RequestMeta) -> R<SignedIn> {
+            self.login(req, meta).await.map(SignedIn::Tokens)
+        }
+        async fn mfa_verify(&self, _: MfaVerifyRequest, _: &RequestMeta) -> R<SignedIn> {
+            off()
+        }
+        async fn totp_setup(
+            &self,
+            _: Option<&Principal>,
+            _: TotpSetupRequest,
+            _: &RequestMeta,
+        ) -> R<TotpSetup> {
+            off()
+        }
+        async fn totp_enable(
+            &self,
+            _: Option<&Principal>,
+            _: TotpCodeRequest,
+            _: &RequestMeta,
+        ) -> R<RecoveryCodes> {
+            off()
+        }
+        async fn totp_disable(
+            &self,
+            _: &Principal,
+            _: TotpDisableRequest,
+            _: &RequestMeta,
+        ) -> R<()> {
+            off()
+        }
+        async fn regenerate_recovery_codes(
+            &self,
+            _: &Principal,
+            _: TotpCodeRequest,
+            _: &RequestMeta,
+        ) -> R<RecoveryCodes> {
+            off()
+        }
+        async fn passkey_register_start(
+            &self,
+            _: &Principal,
+            _: &RequestMeta,
+        ) -> R<PasskeyOptions> {
+            off()
+        }
+        async fn passkey_register_finish(
+            &self,
+            _: &Principal,
+            _: PasskeyRegisterFinish,
+            _: &RequestMeta,
+        ) -> R<Passkey> {
+            off()
+        }
+        async fn passkey_login_start(
+            &self,
+            _: PasskeyLoginStart,
+            _: &RequestMeta,
+        ) -> R<PasskeyOptions> {
+            off()
+        }
+        async fn passkey_login_finish(
+            &self,
+            _: PasskeyLoginFinish,
+            _: &RequestMeta,
+        ) -> R<SignedIn> {
+            off()
+        }
+        async fn passkeys(&self, _: &Principal) -> R<Vec<Passkey>> {
+            Ok(Vec::new())
+        }
+        async fn rename_passkey(
+            &self,
+            _: &Principal,
+            _: PasskeyId,
+            _: RenamePasskey,
+        ) -> R<Passkey> {
+            off()
+        }
+        async fn delete_passkey(&self, _: &Principal, _: PasskeyId, _: &RequestMeta) -> R<()> {
+            off()
+        }
+        async fn email_login_start(
+            &self,
+            _: EmailLoginStart,
+            _: &RequestMeta,
+        ) -> R<EmailLoginStarted> {
+            off()
+        }
+        async fn email_login_finish(&self, _: EmailLoginFinish, _: &RequestMeta) -> R<SignedIn> {
+            off()
+        }
+        async fn sso_start(&self, _: &str, _: &RequestMeta) -> R<Url> {
+            off()
+        }
+        async fn sso_finish(&self, _: &str, _: CallbackParams, _: &RequestMeta) -> R<SignedIn> {
+            off()
+        }
+        async fn ldap_login(&self, _: &str, _: LdapLoginRequest, _: &RequestMeta) -> R<SignedIn> {
+            off()
+        }
+        async fn identities(&self, _: &Principal) -> R<Vec<LinkedIdentity>> {
+            Ok(Vec::new())
+        }
+        async fn unlink_identity(&self, _: &Principal, _: IdentityId, _: &RequestMeta) -> R<()> {
+            off()
+        }
+        async fn admin_providers(&self, _: &Principal) -> R<Vec<IdentityProvider>> {
+            Ok(Vec::new())
+        }
+        async fn admin_provider(&self, _: &Principal, _: IdpId) -> R<IdentityProvider> {
+            Err(ErrorCode::NotFound.into())
+        }
+        async fn create_provider(
+            &self,
+            _: &Principal,
+            _: CreateIdentityProvider,
+            _: &RequestMeta,
+        ) -> R<IdentityProvider> {
+            off()
+        }
+        async fn update_provider(
+            &self,
+            _: &Principal,
+            _: IdpId,
+            _: UpdateIdentityProvider,
+            _: &RequestMeta,
+        ) -> R<IdentityProvider> {
+            off()
+        }
+        async fn delete_provider(&self, _: &Principal, _: IdpId, _: &RequestMeta) -> R<()> {
+            off()
+        }
     }
 }
