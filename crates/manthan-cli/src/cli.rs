@@ -40,6 +40,10 @@ pub struct Global {
     /// Deny rule (repeatable).
     #[arg(long = "deny", global = true, value_name = "RULE")]
     pub deny: Vec<String>,
+    /// Set a `config.toml` key for this run, e.g. `--set ui.suggestions=false` (repeatable;
+    /// wins over the file and the environment).
+    #[arg(long = "set", global = true, value_name = "KEY=VALUE")]
+    pub set: Vec<String>,
     /// Honour this project's own `.manthan/settings*.json` without asking
     /// (provisional).
     #[arg(long, global = true)]

@@ -2,7 +2,7 @@
 title: Sessions and memory
 description: How the manthan agent stores sessions, resumes and forks them, and loads AGENTS.md instructions.
 sidebar:
-  order: 6
+  order: 7
 ---
 
 ## Sessions

@@ -23,6 +23,8 @@ manthan-agent-protocol = { workspace = true }
 manthan-providers = { workspace = true }
 manthan-permissions = { workspace = true }
 manthan-store = { workspace = true }
+# The `bash` tool for `!` shell commands and the sensitive-file filter for `@` suggestions.
+manthan-tools = { workspace = true }
 async-trait = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -40,6 +42,8 @@ ratatui = { workspace = true }
 crossterm = { workspace = true }
 pulldown-cmark = { workspace = true }
 similar = { workspace = true }
+ignore = { workspace = true }
+tokio-util = { workspace = true }
 
 [dev-dependencies]
 manthan-agent-core = { workspace = true, features = ["test-util"] }

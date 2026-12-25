@@ -44,7 +44,9 @@ impl Context {
                 .map(PathBuf::from),
             home.root(),
         );
-        let config = config::load(&config_path, config::process_env())?;
+        let mut env = config::process_env();
+        env.extend(config::set_overrides(&global.set)?);
+        let config = config::load(&config_path, env)?;
         Ok(Self {
             home,
             config_path,

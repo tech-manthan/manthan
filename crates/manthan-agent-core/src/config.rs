@@ -137,11 +137,39 @@ impl Default for ContextConfig {
 /// `[ui]`: terminal UI.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
+#[allow(clippy::struct_excessive_bools)] // independent switches, one per setting
 pub struct UiConfig {
     /// Show reasoning text.
     pub show_reasoning: bool,
     /// Colours (`false`: plain text, also when `NO_COLOR` is set).
     pub color: bool,
+    /// The suggestions menu: `/` lists the commands, and `/model `, `/mode ` and `/resume `
+    /// list their arguments.
+    pub suggestions: bool,
+    /// `@` suggests project files (ignore files respected).
+    pub file_suggestions: bool,
+    /// Most files indexed for `@` suggestions, so huge repositories stay responsive.
+    pub file_index_limit: u64,
+    /// Shift+Tab cycles the permission mode (default, accept-edits, plan; never bypass).
+    pub mode_cycle: bool,
+    /// Keep input history across sessions, per project, in the Manthan home. Lines that look
+    /// like they hold a key or token are never saved.
+    pub save_history: bool,
+    /// Most history entries kept per project.
+    pub history_size: u64,
+    /// Shift+Enter and a trailing `\` before Enter insert a new line (Alt+Enter and Ctrl+J
+    /// always do).
+    pub multiline: bool,
+    /// A paste of at least this many lines is shown collapsed as `[pasted N lines]` (and sent
+    /// in full). `0`: never collapse.
+    pub paste_collapse_lines: u64,
+    /// `!command` runs a shell command through the `bash` tool and the permission rules; the
+    /// output goes to the model with the next message.
+    pub shell_mode: bool,
+    /// The `/init` command (write the project instructions file).
+    pub init_command: bool,
+    /// The `/context` command (context used against the model's window).
+    pub context_command: bool,
 }
 
 impl Default for UiConfig {
@@ -149,6 +177,17 @@ impl Default for UiConfig {
         Self {
             show_reasoning: true,
             color: true,
+            suggestions: true,
+            file_suggestions: true,
+            file_index_limit: 20_000,
+            mode_cycle: true,
+            save_history: true,
+            history_size: 1000,
+            multiline: true,
+            paste_collapse_lines: 10,
+            shell_mode: true,
+            init_command: true,
+            context_command: true,
         }
     }
 }

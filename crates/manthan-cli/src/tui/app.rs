@@ -13,7 +13,10 @@ use manthan_agent_protocol::{
 use serde_json::Value;
 use tokio::sync::oneshot;
 
+use manthan_agent_core::UiConfig;
+
 use super::format::{call_diff, tool_summary};
+use super::suggest::{self, Menu, MenuKind, Suggestion};
 use crate::approval::PendingAsk;
 
 /// One entry of the transcript view.
@@ -141,32 +144,69 @@ pub enum Slash {
     Permissions,
     /// `/resume [thread id]`.
     Resume(Option<String>),
+    /// `/init`: write the project instructions file.
+    Init,
+    /// `/context`: context used against the window.
+    Context,
     /// `/quit`, `/exit`.
     Quit,
 }
 
-/// The commands `/help` lists.
-pub const COMMANDS: &[(&str, &str)] = &[
-    ("/help", "this list"),
-    (
+/// A slash command as `/help` and the suggestions menu list it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CommandInfo {
+    /// `/name`.
+    pub name: &'static str,
+    /// The argument, as shown (`[provider/model]`); empty when it takes none.
+    pub args: &'static str,
+    /// What it does.
+    pub about: &'static str,
+}
+
+const fn cmd(name: &'static str, args: &'static str, about: &'static str) -> CommandInfo {
+    CommandInfo { name, args, about }
+}
+
+/// The commands `/help` and the suggestions menu list.
+pub const COMMANDS: &[CommandInfo] = &[
+    cmd("/help", "", "commands and keys"),
+    cmd(
         "/clear",
+        "",
         "forget the conversation (the transcript stays on disk)",
     ),
-    ("/compact [instructions]", "summarise older turns now"),
-    (
-        "/mode [plan|default|accept-edits|bypass]",
+    cmd("/compact", "[instructions]", "summarise older turns now"),
+    cmd("/context", "", "context used against the model's window"),
+    cmd(
+        "/init",
+        "",
+        "have the agent write AGENTS.md, the project instructions",
+    ),
+    cmd(
+        "/mode",
+        "[plan|default|accept-edits|bypass]",
         "show or set the permission mode",
     ),
-    ("/model [provider/model]", "list models or switch"),
-    (
+    cmd("/model", "[provider/model]", "list models or switch"),
+    cmd(
         "/permissions",
+        "",
         "list the active rules and where they come from",
     ),
-    (
-        "/resume [thread id]",
+    cmd(
+        "/resume",
+        "[thread id]",
         "list this project's sessions or resume one",
     ),
-    ("/quit", "leave (also Ctrl-D)"),
+    cmd("/quit", "", "leave (also Ctrl+D)"),
+];
+
+/// The four modes with what each allows, for the `/mode ` suggestions.
+pub const MODES: &[(&str, &str)] = &[
+    ("default", "asks before edits and commands"),
+    ("accept-edits", "edits in the project without asking"),
+    ("plan", "read and search only"),
+    ("bypass", "everything (needs MANTHAN_CLI_ALLOW_BYPASS=1)"),
 ];
 
 /// Keys `/help` lists.
@@ -175,11 +215,21 @@ pub const KEYS: &[(&str, &str)] = &[
         "Enter",
         "send (while the agent works: add to the running turn)",
     ),
-    ("Alt+Enter, Ctrl+J", "new line"),
-    ("Esc", "interrupt the agent / clear the input"),
-    ("Shift+Tab", "next permission mode"),
+    ("Shift+Enter, Alt+Enter, Ctrl+J, \\ Enter", "new line"),
+    (
+        "/",
+        "commands menu (Up/Down choose, Tab complete, Enter pick)",
+    ),
+    ("@", "mention a file (its contents go to the model)"),
+    ("!command", "run a shell command (same permission rules)"),
+    (
+        "Esc",
+        "close the menu / interrupt the agent / clear the input",
+    ),
+    ("Shift+Tab", "next mode: default, accept-edits, plan"),
+    ("Up / Down", "input history (kept per project)"),
+    ("Ctrl+R", "search the input history"),
     ("PgUp / PgDn", "scroll"),
-    ("Up / Down", "input history"),
     ("Ctrl+C", "interrupt, clear, then quit"),
 ];
 
@@ -197,6 +247,8 @@ impl Slash {
             "/model" => Self::Model(arg),
             "/permissions" => Self::Permissions,
             "/resume" => Self::Resume(arg),
+            "/init" => Self::Init,
+            "/context" => Self::Context,
             "/quit" | "/exit" => Self::Quit,
             other => return Err(format!("unknown command {other}; /help lists them")),
         })
@@ -214,6 +266,8 @@ pub enum Action {
     SetMode(PermissionMode),
     /// Run a slash command.
     Command(Slash),
+    /// Run a shell command the user typed after `!`.
+    Shell(String),
     /// Record more rules for an answer that covered several sub-commands.
     RecordRules {
         /// The approval.
@@ -245,7 +299,7 @@ pub struct App {
     pub model: Option<ModelRef>,
     /// Current permission mode.
     pub mode: PermissionMode,
-    /// Modes Shift+Tab cycles through.
+    /// Modes that may be selected (Shift+Tab skips bypass).
     pub modes: Vec<PermissionMode>,
     /// Context fill.
     pub context: Option<ContextUsage>,
@@ -277,7 +331,43 @@ pub struct App {
     /// Tool inputs by call id (for edit-then-allow and diffs).
     call_inputs: HashMap<String, Value>,
     ctrl_c_armed: bool,
+    /// The terminal settings (`[ui]`).
+    pub settings: UiConfig,
+    /// The suggestions menu, if open.
+    pub menu: Option<Menu>,
+    /// Esc closed the menu; it stays closed until the input changes.
+    menu_dismissed: bool,
+    /// `<provider>/<model>` of every model the providers listed (for `/model `).
+    pub models: Vec<Suggestion>,
+    /// Recent sessions of the project (for `/resume `).
+    pub sessions: Vec<Suggestion>,
+    /// Files under the working directory (for `@`), relative to it.
+    pub files: Vec<String>,
+    /// Ctrl+R reverse search, if open.
+    pub search: Option<Search>,
+    /// Collapsed pastes: the placeholder in the input and the text it stands for.
+    pastes: Vec<(String, String)>,
+    /// The history changed since it was last saved.
+    pub history_dirty: bool,
 }
+
+/// Ctrl+R reverse search through the history.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Search {
+    /// What was typed.
+    pub query: String,
+    /// The history entry shown, if any matches.
+    pub found: Option<usize>,
+    /// The input before the search (Esc puts it back).
+    saved: (String, usize),
+}
+
+/// The prompt `/init` sends.
+pub const INIT_PROMPT: &str = "Look at this project: its layout, how to build, test and lint \
+it, the code style and conventions, and anything a new contributor must know. Then write a \
+concise AGENTS.md at the project root with instructions for coding agents working here (this \
+file is loaded into every session). If AGENTS.md already exists, improve it and keep what is \
+still right. Be specific to this project; leave out generic advice.";
 
 impl App {
     /// A fresh UI.
@@ -310,7 +400,54 @@ impl App {
             project,
             call_inputs: HashMap::new(),
             ctrl_c_armed: false,
+            settings: UiConfig::default(),
+            menu: None,
+            menu_dismissed: false,
+            models: Vec::new(),
+            sessions: Vec::new(),
+            files: Vec::new(),
+            search: None,
+            pastes: Vec::new(),
+            history_dirty: false,
         }
+    }
+
+    /// The input history, oldest first.
+    pub fn history(&self) -> &[String] {
+        &self.history
+    }
+
+    /// Replaces the history (loaded from disk at start).
+    pub fn set_history(&mut self, history: Vec<String>) {
+        self.history = history;
+        self.history_pos = None;
+    }
+
+    /// More files for `@` suggestions arrived from the background index.
+    pub fn add_files(&mut self, files: Vec<String>) {
+        self.files.extend(files);
+        if matches!(
+            self.menu,
+            Some(Menu {
+                kind: MenuKind::File,
+                ..
+            })
+        ) || self.at_mention()
+        {
+            self.refresh_menu();
+        }
+    }
+
+    /// The models for `/model ` suggestions arrived.
+    pub fn set_models(&mut self, models: Vec<Suggestion>) {
+        self.models = models;
+        self.refresh_menu();
+    }
+
+    /// The sessions for `/resume ` suggestions arrived.
+    pub fn set_sessions(&mut self, sessions: Vec<Suggestion>) {
+        self.sessions = sessions;
+        self.refresh_menu();
     }
 
     /// Adds a notice line.
@@ -345,14 +482,20 @@ impl App {
 
     /// Shows the `/help` panel.
     pub fn help(&mut self) {
-        let mut lines: Vec<String> = COMMANDS
-            .iter()
-            .map(|(c, d)| format!("{c:<42} {d}"))
+        let mut lines: Vec<String> = self
+            .commands()
+            .map(|c| {
+                format!(
+                    "{:<42} {}",
+                    format!("{} {}", c.name, c.args).trim_end(),
+                    c.about
+                )
+            })
             .collect();
         lines.push(String::new());
         lines.extend(KEYS.iter().map(|(k, d)| format!("{k:<42} {d}")));
         lines.push(String::new());
-        lines.push("Mention a file with @path. Approvals: y once, s session, a always, n deny, d deny with a note, e edit then allow.".into());
+        lines.push("Approvals: y once, s session, a always, n deny, d deny with a note, e edit then allow.".into());
         self.panel("Help", lines);
     }
 
@@ -517,6 +660,10 @@ impl App {
             ItemKind::UserMessage { content } => {
                 let text = content
                     .iter()
+                    .filter(|c| {
+                        !matches!(c, manthan_agent_protocol::UserContent::Text { text }
+                            if text.starts_with(super::shell::CONTEXT_MARK))
+                    })
                     .map(|c| match c {
                         manthan_agent_protocol::UserContent::Text { text } => text.clone(),
                         manthan_agent_protocol::UserContent::Mention { path } => {
@@ -606,26 +753,285 @@ impl App {
         }
     }
 
-    /// The next mode for Shift+Tab.
+    /// The next mode for Shift+Tab: default → accept-edits → plan → default. Bypass is never
+    /// reached by cycling (only `/mode bypass` selects it); from bypass the next is default.
     pub fn next_mode(&self) -> PermissionMode {
-        let i = self.modes.iter().position(|m| *m == self.mode);
-        let next = i.map_or(0, |i| (i + 1) % self.modes.len().max(1));
-        self.modes.get(next).copied().unwrap_or(self.mode)
+        let cycle: Vec<PermissionMode> = [
+            PermissionMode::Default,
+            PermissionMode::AcceptEdits,
+            PermissionMode::Plan,
+        ]
+        .into_iter()
+        .filter(|m| self.modes.contains(m))
+        .collect();
+        let next = cycle
+            .iter()
+            .position(|m| *m == self.mode)
+            .map_or(0, |i| (i + 1) % cycle.len().max(1));
+        cycle.get(next).copied().unwrap_or(self.mode)
+    }
+
+    /// The commands that are switched on.
+    pub fn commands(&self) -> impl Iterator<Item = &'static CommandInfo> + '_ {
+        COMMANDS.iter().filter(|c| match c.name {
+            "/init" => self.settings.init_command,
+            "/context" => self.settings.context_command,
+            _ => true,
+        })
     }
 
     /// Reacts to a key.
-    #[allow(clippy::too_many_lines)] // one arm per key
     pub fn on_key(&mut self, key: KeyEvent) -> Vec<Action> {
         if key.kind == KeyEventKind::Release {
             return Vec::new();
         }
-        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         if self.trust_prompt.is_some() {
             return Vec::new(); // the loop reads the answer itself
         }
         if self.approval.is_some() {
             return self.approval_key(key);
         }
+        if self.search.is_some() {
+            return self.search_key(key);
+        }
+        if let Some(actions) = self.menu_key(key) {
+            return actions;
+        }
+        let before = (self.input.clone(), self.cursor);
+        let mut keep_menu_closed = false;
+        let actions = self.edit_key(key, &mut keep_menu_closed);
+        if keep_menu_closed {
+            self.menu = None;
+        } else if (self.input.as_str(), self.cursor) != (before.0.as_str(), before.1) {
+            self.menu_dismissed = false;
+            self.refresh_menu();
+        }
+        actions
+    }
+
+    /// Keys the open menu takes: Up/Down choose, Tab completes, Enter picks, Esc closes.
+    fn menu_key(&mut self, key: KeyEvent) -> Option<Vec<Action>> {
+        let menu = self.menu.as_mut()?;
+        let plain = key.modifiers.is_empty() || key.modifiers == KeyModifiers::SHIFT;
+        match key.code {
+            KeyCode::Up if plain => menu.step(false),
+            KeyCode::Down if plain => menu.step(true),
+            KeyCode::Tab if plain => return Some(self.pick(false)),
+            KeyCode::Enter if key.modifiers.is_empty() => return Some(self.pick(true)),
+            KeyCode::Esc => {
+                self.menu = None;
+                self.menu_dismissed = true;
+            }
+            _ => return None,
+        }
+        Some(Vec::new())
+    }
+
+    /// Takes the highlighted suggestion. `enter`: also run what is complete (a command that
+    /// needs no argument, or a command with its argument).
+    fn pick(&mut self, enter: bool) -> Vec<Action> {
+        let Some(menu) = self.menu.take() else {
+            return Vec::new();
+        };
+        let Some(item) = menu.current().cloned() else {
+            return Vec::new();
+        };
+        match &menu.kind {
+            MenuKind::Command => {
+                let takes_arg = COMMANDS
+                    .iter()
+                    .find(|c| c.name == item.value)
+                    .is_some_and(|c| !c.args.is_empty());
+                let has_choices = !self.argument_items(&item.value).is_empty();
+                if enter && !(takes_arg && has_choices) {
+                    self.set_input(item.value);
+                    return self.submit();
+                }
+                let text = if takes_arg {
+                    format!("{} ", item.value)
+                } else {
+                    item.value
+                };
+                self.replace_word(menu.start, &text);
+                self.menu_dismissed = false;
+                self.refresh_menu();
+            }
+            MenuKind::Argument(_) => {
+                self.replace_word(menu.start, &item.value);
+                if enter {
+                    return self.submit();
+                }
+                self.menu_dismissed = true;
+            }
+            MenuKind::File => {
+                self.replace_word(menu.start, &format!("@{} ", item.value));
+                self.menu_dismissed = true;
+            }
+        }
+        Vec::new()
+    }
+
+    /// Replaces the input from character `start` to the end of the word at the cursor.
+    fn replace_word(&mut self, start: usize, text: &str) {
+        let chars: Vec<char> = self.input.chars().collect();
+        let mut end = self.cursor.min(chars.len());
+        while end < chars.len() && !chars[end].is_whitespace() {
+            end += 1;
+        }
+        let start = start.min(end);
+        let mut out: String = chars[..start].iter().collect();
+        out.push_str(text);
+        let cursor = out.chars().count();
+        out.extend(&chars[end..]);
+        self.input = out;
+        self.cursor = cursor;
+    }
+
+    /// The choices for the argument of `command`.
+    fn argument_items(&self, command: &str) -> Vec<Suggestion> {
+        match command {
+            "/mode" => {
+                // The current mode first, so Enter on the open menu changes nothing.
+                let current = mode_name(self.mode);
+                let mut items: Vec<Suggestion> = MODES
+                    .iter()
+                    .map(|(m, d)| {
+                        let d = if *m == current {
+                            format!("{d}  (current)")
+                        } else {
+                            (*d).to_owned()
+                        };
+                        Suggestion::new(*m, d)
+                    })
+                    .collect();
+                items.sort_by_key(|s| s.value != current);
+                items
+            }
+            "/model" => self.models.clone(),
+            "/resume" => self.sessions.clone(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Whether the word at the cursor is an `@` mention.
+    fn at_mention(&self) -> bool {
+        let before: String = self.input.chars().take(self.cursor).collect();
+        before
+            .rsplit(char::is_whitespace)
+            .next()
+            .is_some_and(|w| w.starts_with('@'))
+    }
+
+    /// Opens, filters or closes the menu for the input and cursor.
+    pub fn refresh_menu(&mut self) {
+        self.menu = None;
+        if self.menu_dismissed || self.search.is_some() || self.approval.is_some() {
+            return;
+        }
+        let before: String = self.input.chars().take(self.cursor).collect();
+        let (kind, start, items) =
+            if self.settings.suggestions && before.starts_with('/') && !before.starts_with("//") {
+                match before.split_once(char::is_whitespace) {
+                    None => {
+                        let items = self
+                            .commands()
+                            .map(|c| {
+                                let detail = if c.args.is_empty() {
+                                    c.about.to_owned()
+                                } else {
+                                    format!("{}  {}", c.args, c.about)
+                                };
+                                Suggestion::new(c.name, detail)
+                            })
+                            .collect::<Vec<_>>();
+                        (MenuKind::Command, 0, suggest::filter(&before, items))
+                    }
+                    Some((name, rest)) => {
+                        let arg = rest.trim_start();
+                        if arg.contains(char::is_whitespace) {
+                            return;
+                        }
+                        let start = before.chars().count() - arg.chars().count();
+                        let items = suggest::filter(arg, self.argument_items(name));
+                        (MenuKind::Argument(name.to_owned()), start, items)
+                    }
+                }
+            } else if self.settings.file_suggestions && self.at_mention() {
+                let word = before
+                    .rsplit(char::is_whitespace)
+                    .next()
+                    .unwrap_or_default();
+                let query = &word[1..];
+                let start = before.chars().count() - word.chars().count();
+                let items = suggest::filter(
+                    query,
+                    self.files.iter().map(|f| Suggestion::new(f.clone(), "")),
+                );
+                (MenuKind::File, start, items)
+            } else {
+                return;
+            };
+        if !items.is_empty() {
+            self.menu = Some(Menu {
+                kind,
+                items,
+                selected: 0,
+                start,
+            });
+        }
+    }
+
+    /// Keys while Ctrl+R search is open: typing narrows, Ctrl+R finds an older match, Enter
+    /// (or Tab, or an arrow) keeps the match in the input, Esc puts the input back.
+    fn search_key(&mut self, key: KeyEvent) -> Vec<Action> {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let Some(search) = &mut self.search else {
+            return Vec::new();
+        };
+        match key.code {
+            KeyCode::Char('r') if ctrl => {
+                let below = search.found.unwrap_or(self.history.len());
+                search.found = find_in(&self.history, &search.query, below).or(search.found);
+            }
+            KeyCode::Char('c' | 'g') if ctrl => return self.close_search(false),
+            KeyCode::Esc => return self.close_search(false),
+            KeyCode::Char(c) if !ctrl => {
+                search.query.push(c);
+                search.found = find_in(&self.history, &search.query, self.history.len());
+            }
+            KeyCode::Backspace => {
+                search.query.pop();
+                search.found = find_in(&self.history, &search.query, self.history.len());
+            }
+            _ => return self.close_search(true),
+        }
+        let shown = self
+            .search
+            .as_ref()
+            .and_then(|s| s.found)
+            .and_then(|i| self.history.get(i).cloned());
+        if let Some(text) = shown {
+            self.set_input(text);
+        }
+        Vec::new()
+    }
+
+    fn close_search(&mut self, keep: bool) -> Vec<Action> {
+        if let Some(search) = self.search.take() {
+            if keep && search.found.is_some() {
+                self.cursor = self.input.chars().count();
+            } else {
+                self.input = search.saved.0;
+                self.cursor = search.saved.1;
+            }
+        }
+        self.history_pos = None;
+        Vec::new()
+    }
+
+    #[allow(clippy::too_many_lines)] // one arm per key
+    fn edit_key(&mut self, key: KeyEvent, keep_menu_closed: &mut bool) -> Vec<Action> {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         if !matches!(key.code, KeyCode::Char('c')) || !ctrl {
             self.ctrl_c_armed = false;
         }
@@ -636,6 +1042,7 @@ impl App {
                 }
                 if !self.input.is_empty() {
                     self.set_input(String::new());
+                    self.pastes.clear();
                     return Vec::new();
                 }
                 if self.ctrl_c_armed {
@@ -646,6 +1053,15 @@ impl App {
                 Vec::new()
             }
             KeyCode::Char('d') if ctrl && self.input.is_empty() => vec![Action::Quit],
+            KeyCode::Char('r') if ctrl => {
+                self.search = Some(Search {
+                    query: String::new(),
+                    found: None,
+                    saved: (self.input.clone(), self.cursor),
+                });
+                *keep_menu_closed = true;
+                Vec::new()
+            }
             KeyCode::Char('j') if ctrl => {
                 self.insert('\n');
                 Vec::new()
@@ -655,15 +1071,37 @@ impl App {
                     vec![Action::Interrupt]
                 } else {
                     self.set_input(String::new());
+                    self.pastes.clear();
                     Vec::new()
                 }
             }
-            KeyCode::BackTab => vec![Action::SetMode(self.next_mode())],
+            KeyCode::BackTab => {
+                if self.settings.mode_cycle {
+                    vec![Action::SetMode(self.next_mode())]
+                } else {
+                    Vec::new()
+                }
+            }
             KeyCode::Enter if key.modifiers.contains(KeyModifiers::ALT) => {
                 self.insert('\n');
                 Vec::new()
             }
-            KeyCode::Enter => self.submit(),
+            KeyCode::Enter
+                if self.settings.multiline && key.modifiers.contains(KeyModifiers::SHIFT) =>
+            {
+                self.insert('\n');
+                Vec::new()
+            }
+            KeyCode::Enter => {
+                let at_end = self.cursor == self.input.chars().count();
+                if self.settings.multiline && at_end && self.input.ends_with('\\') {
+                    self.input.pop();
+                    self.cursor -= 1;
+                    self.insert('\n');
+                    return Vec::new();
+                }
+                self.submit()
+            }
             KeyCode::Char(c) if !ctrl => {
                 self.insert(c);
                 Vec::new()
@@ -709,6 +1147,7 @@ impl App {
             }
             KeyCode::Char('u') if ctrl => {
                 self.set_input(String::new());
+                self.pastes.clear();
                 Vec::new()
             }
             KeyCode::PageUp => {
@@ -721,27 +1160,57 @@ impl App {
             }
             KeyCode::Up => {
                 self.history_step(true);
+                *keep_menu_closed = true;
                 Vec::new()
             }
             KeyCode::Down => {
                 self.history_step(false);
+                *keep_menu_closed = true;
                 Vec::new()
             }
             _ => Vec::new(),
         }
     }
 
-    /// Pasted text goes into the input (or the edit field of the approval prompt).
+    /// Pasted text goes into the input (or the edit field of the approval prompt). Line ends
+    /// become `\n`; a paste of `ui.paste_collapse_lines` lines or more is shown as
+    /// `[pasted N lines]` and sent in full.
     pub fn paste(&mut self, text: &str) {
+        let text = text.replace("\r\n", "\n").replace('\r', "\n");
         if let Some(approval) = &mut self.approval {
             if let Some((_, buffer)) = &mut approval.editing {
-                buffer.push_str(text);
+                buffer.push_str(&text);
             }
             return;
         }
-        for c in text.chars() {
-            self.insert(if c == '\r' { '\n' } else { c });
+        let lines = text.trim_end_matches('\n').lines().count();
+        let threshold = usize::try_from(self.settings.paste_collapse_lines).unwrap_or(usize::MAX);
+        if threshold > 0 && lines >= threshold {
+            let mut label = format!("[pasted {lines} lines]");
+            let mut n = 2;
+            while self.input.contains(&label) || self.pastes.iter().any(|(l, _)| *l == label) {
+                label = format!("[pasted {lines} lines #{n}]");
+                n += 1;
+            }
+            for c in label.chars() {
+                self.insert(c);
+            }
+            self.pastes.push((label, text));
+        } else {
+            for c in text.chars() {
+                self.insert(c);
+            }
         }
+        self.menu = None;
+    }
+
+    /// `text` with every collapsed paste put back in full.
+    fn expand_pastes(&self, text: &str) -> String {
+        let mut out = text.to_owned();
+        for (label, full) in &self.pastes {
+            out = out.replacen(label.as_str(), full, 1);
+        }
+        out
     }
 
     fn byte_at(&self, chars: usize) -> usize {
@@ -777,15 +1246,40 @@ impl App {
         self.set_input(text);
     }
 
+    fn remember(&mut self, text: &str) {
+        self.history_pos = None;
+        if self.history.last().is_some_and(|l| l == text) {
+            return;
+        }
+        self.history.push(text.to_owned());
+        let cap = usize::try_from(self.settings.history_size).unwrap_or(usize::MAX);
+        let extra = self.history.len().saturating_sub(cap.max(1));
+        self.history.drain(..extra);
+        self.history_dirty = true;
+    }
+
     fn submit(&mut self) -> Vec<Action> {
-        let text = self.input.trim().to_owned();
-        if text.is_empty() {
+        let typed = self.input.trim().to_owned();
+        if typed.is_empty() {
             return Vec::new();
         }
-        self.history.push(text.clone());
-        self.history_pos = None;
+        let text = self.expand_pastes(&typed).trim().to_owned();
+        self.pastes.clear();
+        self.menu = None;
+        self.menu_dismissed = false;
+        self.remember(&text);
         self.set_input(String::new());
         self.scroll = 0;
+        if self.settings.shell_mode
+            && let Some(command) = text.strip_prefix('!')
+        {
+            let command = command.trim();
+            if command.is_empty() {
+                self.error("type a command after !, e.g. !git status");
+                return Vec::new();
+            }
+            return vec![Action::Shell(command.to_owned())];
+        }
         if text.starts_with('/') && !text.starts_with("//") {
             return match Slash::parse(&text) {
                 Ok(Slash::Help) => {
@@ -793,6 +1287,14 @@ impl App {
                     Vec::new()
                 }
                 Ok(Slash::Quit) => vec![Action::Quit],
+                Ok(Slash::Init) if !self.settings.init_command => {
+                    self.error("/init is turned off (ui.init_command)");
+                    Vec::new()
+                }
+                Ok(Slash::Context) if !self.settings.context_command => {
+                    self.error("/context is turned off (ui.context_command)");
+                    Vec::new()
+                }
                 Ok(cmd) => vec![Action::Command(cmd)],
                 Err(message) => {
                     self.error(message);
@@ -949,6 +1451,24 @@ impl App {
         }
         Vec::new()
     }
+}
+
+/// The name of a mode as `/mode` takes it.
+pub fn mode_name(mode: PermissionMode) -> &'static str {
+    match mode {
+        PermissionMode::Plan => "plan",
+        PermissionMode::Default => "default",
+        PermissionMode::AcceptEdits => "accept-edits",
+        PermissionMode::Bypass => "bypass",
+    }
+}
+
+/// The newest entry of `history` below index `below` that contains `query` (any case).
+fn find_in(history: &[String], query: &str, below: usize) -> Option<usize> {
+    let q = query.to_lowercase();
+    history[..below.min(history.len())]
+        .iter()
+        .rposition(|h| h.to_lowercase().contains(&q))
 }
 
 #[cfg(test)]
@@ -1219,5 +1739,326 @@ mod tests {
         assert!(app.input.is_empty());
         app.running = true;
         assert_eq!(app.on_key(key(KeyCode::Esc)), vec![Action::Interrupt]);
+    }
+
+    fn with(code: KeyCode, modifiers: KeyModifiers) -> KeyEvent {
+        KeyEvent::new(code, modifiers)
+    }
+
+    fn menu_values(app: &App) -> Vec<String> {
+        app.menu
+            .as_ref()
+            .map(|m| m.items.iter().map(|s| s.value.clone()).collect())
+            .unwrap_or_default()
+    }
+
+    /// `/` opens the commands menu, filtered as you type; Up/Down move, Tab completes, Esc
+    /// closes until the input changes, Enter runs a command that needs no argument.
+    #[test]
+    fn slash_menu_filters_and_keys() {
+        let mut app = App::new("p".into(), true, false);
+        typed(&mut app, "/");
+        assert_eq!(menu_values(&app).len(), COMMANDS.len());
+        typed(&mut app, "co");
+        assert_eq!(menu_values(&app), ["/compact", "/context"]);
+        app.on_key(key(KeyCode::Down));
+        assert_eq!(app.menu.as_ref().unwrap().selected, 1);
+        app.on_key(key(KeyCode::Down));
+        assert_eq!(app.menu.as_ref().unwrap().selected, 0, "wraps");
+        app.on_key(key(KeyCode::Up));
+        assert_eq!(app.menu.as_ref().unwrap().selected, 1);
+        assert!(app.on_key(key(KeyCode::Tab)).is_empty());
+        assert_eq!(app.input, "/context");
+        assert_eq!(
+            app.on_key(key(KeyCode::Enter)),
+            vec![Action::Command(Slash::Context)]
+        );
+        assert!(app.input.is_empty() && app.menu.is_none());
+
+        // Tab on a command that takes an argument adds the space.
+        typed(&mut app, "/comp");
+        app.on_key(key(KeyCode::Tab));
+        assert_eq!(app.input, "/compact ");
+        assert!(app.menu.is_none(), "no suggestions for free text");
+        app.on_key(ctrl('u'));
+
+        // Esc closes the menu and keeps the input; typing opens it again.
+        typed(&mut app, "/he");
+        assert!(app.menu.is_some());
+        assert!(app.on_key(key(KeyCode::Esc)).is_empty());
+        assert!(app.menu.is_none());
+        assert_eq!(app.input, "/he");
+        typed(&mut app, "l");
+        assert_eq!(menu_values(&app), ["/help"]);
+        assert!(app.on_key(key(KeyCode::Enter)).is_empty());
+        assert!(matches!(app.blocks.last(), Some(Block::Panel { title, .. }) if title == "Help"));
+
+        typed(&mut app, "/cl");
+        assert_eq!(
+            app.on_key(key(KeyCode::Enter)),
+            vec![Action::Command(Slash::Clear)]
+        );
+
+        // No match: no menu, Enter sends as typed (an unknown command is an error).
+        typed(&mut app, "/zz");
+        assert!(app.menu.is_none());
+        assert!(app.on_key(key(KeyCode::Enter)).is_empty());
+        assert!(matches!(app.blocks.last(), Some(Block::Error(_))));
+
+        // Switched off: no menu.
+        let mut app = App::new("p".into(), true, false);
+        app.settings.suggestions = false;
+        typed(&mut app, "/");
+        assert!(app.menu.is_none());
+    }
+
+    /// After `/mode `, `/model ` and `/resume ` the menu lists the arguments (current first);
+    /// Enter picks one and runs the command.
+    #[test]
+    fn argument_suggestions() {
+        let mut app = App::new("p".into(), true, false);
+        app.mode = PermissionMode::Plan;
+        typed(&mut app, "/mode ");
+        assert_eq!(
+            menu_values(&app),
+            ["plan", "default", "accept-edits", "bypass"]
+        );
+        typed(&mut app, "acc");
+        assert_eq!(
+            app.on_key(key(KeyCode::Enter)),
+            vec![Action::Command(Slash::Mode(Some("accept-edits".into())))]
+        );
+
+        // Without a model list yet, /model + Enter runs (lists them).
+        typed(&mut app, "/model");
+        assert_eq!(
+            app.on_key(key(KeyCode::Enter)),
+            vec![Action::Command(Slash::Model(None))]
+        );
+        app.set_models(vec![
+            Suggestion::new("srv/small", "(current)"),
+            Suggestion::new("srv/large", ""),
+        ]);
+        typed(&mut app, "/model");
+        assert!(app.on_key(key(KeyCode::Enter)).is_empty());
+        assert_eq!(app.input, "/model ");
+        assert_eq!(menu_values(&app), ["srv/small", "srv/large"]);
+        typed(&mut app, "lar");
+        app.on_key(key(KeyCode::Tab));
+        assert_eq!(app.input, "/model srv/large");
+        assert_eq!(
+            app.on_key(key(KeyCode::Enter)),
+            vec![Action::Command(Slash::Model(Some("srv/large".into())))]
+        );
+
+        app.set_sessions(vec![Suggestion::new("thr_1", "fix the parser")]);
+        typed(&mut app, "/resume ");
+        let menu = app.menu.as_ref().unwrap();
+        assert_eq!(menu.items[0].detail, "fix the parser");
+        assert_eq!(
+            app.on_key(key(KeyCode::Enter)),
+            vec![Action::Command(Slash::Resume(Some("thr_1".into())))]
+        );
+    }
+
+    /// `@` anywhere suggests files; Tab or Enter inserts the path and does not send.
+    #[test]
+    fn file_mentions_complete() {
+        let mut app = App::new("p".into(), true, false);
+        typed(&mut app, "look at @");
+        assert!(app.menu.is_none(), "no files indexed yet");
+        app.add_files(vec![
+            "src/main.rs".into(),
+            "README.md".into(),
+            "src/lib.rs".into(),
+        ]);
+        assert_eq!(
+            menu_values(&app).len(),
+            3,
+            "the menu opens when files arrive"
+        );
+        typed(&mut app, "mai");
+        assert_eq!(menu_values(&app), ["src/main.rs"]);
+        assert!(app.on_key(key(KeyCode::Enter)).is_empty());
+        assert_eq!(app.input, "look at @src/main.rs ");
+        assert!(app.menu.is_none());
+        typed(&mut app, "and @read");
+        app.on_key(key(KeyCode::Tab));
+        assert_eq!(app.input, "look at @src/main.rs and @README.md ");
+        assert_eq!(
+            app.on_key(key(KeyCode::Enter)),
+            vec![Action::Send("look at @src/main.rs and @README.md".into())]
+        );
+        let mut app = App::new("p".into(), true, false);
+        app.settings.file_suggestions = false;
+        app.add_files(vec!["a.rs".into()]);
+        typed(&mut app, "@a");
+        assert!(app.menu.is_none());
+    }
+
+    /// Shift+Tab never reaches bypass, even when bypass is allowed, and leaves it for default.
+    #[test]
+    fn shift_tab_skips_bypass_and_can_be_off() {
+        let mut app = App::new("p".into(), true, false);
+        app.modes.push(PermissionMode::Bypass);
+        let mut seen = Vec::new();
+        for _ in 0..4 {
+            let actions = app.on_key(key(KeyCode::BackTab));
+            let [Action::SetMode(mode)] = actions.as_slice() else {
+                panic!("{actions:?}")
+            };
+            seen.push(*mode);
+            app.mode = *mode;
+        }
+        assert!(!seen.contains(&PermissionMode::Bypass), "{seen:?}");
+        app.mode = PermissionMode::Bypass;
+        assert_eq!(app.next_mode(), PermissionMode::Default);
+        app.settings.mode_cycle = false;
+        assert!(app.on_key(key(KeyCode::BackTab)).is_empty());
+    }
+
+    /// Sent lines are remembered (capped, without repeats) and marked for saving; Ctrl+R
+    /// finds the newest match, Ctrl+R again an older one, Enter keeps it, Esc restores.
+    #[test]
+    fn history_and_reverse_search() {
+        let mut app = App::new("p".into(), true, false);
+        app.settings.history_size = 3;
+        app.set_history(vec!["cargo build".into(), "git status".into()]);
+        for line in ["cargo test", "cargo test", "fix the bug"] {
+            typed(&mut app, line);
+            app.on_key(key(KeyCode::Enter));
+        }
+        assert!(app.history_dirty);
+        assert_eq!(app.history(), ["git status", "cargo test", "fix the bug"]);
+
+        typed(&mut app, "draft");
+        app.on_key(ctrl('r'));
+        assert!(app.search.is_some());
+        typed(&mut app, "T");
+        assert_eq!(app.input, "fix the bug", "newest match, any case");
+        typed(&mut app, "es");
+        assert_eq!(app.input, "cargo test");
+        app.on_key(ctrl('r'));
+        assert_eq!(app.input, "cargo test", "no older match keeps the last");
+        app.on_key(key(KeyCode::Esc));
+        assert!(app.search.is_none());
+        assert_eq!(app.input, "draft");
+
+        app.on_key(ctrl('r'));
+        typed(&mut app, "git");
+        app.on_key(key(KeyCode::Enter));
+        assert!(app.search.is_none());
+        assert_eq!(app.input, "git status");
+        assert_eq!(app.cursor, "git status".len());
+
+        // The saved file round-trips what the app remembers.
+        let dir = std::env::temp_dir().join(format!(
+            "manthan-cli-app-history-{}-{}",
+            std::process::id(),
+            crate::files::now_ms()
+        ));
+        let file = dir.join("h.jsonl");
+        super::super::history::save(&file, app.history(), 3).unwrap();
+        let mut again = App::new("p".into(), true, false);
+        again.set_history(super::super::history::load(&file, 3));
+        again.on_key(key(KeyCode::Up));
+        assert_eq!(again.input, "fix the bug");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Shift+Enter, Alt+Enter, Ctrl+J and a trailing backslash add a line; Enter sends all.
+    #[test]
+    fn multi_line_input() {
+        let mut app = App::new("p".into(), true, false);
+        typed(&mut app, "one");
+        app.on_key(with(KeyCode::Enter, KeyModifiers::SHIFT));
+        typed(&mut app, "two\\");
+        app.on_key(key(KeyCode::Enter));
+        typed(&mut app, "three");
+        app.on_key(with(KeyCode::Enter, KeyModifiers::ALT));
+        typed(&mut app, "four");
+        assert_eq!(app.input, "one\ntwo\nthree\nfour");
+        assert_eq!(
+            app.on_key(key(KeyCode::Enter)),
+            vec![Action::Send("one\ntwo\nthree\nfour".into())]
+        );
+        app.settings.multiline = false;
+        typed(&mut app, "a\\");
+        assert_eq!(
+            app.on_key(key(KeyCode::Enter)),
+            vec![Action::Send("a\\".into())]
+        );
+        typed(&mut app, "b");
+        app.on_key(with(KeyCode::Enter, KeyModifiers::SHIFT));
+        assert!(
+            app.input.is_empty(),
+            "Shift+Enter sends when multi-line is off"
+        );
+    }
+
+    /// A big paste shows as one placeholder and is sent in full; a small one goes in as is,
+    /// with line ends normalised.
+    #[test]
+    fn large_pastes_collapse() {
+        let mut app = App::new("p".into(), true, false);
+        let big: String = (1..=12)
+            .map(|i| ["line ", &i.to_string(), "\r\n"].concat())
+            .collect();
+        typed(&mut app, "explain ");
+        app.paste(&big);
+        assert_eq!(app.input, "explain [pasted 12 lines]");
+        app.paste(&big);
+        assert_eq!(app.input, "explain [pasted 12 lines][pasted 12 lines #2]");
+        let full = big.replace("\r\n", "\n");
+        assert_eq!(
+            app.on_key(key(KeyCode::Enter)),
+            vec![Action::Send(
+                format!("explain {full}{full}").trim().to_owned()
+            )]
+        );
+        app.paste("a\r\nb");
+        assert_eq!(app.input, "a\nb");
+        app.on_key(ctrl('u'));
+        app.settings.paste_collapse_lines = 0;
+        app.paste(&big);
+        assert_eq!(app.input, full);
+    }
+
+    /// `!command` becomes a shell action (run with the permission checks by the loop); with
+    /// shell mode off it is an ordinary message.
+    #[test]
+    fn bang_runs_a_shell_command() {
+        let mut app = App::new("p".into(), true, false);
+        typed(&mut app, "! git status ");
+        assert_eq!(
+            app.on_key(key(KeyCode::Enter)),
+            vec![Action::Shell("git status".into())]
+        );
+        typed(&mut app, "!");
+        assert!(app.on_key(key(KeyCode::Enter)).is_empty());
+        assert!(matches!(app.blocks.last(), Some(Block::Error(_))));
+        app.settings.shell_mode = false;
+        typed(&mut app, "!ls");
+        assert_eq!(
+            app.on_key(key(KeyCode::Enter)),
+            vec![Action::Send("!ls".into())]
+        );
+    }
+
+    /// `/init` and `/context` parse, and say so when switched off.
+    #[test]
+    fn init_and_context_commands() {
+        assert_eq!(Slash::parse("/init"), Ok(Slash::Init));
+        assert_eq!(Slash::parse("/context"), Ok(Slash::Context));
+        let mut app = App::new("p".into(), true, false);
+        app.settings.init_command = false;
+        typed(&mut app, "/");
+        assert!(!menu_values(&app).contains(&"/init".to_owned()));
+        app.on_key(ctrl('u'));
+        typed(&mut app, "/init");
+        assert!(app.on_key(key(KeyCode::Enter)).is_empty());
+        assert!(
+            matches!(app.blocks.last(), Some(Block::Error(e)) if e.contains("ui.init_command"))
+        );
     }
 }

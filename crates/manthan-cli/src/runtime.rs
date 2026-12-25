@@ -216,7 +216,7 @@ impl Runtime {
         ))
     }
 
-    /// The modes Shift+Tab cycles through.
+    /// The modes that may be selected (Shift+Tab cycles through all but bypass).
     pub fn modes(&self) -> Vec<PermissionMode> {
         let mut modes = vec![
             PermissionMode::Default,
