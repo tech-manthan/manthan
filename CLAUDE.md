@@ -5,8 +5,10 @@ Self-hosted LLM platform + Claude Code-class coding agent, built in Rust.
 - **Manthan Server**: OpenAI-compatible LLM gateway (accounts, invites, API keys, quotas, multi-model, feature flags) running open-weight models through llama.cpp now, vLLM/SGLang later.
 - **Manthan Agent / CLI `manthan`**: headless agent engine + terminal UI; later VS Code extension, ACP adapter, and Manthan Editor (rscode fork).
 
-## Current state (2026-12-19)
-**Phase 0 (foundation) complete and approved 2026-12-19**; a red-team pass is in progress (see `docs/phases/reports/PHASE-0-report.md`). All workstreams merged to `main`; specs in `docs/specs/`, 16 ADRs in `docs/adr/`, test models via `just models`. Phase 1 starts when the user asks for it.
+## Current state (2026-12-25)
+- **Phase 0** (foundation) approved 2026-12-19. **Phase 1** (Manthan Server MVP) approved 2026-12-24; the server runs live on this Mac from `main`, behind Tailscale Funnel.
+- **Phase 2** (agent + CLI MVP): all workstreams merged; report `docs/phases/reports/PHASE-2-report.md` is **waiting for the user to try the CLI and approve** (exit criterion 7). Also merged: React web UI (ADR-0019), docs site at `/docs`, production email, product website (`web/site`), server front page.
+- Next: Phase 4 needs Phase 2 approved; Phase 3 (incl. 3.H client libraries) can start when the user asks. Open decisions are listed in the Phase 2 report.
 
 ## Read before working
 1. `docs/phases/README.md`: phase order and the **multi-agent working rules** (contracts first, path ownership, worktrees, definition of done). Follow them.

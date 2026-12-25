@@ -96,7 +96,7 @@ flowchart TB
 ### 2.G Evals — owns `evals/`
 - [x] 20+ small, self-contained tasks in sample repos (fix a failing test, rename a function across files, add a CLI flag, find and explain a bug), each with an automatic checker. (ef6ad0c: 22 tasks in Rust, Python, JavaScript and shell, each with `solution/` and `bad/` variants; a9b26ae: `tests/checkers.rs` checks every checker against them)
 - [x] Runner: `just eval --model <id>` → pass rate, tokens, time, tool-call errors; results saved as JSON + markdown table. (7b8fd2e, a9b26ae, 431bb70: `manthan-eval` drives `manthan-agent-core` with the real tools, permissions and stores; results in `evals/results/<run id>/`; verified end to end against a scripted local endpoint, `tests/mock_run.rs`. `just eval` and workspace membership are request 112; `evals/run.sh` meanwhile)
-- [ ] Baseline run with the Phase 0 main model; save as `evals/baselines/<date>-<model>.md`. (coordinator, against the live server: command in `evals/README.md` § Running the baseline)
+- [x] Baseline run with the Phase 0 main model; save as `evals/baselines/<date>-<model>.md`. (2ed0f8d: `evals/baselines/2026-12-24-qwen3-4b.md`, 12/22 against the live server)
 
 ---
 
