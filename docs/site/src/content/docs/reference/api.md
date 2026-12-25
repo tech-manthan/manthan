@@ -24,10 +24,28 @@ Liveness and readiness, metrics, this document, and the pages the server serves.
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-root" href="#get-root">/</a></th><td class="ref-muted"><code>none</code></td><td>Front page, or redirect to the admin UI</td><td><span class="ref-muted">—</span></td><td><span class="ref-muted">—</span></td></tr>
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-docs-path" href="#get-docs-path">/docs/{path}</a></th><td class="ref-muted"><code>none</code></td><td>Embedded documentation site</td><td><span class="ref-muted">—</span></td><td><span class="ref-muted">—</span></td></tr>
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-healthz" href="#get-healthz">/healthz</a></th><td class="ref-muted"><code>none</code></td><td>Liveness</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-healthstatus">HealthStatus</a></td></tr>
+<tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-internal-workers-heartbeat" href="#post-internal-workers-heartbeat">/internal/workers/heartbeat</a></th><td class="ref-muted"><code>worker token</code></td><td>Worker heartbeat</td><td><a href="#schema-workerheartbeat">WorkerHeartbeat</a></td><td><span class="ref-muted">—</span></td></tr>
+<tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-internal-workers-register" href="#post-internal-workers-register">/internal/workers/register</a></th><td class="ref-muted"><code>worker token</code></td><td>Register an inference worker</td><td><a href="#schema-registerworker">RegisterWorker</a></td><td><span class="ref-status">200</span> <a href="#schema-registeredworker">RegisteredWorker</a></td></tr>
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-metrics" href="#get-metrics">/metrics</a></th><td class="ref-muted"><code>admin</code></td><td>Prometheus metrics</td><td><span class="ref-muted">—</span></td><td><span class="ref-muted">—</span></td></tr>
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-openapi-json" href="#get-openapi-json">/openapi.json</a></th><td class="ref-muted"><code>jwt (none if api.openapi.public)</code></td><td>The OpenAPI document</td><td><span class="ref-muted">—</span></td><td><span class="ref-muted">—</span></td></tr>
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-public-info" href="#get-public-info">/public/info</a></th><td class="ref-muted"><code>none</code></td><td>Front page data</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-publicinfo">PublicInfo</a></td></tr>
+<tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-public-shares-token" href="#get-public-shares-token">/public/shares/{token}</a></th><td class="ref-muted"><code>none, or jwt for org shares</code></td><td>Open a shared conversation</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-sharedconversation">SharedConversation</a></td></tr>
+<tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-public-status" href="#get-public-status">/public/status</a></th><td class="ref-muted"><code>none</code></td><td>Public service status</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-publicstatus">PublicStatus</a></td></tr>
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-readyz" href="#get-readyz">/readyz</a></th><td class="ref-muted"><code>none</code></td><td>Readiness</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-healthstatus">HealthStatus</a></td></tr>
+<tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-scim-v2-Groups" href="#get-scim-v2-Groups">/scim/v2/Groups</a></th><td class="ref-muted"><code>scim token</code></td><td>SCIM groups (teams)</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-scimlistresponse">ScimListResponse</a></td></tr>
+<tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-scim-v2-Groups" href="#post-scim-v2-Groups">/scim/v2/Groups</a></th><td class="ref-muted"><code>scim token</code></td><td>Create a team from a group</td><td><a href="#schema-scimgroup">ScimGroup</a></td><td><span class="ref-status">201</span> <a href="#schema-scimgroup">ScimGroup</a></td></tr>
+<tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-scim-v2-Groups-scim_id" href="#get-scim-v2-Groups-scim_id">/scim/v2/Groups/{scim_id}</a></th><td class="ref-muted"><code>scim token</code></td><td>One SCIM group</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-scimgroup">ScimGroup</a></td></tr>
+<tr><td><span class="ref-method ref-method-patch">PATCH</span></td><th scope="row"><a class="ref-key" id="patch-scim-v2-Groups-scim_id" href="#patch-scim-v2-Groups-scim_id">/scim/v2/Groups/{scim_id}</a></th><td class="ref-muted"><code>scim token</code></td><td>Change a group's members</td><td><a href="#schema-scimpatchrequest">ScimPatchRequest</a></td><td><span class="ref-status">200</span> <a href="#schema-scimgroup">ScimGroup</a></td></tr>
+<tr><td><span class="ref-method ref-method-delete">DELETE</span></td><th scope="row"><a class="ref-key" id="delete-scim-v2-Groups-scim_id" href="#delete-scim-v2-Groups-scim_id">/scim/v2/Groups/{scim_id}</a></th><td class="ref-muted"><code>scim token</code></td><td>Delete a team</td><td><span class="ref-muted">—</span></td><td><span class="ref-muted">—</span></td></tr>
+<tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-scim-v2-ResourceTypes" href="#get-scim-v2-ResourceTypes">/scim/v2/ResourceTypes</a></th><td class="ref-muted"><code>scim token</code></td><td>SCIM resource types</td><td><span class="ref-muted">—</span></td><td><span class="ref-muted">—</span></td></tr>
+<tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-scim-v2-Schemas" href="#get-scim-v2-Schemas">/scim/v2/Schemas</a></th><td class="ref-muted"><code>scim token</code></td><td>SCIM schemas</td><td><span class="ref-muted">—</span></td><td><span class="ref-muted">—</span></td></tr>
+<tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-scim-v2-ServiceProviderConfig" href="#get-scim-v2-ServiceProviderConfig">/scim/v2/ServiceProviderConfig</a></th><td class="ref-muted"><code>scim token</code></td><td>SCIM capabilities</td><td><span class="ref-muted">—</span></td><td><span class="ref-muted">—</span></td></tr>
+<tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-scim-v2-Users" href="#get-scim-v2-Users">/scim/v2/Users</a></th><td class="ref-muted"><code>scim token</code></td><td>SCIM users of the org</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-scimlistresponse">ScimListResponse</a></td></tr>
+<tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-scim-v2-Users" href="#post-scim-v2-Users">/scim/v2/Users</a></th><td class="ref-muted"><code>scim token</code></td><td>Provision a user</td><td><a href="#schema-scimuser">ScimUser</a></td><td><span class="ref-status">201</span> <a href="#schema-scimuser">ScimUser</a></td></tr>
+<tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-scim-v2-Users-scim_id" href="#get-scim-v2-Users-scim_id">/scim/v2/Users/{scim_id}</a></th><td class="ref-muted"><code>scim token</code></td><td>One SCIM user</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-scimuser">ScimUser</a></td></tr>
+<tr><td><span class="ref-method ref-method-put">PUT</span></td><th scope="row"><a class="ref-key" id="put-scim-v2-Users-scim_id" href="#put-scim-v2-Users-scim_id">/scim/v2/Users/{scim_id}</a></th><td class="ref-muted"><code>scim token</code></td><td>Replace a SCIM user</td><td><a href="#schema-scimuser">ScimUser</a></td><td><span class="ref-status">200</span> <a href="#schema-scimuser">ScimUser</a></td></tr>
+<tr><td><span class="ref-method ref-method-patch">PATCH</span></td><th scope="row"><a class="ref-key" id="patch-scim-v2-Users-scim_id" href="#patch-scim-v2-Users-scim_id">/scim/v2/Users/{scim_id}</a></th><td class="ref-muted"><code>scim token</code></td><td>Change a SCIM user</td><td><a href="#schema-scimpatchrequest">ScimPatchRequest</a></td><td><span class="ref-status">200</span> <a href="#schema-scimuser">ScimUser</a></td></tr>
+<tr><td><span class="ref-method ref-method-delete">DELETE</span></td><th scope="row"><a class="ref-key" id="delete-scim-v2-Users-scim_id" href="#delete-scim-v2-Users-scim_id">/scim/v2/Users/{scim_id}</a></th><td class="ref-muted"><code>scim token</code></td><td>Deprovision a user</td><td><span class="ref-muted">—</span></td><td><span class="ref-muted">—</span></td></tr>
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-ui-base_path-path" href="#get-ui-base_path-path">{ui.base_path}/{path}</a></th><td class="ref-muted"><code>none</code></td><td>Embedded admin UI</td><td><span class="ref-muted">—</span></td><td><span class="ref-muted">—</span></td></tr>
 </tbody></table></div>
 
@@ -36,19 +54,82 @@ Liveness and readiness, metrics, this document, and the pages the server serves.
 The model routes take an API key or a sign-in token; the account routes are what the console's Your account page uses.
 
 <div class="ref-scroll"><table class="ref-table" data-ref="api"><thead><tr><th scope="col">Method</th><th scope="col">Path</th><th scope="col">Auth</th><th scope="col">What it does</th><th scope="col">Request body</th><th scope="col">Responses</th></tr></thead><tbody>
+<tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-v1-audio-transcriptions" href="#post-v1-audio-transcriptions">/v1/audio/transcriptions</a></th><td class="ref-muted"><code>key|jwt</code></td><td>Transcribe audio</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-transcription">Transcription</a></td></tr>
 <tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-v1-chat-completions" href="#post-v1-chat-completions">/v1/chat/completions</a></th><td class="ref-muted"><code>key|jwt</code></td><td>Chat completion</td><td><a href="#schema-chatcompletionrequest">ChatCompletionRequest</a></td><td><span class="ref-status">200</span> <a href="#schema-chatcompletion">ChatCompletion</a><br><span class="ref-status">200</span> <a href="#schema-chatcompletionchunk">ChatCompletionChunk</a> <span class="ref-muted">(stream)</span></td></tr>
 <tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-v1-completions" href="#post-v1-completions">/v1/completions</a></th><td class="ref-muted"><code>key|jwt</code></td><td>Legacy completion</td><td><a href="#schema-completionrequest">CompletionRequest</a></td><td><span class="ref-status">200</span> <a href="#schema-textcompletion">TextCompletion</a><br><span class="ref-status">200</span> <a href="#schema-textcompletion">TextCompletion</a> <span class="ref-muted">(stream)</span></td></tr>
+<tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-v1-conversations" href="#get-v1-conversations">/v1/conversations</a></th><td class="ref-muted"><code>jwt</code></td><td>Own conversations</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> object</td></tr>
+<tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-v1-conversations" href="#post-v1-conversations">/v1/conversations</a></th><td class="ref-muted"><code>jwt</code></td><td>Start a conversation</td><td><a href="#schema-createconversation">CreateConversation</a></td><td><span class="ref-status">201</span> <a href="#schema-conversation">Conversation</a></td></tr>
+<tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-v1-conversations-conversation_id" href="#get-v1-conversations-conversation_id">/v1/conversations/{conversation_id}</a></th><td class="ref-muted"><code>jwt</code></td><td>A conversation and its messages</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-conversationdetail">ConversationDetail</a></td></tr>
+<tr><td><span class="ref-method ref-method-patch">PATCH</span></td><th scope="row"><a class="ref-key" id="patch-v1-conversations-conversation_id" href="#patch-v1-conversations-conversation_id">/v1/conversations/{conversation_id}</a></th><td class="ref-muted"><code>jwt</code></td><td>Rename, pin, archive, move</td><td><a href="#schema-updateconversation">UpdateConversation</a></td><td><span class="ref-status">200</span> <a href="#schema-conversation">Conversation</a></td></tr>
+<tr><td><span class="ref-method ref-method-delete">DELETE</span></td><th scope="row"><a class="ref-key" id="delete-v1-conversations-conversation_id" href="#delete-v1-conversations-conversation_id">/v1/conversations/{conversation_id}</a></th><td class="ref-muted"><code>jwt</code></td><td>Delete a conversation</td><td><span class="ref-muted">—</span></td><td><span class="ref-muted">—</span></td></tr>
+<tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-v1-conversations-conversation_id-artifacts" href="#get-v1-conversations-conversation_id-artifacts">/v1/conversations/{conversation_id}/artifacts</a></th><td class="ref-muted"><code>jwt</code></td><td>Artifacts of a conversation</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> object</td></tr>
+<tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-v1-conversations-conversation_id-export" href="#get-v1-conversations-conversation_id-export">/v1/conversations/{conversation_id}/export</a></th><td class="ref-muted"><code>jwt</code></td><td>Export a conversation</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-conversationexport">ConversationExport</a></td></tr>
+<tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-v1-conversations-conversation_id-messages" href="#post-v1-conversations-conversation_id-messages">/v1/conversations/{conversation_id}/messages</a></th><td class="ref-muted"><code>jwt</code></td><td>Send a message and get the answer</td><td><a href="#schema-sendmessage">SendMessage</a></td><td><span class="ref-status">200</span> <a href="#schema-conversationdetail">ConversationDetail</a><br><span class="ref-status">200</span> <a href="#schema-conversationevent">ConversationEvent</a> <span class="ref-muted">(stream)</span></td></tr>
+<tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-v1-conversations-conversation_id-messages-message_id-regenerate" href="#post-v1-conversations-conversation_id-messages-message_id-regenerate">/v1/conversations/{conversation_id}/messages/{message_id}/regenerate</a></th><td class="ref-muted"><code>jwt</code></td><td>Answer again (a new branch)</td><td><a href="#schema-regeneratemessage">RegenerateMessage</a></td><td><span class="ref-status">200</span> <a href="#schema-conversationdetail">ConversationDetail</a><br><span class="ref-status">200</span> <a href="#schema-conversationevent">ConversationEvent</a> <span class="ref-muted">(stream)</span></td></tr>
+<tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-v1-conversations-conversation_id-shares" href="#get-v1-conversations-conversation_id-shares">/v1/conversations/{conversation_id}/shares</a></th><td class="ref-muted"><code>jwt</code></td><td>Share links of a conversation</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> object</td></tr>
+<tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-v1-conversations-conversation_id-shares" href="#post-v1-conversations-conversation_id-shares">/v1/conversations/{conversation_id}/shares</a></th><td class="ref-muted"><code>jwt</code></td><td>Share a conversation</td><td><a href="#schema-createshare">CreateShare</a></td><td><span class="ref-status">201</span> <a href="#schema-createdshare">CreatedShare</a></td></tr>
+<tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-v1-conversations-conversation_id-stop" href="#post-v1-conversations-conversation_id-stop">/v1/conversations/{conversation_id}/stop</a></th><td class="ref-muted"><code>jwt</code></td><td>Stop the answer being written</td><td><span class="ref-muted">—</span></td><td><span class="ref-muted">—</span></td></tr>
 <tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-v1-embeddings" href="#post-v1-embeddings">/v1/embeddings</a></th><td class="ref-muted"><code>key|jwt</code></td><td>Embeddings</td><td><a href="#schema-embeddingrequest">EmbeddingRequest</a></td><td><span class="ref-status">200</span> <a href="#schema-embeddingresponse">EmbeddingResponse</a></td></tr>
+<tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-v1-files" href="#get-v1-files">/v1/files</a></th><td class="ref-muted"><code>key|jwt</code></td><td>Own files</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> object</td></tr>
+<tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-v1-files" href="#post-v1-files">/v1/files</a></th><td class="ref-muted"><code>key|jwt</code></td><td>Upload a file</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-fileobject">FileObject</a></td></tr>
+<tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-v1-files-file_id" href="#get-v1-files-file_id">/v1/files/{file_id}</a></th><td class="ref-muted"><code>key|jwt</code></td><td>One file</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-fileobject">FileObject</a></td></tr>
+<tr><td><span class="ref-method ref-method-delete">DELETE</span></td><th scope="row"><a class="ref-key" id="delete-v1-files-file_id" href="#delete-v1-files-file_id">/v1/files/{file_id}</a></th><td class="ref-muted"><code>key|jwt</code></td><td>Delete a file</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-filedeleted">FileDeleted</a></td></tr>
+<tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-v1-files-file_id-content" href="#get-v1-files-file_id-content">/v1/files/{file_id}/content</a></th><td class="ref-muted"><code>key|jwt</code></td><td>Download a file</td><td><span class="ref-muted">—</span></td><td><span class="ref-muted">—</span></td></tr>
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-v1-flags" href="#get-v1-flags">/v1/flags</a></th><td class="ref-muted"><code>key|jwt</code></td><td>Client-visible flags</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-clientflags">ClientFlags</a></td></tr>
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-v1-me" href="#get-v1-me">/v1/me</a></th><td class="ref-muted"><code>key|jwt</code></td><td>The caller</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-user">User</a></td></tr>
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-v1-me-api-keys" href="#get-v1-me-api-keys">/v1/me/api-keys</a></th><td class="ref-muted"><code>jwt</code></td><td>Own API keys</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> object</td></tr>
 <tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-v1-me-api-keys" href="#post-v1-me-api-keys">/v1/me/api-keys</a></th><td class="ref-muted"><code>jwt</code></td><td>Create an API key</td><td><a href="#schema-createapikeyrequest">CreateApiKeyRequest</a></td><td><span class="ref-status">201</span> <a href="#schema-createdapikey">CreatedApiKey</a></td></tr>
 <tr><td><span class="ref-method ref-method-delete">DELETE</span></td><th scope="row"><a class="ref-key" id="delete-v1-me-api-keys-key_id" href="#delete-v1-me-api-keys-key_id">/v1/me/api-keys/{key_id}</a></th><td class="ref-muted"><code>jwt</code></td><td>Revoke an API key</td><td><span class="ref-muted">—</span></td><td><span class="ref-muted">—</span></td></tr>
+<tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-v1-me-chat-settings" href="#get-v1-me-chat-settings">/v1/me/chat-settings</a></th><td class="ref-muted"><code>jwt</code></td><td>Own chat settings</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-chatsettings">ChatSettings</a></td></tr>
+<tr><td><span class="ref-method ref-method-patch">PATCH</span></td><th scope="row"><a class="ref-key" id="patch-v1-me-chat-settings" href="#patch-v1-me-chat-settings">/v1/me/chat-settings</a></th><td class="ref-muted"><code>jwt</code></td><td>Change own chat settings</td><td><a href="#schema-updatechatsettings">UpdateChatSettings</a></td><td><span class="ref-status">200</span> <a href="#schema-chatsettings">ChatSettings</a></td></tr>
+<tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-v1-me-identities" href="#get-v1-me-identities">/v1/me/identities</a></th><td class="ref-muted"><code>jwt</code></td><td>Linked external sign-ins</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> object</td></tr>
+<tr><td><span class="ref-method ref-method-delete">DELETE</span></td><th scope="row"><a class="ref-key" id="delete-v1-me-identities-identity_id" href="#delete-v1-me-identities-identity_id">/v1/me/identities/{identity_id}</a></th><td class="ref-muted"><code>jwt</code></td><td>Unlink an external sign-in</td><td><span class="ref-muted">—</span></td><td><span class="ref-muted">—</span></td></tr>
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-v1-me-invites" href="#get-v1-me-invites">/v1/me/invites</a></th><td class="ref-muted"><code>jwt</code></td><td>Own invites</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> object</td></tr>
 <tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-v1-me-invites" href="#post-v1-me-invites">/v1/me/invites</a></th><td class="ref-muted"><code>jwt</code></td><td>Create an invite</td><td><a href="#schema-createinviterequest">CreateInviteRequest</a></td><td><span class="ref-status">201</span> <a href="#schema-createdinvite">CreatedInvite</a></td></tr>
 <tr><td><span class="ref-method ref-method-delete">DELETE</span></td><th scope="row"><a class="ref-key" id="delete-v1-me-invites-invite_id" href="#delete-v1-me-invites-invite_id">/v1/me/invites/{invite_id}</a></th><td class="ref-muted"><code>jwt</code></td><td>Revoke an invite</td><td><span class="ref-muted">—</span></td><td><span class="ref-muted">—</span></td></tr>
+<tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-v1-me-memory" href="#get-v1-me-memory">/v1/me/memory</a></th><td class="ref-muted"><code>jwt</code></td><td>What the chat remembers</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> object</td></tr>
+<tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-v1-me-memory" href="#post-v1-me-memory">/v1/me/memory</a></th><td class="ref-muted"><code>jwt</code></td><td>Add a memory</td><td><a href="#schema-creatememory">CreateMemory</a></td><td><span class="ref-status">201</span> <a href="#schema-memoryitem">MemoryItem</a></td></tr>
+<tr><td><span class="ref-method ref-method-delete">DELETE</span></td><th scope="row"><a class="ref-key" id="delete-v1-me-memory" href="#delete-v1-me-memory">/v1/me/memory</a></th><td class="ref-muted"><code>jwt</code></td><td>Forget everything</td><td><span class="ref-muted">—</span></td><td><span class="ref-muted">—</span></td></tr>
+<tr><td><span class="ref-method ref-method-delete">DELETE</span></td><th scope="row"><a class="ref-key" id="delete-v1-me-memory-memory_id" href="#delete-v1-me-memory-memory_id">/v1/me/memory/{memory_id}</a></th><td class="ref-muted"><code>jwt</code></td><td>Forget one memory</td><td><span class="ref-muted">—</span></td><td><span class="ref-muted">—</span></td></tr>
+<tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-v1-me-passkeys" href="#get-v1-me-passkeys">/v1/me/passkeys</a></th><td class="ref-muted"><code>jwt</code></td><td>Own passkeys</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> object</td></tr>
+<tr><td><span class="ref-method ref-method-patch">PATCH</span></td><th scope="row"><a class="ref-key" id="patch-v1-me-passkeys-passkey_id" href="#patch-v1-me-passkeys-passkey_id">/v1/me/passkeys/{passkey_id}</a></th><td class="ref-muted"><code>jwt</code></td><td>Rename a passkey</td><td><a href="#schema-renamepasskey">RenamePasskey</a></td><td><span class="ref-status">200</span> <a href="#schema-passkey">Passkey</a></td></tr>
+<tr><td><span class="ref-method ref-method-delete">DELETE</span></td><th scope="row"><a class="ref-key" id="delete-v1-me-passkeys-passkey_id" href="#delete-v1-me-passkeys-passkey_id">/v1/me/passkeys/{passkey_id}</a></th><td class="ref-muted"><code>jwt</code></td><td>Remove a passkey</td><td><span class="ref-muted">—</span></td><td><span class="ref-muted">—</span></td></tr>
+<tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-v1-messages" href="#post-v1-messages">/v1/messages</a></th><td class="ref-muted"><code>key|jwt</code></td><td>Anthropic-style messages</td><td><a href="#schema-messagesrequest">MessagesRequest</a></td><td><span class="ref-status">200</span> <a href="#schema-messagesresponse">MessagesResponse</a><br><span class="ref-status">200</span> <a href="#schema-messagesstreamevent">MessagesStreamEvent</a> <span class="ref-muted">(stream)</span></td></tr>
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-v1-models" href="#get-v1-models">/v1/models</a></th><td class="ref-muted"><code>key|jwt</code></td><td>List models</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-modellist">ModelList</a></td></tr>
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-v1-models-model" href="#get-v1-models-model">/v1/models/{model}</a></th><td class="ref-muted"><code>key|jwt</code></td><td>One model</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-model">Model</a></td></tr>
+<tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-v1-orgs" href="#get-v1-orgs">/v1/orgs</a></th><td class="ref-muted"><code>jwt</code></td><td>Own organisations</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> object</td></tr>
+<tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-v1-orgs" href="#post-v1-orgs">/v1/orgs</a></th><td class="ref-muted"><code>jwt</code></td><td>Create an organisation</td><td><a href="#schema-createorganization">CreateOrganization</a></td><td><span class="ref-status">201</span> <a href="#schema-organization">Organization</a></td></tr>
+<tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-v1-orgs-org_id" href="#get-v1-orgs-org_id">/v1/orgs/{org_id}</a></th><td class="ref-muted"><code>jwt</code></td><td>One organisation</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-organization">Organization</a></td></tr>
+<tr><td><span class="ref-method ref-method-patch">PATCH</span></td><th scope="row"><a class="ref-key" id="patch-v1-orgs-org_id" href="#patch-v1-orgs-org_id">/v1/orgs/{org_id}</a></th><td class="ref-muted"><code>jwt</code></td><td>Change an organisation</td><td><a href="#schema-updateorganization">UpdateOrganization</a></td><td><span class="ref-status">200</span> <a href="#schema-organization">Organization</a></td></tr>
+<tr><td><span class="ref-method ref-method-delete">DELETE</span></td><th scope="row"><a class="ref-key" id="delete-v1-orgs-org_id" href="#delete-v1-orgs-org_id">/v1/orgs/{org_id}</a></th><td class="ref-muted"><code>jwt</code></td><td>Delete an organisation</td><td><span class="ref-muted">—</span></td><td><span class="ref-muted">—</span></td></tr>
+<tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-v1-orgs-org_id-members" href="#get-v1-orgs-org_id-members">/v1/orgs/{org_id}/members</a></th><td class="ref-muted"><code>jwt</code></td><td>Members</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> object</td></tr>
+<tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-v1-orgs-org_id-members" href="#post-v1-orgs-org_id-members">/v1/orgs/{org_id}/members</a></th><td class="ref-muted"><code>jwt</code></td><td>Add a member</td><td><a href="#schema-addorgmember">AddOrgMember</a></td><td><span class="ref-status">201</span> <a href="#schema-orgmember">OrgMember</a></td></tr>
+<tr><td><span class="ref-method ref-method-patch">PATCH</span></td><th scope="row"><a class="ref-key" id="patch-v1-orgs-org_id-members-user_id" href="#patch-v1-orgs-org_id-members-user_id">/v1/orgs/{org_id}/members/{user_id}</a></th><td class="ref-muted"><code>jwt</code></td><td>Change a member's role</td><td><a href="#schema-updateorgmember">UpdateOrgMember</a></td><td><span class="ref-status">200</span> <a href="#schema-orgmember">OrgMember</a></td></tr>
+<tr><td><span class="ref-method ref-method-delete">DELETE</span></td><th scope="row"><a class="ref-key" id="delete-v1-orgs-org_id-members-user_id" href="#delete-v1-orgs-org_id-members-user_id">/v1/orgs/{org_id}/members/{user_id}</a></th><td class="ref-muted"><code>jwt</code></td><td>Remove a member</td><td><span class="ref-muted">—</span></td><td><span class="ref-muted">—</span></td></tr>
+<tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-v1-orgs-org_id-scim-tokens" href="#get-v1-orgs-org_id-scim-tokens">/v1/orgs/{org_id}/scim-tokens</a></th><td class="ref-muted"><code>jwt</code></td><td>SCIM tokens</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> object</td></tr>
+<tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-v1-orgs-org_id-scim-tokens" href="#post-v1-orgs-org_id-scim-tokens">/v1/orgs/{org_id}/scim-tokens</a></th><td class="ref-muted"><code>jwt</code></td><td>Create a SCIM token</td><td><a href="#schema-createscimtoken">CreateScimToken</a></td><td><span class="ref-status">201</span> <a href="#schema-createdscimtoken">CreatedScimToken</a></td></tr>
+<tr><td><span class="ref-method ref-method-delete">DELETE</span></td><th scope="row"><a class="ref-key" id="delete-v1-orgs-org_id-scim-tokens-token_id" href="#delete-v1-orgs-org_id-scim-tokens-token_id">/v1/orgs/{org_id}/scim-tokens/{token_id}</a></th><td class="ref-muted"><code>jwt</code></td><td>Revoke a SCIM token</td><td><span class="ref-muted">—</span></td><td><span class="ref-muted">—</span></td></tr>
+<tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-v1-orgs-org_id-teams" href="#get-v1-orgs-org_id-teams">/v1/orgs/{org_id}/teams</a></th><td class="ref-muted"><code>jwt</code></td><td>Teams</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> object</td></tr>
+<tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-v1-orgs-org_id-teams" href="#post-v1-orgs-org_id-teams">/v1/orgs/{org_id}/teams</a></th><td class="ref-muted"><code>jwt</code></td><td>Create a team</td><td><a href="#schema-createteam">CreateTeam</a></td><td><span class="ref-status">201</span> <a href="#schema-team">Team</a></td></tr>
+<tr><td><span class="ref-method ref-method-patch">PATCH</span></td><th scope="row"><a class="ref-key" id="patch-v1-orgs-org_id-teams-team_id" href="#patch-v1-orgs-org_id-teams-team_id">/v1/orgs/{org_id}/teams/{team_id}</a></th><td class="ref-muted"><code>jwt</code></td><td>Change a team</td><td><a href="#schema-updateteam">UpdateTeam</a></td><td><span class="ref-status">200</span> <a href="#schema-team">Team</a></td></tr>
+<tr><td><span class="ref-method ref-method-delete">DELETE</span></td><th scope="row"><a class="ref-key" id="delete-v1-orgs-org_id-teams-team_id" href="#delete-v1-orgs-org_id-teams-team_id">/v1/orgs/{org_id}/teams/{team_id}</a></th><td class="ref-muted"><code>jwt</code></td><td>Delete a team</td><td><span class="ref-muted">—</span></td><td><span class="ref-muted">—</span></td></tr>
+<tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-v1-orgs-org_id-teams-team_id-members" href="#get-v1-orgs-org_id-teams-team_id-members">/v1/orgs/{org_id}/teams/{team_id}/members</a></th><td class="ref-muted"><code>jwt</code></td><td>Team members</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> object</td></tr>
+<tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-v1-orgs-org_id-teams-team_id-members" href="#post-v1-orgs-org_id-teams-team_id-members">/v1/orgs/{org_id}/teams/{team_id}/members</a></th><td class="ref-muted"><code>jwt</code></td><td>Add a team member</td><td><a href="#schema-addteammember">AddTeamMember</a></td><td><span class="ref-status">201</span> <a href="#schema-teammember">TeamMember</a></td></tr>
+<tr><td><span class="ref-method ref-method-delete">DELETE</span></td><th scope="row"><a class="ref-key" id="delete-v1-orgs-org_id-teams-team_id-members-user_id" href="#delete-v1-orgs-org_id-teams-team_id-members-user_id">/v1/orgs/{org_id}/teams/{team_id}/members/{user_id}</a></th><td class="ref-muted"><code>jwt</code></td><td>Remove a team member</td><td><span class="ref-muted">—</span></td><td><span class="ref-muted">—</span></td></tr>
+<tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-v1-orgs-org_id-usage" href="#get-v1-orgs-org_id-usage">/v1/orgs/{org_id}/usage</a></th><td class="ref-muted"><code>jwt</code></td><td>Organisation usage</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-orgusage">OrgUsage</a></td></tr>
+<tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-v1-projects" href="#get-v1-projects">/v1/projects</a></th><td class="ref-muted"><code>jwt</code></td><td>Own projects</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> object</td></tr>
+<tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-v1-projects" href="#post-v1-projects">/v1/projects</a></th><td class="ref-muted"><code>jwt</code></td><td>Create a project</td><td><a href="#schema-createproject">CreateProject</a></td><td><span class="ref-status">201</span> <a href="#schema-project">Project</a></td></tr>
+<tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-v1-projects-project_id" href="#get-v1-projects-project_id">/v1/projects/{project_id}</a></th><td class="ref-muted"><code>jwt</code></td><td>One project</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-project">Project</a></td></tr>
+<tr><td><span class="ref-method ref-method-patch">PATCH</span></td><th scope="row"><a class="ref-key" id="patch-v1-projects-project_id" href="#patch-v1-projects-project_id">/v1/projects/{project_id}</a></th><td class="ref-muted"><code>jwt</code></td><td>Change a project</td><td><a href="#schema-updateproject">UpdateProject</a></td><td><span class="ref-status">200</span> <a href="#schema-project">Project</a></td></tr>
+<tr><td><span class="ref-method ref-method-delete">DELETE</span></td><th scope="row"><a class="ref-key" id="delete-v1-projects-project_id" href="#delete-v1-projects-project_id">/v1/projects/{project_id}</a></th><td class="ref-muted"><code>jwt</code></td><td>Delete a project</td><td><span class="ref-muted">—</span></td><td><span class="ref-muted">—</span></td></tr>
+<tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-v1-projects-project_id-files" href="#post-v1-projects-project_id-files">/v1/projects/{project_id}/files</a></th><td class="ref-muted"><code>jwt</code></td><td>Attach a file to a project</td><td><a href="#schema-addprojectfile">AddProjectFile</a></td><td><span class="ref-status">200</span> <a href="#schema-project">Project</a></td></tr>
+<tr><td><span class="ref-method ref-method-delete">DELETE</span></td><th scope="row"><a class="ref-key" id="delete-v1-projects-project_id-files-file_id" href="#delete-v1-projects-project_id-files-file_id">/v1/projects/{project_id}/files/{file_id}</a></th><td class="ref-muted"><code>jwt</code></td><td>Detach a file from a project</td><td><span class="ref-muted">—</span></td><td><span class="ref-muted">—</span></td></tr>
+<tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-v1-reports" href="#post-v1-reports">/v1/reports</a></th><td class="ref-muted"><code>jwt</code></td><td>Report abuse</td><td><a href="#schema-createreport">CreateReport</a></td><td><span class="ref-status">201</span> <a href="#schema-report">Report</a></td></tr>
+<tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-v1-rerank" href="#post-v1-rerank">/v1/rerank</a></th><td class="ref-muted"><code>key|jwt</code></td><td>Rerank documents</td><td><a href="#schema-rerankrequest">RerankRequest</a></td><td><span class="ref-status">200</span> <a href="#schema-rerankresponse">RerankResponse</a></td></tr>
+<tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-v1-responses" href="#post-v1-responses">/v1/responses</a></th><td class="ref-muted"><code>key|jwt</code></td><td>Create a response</td><td><a href="#schema-createresponse">CreateResponse</a></td><td><span class="ref-status">200</span> <a href="#schema-responseobject">ResponseObject</a><br><span class="ref-status">200</span> <a href="#schema-responsestreamevent">ResponseStreamEvent</a> <span class="ref-muted">(stream)</span></td></tr>
+<tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-v1-responses-response_id" href="#get-v1-responses-response_id">/v1/responses/{response_id}</a></th><td class="ref-muted"><code>key|jwt</code></td><td>A stored response</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-responseobject">ResponseObject</a></td></tr>
+<tr><td><span class="ref-method ref-method-delete">DELETE</span></td><th scope="row"><a class="ref-key" id="delete-v1-responses-response_id" href="#delete-v1-responses-response_id">/v1/responses/{response_id}</a></th><td class="ref-muted"><code>key|jwt</code></td><td>Delete a stored response</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-responsedeleted">ResponseDeleted</a></td></tr>
+<tr><td><span class="ref-method ref-method-delete">DELETE</span></td><th scope="row"><a class="ref-key" id="delete-v1-shares-share_id" href="#delete-v1-shares-share_id">/v1/shares/{share_id}</a></th><td class="ref-muted"><code>jwt</code></td><td>Revoke a share link</td><td><span class="ref-muted">—</span></td><td><span class="ref-muted">—</span></td></tr>
 </tbody></table></div>
 
 ## Sign-in (`/auth`)
@@ -56,18 +137,35 @@ The model routes take an API key or a sign-in token; the account routes are what
 Sign-up, sign-in, tokens, email verification, passwords, the waitlist and device login.
 
 <div class="ref-scroll"><table class="ref-table" data-ref="api"><thead><tr><th scope="col">Method</th><th scope="col">Path</th><th scope="col">Auth</th><th scope="col">What it does</th><th scope="col">Request body</th><th scope="col">Responses</th></tr></thead><tbody>
+<tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-auth-callback-provider" href="#get-auth-callback-provider">/auth/callback/{provider}</a></th><td class="ref-muted"><code>none</code></td><td>Return from the provider</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-tokenresponse">TokenResponse</a><br><span class="ref-status">202</span> <a href="#schema-mfarequired">MfaRequired</a></td></tr>
+<tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-auth-callback-provider" href="#post-auth-callback-provider">/auth/callback/{provider}</a></th><td class="ref-muted"><code>none</code></td><td>Return from the provider (form post)</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-tokenresponse">TokenResponse</a><br><span class="ref-status">202</span> <a href="#schema-mfarequired">MfaRequired</a></td></tr>
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-auth-config" href="#get-auth-config">/auth/config</a></th><td class="ref-muted"><code>none</code></td><td>Public sign-up settings</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-authconfig">AuthConfig</a></td></tr>
 <tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-auth-device-approve" href="#post-auth-device-approve">/auth/device/approve</a></th><td class="ref-muted"><code>jwt</code></td><td>Approve a device</td><td><a href="#schema-deviceapproverequest">DeviceApproveRequest</a></td><td><span class="ref-status">200</span> <a href="#schema-deviceapproveresponse">DeviceApproveResponse</a></td></tr>
 <tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-auth-device-code" href="#post-auth-device-code">/auth/device/code</a></th><td class="ref-muted"><code>none</code></td><td>Device code (RFC 8628)</td><td><a href="#schema-devicecoderequest">DeviceCodeRequest</a></td><td><span class="ref-status">200</span> <a href="#schema-devicecoderesponse">DeviceCodeResponse</a></td></tr>
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-auth-device-lookup" href="#get-auth-device-lookup">/auth/device/lookup</a></th><td class="ref-muted"><code>jwt</code></td><td>Device request details</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-devicelookupresponse">DeviceLookupResponse</a></td></tr>
 <tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-auth-device-token" href="#post-auth-device-token">/auth/device/token</a></th><td class="ref-muted"><code>none</code></td><td>Device token (RFC 8628)</td><td><a href="#schema-devicetokenrequest">DeviceTokenRequest</a></td><td><span class="ref-status">200</span> <a href="#schema-tokenresponse">TokenResponse</a><br><span class="ref-status">400</span> <a href="#schema-devicetokenerror">DeviceTokenError</a></td></tr>
+<tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-auth-email-login-finish" href="#post-auth-email-login-finish">/auth/email-login/finish</a></th><td class="ref-muted"><code>none</code></td><td>Sign in with the link or code</td><td><a href="#schema-emailloginfinish">EmailLoginFinish</a></td><td><span class="ref-status">200</span> <a href="#schema-tokenresponse">TokenResponse</a><br><span class="ref-status">202</span> <a href="#schema-mfarequired">MfaRequired</a></td></tr>
+<tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-auth-email-login-start" href="#post-auth-email-login-start">/auth/email-login/start</a></th><td class="ref-muted"><code>none</code></td><td>Send a sign-in link or code</td><td><a href="#schema-emailloginstart">EmailLoginStart</a></td><td><span class="ref-status">202</span> <a href="#schema-emailloginstarted">EmailLoginStarted</a></td></tr>
+<tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-auth-ldap-provider-login" href="#post-auth-ldap-provider-login">/auth/ldap/{provider}/login</a></th><td class="ref-muted"><code>none</code></td><td>Sign in with a directory password</td><td><a href="#schema-ldaploginrequest">LdapLoginRequest</a></td><td><span class="ref-status">200</span> <a href="#schema-tokenresponse">TokenResponse</a><br><span class="ref-status">202</span> <a href="#schema-mfarequired">MfaRequired</a></td></tr>
 <tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-auth-login" href="#post-auth-login">/auth/login</a></th><td class="ref-muted"><code>none</code></td><td>Log in</td><td><a href="#schema-loginrequest">LoginRequest</a></td><td><span class="ref-status">200</span> <a href="#schema-tokenresponse">TokenResponse</a></td></tr>
 <tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-auth-logout" href="#post-auth-logout">/auth/logout</a></th><td class="ref-muted"><code>cookie|body token</code></td><td>Log out</td><td><span class="ref-muted">—</span></td><td><span class="ref-muted">—</span></td></tr>
+<tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-auth-mfa-verify" href="#post-auth-mfa-verify">/auth/mfa/verify</a></th><td class="ref-muted"><code>none</code></td><td>Complete the second sign-in step</td><td><a href="#schema-mfaverifyrequest">MfaVerifyRequest</a></td><td><span class="ref-status">200</span> <a href="#schema-tokenresponse">TokenResponse</a></td></tr>
+<tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-auth-passkeys-login-finish" href="#post-auth-passkeys-login-finish">/auth/passkeys/login/finish</a></th><td class="ref-muted"><code>none</code></td><td>Finish a passkey sign-in</td><td><a href="#schema-passkeyloginfinish">PasskeyLoginFinish</a></td><td><span class="ref-status">200</span> <a href="#schema-tokenresponse">TokenResponse</a></td></tr>
+<tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-auth-passkeys-login-start" href="#post-auth-passkeys-login-start">/auth/passkeys/login/start</a></th><td class="ref-muted"><code>none</code></td><td>Start a passkey sign-in</td><td><a href="#schema-passkeyloginstart">PasskeyLoginStart</a></td><td><span class="ref-status">200</span> <a href="#schema-passkeyoptions">PasskeyOptions</a></td></tr>
+<tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-auth-passkeys-register-finish" href="#post-auth-passkeys-register-finish">/auth/passkeys/register/finish</a></th><td class="ref-muted"><code>jwt</code></td><td>Finish adding a passkey</td><td><a href="#schema-passkeyregisterfinish">PasskeyRegisterFinish</a></td><td><span class="ref-status">201</span> <a href="#schema-passkey">Passkey</a></td></tr>
+<tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-auth-passkeys-register-start" href="#post-auth-passkeys-register-start">/auth/passkeys/register/start</a></th><td class="ref-muted"><code>jwt</code></td><td>Start adding a passkey</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-passkeyoptions">PasskeyOptions</a></td></tr>
 <tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-auth-password-change" href="#post-auth-password-change">/auth/password/change</a></th><td class="ref-muted"><code>jwt</code></td><td>Change the password</td><td><a href="#schema-changepasswordrequest">ChangePasswordRequest</a></td><td><span class="ref-muted">—</span></td></tr>
 <tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-auth-password-forgot" href="#post-auth-password-forgot">/auth/password/forgot</a></th><td class="ref-muted"><code>none</code></td><td>Ask for a reset link</td><td><a href="#schema-forgotpasswordrequest">ForgotPasswordRequest</a></td><td><span class="ref-muted">—</span></td></tr>
 <tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-auth-password-reset" href="#post-auth-password-reset">/auth/password/reset</a></th><td class="ref-muted"><code>none</code></td><td>Reset a password</td><td><a href="#schema-resetpasswordrequest">ResetPasswordRequest</a></td><td><span class="ref-muted">—</span></td></tr>
+<tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-auth-providers" href="#get-auth-providers">/auth/providers</a></th><td class="ref-muted"><code>none</code></td><td>Sign-in methods that are on</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-signinmethods">SignInMethods</a></td></tr>
+<tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-auth-recovery-codes-regenerate" href="#post-auth-recovery-codes-regenerate">/auth/recovery-codes/regenerate</a></th><td class="ref-muted"><code>jwt</code></td><td>New recovery codes</td><td><a href="#schema-totpcoderequest">TotpCodeRequest</a></td><td><span class="ref-status">200</span> <a href="#schema-recoverycodes">RecoveryCodes</a></td></tr>
 <tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-auth-refresh" href="#post-auth-refresh">/auth/refresh</a></th><td class="ref-muted"><code>cookie|body token</code></td><td>Refresh tokens</td><td><a href="#schema-refreshrequest">RefreshRequest</a></td><td><span class="ref-status">200</span> <a href="#schema-tokenresponse">TokenResponse</a></td></tr>
+<tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-auth-saml-provider-metadata" href="#get-auth-saml-provider-metadata">/auth/saml/{provider}/metadata</a></th><td class="ref-muted"><code>none</code></td><td>SAML service provider metadata</td><td><span class="ref-muted">—</span></td><td><span class="ref-muted">—</span></td></tr>
 <tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-auth-signup" href="#post-auth-signup">/auth/signup</a></th><td class="ref-muted"><code>none</code></td><td>Sign up</td><td><a href="#schema-signuprequest">SignupRequest</a></td><td><span class="ref-status">201</span> <a href="#schema-tokenresponse">TokenResponse</a><br><span class="ref-status">202</span> <a href="#schema-waitlistedresponse">WaitlistedResponse</a></td></tr>
+<tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-auth-sso-provider-start" href="#get-auth-sso-provider-start">/auth/sso/{provider}/start</a></th><td class="ref-muted"><code>none</code></td><td>Start company or social sign-in</td><td><span class="ref-muted">—</span></td><td><span class="ref-muted">—</span></td></tr>
+<tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-auth-totp-disable" href="#post-auth-totp-disable">/auth/totp/disable</a></th><td class="ref-muted"><code>jwt</code></td><td>Turn off the authenticator app</td><td><a href="#schema-totpdisablerequest">TotpDisableRequest</a></td><td><span class="ref-muted">—</span></td></tr>
+<tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-auth-totp-enable" href="#post-auth-totp-enable">/auth/totp/enable</a></th><td class="ref-muted"><code>jwt</code></td><td>Confirm the authenticator app</td><td><a href="#schema-totpcoderequest">TotpCodeRequest</a></td><td><span class="ref-status">200</span> <a href="#schema-recoverycodes">RecoveryCodes</a></td></tr>
+<tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-auth-totp-setup" href="#post-auth-totp-setup">/auth/totp/setup</a></th><td class="ref-muted"><code>jwt</code></td><td>Start authenticator app setup</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-totpsetup">TotpSetup</a></td></tr>
 <tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-auth-verify-email" href="#post-auth-verify-email">/auth/verify-email</a></th><td class="ref-muted"><code>none</code></td><td>Verify an email</td><td><a href="#schema-verifyemailrequest">VerifyEmailRequest</a></td><td><span class="ref-muted">—</span></td></tr>
 <tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-auth-verify-email-resend" href="#post-auth-verify-email-resend">/auth/verify-email/resend</a></th><td class="ref-muted"><code>jwt</code></td><td>Resend the verification mail</td><td><span class="ref-muted">—</span></td><td><span class="ref-muted">—</span></td></tr>
 <tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-auth-waitlist" href="#post-auth-waitlist">/auth/waitlist</a></th><td class="ref-muted"><code>none</code></td><td>Join the waitlist</td><td><a href="#schema-waitlistrequest">WaitlistRequest</a></td><td><span class="ref-status">202</span> <a href="#schema-waitlistedresponse">WaitlistedResponse</a></td></tr>
@@ -89,6 +187,7 @@ Every route needs an admin's sign-in token. API keys are never accepted here.
 <tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-admin-catalog-ollama-import" href="#post-admin-catalog-ollama-import">/admin/catalog/ollama/import</a></th><td class="ref-muted"><code>admin</code></td><td>Import a model from Ollama</td><td><span class="ref-muted">—</span></td><td><span class="ref-muted">—</span></td></tr>
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-admin-catalog-repos-owner-repo-files" href="#get-admin-catalog-repos-owner-repo-files">/admin/catalog/repos/{owner}/{repo}/files</a></th><td class="ref-muted"><code>admin</code></td><td>Installable files of a repo</td><td><span class="ref-muted">—</span></td><td><span class="ref-muted">—</span></td></tr>
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-admin-catalog-search" href="#get-admin-catalog-search">/admin/catalog/search</a></th><td class="ref-muted"><code>admin</code></td><td>Search Hugging Face GGUF models</td><td><span class="ref-muted">—</span></td><td><span class="ref-muted">—</span></td></tr>
+<tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-admin-cluster" href="#get-admin-cluster">/admin/cluster</a></th><td class="ref-muted"><code>admin</code></td><td>Replicas and the shared store</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-clusterstatus">ClusterStatus</a></td></tr>
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-admin-email-status" href="#get-admin-email-status">/admin/email/status</a></th><td class="ref-muted"><code>admin</code></td><td>Mailer in use and delivery health</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-emailstatus">EmailStatus</a></td></tr>
 <tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-admin-email-test" href="#post-admin-email-test">/admin/email/test</a></th><td class="ref-muted"><code>admin</code></td><td>Send a test email</td><td><a href="#schema-emailtestrequest">EmailTestRequest</a></td><td><span class="ref-status">200</span> <a href="#schema-emailtestresult">EmailTestResult</a></td></tr>
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-admin-flags" href="#get-admin-flags">/admin/flags</a></th><td class="ref-muted"><code>admin</code></td><td>List flags</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> object</td></tr>
@@ -100,6 +199,11 @@ Every route needs an admin's sign-in token. API keys are never accepted here.
 <tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-admin-flags-key-rules" href="#post-admin-flags-key-rules">/admin/flags/{key}/rules</a></th><td class="ref-muted"><code>admin</code></td><td>Create a rule</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">201</span> <a href="#schema-flagrule">FlagRule</a></td></tr>
 <tr><td><span class="ref-method ref-method-patch">PATCH</span></td><th scope="row"><a class="ref-key" id="patch-admin-flags-key-rules-rule_id" href="#patch-admin-flags-key-rules-rule_id">/admin/flags/{key}/rules/{rule_id}</a></th><td class="ref-muted"><code>admin</code></td><td>Update a rule</td><td><a href="#schema-rulerequest">RuleRequest</a></td><td><span class="ref-status">200</span> <a href="#schema-flagrule">FlagRule</a></td></tr>
 <tr><td><span class="ref-method ref-method-delete">DELETE</span></td><th scope="row"><a class="ref-key" id="delete-admin-flags-key-rules-rule_id" href="#delete-admin-flags-key-rules-rule_id">/admin/flags/{key}/rules/{rule_id}</a></th><td class="ref-muted"><code>admin</code></td><td>Delete a rule</td><td><span class="ref-muted">—</span></td><td><span class="ref-muted">—</span></td></tr>
+<tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-admin-identity-providers" href="#get-admin-identity-providers">/admin/identity-providers</a></th><td class="ref-muted"><code>admin</code></td><td>List identity providers</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> object</td></tr>
+<tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-admin-identity-providers" href="#post-admin-identity-providers">/admin/identity-providers</a></th><td class="ref-muted"><code>admin</code></td><td>Add an identity provider</td><td><a href="#schema-createidentityprovider">CreateIdentityProvider</a></td><td><span class="ref-status">201</span> <a href="#schema-identityprovider">IdentityProvider</a></td></tr>
+<tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-admin-identity-providers-idp_id" href="#get-admin-identity-providers-idp_id">/admin/identity-providers/{idp_id}</a></th><td class="ref-muted"><code>admin</code></td><td>One identity provider</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-identityprovider">IdentityProvider</a></td></tr>
+<tr><td><span class="ref-method ref-method-patch">PATCH</span></td><th scope="row"><a class="ref-key" id="patch-admin-identity-providers-idp_id" href="#patch-admin-identity-providers-idp_id">/admin/identity-providers/{idp_id}</a></th><td class="ref-muted"><code>admin</code></td><td>Change an identity provider</td><td><a href="#schema-updateidentityprovider">UpdateIdentityProvider</a></td><td><span class="ref-status">200</span> <a href="#schema-identityprovider">IdentityProvider</a></td></tr>
+<tr><td><span class="ref-method ref-method-delete">DELETE</span></td><th scope="row"><a class="ref-key" id="delete-admin-identity-providers-idp_id" href="#delete-admin-identity-providers-idp_id">/admin/identity-providers/{idp_id}</a></th><td class="ref-muted"><code>admin</code></td><td>Remove an identity provider</td><td><span class="ref-muted">—</span></td><td><span class="ref-muted">—</span></td></tr>
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-admin-invites" href="#get-admin-invites">/admin/invites</a></th><td class="ref-muted"><code>admin</code></td><td>List invites</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> object</td></tr>
 <tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-admin-invites" href="#post-admin-invites">/admin/invites</a></th><td class="ref-muted"><code>admin</code></td><td>Create an invite</td><td><a href="#schema-createinviterequest">CreateInviteRequest</a></td><td><span class="ref-status">201</span> <a href="#schema-createdinvite">CreatedInvite</a></td></tr>
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-admin-invites-invite_id" href="#get-admin-invites-invite_id">/admin/invites/{invite_id}</a></th><td class="ref-muted"><code>admin</code></td><td>One invite</td><td><span class="ref-muted">—</span></td><td><span class="ref-muted">—</span></td></tr>
@@ -114,11 +218,15 @@ Every route needs an admin's sign-in token. API keys are never accepted here.
 <tr><td><span class="ref-method ref-method-delete">DELETE</span></td><th scope="row"><a class="ref-key" id="delete-admin-models-model_id" href="#delete-admin-models-model_id">/admin/models/{model_id}</a></th><td class="ref-muted"><code>admin</code></td><td>Delete a model</td><td><span class="ref-muted">—</span></td><td><span class="ref-muted">—</span></td></tr>
 <tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-admin-models-model_id-load" href="#post-admin-models-model_id-load">/admin/models/{model_id}/load</a></th><td class="ref-muted"><code>admin</code></td><td>Load a model</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">202</span> <a href="#schema-adminmodel">AdminModel</a></td></tr>
 <tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-admin-models-model_id-unload" href="#post-admin-models-model_id-unload">/admin/models/{model_id}/unload</a></th><td class="ref-muted"><code>admin</code></td><td>Unload a model</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">202</span> <a href="#schema-adminmodel">AdminModel</a></td></tr>
+<tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-admin-orgs" href="#get-admin-orgs">/admin/orgs</a></th><td class="ref-muted"><code>admin</code></td><td>All organisations</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> object</td></tr>
+<tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-admin-orgs" href="#post-admin-orgs">/admin/orgs</a></th><td class="ref-muted"><code>admin</code></td><td>Create an organisation for someone</td><td><a href="#schema-createorganization">CreateOrganization</a></td><td><span class="ref-status">201</span> <a href="#schema-organization">Organization</a></td></tr>
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-admin-plans" href="#get-admin-plans">/admin/plans</a></th><td class="ref-muted"><code>admin</code></td><td>List plans</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> object</td></tr>
 <tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-admin-plans" href="#post-admin-plans">/admin/plans</a></th><td class="ref-muted"><code>admin</code></td><td>Create a plan</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">201</span> <a href="#schema-plan">Plan</a></td></tr>
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-admin-plans-plan_id" href="#get-admin-plans-plan_id">/admin/plans/{plan_id}</a></th><td class="ref-muted"><code>admin</code></td><td>One plan</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-plan">Plan</a></td></tr>
 <tr><td><span class="ref-method ref-method-patch">PATCH</span></td><th scope="row"><a class="ref-key" id="patch-admin-plans-plan_id" href="#patch-admin-plans-plan_id">/admin/plans/{plan_id}</a></th><td class="ref-muted"><code>admin</code></td><td>Update a plan</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-plan">Plan</a></td></tr>
 <tr><td><span class="ref-method ref-method-delete">DELETE</span></td><th scope="row"><a class="ref-key" id="delete-admin-plans-plan_id" href="#delete-admin-plans-plan_id">/admin/plans/{plan_id}</a></th><td class="ref-muted"><code>admin</code></td><td>Delete a plan</td><td><span class="ref-muted">—</span></td><td><span class="ref-muted">—</span></td></tr>
+<tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-admin-reports" href="#get-admin-reports">/admin/reports</a></th><td class="ref-muted"><code>admin</code></td><td>Abuse reports</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> object</td></tr>
+<tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-admin-reports-report_id-resolve" href="#post-admin-reports-report_id-resolve">/admin/reports/{report_id}/resolve</a></th><td class="ref-muted"><code>admin</code></td><td>Resolve a report</td><td><a href="#schema-resolvereport">ResolveReport</a></td><td><span class="ref-status">200</span> <a href="#schema-report">Report</a></td></tr>
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-admin-stats" href="#get-admin-stats">/admin/stats</a></th><td class="ref-muted"><code>admin</code></td><td>Dashboard numbers</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-adminstats">AdminStats</a></td></tr>
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-admin-usage" href="#get-admin-usage">/admin/usage</a></th><td class="ref-muted"><code>admin</code></td><td>Usage totals</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> object</td></tr>
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-admin-usage-events" href="#get-admin-usage-events">/admin/usage/events</a></th><td class="ref-muted"><code>admin</code></td><td>Usage events</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> object</td></tr>
@@ -134,11 +242,38 @@ Every route needs an admin's sign-in token. API keys are never accepted here.
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-admin-waitlist" href="#get-admin-waitlist">/admin/waitlist</a></th><td class="ref-muted"><code>admin</code></td><td>List the waitlist</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> object</td></tr>
 <tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-admin-waitlist-wl_id-approve" href="#post-admin-waitlist-wl_id-approve">/admin/waitlist/{wl_id}/approve</a></th><td class="ref-muted"><code>admin</code></td><td>Approve an entry</td><td><a href="#schema-waitlistdecisionrequest">WaitlistDecisionRequest</a></td><td><span class="ref-status">200</span> <a href="#schema-waitlistentry">WaitlistEntry</a></td></tr>
 <tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-admin-waitlist-wl_id-deny" href="#post-admin-waitlist-wl_id-deny">/admin/waitlist/{wl_id}/deny</a></th><td class="ref-muted"><code>admin</code></td><td>Deny an entry</td><td><a href="#schema-waitlistdecisionrequest">WaitlistDecisionRequest</a></td><td><span class="ref-status">200</span> <a href="#schema-waitlistentry">WaitlistEntry</a></td></tr>
+<tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-admin-workers" href="#get-admin-workers">/admin/workers</a></th><td class="ref-muted"><code>admin</code></td><td>Inference workers</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> object</td></tr>
+<tr><td><span class="ref-method ref-method-delete">DELETE</span></td><th scope="row"><a class="ref-key" id="delete-admin-workers-worker_id" href="#delete-admin-workers-worker_id">/admin/workers/{worker_id}</a></th><td class="ref-muted"><code>admin</code></td><td>Remove a worker</td><td><span class="ref-muted">—</span></td><td><span class="ref-muted">—</span></td></tr>
 </tbody></table></div>
 
 ## Schemas
 
 The request and response bodies named above, with their fields. Required fields are marked.
+
+<h3 id="schema-addorgmember" class="ref-schema"><code>AddOrgMember</code></h3>
+
+<p><code>POST /v1/orgs/{org_id}/members</code>: an existing account by email.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>email</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>The account's email.</td></tr>
+<tr><th scope="row"><code>role</code></th><td class="ref-type">null | <a href="#schema-orgrole">OrgRole</a></td><td></td></tr>
+</tbody></table></div>
+
+<h3 id="schema-addprojectfile" class="ref-schema"><code>AddProjectFile</code></h3>
+
+<p><code>POST /v1/projects/{project_id}/files</code>.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>file_id</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-id_file">Id_file</a></td><td>An uploaded file of the caller.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-addteammember" class="ref-schema"><code>AddTeamMember</code></h3>
+
+<p><code>POST /v1/orgs/{org_id}/teams/{team_id}/members</code>: an org member.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>user_id</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-id_usr">Id_usr</a></td><td>Must already be in the org.</td></tr>
+</tbody></table></div>
 
 <h3 id="schema-adminmodel" class="ref-schema"><code>AdminModel</code></h3>
 
@@ -212,6 +347,30 @@ The request and response bodies named above, with their fields. Required fields 
 <p>API key scope.</p>
 
 <p>Type: <code>inference</code> | <code>flags:read</code> | <code>me:read</code></p>
+
+<h3 id="schema-artifact" class="ref-schema"><code>Artifact</code></h3>
+
+<p>An artifact version.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>content</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Content.</td></tr>
+<tr><th scope="row"><code>conversation_id</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-id_cnv">Id_cnv</a></td><td>Conversation.</td></tr>
+<tr><th scope="row"><code>created_at</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Unix seconds.</td></tr>
+<tr><th scope="row"><code>id</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-id_art">Id_art</a></td><td><code>art_…</code>.</td></tr>
+<tr><th scope="row"><code>key</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Stable within the conversation across versions.</td></tr>
+<tr><th scope="row"><code>kind</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-artifactkind">ArtifactKind</a></td><td>Kind.</td></tr>
+<tr><th scope="row"><code>language</code></th><td class="ref-type">string | null</td><td>Language for <code>code</code>.</td></tr>
+<tr><th scope="row"><code>message_id</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-id_msg">Id_msg</a></td><td>Message that made it.</td></tr>
+<tr><th scope="row"><code>object</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Always <code>artifact</code>.</td></tr>
+<tr><th scope="row"><code>title</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Title.</td></tr>
+<tr><th scope="row"><code>version</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>1, 2, ...</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-artifactkind" class="ref-schema"><code>ArtifactKind</code></h3>
+
+<p>What an artifact holds.</p>
+
+<p>Type: <code>code</code> | <code>document</code> | <code>html</code> | <code>svg</code> | <code>diagram</code></p>
 
 <h3 id="schema-assistantmessage" class="ref-schema"><code>AssistantMessage</code></h3>
 
@@ -375,6 +534,23 @@ The request and response bodies named above, with their fields. Required fields 
 
 <p>Type: <a href="#schema-instructionmessage">InstructionMessage</a> &amp; object | <a href="#schema-instructionmessage">InstructionMessage</a> &amp; object | <a href="#schema-usermessage">UserMessage</a> &amp; object | <a href="#schema-assistantmessage">AssistantMessage</a> &amp; object | <a href="#schema-toolmessage">ToolMessage</a> &amp; object</p>
 
+<h3 id="schema-chatrole" class="ref-schema"><code>ChatRole</code></h3>
+
+<p>Who wrote a message.</p>
+
+<p>Type: <code>system</code> | <code>user</code> | <code>assistant</code> | <code>tool</code></p>
+
+<h3 id="schema-chatsettings" class="ref-schema"><code>ChatSettings</code></h3>
+
+<p><code>GET /v1/me/chat-settings</code>.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>custom_instructions</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Added to every chat.</td></tr>
+<tr><th scope="row"><code>default_model</code></th><td class="ref-type">string | null</td><td>Model for new chats.</td></tr>
+<tr><th scope="row"><code>memory_enabled</code> <span class="ref-req">required</span></th><td class="ref-type">boolean</td><td>The person's own memory switch (also needs <code>chat.memory.enabled</code>). Default <code>false</code>.</td></tr>
+<tr><th scope="row"><code>object</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Always <code>chat_settings</code>.</td></tr>
+</tbody></table></div>
+
 <h3 id="schema-choicelogprobs" class="ref-schema"><code>ChoiceLogprobs</code></h3>
 
 <p><code>choices[].logprobs</code>.</p>
@@ -403,6 +579,30 @@ The request and response bodies named above, with their fields. Required fields 
 <tr><th scope="row"><code>etag</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Entity tag for <code>If-None-Match</code>.</td></tr>
 <tr><th scope="row"><code>flags</code> <span class="ref-req">required</span></th><td class="ref-type">object</td><td>Client-visible flags evaluated for the caller.</td></tr>
 <tr><th scope="row"><code>object</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td><code>flags</code>.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-clusternode" class="ref-schema"><code>ClusterNode</code></h3>
+
+<p>One server replica.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>last_seen_at</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Unix seconds.</td></tr>
+<tr><th scope="row"><code>leads</code> <span class="ref-req">required</span></th><td class="ref-type">array of string</td><td>Background jobs this replica leads (retention, budget alerts, worker sweeps, ...).</td></tr>
+<tr><th scope="row"><code>node_id</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Stable id of the replica (config <code>cluster.node_id</code> or generated at start).</td></tr>
+<tr><th scope="row"><code>version</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Server version.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-clusterstatus" class="ref-schema"><code>ClusterStatus</code></h3>
+
+<p><code>GET /admin/cluster</code>.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>mode</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td><code>single</code> or <code>cluster</code>.</td></tr>
+<tr><th scope="row"><code>node_id</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>The replica that answered.</td></tr>
+<tr><th scope="row"><code>nodes</code> <span class="ref-req">required</span></th><td class="ref-type">array of <a href="#schema-clusternode">ClusterNode</a></td><td>Replicas seen in the last minute.</td></tr>
+<tr><th scope="row"><code>object</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Always <code>cluster</code>.</td></tr>
+<tr><th scope="row"><code>shared_store</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td><code>memory</code> or <code>valkey</code>.</td></tr>
+<tr><th scope="row"><code>shared_store_ok</code> <span class="ref-req">required</span></th><td class="ref-type">boolean</td><td>The shared store answers.</td></tr>
 </tbody></table></div>
 
 <h3 id="schema-completionchoice" class="ref-schema"><code>CompletionChoice</code></h3>
@@ -458,6 +658,64 @@ The request and response bodies named above, with their fields. Required fields 
 
 <p>Type: <a href="#schema-knowncontentpart">KnownContentPart</a> | object</p>
 
+<h3 id="schema-conversation" class="ref-schema"><code>Conversation</code></h3>
+
+<p>A conversation, without its messages.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>archived</code> <span class="ref-req">required</span></th><td class="ref-type">boolean</td><td>Archived.</td></tr>
+<tr><th scope="row"><code>created_at</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Unix seconds.</td></tr>
+<tr><th scope="row"><code>current_leaf_id</code></th><td class="ref-type">null | <a href="#schema-id_msg">Id_msg</a></td><td></td></tr>
+<tr><th scope="row"><code>id</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-id_cnv">Id_cnv</a></td><td><code>cnv_…</code>.</td></tr>
+<tr><th scope="row"><code>model</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Model of the next answer.</td></tr>
+<tr><th scope="row"><code>object</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Always <code>conversation</code>.</td></tr>
+<tr><th scope="row"><code>org_id</code></th><td class="ref-type">null | <a href="#schema-id_org">Id_org</a></td><td></td></tr>
+<tr><th scope="row"><code>pinned</code> <span class="ref-req">required</span></th><td class="ref-type">boolean</td><td>Pinned to the top.</td></tr>
+<tr><th scope="row"><code>project_id</code></th><td class="ref-type">null | <a href="#schema-id_prj">Id_prj</a></td><td></td></tr>
+<tr><th scope="row"><code>title</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Title.</td></tr>
+<tr><th scope="row"><code>updated_at</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Unix seconds.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-conversationdetail" class="ref-schema"><code>ConversationDetail</code></h3>
+
+<p><code>GET /v1/conversations/{conversation_id}</code>: the conversation and its whole tree.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>conversation</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-conversation">Conversation</a></td><td>The conversation.</td></tr>
+<tr><th scope="row"><code>messages</code> <span class="ref-req">required</span></th><td class="ref-type">array of <a href="#schema-storedmessage">StoredMessage</a></td><td>Every message, oldest first.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-conversationevent" class="ref-schema"><code>ConversationEvent</code></h3>
+
+<p>A server-sent event of a chat answer (<code>event: conversation</code>, then this JSON).</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>artifact</code></th><td class="ref-type">null | <a href="#schema-artifact">Artifact</a></td><td></td></tr>
+<tr><th scope="row"><code>delta</code></th><td class="ref-type">string | null</td><td>For <code>delta</code>.</td></tr>
+<tr><th scope="row"><code>error</code></th><td class="ref-type">string | null</td><td>For <code>error</code>: a code of errors.md.</td></tr>
+<tr><th scope="row"><code>message</code></th><td class="ref-type">null | <a href="#schema-storedmessage">StoredMessage</a></td><td></td></tr>
+<tr><th scope="row"><code>message_id</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-id_msg">Id_msg</a></td><td>The message concerned.</td></tr>
+<tr><th scope="row"><code>tool</code></th><td class="ref-type">any</td><td>For <code>tool</code>: name, arguments, status, result summary.</td></tr>
+<tr><th scope="row"><code>type</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-conversationeventkind">ConversationEventKind</a></td><td>Kind.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-conversationeventkind" class="ref-schema"><code>ConversationEventKind</code></h3>
+
+<p>Kind of a [<code>ConversationEvent</code>].</p>
+
+<p>Type: <code>message</code> | <code>delta</code> | <code>tool</code> | <code>artifact</code> | <code>done</code> | <code>error</code></p>
+
+<h3 id="schema-conversationexport" class="ref-schema"><code>ConversationExport</code></h3>
+
+<p><code>GET /v1/conversations/{conversation_id}/export?format=json</code>.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>artifacts</code> <span class="ref-req">required</span></th><td class="ref-type">array of <a href="#schema-artifact">Artifact</a></td><td>Every artifact version.</td></tr>
+<tr><th scope="row"><code>conversation</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-conversation">Conversation</a></td><td>The conversation.</td></tr>
+<tr><th scope="row"><code>messages</code> <span class="ref-req">required</span></th><td class="ref-type">array of <a href="#schema-storedmessage">StoredMessage</a></td><td>Every message.</td></tr>
+<tr><th scope="row"><code>object</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Always <code>conversation_export</code>.</td></tr>
+</tbody></table></div>
+
 <h3 id="schema-createapikeyrequest" class="ref-schema"><code>CreateApiKeyRequest</code></h3>
 
 <p><code>POST /v1/me/api-keys</code>.</p>
@@ -468,6 +726,32 @@ The request and response bodies named above, with their fields. Required fields 
 <tr><th scope="row"><code>name</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Name.</td></tr>
 <tr><th scope="row"><code>priority</code></th><td class="ref-type">null | <a href="#schema-priority">Priority</a></td><td></td></tr>
 <tr><th scope="row"><code>scopes</code></th><td class="ref-type">array of <a href="#schema-apikeyscope">ApiKeyScope</a> | null</td><td>Scopes (default: all).</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-createconversation" class="ref-schema"><code>CreateConversation</code></h3>
+
+<p><code>POST /v1/conversations</code>.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>model</code></th><td class="ref-type">string | null</td><td>Default: flag <code>ui.chat.default_model</code> or the first allowed model.</td></tr>
+<tr><th scope="row"><code>org_id</code></th><td class="ref-type">null | <a href="#schema-id_org">Id_org</a></td><td></td></tr>
+<tr><th scope="row"><code>project_id</code></th><td class="ref-type">null | <a href="#schema-id_prj">Id_prj</a></td><td></td></tr>
+<tr><th scope="row"><code>title</code></th><td class="ref-type">string | null</td><td>Default: made from the first message.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-createidentityprovider" class="ref-schema"><code>CreateIdentityProvider</code></h3>
+
+<p><code>POST /admin/identity-providers</code>.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>display_name</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Button text.</td></tr>
+<tr><th scope="row"><code>enabled</code></th><td class="ref-type">boolean</td><td>Default <code>false</code>.</td></tr>
+<tr><th scope="row"><code>jit_provisioning</code></th><td class="ref-type">boolean</td><td>Default <code>false</code>.</td></tr>
+<tr><th scope="row"><code>kind</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-providerkind">ProviderKind</a></td><td>Protocol.</td></tr>
+<tr><th scope="row"><code>preset</code></th><td class="ref-type">null | <a href="#schema-providerpreset">ProviderPreset</a></td><td></td></tr>
+<tr><th scope="row"><code>secret</code></th><td class="ref-type">string | null</td><td>Client secret or bind password; stored sealed, never returned.</td></tr>
+<tr><th scope="row"><code>settings</code></th><td class="ref-type">any</td><td>Protocol settings.</td></tr>
+<tr><th scope="row"><code>slug</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Lowercase slug.</td></tr>
 </tbody></table></div>
 
 <h3 id="schema-createinviterequest" class="ref-schema"><code>CreateInviteRequest</code></h3>
@@ -481,6 +765,92 @@ The request and response bodies named above, with their fields. Required fields 
 <tr><th scope="row"><code>note</code></th><td class="ref-type">string | null</td><td>Note.</td></tr>
 <tr><th scope="row"><code>plan</code></th><td class="ref-type">string | null</td><td>Plan name (admin route only).</td></tr>
 <tr><th scope="row"><code>role</code></th><td class="ref-type">null | <a href="#schema-role">Role</a></td><td></td></tr>
+</tbody></table></div>
+
+<h3 id="schema-creatememory" class="ref-schema"><code>CreateMemory</code></h3>
+
+<p><code>POST /v1/me/memory</code>.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>content</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>1–500 characters.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-createorganization" class="ref-schema"><code>CreateOrganization</code></h3>
+
+<p><code>POST /v1/orgs</code>. The caller becomes the owner; admins may name another owner.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>name</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>1–80 characters.</td></tr>
+<tr><th scope="row"><code>owner_email</code></th><td class="ref-type">string | null</td><td>Server admins only: the first owner's email.</td></tr>
+<tr><th scope="row"><code>slug</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td><code>[a-z0-9-]</code>, 2–40 characters.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-createproject" class="ref-schema"><code>CreateProject</code></h3>
+
+<p><code>POST /v1/projects</code>.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>instructions</code></th><td class="ref-type">string | null</td><td>Instructions.</td></tr>
+<tr><th scope="row"><code>name</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>1–120 characters.</td></tr>
+<tr><th scope="row"><code>org_id</code></th><td class="ref-type">null | <a href="#schema-id_org">Id_org</a></td><td></td></tr>
+</tbody></table></div>
+
+<h3 id="schema-createreport" class="ref-schema"><code>CreateReport</code></h3>
+
+<p><code>POST /v1/reports</code>.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>details</code></th><td class="ref-type">string | null</td><td>At most 2000 characters.</td></tr>
+<tr><th scope="row"><code>reason</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-reportreason">ReportReason</a></td><td>Why.</td></tr>
+<tr><th scope="row"><code>target_id</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Its public id (or a share token's id).</td></tr>
+<tr><th scope="row"><code>target_kind</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-reporttarget">ReportTarget</a></td><td>What.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-createresponse" class="ref-schema"><code>CreateResponse</code></h3>
+
+<p>Create a response.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>input</code> <span class="ref-req">required</span></th><td class="ref-type">any</td><td>A string, or input items (<code>message</code>, <code>function_call_output</code>, ...).</td></tr>
+<tr><th scope="row"><code>instructions</code></th><td class="ref-type">string | null</td><td>System instructions.</td></tr>
+<tr><th scope="row"><code>max_output_tokens</code></th><td class="ref-type">integer | null</td><td>Output cap.</td></tr>
+<tr><th scope="row"><code>metadata</code></th><td class="ref-type">any</td><td>Up to 16 string pairs, stored with the response.</td></tr>
+<tr><th scope="row"><code>model</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Model name or alias.</td></tr>
+<tr><th scope="row"><code>previous_response_id</code></th><td class="ref-type">string | null</td><td>Continue from a stored response (<code>resp_…</code>) of the same caller.</td></tr>
+<tr><th scope="row"><code>store</code></th><td class="ref-type">boolean | null</td><td>Keep it for <code>previous_response_id</code> and <code>GET</code> (default <code>true</code>; kept for <code>api.responses.store_ttl</code>).</td></tr>
+<tr><th scope="row"><code>stream</code></th><td class="ref-type">boolean | null</td><td>Stream [<code>ResponseStreamEvent</code>]s.</td></tr>
+<tr><th scope="row"><code>temperature</code></th><td class="ref-type">number | null</td><td>Sampling.</td></tr>
+<tr><th scope="row"><code>text</code></th><td class="ref-type">any</td><td><code>text.format</code> for structured output.</td></tr>
+<tr><th scope="row"><code>tool_choice</code></th><td class="ref-type">any</td><td><code>auto</code>, <code>none</code>, <code>required</code> or a function.</td></tr>
+<tr><th scope="row"><code>tools</code></th><td class="ref-type">any</td><td>Function tools.</td></tr>
+<tr><th scope="row"><code>top_p</code></th><td class="ref-type">number | null</td><td>Sampling.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-createscimtoken" class="ref-schema"><code>CreateScimToken</code></h3>
+
+<p><code>POST /v1/orgs/{org_id}/scim-tokens</code>.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>name</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Name, e.g. the directory's.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-createshare" class="ref-schema"><code>CreateShare</code></h3>
+
+<p><code>POST /v1/conversations/{conversation_id}/shares</code>.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>upto_message_id</code></th><td class="ref-type">null | <a href="#schema-id_msg">Id_msg</a></td><td></td></tr>
+<tr><th scope="row"><code>visibility</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-sharevisibility">ShareVisibility</a></td><td>Org or public; each has its flag.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-createteam" class="ref-schema"><code>CreateTeam</code></h3>
+
+<p><code>POST /v1/orgs/{org_id}/teams</code>.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>description</code></th><td class="ref-type">string | null</td><td>Description.</td></tr>
+<tr><th scope="row"><code>name</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Name.</td></tr>
+<tr><th scope="row"><code>slug</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Slug.</td></tr>
 </tbody></table></div>
 
 <h3 id="schema-createuserrequest" class="ref-schema"><code>CreateUserRequest</code></h3>
@@ -508,6 +878,25 @@ The request and response bodies named above, with their fields. Required fields 
 <p><code>201</code> response: the invite plus its code and link, shown once.</p>
 
 <p>Type: <a href="#schema-invite">Invite</a> &amp; object</p>
+
+<h3 id="schema-createdscimtoken" class="ref-schema"><code>CreatedScimToken</code></h3>
+
+<p>201 from <code>POST /v1/orgs/{org_id}/scim-tokens</code>.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>scim_token</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-scimtoken">ScimToken</a></td><td>The record.</td></tr>
+<tr><th scope="row"><code>token</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td><code>mk_scim_…</code>, shown only now.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-createdshare" class="ref-schema"><code>CreatedShare</code></h3>
+
+<p>201 from <code>POST /v1/conversations/{conversation_id}/shares</code>.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>path</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Path to open, relative to <code>public_url</code> (the page of the web UI).</td></tr>
+<tr><th scope="row"><code>share</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-share">Share</a></td><td>The record.</td></tr>
+<tr><th scope="row"><code>token</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Secret part of the link, shown only now.</td></tr>
+</tbody></table></div>
 
 <h3 id="schema-deviceapproverequest" class="ref-schema"><code>DeviceApproveRequest</code></h3>
 
@@ -597,6 +986,42 @@ The request and response bodies named above, with their fields. Required fields 
 <p>Why a mail was not delivered: a class, never the server's own words (they may quote the</p>
 
 <p>Type: <code>connect</code> | <code>timeout</code> | <code>tls</code> | <code>auth</code> | <code>temporary</code> | <code>rejected</code> | <code>invalid</code></p>
+
+<h3 id="schema-emailloginfinish" class="ref-schema"><code>EmailLoginFinish</code></h3>
+
+<p><code>POST /auth/email-login/finish</code>: the token from the link, or the challenge and code.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>challenge_id</code></th><td class="ref-type">null | <a href="#schema-id_chl">Id_chl</a></td><td></td></tr>
+<tr><th scope="row"><code>code</code></th><td class="ref-type">string | null</td><td>The emailed code.</td></tr>
+<tr><th scope="row"><code>token</code></th><td class="ref-type">string | null</td><td>Link token.</td></tr>
+<tr><th scope="row"><code>token_delivery</code></th><td class="ref-type"><a href="#schema-tokendelivery">TokenDelivery</a></td><td>Token delivery.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-emailloginmethod" class="ref-schema"><code>EmailLoginMethod</code></h3>
+
+<p>How an email sign-in is delivered.</p>
+
+<p>Type: <code>link</code> | <code>code</code></p>
+
+<h3 id="schema-emailloginstart" class="ref-schema"><code>EmailLoginStart</code></h3>
+
+<p><code>POST /auth/email-login/start</code>.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>captcha_token</code></th><td class="ref-type">string | null</td><td>CAPTCHA token when <code>auth.signup.captcha</code> is on.</td></tr>
+<tr><th scope="row"><code>email</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Address to send to.</td></tr>
+<tr><th scope="row"><code>method</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-emailloginmethod">EmailLoginMethod</a></td><td>Link or code.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-emailloginstarted" class="ref-schema"><code>EmailLoginStarted</code></h3>
+
+<p>202 from <code>POST /auth/email-login/start</code>, whether or not the address has an account.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>challenge_id</code></th><td class="ref-type">null | <a href="#schema-id_chl">Id_chl</a></td><td></td></tr>
+<tr><th scope="row"><code>status</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Always <code>sent</code>.</td></tr>
+</tbody></table></div>
 
 <h3 id="schema-emailstatus" class="ref-schema"><code>EmailStatus</code></h3>
 
@@ -715,6 +1140,54 @@ The request and response bodies named above, with their fields. Required fields 
 <p>Known values: <code>invalid_request_error</code>, <code>authentication_error</code>, <code>permission_error</code>, <code>not_found_error</code>, <code>conflict_error</code>, <code>rate_limit_error</code>, <code>server_error</code>, <code>service_unavailable_error</code>; other strings are kept.</p>
 
 <p>Type: string</p>
+
+<h3 id="schema-filedeleted" class="ref-schema"><code>FileDeleted</code></h3>
+
+<p><code>DELETE /v1/files/{file_id}</code>.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>deleted</code> <span class="ref-req">required</span></th><td class="ref-type">boolean</td><td>Always <code>true</code>.</td></tr>
+<tr><th scope="row"><code>id</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-id_file">Id_file</a></td><td>The file.</td></tr>
+<tr><th scope="row"><code>object</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Always <code>file</code>.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-fileobject" class="ref-schema"><code>FileObject</code></h3>
+
+<p>A file.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>bytes</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Size.</td></tr>
+<tr><th scope="row"><code>content_type</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Detected media type.</td></tr>
+<tr><th scope="row"><code>created_at</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Unix seconds.</td></tr>
+<tr><th scope="row"><code>expires_at</code></th><td class="ref-type">integer | null</td><td>Unix seconds; <code>null</code> = kept until deleted.</td></tr>
+<tr><th scope="row"><code>filename</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Name given at upload.</td></tr>
+<tr><th scope="row"><code>id</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-id_file">Id_file</a></td><td><code>file_…</code>.</td></tr>
+<tr><th scope="row"><code>object</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Always <code>file</code>.</td></tr>
+<tr><th scope="row"><code>purpose</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-filepurpose">FilePurpose</a></td><td>Purpose.</td></tr>
+<tr><th scope="row"><code>status</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-filestatus">FileStatus</a></td><td>State.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-filepurpose" class="ref-schema"><code>FilePurpose</code></h3>
+
+<p>What a file is for.</p>
+
+<p>Type: <code>chat</code> | <code>project</code> | <code>vision</code> | <code>audio</code> | <code>user_data</code></p>
+
+<h3 id="schema-filestatus" class="ref-schema"><code>FileStatus</code></h3>
+
+<p>Processing state.</p>
+
+<p>Type: <code>uploaded</code> | <code>processed</code> | <code>error</code></p>
+
+<h3 id="schema-fileupload" class="ref-schema"><code>FileUpload</code></h3>
+
+<p>The multipart form of <code>POST /v1/files</code>.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>expires_after_seconds</code></th><td class="ref-type">integer | null</td><td>Delete after this many seconds (at most the <code>files.default_ttl</code> cap, when set).</td></tr>
+<tr><th scope="row"><code>file</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>The file (at most <code>files.max_bytes</code>).</td></tr>
+<tr><th scope="row"><code>purpose</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-filepurpose">FilePurpose</a></td><td>Purpose.</td></tr>
+</tbody></table></div>
 
 <h3 id="schema-finishreason" class="ref-schema"><code>FinishReason</code></h3>
 
@@ -846,9 +1319,45 @@ The request and response bodies named above, with their fields. Required fields 
 <tr><th scope="row"><code>status</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td><code>ok</code> or <code>ready</code>.</td></tr>
 </tbody></table></div>
 
+<h3 id="schema-id_art" class="ref-schema"><code>Id_art</code></h3>
+
+<p>Public id with prefix <code>art_</code></p>
+
+<p>Type: string</p>
+
 <h3 id="schema-id_aud" class="ref-schema"><code>Id_aud</code></h3>
 
 <p>Public id with prefix <code>aud_</code></p>
+
+<p>Type: string</p>
+
+<h3 id="schema-id_chl" class="ref-schema"><code>Id_chl</code></h3>
+
+<p>Public id with prefix <code>chl_</code></p>
+
+<p>Type: string</p>
+
+<h3 id="schema-id_cnv" class="ref-schema"><code>Id_cnv</code></h3>
+
+<p>Public id with prefix <code>cnv_</code></p>
+
+<p>Type: string</p>
+
+<h3 id="schema-id_file" class="ref-schema"><code>Id_file</code></h3>
+
+<p>Public id with prefix <code>file_</code></p>
+
+<p>Type: string</p>
+
+<h3 id="schema-id_idn" class="ref-schema"><code>Id_idn</code></h3>
+
+<p>Public id with prefix <code>idn_</code></p>
+
+<p>Type: string</p>
+
+<h3 id="schema-id_idp" class="ref-schema"><code>Id_idp</code></h3>
+
+<p>Public id with prefix <code>idp_</code></p>
 
 <p>Type: string</p>
 
@@ -870,9 +1379,63 @@ The request and response bodies named above, with their fields. Required fields 
 
 <p>Type: string</p>
 
+<h3 id="schema-id_mem" class="ref-schema"><code>Id_mem</code></h3>
+
+<p>Public id with prefix <code>mem_</code></p>
+
+<p>Type: string</p>
+
+<h3 id="schema-id_msg" class="ref-schema"><code>Id_msg</code></h3>
+
+<p>Public id with prefix <code>msg_</code></p>
+
+<p>Type: string</p>
+
+<h3 id="schema-id_org" class="ref-schema"><code>Id_org</code></h3>
+
+<p>Public id with prefix <code>org_</code></p>
+
+<p>Type: string</p>
+
+<h3 id="schema-id_pky" class="ref-schema"><code>Id_pky</code></h3>
+
+<p>Public id with prefix <code>pky_</code></p>
+
+<p>Type: string</p>
+
 <h3 id="schema-id_pln" class="ref-schema"><code>Id_pln</code></h3>
 
 <p>Public id with prefix <code>pln_</code></p>
+
+<p>Type: string</p>
+
+<h3 id="schema-id_prj" class="ref-schema"><code>Id_prj</code></h3>
+
+<p>Public id with prefix <code>prj_</code></p>
+
+<p>Type: string</p>
+
+<h3 id="schema-id_rpt" class="ref-schema"><code>Id_rpt</code></h3>
+
+<p>Public id with prefix <code>rpt_</code></p>
+
+<p>Type: string</p>
+
+<h3 id="schema-id_sct" class="ref-schema"><code>Id_sct</code></h3>
+
+<p>Public id with prefix <code>sct_</code></p>
+
+<p>Type: string</p>
+
+<h3 id="schema-id_shr" class="ref-schema"><code>Id_shr</code></h3>
+
+<p>Public id with prefix <code>shr_</code></p>
+
+<p>Type: string</p>
+
+<h3 id="schema-id_team" class="ref-schema"><code>Id_team</code></h3>
+
+<p>Public id with prefix <code>team_</code></p>
 
 <p>Type: string</p>
 
@@ -894,6 +1457,32 @@ The request and response bodies named above, with their fields. Required fields 
 
 <p>Type: string</p>
 
+<h3 id="schema-id_wrk" class="ref-schema"><code>Id_wrk</code></h3>
+
+<p>Public id with prefix <code>wrk_</code></p>
+
+<p>Type: string</p>
+
+<h3 id="schema-identityprovider" class="ref-schema"><code>IdentityProvider</code></h3>
+
+<p>An identity provider as admins see it (<code>/admin/identity-providers</code>). Never carries the secret.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>created_at</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Unix seconds.</td></tr>
+<tr><th scope="row"><code>display_name</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Button text.</td></tr>
+<tr><th scope="row"><code>enabled</code> <span class="ref-req">required</span></th><td class="ref-type">boolean</td><td>Offered on the sign-in page (also needs the method's flag).</td></tr>
+<tr><th scope="row"><code>has_secret</code> <span class="ref-req">required</span></th><td class="ref-type">boolean</td><td>A client secret or bind password is stored (sealed).</td></tr>
+<tr><th scope="row"><code>id</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-id_idp">Id_idp</a></td><td><code>idp_…</code>.</td></tr>
+<tr><th scope="row"><code>jit_provisioning</code> <span class="ref-req">required</span></th><td class="ref-type">boolean</td><td>Accounts are created at the first sign-in (also needs <code>auth.sso.jit_provisioning</code>).</td></tr>
+<tr><th scope="row"><code>kind</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-providerkind">ProviderKind</a></td><td>Protocol.</td></tr>
+<tr><th scope="row"><code>object</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Always <code>identity_provider</code>.</td></tr>
+<tr><th scope="row"><code>preset</code></th><td class="ref-type">null | <a href="#schema-providerpreset">ProviderPreset</a></td><td></td></tr>
+<tr><th scope="row"><code>settings</code> <span class="ref-req">required</span></th><td class="ref-type">any</td><td>Protocol settings: issuer, client id, scopes, claim names, SAML metadata, LDAP server and search base, <code>group_roles</code>, allowed email domains (server-v1.md § Provider settings).</td></tr>
+<tr><th scope="row"><code>slug</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Lowercase slug, used in sign-in paths.</td></tr>
+<tr><th scope="row"><code>source</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td><code>config</code> (read-only except <code>enabled</code>) or <code>admin</code>.</td></tr>
+<tr><th scope="row"><code>updated_at</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Unix seconds.</td></tr>
+</tbody></table></div>
+
 <h3 id="schema-imageurl" class="ref-schema"><code>ImageUrl</code></h3>
 
 <p><code>image_url</code> object.</p>
@@ -901,6 +1490,15 @@ The request and response bodies named above, with their fields. Required fields 
 <div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
 <tr><th scope="row"><code>detail</code></th><td class="ref-type">string | null</td><td><code>auto</code> | <code>low</code> | <code>high</code>.</td></tr>
 <tr><th scope="row"><code>url</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td><code>data:</code> URL (or http(s), which Manthan rejects).</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-inputmessage" class="ref-schema"><code>InputMessage</code></h3>
+
+<p>One turn.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>content</code> <span class="ref-req">required</span></th><td class="ref-type">any</td><td>A string or content blocks (<code>text</code>, <code>image</code>, <code>tool_use</code>, <code>tool_result</code>).</td></tr>
+<tr><th scope="row"><code>role</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td><code>user</code> or <code>assistant</code>.</td></tr>
 </tbody></table></div>
 
 <h3 id="schema-instructionmessage" class="ref-schema"><code>InstructionMessage</code></h3>
@@ -966,6 +1564,31 @@ The request and response bodies named above, with their fields. Required fields 
 <tr><th scope="row"><code>value</code> <span class="ref-req">required</span></th><td class="ref-type">any</td><td>Value in that layer.</td></tr>
 </tbody></table></div>
 
+<h3 id="schema-ldaploginrequest" class="ref-schema"><code>LdapLoginRequest</code></h3>
+
+<p><code>POST /auth/ldap/{provider}/login</code>.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>password</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Directory password; sent only to the directory over TLS.</td></tr>
+<tr><th scope="row"><code>token_delivery</code></th><td class="ref-type"><a href="#schema-tokendelivery">TokenDelivery</a></td><td>Token delivery.</td></tr>
+<tr><th scope="row"><code>username</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Directory user name (or email, as the provider is set up).</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-linkedidentity" class="ref-schema"><code>LinkedIdentity</code></h3>
+
+<p>An external sign-in linked to the caller (<code>GET /v1/me/identities</code>).</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>created_at</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Unix seconds.</td></tr>
+<tr><th scope="row"><code>email</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Email the provider gave, may be empty.</td></tr>
+<tr><th scope="row"><code>id</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-id_idn">Id_idn</a></td><td><code>idn_…</code>.</td></tr>
+<tr><th scope="row"><code>kind</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-providerkind">ProviderKind</a></td><td>Protocol.</td></tr>
+<tr><th scope="row"><code>last_login_at</code></th><td class="ref-type">integer | null</td><td>Unix seconds.</td></tr>
+<tr><th scope="row"><code>object</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Always <code>identity</code>.</td></tr>
+<tr><th scope="row"><code>provider</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Provider slug.</td></tr>
+<tr><th scope="row"><code>provider_name</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Provider display name.</td></tr>
+</tbody></table></div>
+
 <h3 id="schema-loadmode" class="ref-schema"><code>LoadMode</code></h3>
 
 <p>Load mode.</p>
@@ -983,11 +1606,119 @@ The request and response bodies named above, with their fields. Required fields 
 <tr><th scope="row"><code>token_delivery</code></th><td class="ref-type"><a href="#schema-tokendelivery">TokenDelivery</a></td><td>Token delivery.</td></tr>
 </tbody></table></div>
 
+<h3 id="schema-membershipsource" class="ref-schema"><code>MembershipSource</code></h3>
+
+<p>How someone became a member.</p>
+
+<p>Type: <code>manual</code> | <code>invite</code> | <code>sso</code> | <code>scim</code></p>
+
+<h3 id="schema-memoryitem" class="ref-schema"><code>MemoryItem</code></h3>
+
+<p>A memory item.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>content</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>What is remembered, one fact.</td></tr>
+<tr><th scope="row"><code>created_at</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Unix seconds.</td></tr>
+<tr><th scope="row"><code>id</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-id_mem">Id_mem</a></td><td><code>mem_…</code>.</td></tr>
+<tr><th scope="row"><code>object</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Always <code>memory</code>.</td></tr>
+<tr><th scope="row"><code>source</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-memorysource">MemorySource</a></td><td>Who made it.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-memorysource" class="ref-schema"><code>MemorySource</code></h3>
+
+<p>Who made a memory.</p>
+
+<p>Type: <code>user</code> | <code>assistant</code></p>
+
 <h3 id="schema-messagecontent" class="ref-schema"><code>MessageContent</code></h3>
 
 <p>Message content: a string or a list of parts.</p>
 
 <p>Type: string | array of <a href="#schema-contentpart">ContentPart</a></p>
+
+<h3 id="schema-messagestate" class="ref-schema"><code>MessageState</code></h3>
+
+<p>Where a message is.</p>
+
+<p>Type: <code>complete</code> | <code>streaming</code> | <code>stopped</code> | <code>error</code></p>
+
+<h3 id="schema-messagesrequest" class="ref-schema"><code>MessagesRequest</code></h3>
+
+<p>Messages request.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>max_tokens</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Output cap (required by the API).</td></tr>
+<tr><th scope="row"><code>messages</code> <span class="ref-req">required</span></th><td class="ref-type">array of <a href="#schema-inputmessage">InputMessage</a></td><td>The conversation.</td></tr>
+<tr><th scope="row"><code>metadata</code></th><td class="ref-type">any</td><td><code>{&quot;user_id&quot;: …}</code>.</td></tr>
+<tr><th scope="row"><code>model</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Model name or alias of this server.</td></tr>
+<tr><th scope="row"><code>stop_sequences</code></th><td class="ref-type">array of string | null</td><td>Stop strings.</td></tr>
+<tr><th scope="row"><code>stream</code></th><td class="ref-type">boolean | null</td><td>Stream [<code>MessagesStreamEvent</code>]s.</td></tr>
+<tr><th scope="row"><code>system</code></th><td class="ref-type">any</td><td>A string or text blocks.</td></tr>
+<tr><th scope="row"><code>temperature</code></th><td class="ref-type">number | null</td><td>Sampling.</td></tr>
+<tr><th scope="row"><code>tool_choice</code></th><td class="ref-type">any</td><td><code>auto</code>, <code>any</code>, <code>none</code> or a tool.</td></tr>
+<tr><th scope="row"><code>tools</code></th><td class="ref-type">any</td><td>Tools (<code>name</code>, <code>description</code>, <code>input_schema</code>).</td></tr>
+<tr><th scope="row"><code>top_k</code></th><td class="ref-type">integer | null</td><td>Sampling.</td></tr>
+<tr><th scope="row"><code>top_p</code></th><td class="ref-type">number | null</td><td>Sampling.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-messagesresponse" class="ref-schema"><code>MessagesResponse</code></h3>
+
+<p>Messages response.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>content</code> <span class="ref-req">required</span></th><td class="ref-type">array of any</td><td>Content blocks (<code>text</code>, <code>tool_use</code>, <code>thinking</code>).</td></tr>
+<tr><th scope="row"><code>id</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td><code>msg_…</code> of this server.</td></tr>
+<tr><th scope="row"><code>model</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Public model name.</td></tr>
+<tr><th scope="row"><code>role</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Always <code>assistant</code>.</td></tr>
+<tr><th scope="row"><code>stop_reason</code></th><td class="ref-type">string | null</td><td><code>end_turn</code>, <code>max_tokens</code>, <code>stop_sequence</code> or <code>tool_use</code>.</td></tr>
+<tr><th scope="row"><code>stop_sequence</code></th><td class="ref-type">string | null</td><td>The stop string hit.</td></tr>
+<tr><th scope="row"><code>type</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Always <code>message</code>.</td></tr>
+<tr><th scope="row"><code>usage</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-messagesusage">MessagesUsage</a></td><td>Usage.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-messagesstreamevent" class="ref-schema"><code>MessagesStreamEvent</code></h3>
+
+<p>A streamed event (<code>event: &lt;type&gt;</code>): <code>message_start</code>, <code>content_block_start</code>,</p>
+
+<p>Type: object &amp; object</p>
+
+<h3 id="schema-messagesusage" class="ref-schema"><code>MessagesUsage</code></h3>
+
+<p>Token use.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>input_tokens</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Prompt.</td></tr>
+<tr><th scope="row"><code>output_tokens</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Answer.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-mfamethod" class="ref-schema"><code>MfaMethod</code></h3>
+
+<p>A second sign-in step.</p>
+
+<p>Type: <code>totp</code> | <code>recovery_code</code> | <code>passkey</code></p>
+
+<h3 id="schema-mfarequired" class="ref-schema"><code>MfaRequired</code></h3>
+
+<p>202 from any sign-in route when a second step is due. Finish with <code>POST /auth/mfa/verify</code></p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>challenge_id</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-id_chl">Id_chl</a></td><td>The pending sign-in.</td></tr>
+<tr><th scope="row"><code>expires_at</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Unix seconds; after that, sign in again.</td></tr>
+<tr><th scope="row"><code>methods</code> <span class="ref-req">required</span></th><td class="ref-type">array of <a href="#schema-mfamethod">MfaMethod</a></td><td>Steps this account can use.</td></tr>
+<tr><th scope="row"><code>setup_required</code></th><td class="ref-type">boolean</td><td><code>true</code> when the account must set up a second step before it can go on (<code>auth.mfa.required</code> or the organisation's rule); the access token then only reaches the setup routes.</td></tr>
+<tr><th scope="row"><code>status</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Always <code>mfa_required</code>.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-mfaverifyrequest" class="ref-schema"><code>MfaVerifyRequest</code></h3>
+
+<p><code>POST /auth/mfa/verify</code>.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>challenge_id</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-id_chl">Id_chl</a></td><td>From [<code>MfaRequired</code>].</td></tr>
+<tr><th scope="row"><code>code</code></th><td class="ref-type">string | null</td><td>Authenticator app code.</td></tr>
+<tr><th scope="row"><code>recovery_code</code></th><td class="ref-type">string | null</td><td>Or a recovery code (used up).</td></tr>
+<tr><th scope="row"><code>token_delivery</code></th><td class="ref-type"><a href="#schema-tokendelivery">TokenDelivery</a></td><td>Token delivery.</td></tr>
+</tbody></table></div>
 
 <h3 id="schema-model" class="ref-schema"><code>Model</code></h3>
 
@@ -1073,6 +1804,15 @@ The request and response bodies named above, with their fields. Required fields 
 
 <p>Type: <code>unloaded</code> | <code>loading</code> | <code>ready</code> | <code>unloading</code> | <code>error</code> | <code>disabled</code></p>
 
+<h3 id="schema-modelstatus" class="ref-schema"><code>ModelStatus</code></h3>
+
+<p>A model on the status page.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>name</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Public model name.</td></tr>
+<tr><th scope="row"><code>state</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-servicestate">ServiceState</a></td><td>State.</td></tr>
+</tbody></table></div>
+
 <h3 id="schema-namedfunction" class="ref-schema"><code>NamedFunction</code></h3>
 
 <p>Function name reference.</p>
@@ -1088,6 +1828,112 @@ The request and response bodies named above, with their fields. Required fields 
 <div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
 <tr><th scope="row"><code>function</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-namedfunction">NamedFunction</a></td><td>The function to call.</td></tr>
 <tr><th scope="row"><code>type</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td><code>function</code>.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-orgmember" class="ref-schema"><code>OrgMember</code></h3>
+
+<p>A member of an organisation.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>display_name</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Display name.</td></tr>
+<tr><th scope="row"><code>email</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Email.</td></tr>
+<tr><th scope="row"><code>joined_at</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Unix seconds.</td></tr>
+<tr><th scope="row"><code>object</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Always <code>org_member</code>.</td></tr>
+<tr><th scope="row"><code>role</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-orgrole">OrgRole</a></td><td>Role.</td></tr>
+<tr><th scope="row"><code>source</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-membershipsource">MembershipSource</a></td><td>How they joined.</td></tr>
+<tr><th scope="row"><code>user_id</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-id_usr">Id_usr</a></td><td><code>usr_…</code>.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-orgrole" class="ref-schema"><code>OrgRole</code></h3>
+
+<p>A member's role in an organisation.</p>
+
+<p>Type: <code>owner</code> | <code>admin</code> | <code>member</code> | <code>viewer</code></p>
+
+<h3 id="schema-orgusage" class="ref-schema"><code>OrgUsage</code></h3>
+
+<p><code>GET /v1/orgs/{org_id}/usage?from=&amp;to=</code> (default: this UTC month).</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>budget_tokens_per_month</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>The budget, 0 = none.</td></tr>
+<tr><th scope="row"><code>by_team</code> <span class="ref-req">required</span></th><td class="ref-type">array of <a href="#schema-teamusage">TeamUsage</a></td><td>Per team.</td></tr>
+<tr><th scope="row"><code>from</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Unix seconds, inclusive.</td></tr>
+<tr><th scope="row"><code>object</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Always <code>org_usage</code>.</td></tr>
+<tr><th scope="row"><code>org_id</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-id_org">Id_org</a></td><td>Org.</td></tr>
+<tr><th scope="row"><code>requests</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Requests.</td></tr>
+<tr><th scope="row"><code>to</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Unix seconds, exclusive.</td></tr>
+<tr><th scope="row"><code>totals</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-tokentotals">TokenTotals</a></td><td>Tokens.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-organization" class="ref-schema"><code>Organization</code></h3>
+
+<p>An organisation.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>budget_alert_percent</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Owners are emailed at this percentage of the budget.</td></tr>
+<tr><th scope="row"><code>budget_tokens_per_month</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Monthly token budget; 0 = none.</td></tr>
+<tr><th scope="row"><code>created_at</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Unix seconds.</td></tr>
+<tr><th scope="row"><code>id</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-id_org">Id_org</a></td><td><code>org_…</code>.</td></tr>
+<tr><th scope="row"><code>members_count</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Members.</td></tr>
+<tr><th scope="row"><code>name</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Display name.</td></tr>
+<tr><th scope="row"><code>object</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Always <code>organization</code>.</td></tr>
+<tr><th scope="row"><code>plan_id</code></th><td class="ref-type">null | <a href="#schema-id_pln">Id_pln</a></td><td></td></tr>
+<tr><th scope="row"><code>require_mfa</code> <span class="ref-req">required</span></th><td class="ref-type">boolean</td><td>Members must use a second sign-in step.</td></tr>
+<tr><th scope="row"><code>role</code></th><td class="ref-type">null | <a href="#schema-orgrole">OrgRole</a></td><td></td></tr>
+<tr><th scope="row"><code>slug</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Lowercase slug, unique.</td></tr>
+<tr><th scope="row"><code>updated_at</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Unix seconds.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-passkey" class="ref-schema"><code>Passkey</code></h3>
+
+<p>A registered passkey (<code>GET /v1/me/passkeys</code>).</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>backup_eligible</code> <span class="ref-req">required</span></th><td class="ref-type">boolean</td><td>Synced passkey (backup eligible).</td></tr>
+<tr><th scope="row"><code>created_at</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Unix seconds.</td></tr>
+<tr><th scope="row"><code>id</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-id_pky">Id_pky</a></td><td><code>pky_…</code>.</td></tr>
+<tr><th scope="row"><code>last_used_at</code></th><td class="ref-type">integer | null</td><td>Unix seconds.</td></tr>
+<tr><th scope="row"><code>name</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Name.</td></tr>
+<tr><th scope="row"><code>object</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Always <code>passkey</code>.</td></tr>
+<tr><th scope="row"><code>transports</code> <span class="ref-req">required</span></th><td class="ref-type">array of string</td><td>Transports the authenticator reported (<code>internal</code>, <code>hybrid</code>, <code>usb</code>, ...).</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-passkeyloginfinish" class="ref-schema"><code>PasskeyLoginFinish</code></h3>
+
+<p><code>POST /auth/passkeys/login/finish</code>.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>challenge_id</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-id_chl">Id_chl</a></td><td>From the start call.</td></tr>
+<tr><th scope="row"><code>credential</code> <span class="ref-req">required</span></th><td class="ref-type">any</td><td><code>PublicKeyCredential.toJSON()</code>.</td></tr>
+<tr><th scope="row"><code>token_delivery</code></th><td class="ref-type"><a href="#schema-tokendelivery">TokenDelivery</a></td><td>Token delivery.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-passkeyloginstart" class="ref-schema"><code>PasskeyLoginStart</code></h3>
+
+<p><code>POST /auth/passkeys/login/start</code>.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>email</code></th><td class="ref-type">string | null</td><td>Optional: limits the allowed credentials to this account's. Without it the browser offers discoverable passkeys.</td></tr>
+<tr><th scope="row"><code>mfa_challenge_id</code></th><td class="ref-type">null | <a href="#schema-id_chl">Id_chl</a></td><td></td></tr>
+</tbody></table></div>
+
+<h3 id="schema-passkeyoptions" class="ref-schema"><code>PasskeyOptions</code></h3>
+
+<p>WebAuthn options for the browser (<code>navigator.credentials.create</code> or <code>.get</code>).</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>challenge_id</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-id_chl">Id_chl</a></td><td>Send back with the result.</td></tr>
+<tr><th scope="row"><code>public_key</code> <span class="ref-req">required</span></th><td class="ref-type">any</td><td><code>PublicKeyCredentialCreationOptions</code> or <code>PublicKeyCredentialRequestOptions</code> as JSON (WebAuthn Level 3). The relying party id is the host of <code>public_url</code>.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-passkeyregisterfinish" class="ref-schema"><code>PasskeyRegisterFinish</code></h3>
+
+<p><code>POST /auth/passkeys/register/finish</code>.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>challenge_id</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-id_chl">Id_chl</a></td><td>From the start call.</td></tr>
+<tr><th scope="row"><code>credential</code> <span class="ref-req">required</span></th><td class="ref-type">any</td><td><code>PublicKeyCredential.toJSON()</code>.</td></tr>
+<tr><th scope="row"><code>name</code></th><td class="ref-type">string | null</td><td>A name to recognise it by; default from the authenticator.</td></tr>
 </tbody></table></div>
 
 <h3 id="schema-plan" class="ref-schema"><code>Plan</code></h3>
@@ -1118,6 +1964,21 @@ The request and response bodies named above, with their fields. Required fields 
 
 <p>Type: <code>interactive</code> | <code>agent</code> | <code>batch</code></p>
 
+<h3 id="schema-project" class="ref-schema"><code>Project</code></h3>
+
+<p>A project: chats with shared files and instructions.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>created_at</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Unix seconds.</td></tr>
+<tr><th scope="row"><code>file_ids</code> <span class="ref-req">required</span></th><td class="ref-type">array of <a href="#schema-id_file">Id_file</a></td><td>Files attached.</td></tr>
+<tr><th scope="row"><code>id</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-id_prj">Id_prj</a></td><td><code>prj_…</code>.</td></tr>
+<tr><th scope="row"><code>instructions</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Instructions added to every chat in it.</td></tr>
+<tr><th scope="row"><code>name</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Name.</td></tr>
+<tr><th scope="row"><code>object</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Always <code>project</code>.</td></tr>
+<tr><th scope="row"><code>org_id</code></th><td class="ref-type">null | <a href="#schema-id_org">Id_org</a></td><td></td></tr>
+<tr><th scope="row"><code>updated_at</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Unix seconds.</td></tr>
+</tbody></table></div>
+
 <h3 id="schema-prompttokensdetails" class="ref-schema"><code>PromptTokensDetails</code></h3>
 
 <p><code>usage.prompt_tokens_details</code>.</p>
@@ -1126,6 +1987,18 @@ The request and response bodies named above, with their fields. Required fields 
 <tr><th scope="row"><code>audio_tokens</code></th><td class="ref-type">integer | null</td><td>Audio input tokens.</td></tr>
 <tr><th scope="row"><code>cached_tokens</code></th><td class="ref-type">integer | null</td><td>Prompt tokens served from the prefix cache.</td></tr>
 </tbody></table></div>
+
+<h3 id="schema-providerkind" class="ref-schema"><code>ProviderKind</code></h3>
+
+<p>The protocol of an external sign-in provider.</p>
+
+<p>Type: <code>oidc</code> | <code>oauth</code> | <code>saml</code> | <code>ldap</code></p>
+
+<h3 id="schema-providerpreset" class="ref-schema"><code>ProviderPreset</code></h3>
+
+<p>Known provider presets: they fill in issuer, scopes and claim names.</p>
+
+<p>Type: <code>google</code> | <code>github</code> | <code>microsoft</code> | <code>apple</code> | <code>gitlab</code> | <code>keycloak</code> | <code>zitadel</code> | <code>authentik</code> | <code>entra</code></p>
 
 <h3 id="schema-publicinfo" class="ref-schema"><code>PublicInfo</code></h3>
 
@@ -1152,6 +2025,25 @@ The request and response bodies named above, with their fields. Required fields 
 <tr><th scope="row"><code>state</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td><code>ready</code> | <code>loading</code> | <code>unloaded</code> | <code>error</code>. <code>unloaded</code> models start on the first request.</td></tr>
 </tbody></table></div>
 
+<h3 id="schema-publicstatus" class="ref-schema"><code>PublicStatus</code></h3>
+
+<p><code>GET /public/status</code>: nothing internal (no hosts, no queue numbers, no errors).</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>models</code> <span class="ref-req">required</span></th><td class="ref-type">array of <a href="#schema-modelstatus">ModelStatus</a></td><td>Models listed in the catalog.</td></tr>
+<tr><th scope="row"><code>object</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Always <code>status</code>.</td></tr>
+<tr><th scope="row"><code>state</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-servicestate">ServiceState</a></td><td>Overall.</td></tr>
+<tr><th scope="row"><code>updated_at</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Unix seconds.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-recoverycodes" class="ref-schema"><code>RecoveryCodes</code></h3>
+
+<p>New recovery codes, shown once. Earlier codes stop working.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>codes</code> <span class="ref-req">required</span></th><td class="ref-type">array of string</td><td>Codes like <code>abcd-efgh-ijkl</code>, each usable once.</td></tr>
+</tbody></table></div>
+
 <h3 id="schema-refreshrequest" class="ref-schema"><code>RefreshRequest</code></h3>
 
 <p><code>POST /auth/refresh</code> and <code>POST /auth/logout</code> (body mode; cookie mode sends <code>{}</code>).</p>
@@ -1161,6 +2053,136 @@ The request and response bodies named above, with their fields. Required fields 
 <tr><th scope="row"><code>token_delivery</code></th><td class="ref-type"><a href="#schema-tokendelivery">TokenDelivery</a></td><td>Token delivery.</td></tr>
 </tbody></table></div>
 
+<h3 id="schema-regeneratemessage" class="ref-schema"><code>RegenerateMessage</code></h3>
+
+<p><code>POST /v1/conversations/{conversation_id}/messages/{message_id}/regenerate</code>.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>model</code></th><td class="ref-type">string | null</td><td>Another model.</td></tr>
+<tr><th scope="row"><code>stream</code></th><td class="ref-type">boolean | null</td><td>Stream (default <code>true</code>).</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-registerworker" class="ref-schema"><code>RegisterWorker</code></h3>
+
+<p><code>POST /internal/workers/register</code>, with the worker token as bearer.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>base_url</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Where the server reaches the worker's OpenAI-compatible API. Must match the allow-list in config <code>cluster.workers.allowed_base_urls</code>.</td></tr>
+<tr><th scope="row"><code>engine</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-workerengine">WorkerEngine</a></td><td>Engine.</td></tr>
+<tr><th scope="row"><code>max_concurrency</code></th><td class="ref-type">integer | null</td><td>Requests it can run at once.</td></tr>
+<tr><th scope="row"><code>models</code> <span class="ref-req">required</span></th><td class="ref-type">array of string</td><td>Model names it serves (matched against the model registry).</td></tr>
+<tr><th scope="row"><code>name</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Unique name.</td></tr>
+<tr><th scope="row"><code>version</code></th><td class="ref-type">string | null</td><td>Engine version, for the admin view.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-registeredworker" class="ref-schema"><code>RegisteredWorker</code></h3>
+
+<p>200 from <code>POST /internal/workers/register</code>.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>heartbeat_interval_secs</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Send a heartbeat this often.</td></tr>
+<tr><th scope="row"><code>worker_id</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-id_wrk">Id_wrk</a></td><td><code>wrk_…</code>.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-renamepasskey" class="ref-schema"><code>RenamePasskey</code></h3>
+
+<p><code>PATCH /v1/me/passkeys/{passkey_id}</code>.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>name</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>1–60 characters.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-report" class="ref-schema"><code>Report</code></h3>
+
+<p>A report.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>created_at</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Unix seconds.</td></tr>
+<tr><th scope="row"><code>decided_at</code></th><td class="ref-type">integer | null</td><td>Unix seconds.</td></tr>
+<tr><th scope="row"><code>details</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Details.</td></tr>
+<tr><th scope="row"><code>id</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-id_rpt">Id_rpt</a></td><td><code>rpt_…</code>.</td></tr>
+<tr><th scope="row"><code>note</code></th><td class="ref-type">string | null</td><td>Admin's note.</td></tr>
+<tr><th scope="row"><code>object</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Always <code>report</code>.</td></tr>
+<tr><th scope="row"><code>reason</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-reportreason">ReportReason</a></td><td>Why.</td></tr>
+<tr><th scope="row"><code>reporter_id</code></th><td class="ref-type">null | <a href="#schema-id_usr">Id_usr</a></td><td></td></tr>
+<tr><th scope="row"><code>status</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-reportstatus">ReportStatus</a></td><td>State.</td></tr>
+<tr><th scope="row"><code>target_id</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Its id.</td></tr>
+<tr><th scope="row"><code>target_kind</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-reporttarget">ReportTarget</a></td><td>What.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-reportaction" class="ref-schema"><code>ReportAction</code></h3>
+
+<p>What the admin did on resolving.</p>
+
+<p>Type: <code>none</code> | <code>revoke_share</code> | <code>disable_user</code></p>
+
+<h3 id="schema-reportreason" class="ref-schema"><code>ReportReason</code></h3>
+
+<p>Why.</p>
+
+<p>Type: <code>spam</code> | <code>harassment</code> | <code>illegal</code> | <code>sexual</code> | <code>other</code></p>
+
+<h3 id="schema-reportstatus" class="ref-schema"><code>ReportStatus</code></h3>
+
+<p>Where a report is.</p>
+
+<p>Type: <code>open</code> | <code>resolved</code> | <code>dismissed</code></p>
+
+<h3 id="schema-reporttarget" class="ref-schema"><code>ReportTarget</code></h3>
+
+<p>What is reported.</p>
+
+<p>Type: <code>conversation</code> | <code>message</code> | <code>share_link</code> | <code>user</code></p>
+
+<h3 id="schema-rerankdocument" class="ref-schema"><code>RerankDocument</code></h3>
+
+<p>The text of a scored document.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>text</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Text.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-rerankrequest" class="ref-schema"><code>RerankRequest</code></h3>
+
+<p>Rerank request.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>documents</code> <span class="ref-req">required</span></th><td class="ref-type">array of string</td><td>Texts to score (at most 1000).</td></tr>
+<tr><th scope="row"><code>model</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>A model with the <code>rerank</code> capability.</td></tr>
+<tr><th scope="row"><code>query</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>The query.</td></tr>
+<tr><th scope="row"><code>return_documents</code></th><td class="ref-type">boolean | null</td><td>Include the text in each result (default <code>false</code>).</td></tr>
+<tr><th scope="row"><code>top_n</code></th><td class="ref-type">integer | null</td><td>Return only the best <code>top_n</code> (default all).</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-rerankresponse" class="ref-schema"><code>RerankResponse</code></h3>
+
+<p>Rerank response, best first.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>id</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td><code>rerank-…</code>.</td></tr>
+<tr><th scope="row"><code>model</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Public model name.</td></tr>
+<tr><th scope="row"><code>results</code> <span class="ref-req">required</span></th><td class="ref-type">array of <a href="#schema-rerankresult">RerankResult</a></td><td>Results.</td></tr>
+<tr><th scope="row"><code>usage</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-rerankusage">RerankUsage</a></td><td>Usage.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-rerankresult" class="ref-schema"><code>RerankResult</code></h3>
+
+<p>One scored document.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>document</code></th><td class="ref-type">null | <a href="#schema-rerankdocument">RerankDocument</a></td><td></td></tr>
+<tr><th scope="row"><code>index</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Position in <code>documents</code>.</td></tr>
+<tr><th scope="row"><code>relevance_score</code> <span class="ref-req">required</span></th><td class="ref-type">number</td><td>Higher is more relevant.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-rerankusage" class="ref-schema"><code>RerankUsage</code></h3>
+
+<p>Token use of a rerank.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>total_tokens</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Tokens read.</td></tr>
+</tbody></table></div>
+
 <h3 id="schema-resetpasswordrequest" class="ref-schema"><code>ResetPasswordRequest</code></h3>
 
 <p><code>POST /auth/password/reset</code>.</p>
@@ -1168,6 +2190,26 @@ The request and response bodies named above, with their fields. Required fields 
 <div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
 <tr><th scope="row"><code>new_password</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>New password.</td></tr>
 <tr><th scope="row"><code>token</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Token from the email link.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-resolvereport" class="ref-schema"><code>ResolveReport</code></h3>
+
+<p><code>POST /admin/reports/{report_id}/resolve</code>.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>action</code></th><td class="ref-type">null | <a href="#schema-reportaction">ReportAction</a></td><td></td></tr>
+<tr><th scope="row"><code>note</code></th><td class="ref-type">string | null</td><td>Note for the record.</td></tr>
+<tr><th scope="row"><code>status</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-reportstatus">ReportStatus</a></td><td><code>resolved</code> or <code>dismissed</code>.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-responsedeleted" class="ref-schema"><code>ResponseDeleted</code></h3>
+
+<p><code>DELETE /v1/responses/{response_id}</code>.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>deleted</code> <span class="ref-req">required</span></th><td class="ref-type">boolean</td><td>Always <code>true</code>.</td></tr>
+<tr><th scope="row"><code>id</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>The response.</td></tr>
+<tr><th scope="row"><code>object</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Always <code>response</code>.</td></tr>
 </tbody></table></div>
 
 <h3 id="schema-responseformat" class="ref-schema"><code>ResponseFormat</code></h3>
@@ -1186,6 +2228,40 @@ The request and response bodies named above, with their fields. Required fields 
 <tr><th scope="row"><code>refusal</code></th><td class="ref-type">string | null</td><td>Refusal text.</td></tr>
 <tr><th scope="row"><code>role</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td><code>assistant</code>.</td></tr>
 <tr><th scope="row"><code>tool_calls</code></th><td class="ref-type">array of <a href="#schema-toolcall">ToolCall</a> | null</td><td>Tool calls.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-responseobject" class="ref-schema"><code>ResponseObject</code></h3>
+
+<p>A response.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>created_at</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Unix seconds.</td></tr>
+<tr><th scope="row"><code>error</code></th><td class="ref-type">any</td><td>For <code>failed</code>: <code>{code, message}</code>.</td></tr>
+<tr><th scope="row"><code>id</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td><code>resp_…</code>.</td></tr>
+<tr><th scope="row"><code>incomplete_details</code></th><td class="ref-type">any</td><td>Why it is incomplete (<code>max_output_tokens</code>, ...).</td></tr>
+<tr><th scope="row"><code>metadata</code></th><td class="ref-type">any</td><td>Metadata.</td></tr>
+<tr><th scope="row"><code>model</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Public model name.</td></tr>
+<tr><th scope="row"><code>object</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Always <code>response</code>.</td></tr>
+<tr><th scope="row"><code>output</code> <span class="ref-req">required</span></th><td class="ref-type">array of any</td><td>Output items (<code>message</code>, <code>function_call</code>, <code>reasoning</code>).</td></tr>
+<tr><th scope="row"><code>previous_response_id</code></th><td class="ref-type">string | null</td><td>The request's previous response.</td></tr>
+<tr><th scope="row"><code>status</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td><code>completed</code>, <code>in_progress</code>, <code>incomplete</code> or <code>failed</code>.</td></tr>
+<tr><th scope="row"><code>usage</code></th><td class="ref-type">null | <a href="#schema-responseusage">ResponseUsage</a></td><td></td></tr>
+</tbody></table></div>
+
+<h3 id="schema-responsestreamevent" class="ref-schema"><code>ResponseStreamEvent</code></h3>
+
+<p>A streamed event (<code>event: &lt;type&gt;</code>, then this JSON with <code>type</code> and <code>sequence_number</code>).</p>
+
+<p>Type: object &amp; object</p>
+
+<h3 id="schema-responseusage" class="ref-schema"><code>ResponseUsage</code></h3>
+
+<p>Token use.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>input_tokens</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Prompt.</td></tr>
+<tr><th scope="row"><code>output_tokens</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Answer.</td></tr>
+<tr><th scope="row"><code>total_tokens</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Sum.</td></tr>
 </tbody></table></div>
 
 <h3 id="schema-role" class="ref-schema"><code>Role</code></h3>
@@ -1217,6 +2293,138 @@ The request and response bodies named above, with their fields. Required fields 
 <tr><th scope="row"><code>value</code></th><td class="ref-type">any</td><td>Value.</td></tr>
 </tbody></table></div>
 
+<h3 id="schema-scimemail" class="ref-schema"><code>ScimEmail</code></h3>
+
+<p>An email of a user.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>primary</code></th><td class="ref-type">boolean</td><td>The one Manthan uses.</td></tr>
+<tr><th scope="row"><code>type</code></th><td class="ref-type">string | null</td><td><code>work</code>, ...</td></tr>
+<tr><th scope="row"><code>value</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Address.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-scimgroup" class="ref-schema"><code>ScimGroup</code></h3>
+
+<p>A SCIM group, mapped to a team of the org.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>displayName</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Team name.</td></tr>
+<tr><th scope="row"><code>externalId</code></th><td class="ref-type">string | null</td><td>The directory's id.</td></tr>
+<tr><th scope="row"><code>id</code></th><td class="ref-type">string | null</td><td>Set by the server (the team id).</td></tr>
+<tr><th scope="row"><code>members</code></th><td class="ref-type">array of <a href="#schema-scimmemberref">ScimMemberRef</a></td><td>Members.</td></tr>
+<tr><th scope="row"><code>meta</code></th><td class="ref-type">null | <a href="#schema-scimmeta">ScimMeta</a></td><td></td></tr>
+<tr><th scope="row"><code>schemas</code> <span class="ref-req">required</span></th><td class="ref-type">array of string</td><td>Schemas.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-scimlistresponse" class="ref-schema"><code>ScimListResponse</code></h3>
+
+<p>A list (<code>GET /scim/v2/Users?filter=&amp;startIndex=&amp;count=</code>).</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>Resources</code> <span class="ref-req">required</span></th><td class="ref-type">array of any</td><td>Users or groups.</td></tr>
+<tr><th scope="row"><code>itemsPerPage</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>In this page.</td></tr>
+<tr><th scope="row"><code>schemas</code> <span class="ref-req">required</span></th><td class="ref-type">array of string</td><td>[<code>LIST_SCHEMA</code>].</td></tr>
+<tr><th scope="row"><code>startIndex</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>1-based.</td></tr>
+<tr><th scope="row"><code>totalResults</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Matches in all.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-scimmemberref" class="ref-schema"><code>ScimMemberRef</code></h3>
+
+<p>A member reference of a group.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>display</code></th><td class="ref-type">string | null</td><td>Display name.</td></tr>
+<tr><th scope="row"><code>value</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>User id.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-scimmeta" class="ref-schema"><code>ScimMeta</code></h3>
+
+<p>Resource metadata.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>created</code></th><td class="ref-type">string | null</td><td>RFC 3339.</td></tr>
+<tr><th scope="row"><code>lastModified</code></th><td class="ref-type">string | null</td><td>RFC 3339.</td></tr>
+<tr><th scope="row"><code>location</code></th><td class="ref-type">string | null</td><td>Path of the resource, relative to <code>public_url</code>.</td></tr>
+<tr><th scope="row"><code>resourceType</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td><code>User</code> or <code>Group</code>.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-scimname" class="ref-schema"><code>ScimName</code></h3>
+
+<p>A user's name parts.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>familyName</code></th><td class="ref-type">string | null</td><td>Family name.</td></tr>
+<tr><th scope="row"><code>formatted</code></th><td class="ref-type">string | null</td><td>Whole name.</td></tr>
+<tr><th scope="row"><code>givenName</code></th><td class="ref-type">string | null</td><td>Given name.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-scimpatchoperation" class="ref-schema"><code>ScimPatchOperation</code></h3>
+
+<p>One PATCH operation.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>op</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td><code>add</code>, <code>remove</code> or <code>replace</code> (any case).</td></tr>
+<tr><th scope="row"><code>path</code></th><td class="ref-type">string | null</td><td>Attribute path, e.g. <code>active</code> or <code>members[value eq &quot;…&quot;]</code>.</td></tr>
+<tr><th scope="row"><code>value</code></th><td class="ref-type">any</td><td>New value.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-scimpatchrequest" class="ref-schema"><code>ScimPatchRequest</code></h3>
+
+<p><code>PATCH /scim/v2/Users/{scim_id}</code> and <code>/Groups/{scim_id}</code>.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>Operations</code> <span class="ref-req">required</span></th><td class="ref-type">array of <a href="#schema-scimpatchoperation">ScimPatchOperation</a></td><td>Operations, applied in order.</td></tr>
+<tr><th scope="row"><code>schemas</code> <span class="ref-req">required</span></th><td class="ref-type">array of string</td><td>[<code>PATCH_SCHEMA</code>].</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-scimtoken" class="ref-schema"><code>ScimToken</code></h3>
+
+<p>A SCIM token (the secret is shown once, at creation).</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>created_at</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Unix seconds.</td></tr>
+<tr><th scope="row"><code>id</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-id_sct">Id_sct</a></td><td><code>sct_…</code>.</td></tr>
+<tr><th scope="row"><code>last_used_at</code></th><td class="ref-type">integer | null</td><td>Unix seconds.</td></tr>
+<tr><th scope="row"><code>name</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Name.</td></tr>
+<tr><th scope="row"><code>object</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Always <code>scim_token</code>.</td></tr>
+<tr><th scope="row"><code>prefix</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>First 12 characters, to recognise it.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-scimuser" class="ref-schema"><code>ScimUser</code></h3>
+
+<p>A SCIM user. <code>id</code> is the Manthan user id; <code>active: false</code> removes the org membership and</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>active</code></th><td class="ref-type">boolean</td><td>Member of the org.</td></tr>
+<tr><th scope="row"><code>displayName</code></th><td class="ref-type">string | null</td><td>Display name.</td></tr>
+<tr><th scope="row"><code>emails</code></th><td class="ref-type">array of <a href="#schema-scimemail">ScimEmail</a></td><td>Emails.</td></tr>
+<tr><th scope="row"><code>externalId</code></th><td class="ref-type">string | null</td><td>The directory's id.</td></tr>
+<tr><th scope="row"><code>id</code></th><td class="ref-type">string | null</td><td>Set by the server.</td></tr>
+<tr><th scope="row"><code>meta</code></th><td class="ref-type">null | <a href="#schema-scimmeta">ScimMeta</a></td><td></td></tr>
+<tr><th scope="row"><code>name</code></th><td class="ref-type">null | <a href="#schema-scimname">ScimName</a></td><td></td></tr>
+<tr><th scope="row"><code>schemas</code> <span class="ref-req">required</span></th><td class="ref-type">array of string</td><td>Schemas.</td></tr>
+<tr><th scope="row"><code>userName</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Usually the email.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-sendmessage" class="ref-schema"><code>SendMessage</code></h3>
+
+<p><code>POST /v1/conversations/{conversation_id}/messages</code>: add a message and answer it.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>content</code> <span class="ref-req">required</span></th><td class="ref-type">any</td><td>A string or content parts.</td></tr>
+<tr><th scope="row"><code>file_ids</code></th><td class="ref-type">array of <a href="#schema-id_file">Id_file</a></td><td>Uploaded files to attach.</td></tr>
+<tr><th scope="row"><code>model</code></th><td class="ref-type">string | null</td><td>Model for this answer.</td></tr>
+<tr><th scope="row"><code>parent_id</code></th><td class="ref-type">null | <a href="#schema-id_msg">Id_msg</a></td><td></td></tr>
+<tr><th scope="row"><code>stream</code></th><td class="ref-type">boolean | null</td><td>Stream the answer as [<code>ConversationEvent</code>]s (default <code>true</code>).</td></tr>
+<tr><th scope="row"><code>tools</code></th><td class="ref-type">array of string</td><td>Chat tools to offer (<code>web_search</code>, <code>fetch_page</code>, <code>run_code</code>, MCP tool names); each needs its flag.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-servicestate" class="ref-schema"><code>ServiceState</code></h3>
+
+<p>Overall or per-model state on the status page.</p>
+
+<p>Type: <code>operational</code> | <code>degraded</code> | <code>down</code> | <code>maintenance</code></p>
+
 <h3 id="schema-setoverriderequest" class="ref-schema"><code>SetOverrideRequest</code></h3>
 
 <p><code>PUT /admin/flags/{key}/override</code>.</p>
@@ -1224,6 +2432,64 @@ The request and response bodies named above, with their fields. Required fields 
 <div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
 <tr><th scope="row"><code>note</code></th><td class="ref-type">string | null</td><td>Note.</td></tr>
 <tr><th scope="row"><code>value</code> <span class="ref-req">required</span></th><td class="ref-type">any</td><td>New value.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-share" class="ref-schema"><code>Share</code></h3>
+
+<p>A share link (the token is shown once, at creation).</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>conversation_id</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-id_cnv">Id_cnv</a></td><td>Conversation.</td></tr>
+<tr><th scope="row"><code>created_at</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Unix seconds.</td></tr>
+<tr><th scope="row"><code>id</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-id_shr">Id_shr</a></td><td><code>shr_…</code>.</td></tr>
+<tr><th scope="row"><code>object</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Always <code>share</code>.</td></tr>
+<tr><th scope="row"><code>org_id</code></th><td class="ref-type">null | <a href="#schema-id_org">Id_org</a></td><td></td></tr>
+<tr><th scope="row"><code>revoked_at</code></th><td class="ref-type">integer | null</td><td>Unix seconds.</td></tr>
+<tr><th scope="row"><code>upto_message_id</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-id_msg">Id_msg</a></td><td>Last message shown.</td></tr>
+<tr><th scope="row"><code>visibility</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-sharevisibility">ShareVisibility</a></td><td>Who can open it.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-sharevisibility" class="ref-schema"><code>ShareVisibility</code></h3>
+
+<p>Who can open a share link.</p>
+
+<p>Type: <code>org</code> | <code>public</code></p>
+
+<h3 id="schema-sharedconversation" class="ref-schema"><code>SharedConversation</code></h3>
+
+<p><code>GET /public/shares/{token}</code>: a read-only copy. No ids of the owner, no files, no memory.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>messages</code> <span class="ref-req">required</span></th><td class="ref-type">array of <a href="#schema-storedmessage">StoredMessage</a></td><td>The path from the first message to <code>upto_message_id</code>, without system and tool messages.</td></tr>
+<tr><th scope="row"><code>object</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Always <code>shared_conversation</code>.</td></tr>
+<tr><th scope="row"><code>shared_at</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Unix seconds.</td></tr>
+<tr><th scope="row"><code>shared_by</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Owner's display name.</td></tr>
+<tr><th scope="row"><code>title</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Title.</td></tr>
+<tr><th scope="row"><code>visibility</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-sharevisibility">ShareVisibility</a></td><td>Who can open it.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-signinmethods" class="ref-schema"><code>SignInMethods</code></h3>
+
+<p><code>GET /auth/providers</code>: the sign-in methods that are on.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>email_code</code> <span class="ref-req">required</span></th><td class="ref-type">boolean</td><td>Email codes.</td></tr>
+<tr><th scope="row"><code>magic_link</code> <span class="ref-req">required</span></th><td class="ref-type">boolean</td><td>Email links.</td></tr>
+<tr><th scope="row"><code>object</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Always <code>sign_in_methods</code>.</td></tr>
+<tr><th scope="row"><code>passkey</code> <span class="ref-req">required</span></th><td class="ref-type">boolean</td><td>Passkeys.</td></tr>
+<tr><th scope="row"><code>password</code> <span class="ref-req">required</span></th><td class="ref-type">boolean</td><td>Email and password.</td></tr>
+<tr><th scope="row"><code>providers</code> <span class="ref-req">required</span></th><td class="ref-type">array of <a href="#schema-signinprovider">SignInProvider</a></td><td>External providers, in display order.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-signinprovider" class="ref-schema"><code>SignInProvider</code></h3>
+
+<p>One enabled external provider, for the sign-in page.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>display_name</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Button text.</td></tr>
+<tr><th scope="row"><code>kind</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-providerkind">ProviderKind</a></td><td>Protocol.</td></tr>
+<tr><th scope="row"><code>preset</code></th><td class="ref-type">null | <a href="#schema-providerpreset">ProviderPreset</a></td><td></td></tr>
+<tr><th scope="row"><code>slug</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Used in <code>/auth/sso/{slug}/start</code> and <code>/auth/ldap/{slug}/login</code>.</td></tr>
 </tbody></table></div>
 
 <h3 id="schema-signupmode" class="ref-schema"><code>SignupMode</code></h3>
@@ -1257,12 +2523,68 @@ The request and response bodies named above, with their fields. Required fields 
 
 <p>Type: string | array of string</p>
 
+<h3 id="schema-storedmessage" class="ref-schema"><code>StoredMessage</code></h3>
+
+<p>One stored message. Messages form a tree through <code>parent_id</code>; editing or regenerating adds a</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>content</code> <span class="ref-req">required</span></th><td class="ref-type">array of any</td><td>Content parts, in the chat completions shape (<code>text</code>, <code>image_url</code>, <code>file</code>, tool calls and results).</td></tr>
+<tr><th scope="row"><code>created_at</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Unix seconds.</td></tr>
+<tr><th scope="row"><code>error</code></th><td class="ref-type">string | null</td><td>Why it failed.</td></tr>
+<tr><th scope="row"><code>id</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-id_msg">Id_msg</a></td><td><code>msg_…</code>.</td></tr>
+<tr><th scope="row"><code>model</code></th><td class="ref-type">string | null</td><td>Model, for assistant messages.</td></tr>
+<tr><th scope="row"><code>object</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Always <code>conversation.message</code>.</td></tr>
+<tr><th scope="row"><code>parent_id</code></th><td class="ref-type">null | <a href="#schema-id_msg">Id_msg</a></td><td></td></tr>
+<tr><th scope="row"><code>role</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-chatrole">ChatRole</a></td><td>Author.</td></tr>
+<tr><th scope="row"><code>status</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-messagestate">MessageState</a></td><td>State.</td></tr>
+<tr><th scope="row"><code>usage</code></th><td class="ref-type">null | <a href="#schema-tokentotals">TokenTotals</a></td><td></td></tr>
+</tbody></table></div>
+
 <h3 id="schema-streamoptions" class="ref-schema"><code>StreamOptions</code></h3>
 
 <p><code>stream_options</code>.</p>
 
 <div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
 <tr><th scope="row"><code>include_usage</code></th><td class="ref-type">boolean | null</td><td>Send a final chunk with <code>usage</code>.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-team" class="ref-schema"><code>Team</code></h3>
+
+<p>A team inside an organisation.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>created_at</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Unix seconds.</td></tr>
+<tr><th scope="row"><code>description</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Description.</td></tr>
+<tr><th scope="row"><code>external_id</code></th><td class="ref-type">string | null</td><td>Set when managed over SCIM.</td></tr>
+<tr><th scope="row"><code>id</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-id_team">Id_team</a></td><td><code>team_…</code>.</td></tr>
+<tr><th scope="row"><code>members_count</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Members.</td></tr>
+<tr><th scope="row"><code>name</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Name.</td></tr>
+<tr><th scope="row"><code>object</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Always <code>team</code>.</td></tr>
+<tr><th scope="row"><code>org_id</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-id_org">Id_org</a></td><td>Owning org.</td></tr>
+<tr><th scope="row"><code>slug</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Slug, unique in the org.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-teammember" class="ref-schema"><code>TeamMember</code></h3>
+
+<p>A member of a team.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>added_at</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Unix seconds.</td></tr>
+<tr><th scope="row"><code>display_name</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Display name.</td></tr>
+<tr><th scope="row"><code>email</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Email.</td></tr>
+<tr><th scope="row"><code>object</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Always <code>team_member</code>.</td></tr>
+<tr><th scope="row"><code>source</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-membershipsource">MembershipSource</a></td><td><code>manual</code> or <code>scim</code>.</td></tr>
+<tr><th scope="row"><code>user_id</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-id_usr">Id_usr</a></td><td><code>usr_…</code>.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-teamusage" class="ref-schema"><code>TeamUsage</code></h3>
+
+<p>One team's share of [<code>OrgUsage</code>].</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>requests</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Requests.</td></tr>
+<tr><th scope="row"><code>team_id</code></th><td class="ref-type">null | <a href="#schema-id_team">Id_team</a></td><td></td></tr>
+<tr><th scope="row"><code>totals</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-tokentotals">TokenTotals</a></td><td>Tokens.</td></tr>
 </tbody></table></div>
 
 <h3 id="schema-textcompletion" class="ref-schema"><code>TextCompletion</code></h3>
@@ -1442,6 +2764,111 @@ The request and response bodies named above, with their fields. Required fields 
 <tr><th scope="row"><code>token</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Token text.</td></tr>
 </tbody></table></div>
 
+<h3 id="schema-totpcoderequest" class="ref-schema"><code>TotpCodeRequest</code></h3>
+
+<p><code>POST /auth/totp/enable</code> and <code>POST /auth/recovery-codes/regenerate</code>: a current code.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>code</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Authenticator app code.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-totpdisablerequest" class="ref-schema"><code>TotpDisableRequest</code></h3>
+
+<p><code>POST /auth/totp/disable</code>: a current code or the password.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>code</code></th><td class="ref-type">string | null</td><td>Authenticator app code.</td></tr>
+<tr><th scope="row"><code>current_password</code></th><td class="ref-type">string | null</td><td>Or the current password.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-totpsetup" class="ref-schema"><code>TotpSetup</code></h3>
+
+<p><code>POST /auth/totp/setup</code>: a new, not yet active authenticator secret.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>digits</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Code length (6).</td></tr>
+<tr><th scope="row"><code>otpauth_uri</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td><code>otpauth://totp/...</code> for a QR code; the issuer is the product name from the theme.</td></tr>
+<tr><th scope="row"><code>period</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Seconds per code (30).</td></tr>
+<tr><th scope="row"><code>secret</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Base32 secret, for typing in by hand.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-transcription" class="ref-schema"><code>Transcription</code></h3>
+
+<p><code>json</code> and <code>verbose_json</code> answers.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>duration</code></th><td class="ref-type">number | null</td><td><code>verbose_json</code>: seconds of audio.</td></tr>
+<tr><th scope="row"><code>language</code></th><td class="ref-type">string | null</td><td><code>verbose_json</code>: detected language.</td></tr>
+<tr><th scope="row"><code>segments</code></th><td class="ref-type">array of <a href="#schema-transcriptionsegment">TranscriptionSegment</a> | null</td><td><code>verbose_json</code>.</td></tr>
+<tr><th scope="row"><code>text</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>The text.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-transcriptionformat" class="ref-schema"><code>TranscriptionFormat</code></h3>
+
+<p><code>response_format</code>.</p>
+
+<p>Type: <code>json</code> | <code>text</code> | <code>verbose_json</code> | <code>srt</code> | <code>vtt</code></p>
+
+<h3 id="schema-transcriptionsegment" class="ref-schema"><code>TranscriptionSegment</code></h3>
+
+<p>One timed piece of a verbose transcription.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>end</code> <span class="ref-req">required</span></th><td class="ref-type">number</td><td>Seconds.</td></tr>
+<tr><th scope="row"><code>id</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>From 0.</td></tr>
+<tr><th scope="row"><code>start</code> <span class="ref-req">required</span></th><td class="ref-type">number</td><td>Seconds.</td></tr>
+<tr><th scope="row"><code>text</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Text.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-transcriptionupload" class="ref-schema"><code>TranscriptionUpload</code></h3>
+
+<p>The multipart form.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>file</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Audio (flac, mp3, mp4, m4a, ogg, wav, webm), at most <code>files.max_bytes</code>.</td></tr>
+<tr><th scope="row"><code>language</code></th><td class="ref-type">string | null</td><td>ISO 639-1 code; default: detected.</td></tr>
+<tr><th scope="row"><code>model</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>A model with the <code>transcription</code> capability.</td></tr>
+<tr><th scope="row"><code>prompt</code></th><td class="ref-type">string | null</td><td>Text that guides spelling and style.</td></tr>
+<tr><th scope="row"><code>response_format</code></th><td class="ref-type">null | <a href="#schema-transcriptionformat">TranscriptionFormat</a></td><td></td></tr>
+<tr><th scope="row"><code>temperature</code></th><td class="ref-type">number | null</td><td>0–1.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-updatechatsettings" class="ref-schema"><code>UpdateChatSettings</code></h3>
+
+<p><code>PATCH /v1/me/chat-settings</code>.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>custom_instructions</code></th><td class="ref-type">string | null</td><td>Custom instructions, at most 4000 characters.</td></tr>
+<tr><th scope="row"><code>default_model</code></th><td class="ref-type">string | null</td><td>Default model.</td></tr>
+<tr><th scope="row"><code>memory_enabled</code></th><td class="ref-type">boolean | null</td><td>Memory on or off.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-updateconversation" class="ref-schema"><code>UpdateConversation</code></h3>
+
+<p><code>PATCH /v1/conversations/{conversation_id}</code>.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>archived</code></th><td class="ref-type">boolean | null</td><td>Archive.</td></tr>
+<tr><th scope="row"><code>current_leaf_id</code></th><td class="ref-type">null | <a href="#schema-id_msg">Id_msg</a></td><td></td></tr>
+<tr><th scope="row"><code>model</code></th><td class="ref-type">string | null</td><td>Model.</td></tr>
+<tr><th scope="row"><code>pinned</code></th><td class="ref-type">boolean | null</td><td>Pin.</td></tr>
+<tr><th scope="row"><code>project_id</code></th><td class="ref-type">null | <a href="#schema-id_prj">Id_prj</a></td><td></td></tr>
+<tr><th scope="row"><code>title</code></th><td class="ref-type">string | null</td><td>Title.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-updateidentityprovider" class="ref-schema"><code>UpdateIdentityProvider</code></h3>
+
+<p><code>PATCH /admin/identity-providers/{idp_id}</code>: fields to change.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>clear_secret</code></th><td class="ref-type">boolean</td><td>Removes the secret.</td></tr>
+<tr><th scope="row"><code>display_name</code></th><td class="ref-type">string | null</td><td>Button text.</td></tr>
+<tr><th scope="row"><code>enabled</code></th><td class="ref-type">boolean | null</td><td>On or off.</td></tr>
+<tr><th scope="row"><code>jit_provisioning</code></th><td class="ref-type">boolean | null</td><td>Just-in-time accounts.</td></tr>
+<tr><th scope="row"><code>secret</code></th><td class="ref-type">string | null</td><td>Replaces the secret.</td></tr>
+<tr><th scope="row"><code>settings</code></th><td class="ref-type">any</td><td>Replaces the settings.</td></tr>
+</tbody></table></div>
+
 <h3 id="schema-updatemodelrequest" class="ref-schema"><code>UpdateModelRequest</code></h3>
 
 <p><code>PATCH /admin/models/{id}</code>: flag-backed fields, plus <code>settings</code> with static fields for</p>
@@ -1453,6 +2880,46 @@ The request and response bodies named above, with their fields. Required fields 
 <tr><th scope="row"><code>load_mode</code></th><td class="ref-type">null | <a href="#schema-loadmode">LoadMode</a></td><td></td></tr>
 <tr><th scope="row"><code>max_context</code></th><td class="ref-type">integer | null</td><td>Writes override <code>models.&lt;name&gt;.max_context</code>.</td></tr>
 <tr><th scope="row"><code>settings</code></th><td class="ref-type">any</td><td>Static fields (only for <code>source = admin</code> models), same names as [<code>AdminModel</code>].</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-updateorgmember" class="ref-schema"><code>UpdateOrgMember</code></h3>
+
+<p><code>PATCH /v1/orgs/{org_id}/members/{user_id}</code>.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>role</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-orgrole">OrgRole</a></td><td>New role.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-updateorganization" class="ref-schema"><code>UpdateOrganization</code></h3>
+
+<p><code>PATCH /v1/orgs/{org_id}</code>: fields to change.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>budget_alert_percent</code></th><td class="ref-type">integer | null</td><td>1–100.</td></tr>
+<tr><th scope="row"><code>budget_tokens_per_month</code></th><td class="ref-type">integer | null</td><td>0 = none.</td></tr>
+<tr><th scope="row"><code>name</code></th><td class="ref-type">string | null</td><td>New name.</td></tr>
+<tr><th scope="row"><code>plan_id</code></th><td class="ref-type">null | <a href="#schema-id_pln">Id_pln</a></td><td></td></tr>
+<tr><th scope="row"><code>require_mfa</code></th><td class="ref-type">boolean | null</td><td>Require a second step.</td></tr>
+<tr><th scope="row"><code>slug</code></th><td class="ref-type">string | null</td><td>New slug.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-updateproject" class="ref-schema"><code>UpdateProject</code></h3>
+
+<p><code>PATCH /v1/projects/{project_id}</code>.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>instructions</code></th><td class="ref-type">string | null</td><td>Instructions.</td></tr>
+<tr><th scope="row"><code>name</code></th><td class="ref-type">string | null</td><td>Name.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-updateteam" class="ref-schema"><code>UpdateTeam</code></h3>
+
+<p><code>PATCH /v1/orgs/{org_id}/teams/{team_id}</code>.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>description</code></th><td class="ref-type">string | null</td><td>Description.</td></tr>
+<tr><th scope="row"><code>name</code></th><td class="ref-type">string | null</td><td>Name.</td></tr>
+<tr><th scope="row"><code>slug</code></th><td class="ref-type">string | null</td><td>Slug.</td></tr>
 </tbody></table></div>
 
 <h3 id="schema-updateuserrequest" class="ref-schema"><code>UpdateUserRequest</code></h3>
@@ -1622,3 +3089,46 @@ The request and response bodies named above, with their fields. Required fields 
 <div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
 <tr><th scope="row"><code>status</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td><code>waitlisted</code> (approval mode, the waitlist), or <code>check_email</code> for a sign-up while <code>auth.signup.hide_existing_accounts</code> is on, whether or not the address had an account.</td></tr>
 </tbody></table></div>
+
+<h3 id="schema-worker" class="ref-schema"><code>Worker</code></h3>
+
+<p>A worker as admins see it.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>active</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Requests running at the last heartbeat.</td></tr>
+<tr><th scope="row"><code>base_url</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Its API base URL.</td></tr>
+<tr><th scope="row"><code>engine</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-workerengine">WorkerEngine</a></td><td>Engine.</td></tr>
+<tr><th scope="row"><code>id</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-id_wrk">Id_wrk</a></td><td><code>wrk_…</code>.</td></tr>
+<tr><th scope="row"><code>last_seen_at</code></th><td class="ref-type">integer | null</td><td>Unix seconds.</td></tr>
+<tr><th scope="row"><code>models</code> <span class="ref-req">required</span></th><td class="ref-type">array of string</td><td>Models.</td></tr>
+<tr><th scope="row"><code>name</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Name.</td></tr>
+<tr><th scope="row"><code>object</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Always <code>worker</code>.</td></tr>
+<tr><th scope="row"><code>registered_at</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Unix seconds.</td></tr>
+<tr><th scope="row"><code>status</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-workerstate">WorkerState</a></td><td>State.</td></tr>
+<tr><th scope="row"><code>version</code></th><td class="ref-type">string | null</td><td>Engine version.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-workerengine" class="ref-schema"><code>WorkerEngine</code></h3>
+
+<p>The engine a worker runs.</p>
+
+<p>Type: <code>llama_server</code> | <code>vllm</code> | <code>sglang</code></p>
+
+<h3 id="schema-workerheartbeat" class="ref-schema"><code>WorkerHeartbeat</code></h3>
+
+<p><code>POST /internal/workers/heartbeat</code>.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>active</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Requests running.</td></tr>
+<tr><th scope="row"><code>kv_cache_usage</code></th><td class="ref-type">number | null</td><td>KV cache in use, 0–1, if the engine reports it.</td></tr>
+<tr><th scope="row"><code>models</code> <span class="ref-req">required</span></th><td class="ref-type">array of string</td><td>Models loaded now.</td></tr>
+<tr><th scope="row"><code>queued</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Requests waiting inside the engine.</td></tr>
+<tr><th scope="row"><code>status</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-workerstate">WorkerState</a></td><td>The worker's own view.</td></tr>
+<tr><th scope="row"><code>worker_id</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-id_wrk">Id_wrk</a></td><td>From registration.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-workerstate" class="ref-schema"><code>WorkerState</code></h3>
+
+<p>A worker's state.</p>
+
+<p>Type: <code>ready</code> | <code>draining</code> | <code>down</code></p>

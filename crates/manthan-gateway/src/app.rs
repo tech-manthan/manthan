@@ -10,7 +10,7 @@ use tower_http::cors::{AllowOrigin, CorsLayer};
 
 use crate::{
     AppState, admin, admin_catalog as catalog, admin_flags as flags, admin_models as models,
-    auth_routes as auth, docs, edge, health, me, openapi, public, ui, v1,
+    auth_routes as auth, docs, edge, health, me, openapi, planned, public, ui, v1,
 };
 
 /// Headers a browser may send cross-origin.
@@ -134,6 +134,82 @@ pub const ROUTES: &[&str] = &[
     "/admin/catalog/downloads/{download_id}",
     "/admin/catalog/ollama",
     "/admin/catalog/ollama/import",
+    // Contract routes not built yet (`planned`).
+    "/auth/providers",
+    "/auth/mfa/verify",
+    "/auth/totp/setup",
+    "/auth/totp/enable",
+    "/auth/totp/disable",
+    "/auth/recovery-codes/regenerate",
+    "/auth/passkeys/register/start",
+    "/auth/passkeys/register/finish",
+    "/auth/passkeys/login/start",
+    "/auth/passkeys/login/finish",
+    "/v1/me/passkeys",
+    "/v1/me/passkeys/{passkey_id}",
+    "/auth/email-login/start",
+    "/auth/email-login/finish",
+    "/auth/sso/{provider}/start",
+    "/auth/callback/{provider}",
+    "/auth/saml/{provider}/metadata",
+    "/auth/ldap/{provider}/login",
+    "/v1/me/identities",
+    "/v1/me/identities/{identity_id}",
+    "/admin/identity-providers",
+    "/admin/identity-providers/{idp_id}",
+    "/v1/orgs",
+    "/v1/orgs/{org_id}",
+    "/v1/orgs/{org_id}/members",
+    "/v1/orgs/{org_id}/members/{user_id}",
+    "/v1/orgs/{org_id}/teams",
+    "/v1/orgs/{org_id}/teams/{team_id}",
+    "/v1/orgs/{org_id}/teams/{team_id}/members",
+    "/v1/orgs/{org_id}/teams/{team_id}/members/{user_id}",
+    "/v1/orgs/{org_id}/usage",
+    "/v1/orgs/{org_id}/scim-tokens",
+    "/v1/orgs/{org_id}/scim-tokens/{token_id}",
+    "/admin/orgs",
+    "/scim/v2/ServiceProviderConfig",
+    "/scim/v2/ResourceTypes",
+    "/scim/v2/Schemas",
+    "/scim/v2/Users",
+    "/scim/v2/Users/{scim_id}",
+    "/scim/v2/Groups",
+    "/scim/v2/Groups/{scim_id}",
+    "/v1/conversations",
+    "/v1/conversations/{conversation_id}",
+    "/v1/conversations/{conversation_id}/messages",
+    "/v1/conversations/{conversation_id}/messages/{message_id}/regenerate",
+    "/v1/conversations/{conversation_id}/stop",
+    "/v1/conversations/{conversation_id}/export",
+    "/v1/conversations/{conversation_id}/artifacts",
+    "/v1/conversations/{conversation_id}/shares",
+    "/v1/shares/{share_id}",
+    "/public/shares/{token}",
+    "/v1/projects",
+    "/v1/projects/{project_id}",
+    "/v1/projects/{project_id}/files",
+    "/v1/projects/{project_id}/files/{file_id}",
+    "/v1/me/memory",
+    "/v1/me/memory/{memory_id}",
+    "/v1/me/chat-settings",
+    "/v1/rerank",
+    "/v1/audio/transcriptions",
+    "/v1/files",
+    "/v1/files/{file_id}",
+    "/v1/files/{file_id}/content",
+    "/v1/responses",
+    "/v1/responses/{response_id}",
+    "/v1/messages",
+    "/internal/workers/register",
+    "/internal/workers/heartbeat",
+    "/admin/workers",
+    "/admin/workers/{worker_id}",
+    "/admin/cluster",
+    "/v1/reports",
+    "/admin/reports",
+    "/admin/reports/{report_id}/resolve",
+    "/public/status",
 ];
 
 /// The whole HTTP API on one router.
@@ -182,7 +258,8 @@ pub fn router(state: AppState) -> Router {
         .route("/auth/device/token", post(auth::device_token))
         .route("/auth/device/approve", post(auth::device_approve))
         .route("/auth/device/lookup", get(auth::device_lookup))
-        .merge(admin_routes());
+        .merge(admin_routes())
+        .merge(planned::routes());
     routes
         .fallback(edge::not_found)
         .layer(from_fn(edge::method_not_allowed))

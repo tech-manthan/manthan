@@ -73,3 +73,28 @@ macro_rules! open_enum {
         }
     };
 }
+
+/// A closed snake_case string enum of the Manthan JSON API.
+macro_rules! wire_enum {
+    ($(#[$meta:meta])* pub enum $name:ident { $( $(#[$vmeta:meta])* $variant:ident, )+ }) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+        #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+        #[serde(rename_all = "snake_case")]
+        pub enum $name { $( $(#[$vmeta])* $variant, )+ }
+    };
+}
+
+/// `Debug` that prints `<redacted>` for the named secret fields.
+macro_rules! redacted_debug {
+    ($name:ident { $($shown:ident),* $(,)? } secret { $($secret:ident),+ $(,)? }) => {
+        impl std::fmt::Debug for $name {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.debug_struct(stringify!($name))
+                    $(.field(stringify!($shown), &self.$shown))*
+                    $(.field(stringify!($secret), &format_args!("<redacted>")))+
+                    .finish()
+            }
+        }
+    };
+}

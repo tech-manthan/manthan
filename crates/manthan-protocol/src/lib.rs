@@ -23,6 +23,7 @@
 mod macros;
 mod bounded;
 
+pub mod anthropic;
 pub mod error;
 pub mod ids;
 pub mod limits;
