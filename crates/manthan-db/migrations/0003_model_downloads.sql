@@ -1,4 +1,4 @@
--- model_downloads: catalog download and Ollama import jobs (db-schema.md § model_downloads).
+-- model_downloads: catalog download and Ollama import jobs (1.K, db-schema.md § model_downloads).
 -- Kept so a restart can resume or report them. Rows are never deleted by the server.
 CREATE TABLE model_downloads (
     id                  TEXT    NOT NULL PRIMARY KEY,

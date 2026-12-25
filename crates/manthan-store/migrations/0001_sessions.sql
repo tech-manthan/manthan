@@ -1,4 +1,4 @@
--- Session index (manthan-store). The JSONL transcripts are the source of
+-- Session index (manthan-store, workstream 2.D). The JSONL transcripts are the source of
 -- truth; everything here can be rebuilt from them.
 
 CREATE TABLE sessions (
