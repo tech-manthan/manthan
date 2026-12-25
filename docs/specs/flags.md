@@ -345,6 +345,10 @@ Added by the Server v1 contract ([server-v1.md](server-v1.md)). Every switch is 
 | `abuse.reports.enabled` | bool | `false` | role, plan, user | yes | no | People may report a chat, message, share link or person to the admins |
 | `abuse.reports.per_day` | int (1–1000) | `10` | role, plan, user | no | no | Reports one person may file per day |
 | `abuse.moderation.enabled` | bool | `false` | global | no | no | Check prompts with the moderation model from config before answering |
+| `api.tool_call_normalisation` | bool | `false` | global | no | no | Turn tool calls that a model writes as plain text (Hermes, Qwen, Llama and Mistral formats) into structured tool_calls |
+| `routing.kv_admission` | bool | `false` | global | no | no | Admit a request to a worker only when it reports enough free KV cache for the prompt; otherwise the request waits in the queue |
+| `routing.lora_adapters` | bool | `false` | global | no | no | Serve the LoRA adapters registered on a model as model names of their own (vLLM and SGLang workers) |
+| `features.usage_dashboards` | bool | `false` | global | yes | no | Usage dashboards per person, team and model in the admin console and the organisation pages |
 
 ## Login throttling semantics (GAP-23)
 

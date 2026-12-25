@@ -2313,6 +2313,54 @@ pub static FIXED: &[FlagDef] = &[
         restart_required: false,
         description: "Check prompts with the moderation model from config before answering",
     },
+    FlagDef {
+        key: "api.tool_call_normalisation",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Global],
+        client_visible: false,
+        restart_required: false,
+        description: "Turn tool calls that a model writes as plain text (Hermes, Qwen, Llama and Mistral formats) into structured tool_calls",
+    },
+    FlagDef {
+        key: "routing.kv_admission",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Global],
+        client_visible: false,
+        restart_required: false,
+        description: "Admit a request to a worker only when it reports enough free KV cache for the prompt; otherwise the request waits in the queue",
+    },
+    FlagDef {
+        key: "routing.lora_adapters",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Global],
+        client_visible: false,
+        restart_required: false,
+        description: "Serve the LoRA adapters registered on a model as model names of their own (vLLM and SGLang workers)",
+    },
+    FlagDef {
+        key: "features.usage_dashboards",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Global],
+        client_visible: true,
+        restart_required: false,
+        description: "Usage dashboards per person, team and model in the admin console and the organisation pages",
+    },
 ];
 
 /// The 5 per-model templates. `<name>` stands for the model name; the default shown here applies
@@ -3166,6 +3214,26 @@ pub trait FlagsExt: Flags {
     /// `abuse.moderation.enabled`
     fn abuse_moderation_enabled(&self, ctx: &EvalContext) -> bool {
         truth(self, "abuse.moderation.enabled", ctx)
+    }
+
+    /// `api.tool_call_normalisation`
+    fn api_tool_call_normalisation(&self, ctx: &EvalContext) -> bool {
+        truth(self, "api.tool_call_normalisation", ctx)
+    }
+
+    /// `routing.kv_admission`
+    fn routing_kv_admission(&self, ctx: &EvalContext) -> bool {
+        truth(self, "routing.kv_admission", ctx)
+    }
+
+    /// `routing.lora_adapters`
+    fn routing_lora_adapters(&self, ctx: &EvalContext) -> bool {
+        truth(self, "routing.lora_adapters", ctx)
+    }
+
+    /// `features.usage_dashboards`
+    fn features_usage_dashboards(&self, ctx: &EvalContext) -> bool {
+        truth(self, "features.usage_dashboards", ctx)
     }
 
     /// `ui.theme.*`: the web UI's theme as `GET /auth/config` publishes it; `None` while every
