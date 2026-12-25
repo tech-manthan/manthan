@@ -8,6 +8,7 @@ use crate::{Database, Repos};
 
 mod app_fakes;
 mod concurrency;
+mod files;
 mod orgs;
 mod schema;
 pub mod suite;
@@ -162,6 +163,16 @@ suite!(
     orgs::scim_tokens_are_found_by_prefix_until_revoked,
     orgs::usage_events_carry_org_and_team,
 );
+
+mod uploads {
+    use super::{MemoryDb, Repos, Target, files};
+
+    suite!(
+        "current_thread",
+        files::files_belong_to_their_owner,
+        files::storage_keys_are_unique_and_expired_files_are_found,
+    );
+}
 
 mod concurrent {
     use super::{Target, concurrency};

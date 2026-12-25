@@ -82,6 +82,7 @@ impl MemoryDb {
                 db: self.clone(),
                 app: MemoryAppDb::new(),
             }),
+            files: MemoryAppDb::new(),
             atomic: Arc::new(MemoryAtomic(self)),
         }
     }

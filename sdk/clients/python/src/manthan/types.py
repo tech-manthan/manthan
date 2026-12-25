@@ -1232,7 +1232,7 @@ class IdentityProvider(_IdentityProviderRequired, total=False):
 
 
 class _ImageUrlRequired(TypedDict):
-    #: `data:` URL (or http(s), which Manthan rejects).
+    #: `data:` URL, or http(s) when the server fetches image URLs (`features.vision_remote_urls`).
     url: str
 
 

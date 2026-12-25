@@ -15,7 +15,10 @@ pub mod client_ip;
 pub mod docs;
 pub mod edge;
 pub mod error;
+pub mod extra_apis;
+pub mod files_api;
 pub mod health;
+mod images;
 pub mod me;
 pub mod openapi;
 pub mod orgs;
@@ -29,6 +32,7 @@ mod state;
 #[cfg(any(test, feature = "test-util"))]
 pub mod testing;
 pub mod ui;
+pub mod upload;
 pub mod usage;
 pub mod v1;
 

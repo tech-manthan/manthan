@@ -2,6 +2,8 @@ use async_trait::async_trait;
 use futures::stream::BoxStream;
 use manthan_protocol::error::ErrorCode;
 use manthan_protocol::ids::RequestId;
+use manthan_protocol::openai::audio::{Transcription, TranscriptionFormat};
+use manthan_protocol::openai::rerank::{RerankRequest, RerankResponse};
 use manthan_protocol::openai::{
     ChatCompletion, ChatCompletionChunk, ChatCompletionRequest, CompletionRequest,
     EmbeddingRequest, EmbeddingResponse, TextCompletion,
@@ -65,6 +67,29 @@ pub trait Backend: Send + Sync + 'static {
         req: EmbeddingRequest,
         ctx: BackendRequestCtx,
     ) -> Result<EmbeddingResponse, BackendError>;
+
+    /// Scores `documents` against `query` (llama-server `--reranking`, vLLM and Jina-style
+    /// `/rerank`). The answer has every result the upstream sent, in its order; the gateway sorts,
+    /// cuts to `top_n` and adds the texts.
+    async fn rerank(
+        &self,
+        req: RerankRequest,
+        ctx: BackendRequestCtx,
+    ) -> Result<RerankResponse, BackendError> {
+        let _ = (req, ctx);
+        Err(unsupported("rerank"))
+    }
+
+    /// Speech to text. The answer always has the detected language, the duration and the
+    /// segments (upstream `verbose_json`); the gateway renders the format the caller asked for.
+    async fn transcribe(
+        &self,
+        req: TranscriptionJob,
+        ctx: BackendRequestCtx,
+    ) -> Result<Transcription, BackendError> {
+        let _ = (req, ctx);
+        Err(unsupported("transcription"))
+    }
 
     /// Token count for context checks (llama-server `/tokenize`).
     async fn count_tokens(&self, text: &str) -> Result<u32, BackendError>;
@@ -142,4 +167,33 @@ impl BackendError {
             retry_after: None,
         }
     }
+}
+
+/// The error of a backend asked for something its model does not do. The gateway checks the
+/// capability first, so this is reached only when a model row is wrong.
+pub(crate) fn unsupported(what: &str) -> BackendError {
+    BackendError::BadRequest {
+        code: ErrorCode::UnsupportedParameter,
+        message: format!("This model does not support `{what}`."),
+        param: Some("model".to_owned()),
+    }
+}
+
+/// One transcription request, as the gateway passes it on.
+#[derive(Clone, Debug)]
+pub struct TranscriptionJob {
+    /// The audio file.
+    pub audio: bytes::Bytes,
+    /// A safe file name for the upload (only its extension matters upstream).
+    pub filename: String,
+    /// The audio's media type.
+    pub media_type: String,
+    /// ISO 639-1; `None` = detect (or the model's language).
+    pub language: Option<String>,
+    /// Text that guides spelling and style.
+    pub prompt: Option<String>,
+    /// 0–1.
+    pub temperature: Option<f32>,
+    /// What the caller asked for; the upstream is always asked for `verbose_json`.
+    pub format: TranscriptionFormat,
 }

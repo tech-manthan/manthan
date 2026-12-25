@@ -1257,7 +1257,7 @@ export interface IdentityProvider {
 export interface ImageUrl {
   /** `auto` | `low` | `high`. */
   detail?: string | null;
-  /** `data:` URL (or http(s), which Manthan rejects). */
+  /** `data:` URL, or http(s) when the server fetches image URLs (`features.vision_remote_urls`). */
   url: string;
 }
 

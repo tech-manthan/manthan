@@ -146,6 +146,12 @@ If `public_url` is empty, `serve` uses `http://<server.bind>` and logs a warning
 | `backends.llama_server.extra_args` | list | `[]` | `MANTHAN_BACKENDS__LLAMA_SERVER__EXTRA_ARGS` | Appended to every sidecar's arguments. Reserved flags are rejected (see below) |
 | `backends.llama_server.env_passthrough` | list of env var names | `[]` | `MANTHAN_BACKENDS__LLAMA_SERVER__ENV_PASSTHROUGH` | Extra variables copied into the sidecar's otherwise empty environment (e.g. `CUDA_VISIBLE_DEVICES` on Linux). `LLAMA_*` and `MANTHAN_*` names are rejected (see below) |
 | `backends.verify_checksums` | enum `startup` \| `load` \| `off` | `"load"` | `MANTHAN_BACKENDS__VERIFY_CHECKSUMS` | When to check `sha256` of model files: the model, its projector and, for a split model, every entry of `settings.shards` |
+| `backends.whisper.binary` | path | `"whisper-server"` | `MANTHAN_BACKENDS__WHISPER__BINARY` | whisper.cpp's HTTP server, for models with the `transcription` capability. Resolved via `PATH` if not absolute |
+| `backends.whisper.startup_timeout` | duration | `"60s"` | `MANTHAN_BACKENDS__WHISPER__STARTUP_TIMEOUT` | Wait for its `/health` after spawn |
+| `backends.whisper.threads` | int | `0` | `MANTHAN_BACKENDS__WHISPER__THREADS` | `--threads`; 0 = whisper-server's default |
+| `backends.whisper.convert` | bool | `false` | `MANTHAN_BACKENDS__WHISPER__CONVERT` | Pass `--convert`, so whisper-server converts any audio format with ffmpeg. Off: WAV, MP3, FLAC and OGG only |
+| `backends.whisper.ffmpeg` | path | `"ffmpeg"` | `MANTHAN_BACKENDS__WHISPER__FFMPEG` | With `convert`: the ffmpeg binary, resolved via `PATH` if not absolute. Only its directory is on the sidecar's `PATH` |
+| `backends.whisper.extra_args` | list | `[]` | `MANTHAN_BACKENDS__WHISPER__EXTRA_ARGS` | Extra whisper-server arguments; only the decoding options listed in § Whisper sidecar are allowed |
 
 #### Sidecar hardening (GAP-01, GAP-02)
 
@@ -165,6 +171,17 @@ The launch contract for every `llama-server` sidecar. 1.D implements it in `Side
 - **Health.** The manager polls `GET /health` (which needs no key). Connection refused or `503` → `BackendHealth::Loading` until `backends.llama_server.startup_timeout`, after which the spawn fails and the process is killed. `200` → `Ready`.
 - **Key check.** After `Ready`, the manager calls `GET /props` (or `/v1/models`) **without** the key and expects `401`; anything else is a startup error (test `sidecar_rejects_request_without_api_key`). `/health` cannot be used for this check because it is unauthenticated.
 - Sidecar stdout and stderr go to `{data.dir}/sidecars/<model>.log` (mode 0600) and are mirrored into tracing at debug level, with prompt-bearing lines dropped unless `privacy.log_prompts` is on.
+
+#### Whisper sidecar
+
+A model with the `transcription` capability and `backend = "llama_server"` is a local sidecar too, but Manthan runs whisper.cpp's `whisper-server` for it instead of llama-server (`path` is the whisper model, e.g. `ggml-base.en.bin`, relative to `backends.models_dir`; it is not GGUF). The backend kind says that Manthan manages the process; a separate kind would need the `models` table rebuilt. It is managed exactly like a llama-server sidecar: memory budget, `load_mode`, idle unload, port range, crash restarts with backoff, the sidecar log, and orphan clean-up.
+
+- Fixed arguments: `--host 127.0.0.1 --port <port> -m <path> --inference-path /v1/audio/transcriptions --public <empty private directory>`, plus `--threads <n>` when `threads` > 0 and `--convert --tmp-dir <private directory>` when `convert` is on.
+- whisper-server has no API key. It listens on loopback only, so the only other callers can be processes of this machine; run the server under its own account if that matters (T-LOCAL-01).
+- Clean environment as for llama-server, without `LLAMA_API_KEY`; with `convert`, `PATH` holds only the directory of the resolved ffmpeg.
+- `extra_args` (global and per model) may only hold these decoding options, each with its value where it takes one: `-p`/`--processors`, `-bo`/`--best-of`, `-bs`/`--beam-size`, `-ac`/`--audio-ctx`, `-wt`/`--word-thold`, `-et`/`--entropy-thold`, `-lpt`/`--logprob-thold`, `-nf`/`--no-fallback`, `-sns`/`--suppress-nst`, `-nth`/`--no-speech-thold`, `-fa`/`--flash-attn`, `-nfa`/`--no-flash-attn`, `-ng`/`--no-gpu`, `-dev`/`--device`, `-mc`/`--max-context`, `-ml`/`--max-len`, `-sow`/`--split-on-word`. Anything else is a startup error (an allow-list, because whisper-server can also load and write files).
+- Health: `GET /health` → 200 is ready. One request at a time (whisper-server serialises them), whatever `parallel` says.
+- A transcription model can also be `openai_compat`: Manthan posts the audio to `{url}/audio/transcriptions` (vLLM, or a whisper-server started with `--inference-path /v1/audio/transcriptions`).
 
 #### Backend request body (R1-2, R5-1)
 
@@ -195,7 +212,7 @@ Each entry is upserted into the `models` table at start (`source = 'config'`). T
 | `name` | string `^[a-z0-9][a-z0-9._-]{0,63}$` | required | OpenAI-visible model id. `catalog` and `ollama` are reserved (flags.md) |
 | `display_name` | string | `name` | |
 | `backend` | enum `llama_server` \| `openai_compat` \| `mock` | required | |
-| `capabilities` | list of `chat` \| `completions` \| `embeddings` \| `tools` \| `vision` \| `json_schema` | `["chat", "completions"]` (same default as the `models.capabilities` column) | What the model can serve; requests needing a missing one fail with `unsupported_parameter`/`unsupported_content_part`. `embeddings` cannot be combined with `chat` or `completions` |
+| `capabilities` | list of `chat` \| `completions` \| `embeddings` \| `tools` \| `vision` \| `json_schema` \| `rerank` \| `transcription` | `["chat", "completions"]` (same default as the `models.capabilities` column) | What the model can serve; requests needing a missing one fail with `unsupported_parameter`/`unsupported_content_part`. `embeddings` cannot be combined with `chat` or `completions`. `rerank` (a llama-server sidecar started with `--reranking`, serving only `/v1/rerank`) and `transcription` (a whisper-server sidecar, § Whisper sidecar) stand alone |
 | `path` | path | — | GGUF file relative to `backends.models_dir` (required for `llama_server`) |
 | `sha256` | hex | — | Expected checksum of `path` |
 | `mmproj_path` | path | — | Vision projector relative to `backends.models_dir` (adds `--mmproj`) |
@@ -209,7 +226,7 @@ Each entry is upserted into the `models` table at start (`source = 'config'`). T
 | `gpu_layers` | `"auto"` \| `"all"` \| int | `"all"` | `--n-gpu-layers` |
 | `cache_type_k` / `cache_type_v` | string | — | `--cache-type-k/v` (e.g. `q8_0`) |
 | `jinja` | bool | `true` | `true` → `--jinja` (needed for tool calls), `false` → `--no-jinja` |
-| `pooling` | enum `none` \| `mean` \| `cls` \| `last` \| `rank` | required for embedding models | `--pooling` for an embedding sidecar (Qwen3-Embedding uses `last`). Rejected for non-embedding models |
+| `pooling` | enum `none` \| `mean` \| `cls` \| `last` \| `rank` | required for embedding models | `--pooling` for an embedding sidecar (Qwen3-Embedding uses `last`). A rerank model takes only `rank` (or nothing: `--reranking` implies it). Rejected for other models |
 | `extra_args` | list | `[]` | Extra `llama-server` args for this model; reserved flags rejected (see above). Config only: the admin API cannot set it |
 | `load_mode` | enum `always` \| `on_demand` | `"on_demand"` | Flag default for `models.<name>.load_mode` |
 | `idle_unload` | duration | `"10m"` | Flag default |
@@ -241,6 +258,25 @@ pooling = "last"
 ctx_size = 8192
 parallel = 4
 ```
+
+### `[files]` (Files API, api.md § Files)
+
+| Key | Type | Default | Env | Description |
+|---|---|---|---|---|
+| `files.store` | enum `local` \| `s3` | `"local"` | `MANTHAN_FILES__STORE` | Where upload bytes live. `local`: a private directory on this machine. `s3` is planned for cluster mode and refused at startup until it exists |
+| `files.dir` | path | `""` | `MANTHAN_FILES__DIR` | The local store's directory; empty = `{data.dir}/files`. Created private (0700). Keep it on the same disk as the database backups |
+
+Metadata is in the `files` table; the bytes are stored under a random key (never the file name), written to `{dir}/.tmp` first and renamed when complete. Size limits are flags (`files.max_bytes`, `files.storage_per_user_mb`).
+
+### `[images]` (image URLs in chat, api.md § Images)
+
+| Key | Type | Default | Env | Description |
+|---|---|---|---|---|
+| `images.fetch_allowed_networks` | list of CIDRs | `[]` | `MANTHAN_IMAGES__FETCH_ALLOWED_NETWORKS` | Private or local networks the server may still fetch image URLs from, e.g. a LAN image host. Empty = public addresses only |
+| `images.fetch_timeout` | duration | `"10s"` | `MANTHAN_IMAGES__FETCH_TIMEOUT` | Time for one image fetch, redirects included |
+| `images.fetch_max_redirects` | int | `3` | `MANTHAN_IMAGES__FETCH_MAX_REDIRECTS` | Redirects followed; every target is checked again |
+
+With the flag `features.vision_remote_urls` on, an `image_url` may be an `http(s)` URL. The server resolves the host and refuses loopback, private (RFC 1918, ULA), link-local, carrier-grade NAT, multicast, documentation, benchmark, broadcast and unspecified addresses unless they are in `fetch_allowed_networks`; it connects only to the address it checked (no second lookup), sends no cookies or credentials, uses no proxy, and checks each redirect the same way. The answer must be `200` with an image type the data: rule allows (PNG, JPEG, WebP, GIF), its first bytes must match that type, and it may be at most `limits.max_image_bytes`. The image is then passed to the model as a data: URL; the model engine never fetches anything.
 
 ### `[catalog]` (model catalog, 1.K; api.md § Model catalog)
 

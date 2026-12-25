@@ -18,7 +18,13 @@ use manthan_protocol::openai::{
     ResponseMessage, TextCompletion, TextOrTokens, ToolCall, ToolCallDelta, Usage,
 };
 
-use crate::{Backend, BackendError, BackendHealth, BackendRequestCtx, Capacity};
+use manthan_protocol::openai::audio::{Transcription, TranscriptionSegment};
+use manthan_protocol::openai::rerank::{RerankRequest, RerankResponse, RerankResult, RerankUsage};
+
+use crate::{Backend, BackendError, BackendHealth, BackendRequestCtx, Capacity, TranscriptionJob};
+
+/// Audio the mock pretends to hear: 16 kHz, 16-bit mono, so 32 000 bytes are one second.
+const MOCK_AUDIO_BYTES_PER_SECOND: f64 = 32_000.0;
 
 /// `created` of every response.
 const CREATED: i64 = 1_797_638_400;
@@ -84,6 +90,21 @@ pub struct MockBackend {
 }
 
 impl MockBackend {
+    /// The injected failure, the latency, cancellation and the deadline, for one-shot calls.
+    async fn wait(&self, ctx: &BackendRequestCtx) -> Result<(), BackendError> {
+        let behaviour = self.behaviour();
+        if let Some(failure) = behaviour.failure {
+            return Err(failure.error);
+        }
+        let _slot = Slot::take(&self.busy);
+        tokio::select! {
+            biased;
+            () = ctx.cancel.cancelled() => Err(BackendError::Cancelled),
+            () = tokio::time::sleep_until(ctx.deadline) => Err(BackendError::Timeout),
+            () = tokio::time::sleep(behaviour.latency) => Ok(()),
+        }
+    }
+
     /// The default [`MockBehaviour`].
     pub fn new(model: impl Into<String>) -> Self {
         Self::with(model, MockBehaviour::default())
@@ -500,6 +521,67 @@ impl Backend for MockBackend {
                 extra: ExtraFields::new(),
             },
             extra: ExtraFields::new(),
+        })
+    }
+
+    /// Score = share of the query's words found in the document (lower case), so tests can
+    /// predict the order.
+    async fn rerank(
+        &self,
+        req: RerankRequest,
+        ctx: BackendRequestCtx,
+    ) -> Result<RerankResponse, BackendError> {
+        self.wait(&ctx).await?;
+        let query: Vec<String> = req
+            .query
+            .split_whitespace()
+            .map(str::to_lowercase)
+            .collect();
+        let results = req.documents.iter().zip(0..).map(|(doc, index)| {
+            let doc = doc.to_lowercase();
+            let hits = query.iter().filter(|w| doc.contains(w.as_str())).count();
+            #[allow(clippy::cast_precision_loss)] // word counts are small
+            let relevance_score = hits as f64 / query.len().max(1) as f64;
+            RerankResult {
+                index,
+                relevance_score,
+                document: None,
+            }
+        });
+        let total_tokens = u64::from(words(&req.query))
+            + req
+                .documents
+                .iter()
+                .map(|d| u64::from(words(d)))
+                .sum::<u64>();
+        Ok(RerankResponse {
+            id: String::new(),
+            model: self.model.clone(),
+            results: results.collect(),
+            usage: RerankUsage { total_tokens },
+        })
+    }
+
+    /// "mock transcript of N bytes", one segment as long as the audio would play.
+    async fn transcribe(
+        &self,
+        req: TranscriptionJob,
+        ctx: BackendRequestCtx,
+    ) -> Result<Transcription, BackendError> {
+        self.wait(&ctx).await?;
+        #[allow(clippy::cast_precision_loss)] // audio sizes are far below 2^52
+        let duration = req.audio.len() as f64 / MOCK_AUDIO_BYTES_PER_SECOND;
+        let text = format!("mock transcript of {} bytes", req.audio.len());
+        Ok(Transcription {
+            text: text.clone(),
+            language: Some(req.language.unwrap_or_else(|| "english".to_owned())),
+            duration: Some(duration),
+            segments: Some(vec![TranscriptionSegment {
+                id: 0,
+                start: 0.0,
+                end: duration,
+                text,
+            }]),
         })
     }
 

@@ -180,13 +180,15 @@ fn settings_input(value: Option<&Value>) -> Result<SettingsInput, ApiError> {
     serde_json::from_value(value.clone()).map_err(|_| bad("settings"))
 }
 
-const CAPABILITIES: [&str; 6] = [
+const CAPABILITIES: [&str; 8] = [
     "chat",
     "completions",
     "embeddings",
     "tools",
     "json_schema",
     "vision",
+    "rerank",
+    "transcription",
 ];
 
 fn check_capabilities(caps: &[String]) -> Result<(), ApiError> {

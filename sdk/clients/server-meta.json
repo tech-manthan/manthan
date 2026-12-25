@@ -763,55 +763,6 @@
     },
     {
       "flags": [
-        "features.rerank"
-      ],
-      "method": "POST",
-      "path": "/v1/rerank"
-    },
-    {
-      "flags": [
-        "features.audio_transcriptions"
-      ],
-      "method": "POST",
-      "path": "/v1/audio/transcriptions"
-    },
-    {
-      "flags": [
-        "features.files"
-      ],
-      "method": "POST",
-      "path": "/v1/files"
-    },
-    {
-      "flags": [
-        "features.files"
-      ],
-      "method": "GET",
-      "path": "/v1/files"
-    },
-    {
-      "flags": [
-        "features.files"
-      ],
-      "method": "GET",
-      "path": "/v1/files/{file_id}"
-    },
-    {
-      "flags": [
-        "features.files"
-      ],
-      "method": "DELETE",
-      "path": "/v1/files/{file_id}"
-    },
-    {
-      "flags": [
-        "features.files"
-      ],
-      "method": "GET",
-      "path": "/v1/files/{file_id}/content"
-    },
-    {
-      "flags": [
         "features.responses_api"
       ],
       "method": "POST",

@@ -16,6 +16,8 @@ use manthan_config::{BackendsConfig, Secret, VerifyChecksums};
 use manthan_db::{ModelRepo, ModelRow, ModelShard, RepoError};
 use manthan_flags::{EvalContext, Flags, FlagsExt};
 use manthan_protocol::manthan::admin::{BackendKind, LoadMode, ModelRuntime, ModelState};
+use manthan_protocol::openai::audio::Transcription;
+use manthan_protocol::openai::rerank::{RerankRequest, RerankResponse};
 use manthan_protocol::openai::{
     ChatCompletion, ChatCompletionChunk, ChatCompletionRequest, CompletionRequest,
     EmbeddingRequest, EmbeddingResponse, TextCompletion,
@@ -32,9 +34,10 @@ use crate::process::{
     resolve_binary,
 };
 use crate::{
-    Backend, BackendError, BackendHealth, BackendRequestCtx, Capacity, MockBackend, ModelFileError,
-    ModelManager, OpenAiCompatBackend, SidecarLaunch, SidecarSpec, SidecarSpecError,
-    backend_http_client, resolve_model_path, validate_env_passthrough, validate_extra_args,
+    Backend, BackendError, BackendHealth, BackendRequestCtx, Capacity, Engine, MockBackend,
+    ModelFileError, ModelManager, OpenAiCompatBackend, SidecarLaunch, SidecarSpec,
+    SidecarSpecError, TranscriptionJob, backend_http_client, resolve_model_path,
+    validate_env_passthrough, validate_extra_args,
 };
 
 /// How long a backend given out by `ensure_loaded` protects its model before the first request.
@@ -495,7 +498,7 @@ impl Inner {
             BackendKind::OpenaiCompat => Ok((Arc::new(self.remote(row)?), None)),
             BackendKind::LlamaServer => {
                 let sidecar = self.spawn(row, cancel).await?;
-                Ok((Arc::new(sidecar.backend.clone()), Some(sidecar)))
+                Ok((sidecar.backend.clone(), Some(sidecar)))
             }
         }
     }
@@ -555,17 +558,50 @@ impl Inner {
             None => None,
         };
         let server = &self.config.llama_server;
-        let binary = resolve_binary(&server.binary, std::env::var_os("PATH").as_deref());
+        let whisper = &self.config.whisper;
+        let path = std::env::var_os("PATH");
+        let engine = Engine::of(row);
+        let (binary, extra_args, timeout, missing) = match engine {
+            Engine::LlamaServer => (
+                &server.binary,
+                server.extra_args.clone(),
+                server.startup_timeout,
+                "llama-server is not installed",
+            ),
+            Engine::Whisper => (
+                &whisper.binary,
+                whisper.extra_args.clone(),
+                whisper.startup_timeout,
+                "whisper-server is not installed",
+            ),
+        };
+        let binary = resolve_binary(binary, path.as_deref()).ok_or(LoadError::Model(missing))?;
+        let ffmpeg = match (engine, whisper.convert) {
+            (Engine::Whisper, true) => Some(
+                resolve_binary(&whisper.ffmpeg, path.as_deref())
+                    .ok_or(LoadError::Model("ffmpeg is not installed"))?,
+            ),
+            _ => None,
+        };
+        let work_dir = self.dir.join(format!("{}.work", row.name));
+        if engine == Engine::Whisper {
+            for sub in ["public", "tmp"] {
+                create_private_dir(&work_dir.join(sub))
+                    .map_err(|_| LoadError::Model("cannot create the sidecar work directory"))?;
+            }
+        }
         let launch = SidecarLaunch {
-            binary: binary.ok_or(LoadError::Model("llama-server is not installed"))?,
+            binary,
             port: self.reserve_port(&row.name)?,
             model_file,
             mmproj_file,
-            extra_args: server.extra_args.clone(),
+            extra_args,
             env_passthrough: server.env_passthrough.clone(),
+            work_dir,
+            threads: whisper.threads,
+            ffmpeg,
         };
         let spec = SidecarSpec::build(row, launch, |name| std::env::var(name).ok())?;
-        let timeout = server.startup_timeout;
         let flags = self.flags.clone();
         let started = process::start(&spec, &self.dir, &self.http, flags, timeout, cancel).await;
         Ok(started?)
@@ -746,8 +782,8 @@ impl Inner {
         let crash = tokio::select! {
             biased;
             () = stop.cancelled() => None,
-            _ = sidecar.child.wait() => Some("llama-server exited unexpectedly"),
-            () = hung => Some("llama-server stopped answering"),
+            _ = sidecar.child.wait() => Some("the sidecar exited unexpectedly"),
+            () = hung => Some("the sidecar stopped answering"),
         };
         sidecar.stop().await;
         crash
@@ -1091,6 +1127,22 @@ impl Backend for PinnedBackend {
         ctx: BackendRequestCtx,
     ) -> Result<EmbeddingResponse, BackendError> {
         self.using(self.backend.embed(req, ctx)).await
+    }
+
+    async fn rerank(
+        &self,
+        req: RerankRequest,
+        ctx: BackendRequestCtx,
+    ) -> Result<RerankResponse, BackendError> {
+        self.using(self.backend.rerank(req, ctx)).await
+    }
+
+    async fn transcribe(
+        &self,
+        req: TranscriptionJob,
+        ctx: BackendRequestCtx,
+    ) -> Result<Transcription, BackendError> {
+        self.using(self.backend.transcribe(req, ctx)).await
     }
 
     async fn count_tokens(&self, text: &str) -> Result<u32, BackendError> {

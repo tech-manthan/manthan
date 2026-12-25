@@ -3916,7 +3916,7 @@
             ]
           },
           "url": {
-            "description": "`data:` URL (or http(s), which Manthan rejects).",
+            "description": "`data:` URL, or http(s) when the server fetches image URLs (`features.vision_remote_urls`).",
             "type": "string"
           }
         },
@@ -14436,6 +14436,16 @@
                 "schema": {
                   "$ref": "#/components/schemas/Transcription"
                 }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "text/vtt": {
+                "schema": {
+                  "type": "string"
+                }
               }
             },
             "description": "See docs/specs/api.md"
@@ -15444,6 +15454,17 @@
           }
         ],
         "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "See docs/specs/api.md"
+          },
           "default": {
             "content": {
               "application/json": {

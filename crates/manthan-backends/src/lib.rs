@@ -8,6 +8,7 @@ mod args;
 mod backend;
 mod body;
 mod client;
+mod extra;
 mod files;
 mod http;
 mod log;
@@ -20,11 +21,13 @@ mod sse;
 #[cfg(feature = "test-util")]
 pub mod testing;
 
-pub use args::{validate_env_passthrough, validate_extra_args};
-pub use backend::{Backend, BackendError, BackendHealth, BackendRequestCtx, Capacity};
+pub use args::{validate_env_passthrough, validate_extra_args, validate_whisper_args};
+pub use backend::{
+    Backend, BackendError, BackendHealth, BackendRequestCtx, Capacity, TranscriptionJob,
+};
 pub use files::{ModelFileError, check_model_path, resolve_model_path};
-pub use http::{LlamaServerBackend, OpenAiCompatBackend, backend_http_client};
+pub use http::{LlamaServerBackend, OpenAiCompatBackend, WhisperBackend, backend_http_client};
 pub use manager::ModelManager;
 pub use mock::{MockBackend, MockBehaviour, MockFailure, MockToolCall};
-pub use sidecar::{SidecarLaunch, SidecarSpec, SidecarSpecError};
+pub use sidecar::{Engine, SidecarLaunch, SidecarSpec, SidecarSpecError};
 pub use sidecar_manager::{ManagerError, SidecarManager};

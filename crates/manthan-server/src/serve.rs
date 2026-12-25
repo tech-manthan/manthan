@@ -42,14 +42,14 @@ pub async fn start(
     for warning in &loaded.warnings {
         tracing::warn!(%warning, "configuration");
     }
-    let core = Core::start(
+    let core = Box::pin(Core::start(
         loaded,
         env,
         CoreOptions {
             migrate: false,
             watch_flags: true,
         },
-    )
+    ))
     .await?;
     // Before the router and backends, which emit through the global recorder.
     core.metrics.install();
@@ -73,8 +73,13 @@ pub async fn start(
     } else {
         None
     };
-    let server = Server::start(core).await?;
+    let server = Box::pin(Server::start(core)).await?;
     let state = server.state.clone();
+    // Expired uploads (`expires_after_seconds`, `files.default_ttl`).
+    tokio::spawn(manthan_gateway::files_api::sweep_expired(
+        state.clone(),
+        Duration::from_secs(300),
+    ));
 
     let app = manthan_gateway::router(state.clone());
     let options = ServeOptions::from_config(&config.server);

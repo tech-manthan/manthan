@@ -244,17 +244,6 @@ pub const GATES: &[(&str, &str, &[&str])] = &[
     ),
     ("GET", "/v1/me/chat-settings", &["features.web_chat_ui"]),
     ("PATCH", "/v1/me/chat-settings", &["features.web_chat_ui"]),
-    ("POST", "/v1/rerank", &["features.rerank"]),
-    (
-        "POST",
-        "/v1/audio/transcriptions",
-        &["features.audio_transcriptions"],
-    ),
-    ("POST", "/v1/files", &["features.files"]),
-    ("GET", "/v1/files", &["features.files"]),
-    ("GET", "/v1/files/{file_id}", &["features.files"]),
-    ("DELETE", "/v1/files/{file_id}", &["features.files"]),
-    ("GET", "/v1/files/{file_id}/content", &["features.files"]),
     ("POST", "/v1/responses", &["features.responses_api"]),
     (
         "GET",

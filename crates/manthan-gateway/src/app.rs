@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use axum::Router;
+use axum::extract::DefaultBodyLimit;
 use axum::middleware::{from_fn, from_fn_with_state};
 use axum::routing::{delete, get, patch, post, put};
 use http::{HeaderName, HeaderValue, Method, header};
@@ -10,7 +11,8 @@ use tower_http::cors::{AllowOrigin, CorsLayer};
 
 use crate::{
     AppState, admin, admin_catalog as catalog, admin_flags as flags, admin_models as models,
-    auth_routes as auth, docs, edge, health, me, openapi, orgs, planned, public, scim, ui, v1,
+    auth_routes as auth, docs, edge, extra_apis, files_api, health, me, openapi, orgs, planned,
+    public, scim, ui, v1,
 };
 
 /// Headers a browser may send cross-origin.
@@ -233,6 +235,22 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/chat/completions", post(v1::chat))
         .route("/v1/completions", post(v1::completions))
         .route("/v1/embeddings", post(v1::embeddings))
+        .route("/v1/rerank", post(extra_apis::rerank))
+        .route(
+            "/v1/audio/transcriptions",
+            post(extra_apis::transcriptions).layer(DefaultBodyLimit::disable()),
+        )
+        .route(
+            "/v1/files",
+            get(files_api::list_files)
+                .post(files_api::upload)
+                .layer(DefaultBodyLimit::disable()),
+        )
+        .route(
+            "/v1/files/{file_id}",
+            get(files_api::get_file).delete(files_api::delete_file),
+        )
+        .route("/v1/files/{file_id}/content", get(files_api::file_content))
         .route("/v1/models", get(v1::models))
         .route("/v1/models/{model}", get(v1::model))
         .route("/v1/flags", get(me::flags))

@@ -83,7 +83,7 @@ The gateway calls the sidecar's `/health`, `/props`, `/slots`, `/metrics`, `/tok
 
 ## Endpoint index
 
-**202 endpoints** in total: 92 served since Phase 1 (8 health/meta/UI/docs/public + 5 OpenAI + 1 flags + 7 me + 15 auth + 56 admin), and rows 93–202, the Server v1 contract ([server-v1.md](server-v1.md)). Rows 120–155 (organisations and SCIM) are served behind their flags. Until its feature lands, each other row of 93–202 checks the caller as its auth column says and then answers 403 `feature_disabled` (`param` = its first flag) while all its flags are off and 501 `not_implemented` once one is on; rows without a flag answer 501. New auth kinds: `scim token` (an organisation's SCIM bearer token), `worker token` (an inference worker's bearer token, config `cluster.workers`), and `none, or jwt for org shares`.
+**202 endpoints** in total: 92 served since Phase 1 (8 health/meta/UI/docs/public + 5 OpenAI + 1 flags + 7 me + 15 auth + 56 admin), and rows 93–202, the Server v1 contract ([server-v1.md](server-v1.md)). Rows 120–155 (organisations and SCIM) are served behind their flags. Until its feature lands, each other row of 93–202 checks the caller as its auth column says and then answers 403 `feature_disabled` (`param` = its first flag) while all its flags are off and 501 `not_implemented` once one is on; rows without a flag answer 501. Also served now, behind their flags: rows 183–189 (§ Rerank, § Audio transcriptions, § Files). New auth kinds: `scim token` (an organisation's SCIM bearer token), `worker token` (an inference worker's bearer token, config `cluster.workers`), and `none, or jwt for org shares`.
 
 | # | Method | Path | Auth | Notes |
 |---|---|---|---|---|
@@ -300,7 +300,7 @@ Request (supported fields; everything else follows "unknown fields" above):
 |---|---|---|
 | `model` | string | required |
 | `messages` | array | required, 1 to `limits.max_messages` entries. Roles: `system`, `developer` (treated like system), `user`, `assistant`, `tool`. `function` (deprecated) and any other role → 400 `invalid_body` with `param: "messages[N].role"` and a message naming the role |
-| `messages[].content` | string \| array of parts \| null | Parts: `{"type":"text","text"}`, `{"type":"image_url","image_url":{"url","detail"}}` (needs the model's `vision` capability and flag `features.vision`; `url` must be a `data:` URL with MIME type `image/png`, `image/jpeg`, `image/webp` or `image/gif` and valid base64; at most `limits.max_images` images per request and `limits.max_image_bytes` decoded bytes each (GAP-13); **remote http(s) URLs are rejected**, which prevents SSRF). `input_audio` and `file` → 400 `unsupported_content_part`. `content` may be null on assistant messages with `tool_calls` |
+| `messages[].content` | string \| array of parts \| null | Parts: `{"type":"text","text"}`, `{"type":"image_url","image_url":{"url","detail"}}` (needs the model's `vision` capability and flag `features.vision`; `url` must be a `data:` URL with MIME type `image/png`, `image/jpeg`, `image/webp` or `image/gif` and valid base64; at most `limits.max_images` images per request and `limits.max_image_bytes` decoded bytes each (GAP-13); **http(s) URLs are rejected** unless the flag `features.vision_remote_urls` is on, and then the server fetches the image itself with the address checks of § Image URLs; every other scheme is rejected). `input_audio` and `file` → 400 `unsupported_content_part`. `content` may be null on assistant messages with `tool_calls` |
 | `messages[].name` | string | optional |
 | `messages[].tool_calls` | array | assistant only: `[{"id","type":"function","function":{"name","arguments"}}]` |
 | `messages[].tool_call_id` | string | tool messages, required there |
@@ -383,6 +383,30 @@ Response `200`:
 }
 ```
 With `encoding_format: "base64"`, `embedding` is a base64 string of little-endian f32 values.
+
+### Image URLs (`features.vision_remote_urls`)
+With the flag on, an `image_url` part may be an `http://` or `https://` URL. After admission the server fetches it once and hands the model a `data:` URL; the engine never fetches anything. Checks, in order (config `[images]`, config.md):
+- no credentials in the URL; the host is resolved and **every** address must be public: loopback, private (RFC 1918, ULA), link-local, carrier-grade NAT, multicast, documentation, benchmark, broadcast, reserved and unspecified addresses are refused (IPv4 written as IPv6 is checked as IPv4) unless in `images.fetch_allowed_networks`;
+- the connection goes to the checked address only (no second DNS lookup), with no proxy and no cookies; at most `images.fetch_max_redirects` redirects, each checked the same way; the whole fetch within `images.fetch_timeout`;
+- the answer must be 200 with `Content-Type` PNG, JPEG, WebP or GIF, at most `limits.max_image_bytes`, and its first bytes must match that type.
+Any failure → 400 `unsupported_content_part`, `param` = the part's `…image_url.url`, with a message that says why but carries no upstream text.
+
+### `POST /v1/rerank`
+Flag `features.rerank`; scope `inference`; a model with the `rerank` capability (llama-server `--reranking`, or an `openai_compat` engine with a `/rerank` route such as vLLM). Body limit `limits.max_request_bytes`.
+Request: `{"model", "query", "documents": [string, 1–1000], "top_n"?: ≥1, "return_documents"?: bool}`. Empty `query`, no or too many `documents`, `top_n: 0` → 400 `invalid_body` with `param`. A model without `rerank` → 400 `unsupported_parameter`, `param` `model`.
+Response: `{"id": "rerank-…", "model": <public name>, "results": [{"index", "relevance_score", "document"?: {"text"}}], "usage": {"total_tokens"}}`, best first (ties by position), cut to `top_n`. The engine is always asked for every score; `document` is filled from the request, never from the engine. Usage endpoint `rerank`; `total_tokens` counts as prompt tokens for quotas.
+
+### `POST /v1/audio/transcriptions`
+Flag `features.audio_transcriptions`; scope `inference`; `multipart/form-data` (any other content type → 415). Fields: `file` (required; at most `files.max_bytes`, else 413 `request_too_large` with `param` `files.max_bytes`), `model` (required; a model with the `transcription` capability, served by a whisper.cpp sidecar or an `openai_compat` engine's `/audio/transcriptions`), `language` (ISO 639-1; default: detected), `prompt`, `response_format` (`json` default, `text`, `verbose_json`, `srt`, `vtt`), `temperature` (0–1). `timestamp_granularities[]` and `include[]` are accepted and ignored; `stream=true` → 400 `unsupported_parameter`; any other field → 400 `invalid_body` with its name as `param`. The audio type comes from its first bytes: flac, mp3, mp4/m4a, ogg, wav, webm; anything else → 400 `invalid_body`, `param` `file`. Which of these the engine reads depends on it: whisper-server reads wav and mp3 directly (checked with whisper.cpp 1.9.4); for the others turn on `backends.whisper.convert` (ffmpeg).
+Response: `json` → `{"text"}`; `verbose_json` → `{"text", "language", "duration", "segments": [{"id","start","end","text"}]}`; `text` → `text/plain`; `srt` → SubRip, `vtt` → `text/vtt`, one cue per segment. Usage endpoint `transcriptions`: seconds of audio (rounded up) as prompt tokens, so quotas apply.
+
+### Files (`/v1/files`)
+Flag `features.files`; scope `inference`. Metadata in `files`, bytes in the file store (config `[files]`) under a random key, never the file name; the SHA-256 is computed while the upload streams.
+- `POST /v1/files` (multipart): `file` (required), `purpose` (required: `chat`, `project`, `vision`, `audio`, `user_data`), `expires_after_seconds` (optional, ≥1; the OpenAI SDKs' `expires_after[anchor]=created_at` with `expires_after[seconds]` means the same). With `files.default_ttl` above `0s` every file expires after at most that long; asking for longer gets the cap. Over `files.max_bytes` → 413 `request_too_large`, `param` `files.max_bytes`; over what is left of `files.storage_per_user_mb` (0 = no uploads) → 413 with `param` `files.storage_per_user_mb`. A refused upload keeps nothing. The file name is cut to its last path segment, without control characters, at most 255 chars. `content_type` is sniffed from the first bytes for known types (images, audio, PDF), else the declared type when it is a plain `type/subtype`, else `application/octet-stream`. 200 with the file object `{"id":"file_…","object":"file","bytes","created_at","expires_at","filename","purpose","status","content_type"}`.
+- `GET /v1/files?limit=&after=&purpose=`: own files, newest first, the usual page.
+- `GET /v1/files/{file_id}`, `DELETE /v1/files/{file_id}` (→ `{"id","object":"file","deleted":true}`): another person's file, a malformed id and an expired file all answer 404 `not_found`.
+- `GET /v1/files/{file_id}/content`: the bytes, with `Content-Type` as stored, `Content-Disposition: attachment; filename="…"; filename*=UTF-8''…`, `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-store`.
+Expired files are deleted (bytes, then row) by a sweep every 5 minutes.
 
 ### `GET /v1/models`
 Lists the models the caller may use, plus aliases when the flag `models.list_aliases` is on.

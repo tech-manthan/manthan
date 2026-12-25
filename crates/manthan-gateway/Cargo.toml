@@ -48,6 +48,7 @@ subtle = { workspace = true }
 rand = { workspace = true }
 base64 = { workspace = true }
 metrics = { workspace = true }
+reqwest = { workspace = true }
 
 [dev-dependencies]
 manthan-gateway = { path = ".", features = ["test-util"] }

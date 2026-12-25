@@ -309,6 +309,7 @@ Added by the Server v1 contract ([server-v1.md](server-v1.md)). Every switch is 
 | `features.rerank` | bool | `false` | role, plan, user | yes | no | POST /v1/rerank, for models with the rerank capability |
 | `features.audio_transcriptions` | bool | `false` | role, plan, user | yes | no | POST /v1/audio/transcriptions through a whisper.cpp sidecar |
 | `features.files` | bool | `false` | role, plan, user | yes | no | Files API: upload with POST /v1/files and refer to the file by id |
+| `features.vision_remote_urls` | bool | `false` | role, plan, user | yes | no | Accept http(s) image URLs in chat: the server fetches each image once, refusing private and local addresses. Off: images must be data: URLs |
 | `features.responses_api` | bool | `false` | role, plan, user | yes | no | POST /v1/responses, the OpenAI Responses shape |
 | `features.anthropic_messages` | bool | `false` | role, plan, user | yes | no | POST /v1/messages, the Anthropic Messages shape |
 | `features.web_chat_ui` | bool | `false` | global | yes | no | Serve the web chat for signed-in people. Off: the chat pages answer 404; the API is unaffected |

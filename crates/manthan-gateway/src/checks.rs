@@ -78,6 +78,18 @@ pub fn chat(
                             .param(param)
                             .message("Too many images."));
                     }
+                    if crate::images::is_remote(&image_url.url) {
+                        // Fetched and checked after admission (`images::inline_remote`).
+                        if !flags.features_vision_remote_urls(who) {
+                            return Err(ApiError::new(ErrorCode::UnsupportedContentPart)
+                                .param(param)
+                                .message(
+                                    "Images must be data: URLs; this server does not fetch \
+                                     image URLs.",
+                                ));
+                        }
+                        continue;
+                    }
                     image(&image_url.url, flags.limits_max_image_bytes(who) as usize)
                         .map_err(|e| e.param(param))?;
                 }
@@ -212,8 +224,9 @@ fn check_schema(
     Ok(())
 }
 
-/// A `data:` URL with an allowed image type and valid base64 of at most `max` bytes. Remote URLs
-/// are refused, so the server never fetches anything (T-SSRF-01).
+/// A `data:` URL with an allowed image type and valid base64 of at most `max` bytes. http(s) URLs
+/// are handled before this, by the flag `features.vision_remote_urls` and the checked fetch of
+/// `images` (T-SSRF-01); every other scheme is refused here.
 fn image(url: &str, max: usize) -> Result<(), ApiError> {
     let refuse = |message: &str| {
         ApiError::new(ErrorCode::UnsupportedContentPart).message(message.to_owned())
