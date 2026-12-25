@@ -3,13 +3,13 @@
 Working notes of the Phase 3 coordinator, so any session can resume. Updated at each merge.
 
 ## Start
-Phase 2 was approved on 2026-12-25 and the user asked for Phase 3 to start ("if phase 2 done, start the phase 3"). The plan in `PHASE-3-server-v1.md` says the coordinator expands each workstream into a task checklist and gets the user's approval first. This file is that checklist. **Status: waiting for the user's approval of this checklist.**
+Phase 2 was approved on 2026-12-25 and the user asked for Phase 3 to start ("if phase 2 done, start the phase 3"). The plan in `PHASE-3-server-v1.md` says the coordinator expands each workstream into a task checklist and gets the user's approval first. This file is that checklist. **Approved by the user on 2026-12-25** ("yeahd do all of them"), together with decisions 1–5 below.
 
 ## Rules for every Phase 3 agent
 The Phase 1 and Phase 2 rules apply (see `PHASE-1-status.md`, `PHASE-2-status.md`, `CLAUDE.md`), plus:
 - Never edit an applied migration file. Add a new numbered migration and its line in `crates/migrations.sha256`. Every new table gets a SQLite and a Postgres migration.
 - Every new behaviour sits behind a flag in `crates/manthan-flags/src/catalogue.rs`, off by default unless the checklist says otherwise. Every flag is listed in `docs/flags.md` and the docs site.
-- Every feature a user or admin sees gets a page in `docs/site` in the same branch.
+- Every feature a user or admin sees gets a page in `docs/site` in the same branch. The user will supply accounts, keys and providers later, so every feature that needs one (social and company logins, email, web search, GPU engines, registries, Cloudflare, Valkey, Postgres) gets a step-by-step **set-up guide** the user can follow alone: what to create at the provider, which values to copy, which flags and settings to set, and how to check it works.
 - No plan labels (3.A, request 141, …) in code, comments or user-facing strings.
 - The Postgres 18 service on port 5432 is not ours: never touch it. Postgres tests use a throwaway Postgres 16 cluster on a free port, started and stopped by the test script.
 - No real third-party traffic in tests: identity providers, web search, GPU engines and registries are faked or run locally.
@@ -99,14 +99,15 @@ The Phase 1 and Phase 2 rules apply (see `PHASE-1-status.md`, `PHASE-2-status.md
 - [ ] Model licence review for every model served.
 - [ ] Security review against the threat model.
 
-## Decisions for the user
-1. Approve this checklist and order.
-2. Approve the chat design (canvas section 18) before 3.F starts.
-3. GPU test (exit criterion 3): rent a cloud GPU for a few hours when 3.C is ready (it costs money; you would set up the account), or leave it until a real deployment.
-4. Install Valkey on this Mac with Homebrew, for 3.D tests.
-5. Social sign-in apps (Google, GitHub, …) need client ids you register yourself, later, when you have a domain. Until then they are built and tested against a fake provider.
+## Decisions by the user (2026-12-25)
+1. The checklist and order are approved.
+2. The chat design (canvas section 18) is approved; 3.F may start in wave 2.
+3. GPU test: the user asked whether it can run on this Mac. vLLM and SGLang need an NVIDIA (or AMD) GPU; the Mac's GPU is used through llama.cpp (Metal). So 3.C is built and tested here with recorded engine responses, a scaled-down load test runs here on llama.cpp, and the 50-stream vLLM run waits for an NVIDIA machine or a short cloud rental that the user sets up.
+4. Valkey 9.2.2 installed with Homebrew (not run as a service; tests start their own).
+5. Social and company logins, email, web search and registries: built and tested against fakes now; the user registers the real apps later by following the set-up guides.
 
 ## Progress
 | Step | State |
 |---|---|
-| Checklist | written 2026-12-25, waiting for the user's approval |
+| Checklist | approved 2026-12-25 |
+| 3.0 | started 2026-12-25 |
