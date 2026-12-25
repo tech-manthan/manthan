@@ -113,4 +113,6 @@ The Phase 1 and Phase 2 rules apply (see `PHASE-1-status.md`, `PHASE-2-status.md
 | 3.0 | merged 2026-12-25 (`d263a58`), live database migrated; requests 141–143 and 146 accepted |
 | Wave 1 | started 2026-12-25: 3.B, 3.A, 3.G, 3.H |
 | 3.H | merged 2026-12-25 (`a07837c`): Python, TypeScript and Rust clients, live suites 18/18, 13/13, 4/4; requests 180–185 open (183: `MANTHAN_*` env names in the Connect docs stop the server) |
+| 3.B | merged 2026-12-25 (`4486325`): orgs, roles, monthly quotas, budgets, SCIM, usage dashboards; live database migrated (0007); requests 160–162 |
+| 3.G | merged 2026-12-25: rerank, transcription (whisper.cpp), Files API, image links in chat; live database migrated (0008); requests 170–177 (173: whisper backend kind needs a decision) |
 | GPU early run | 2026-12-25: RTX 4090 on RunPod, vLLM, Qwen3-8B through Manthan Server: 50 concurrent, 100 % success, 50 streams 100 % ([evidence](reports/PHASE-3-evidence/gpu-load-test-2026-12-25.md)). Repeat after the GPU-engine work merges |
