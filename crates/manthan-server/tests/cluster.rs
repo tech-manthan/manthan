@@ -542,6 +542,48 @@ async fn two_replicas_share_sessions_keys_limits_flags_and_jobs() {
     );
     evidence.push(format!("rpm 3 alternating A,B,A,B,A: {statuses:?}"));
 
+    // `doctor` sees both replicas and that they share their keys.
+    let output = server()
+        .arg("--config")
+        .arg(&replicas[0].config)
+        .args(["doctor", "--json"])
+        .args([
+            "--skip",
+            "llama-server",
+            "--skip",
+            "listener",
+            "--skip",
+            "exposure",
+        ])
+        .args([
+            "--skip",
+            "public-url",
+            "--skip",
+            "sse",
+            "--skip",
+            "smtp",
+            "--skip",
+            "memory",
+        ])
+        .output()
+        .unwrap();
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let valkey: Vec<&Value> = report["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| c["check"] == "valkey")
+        .collect();
+    assert!(
+        valkey.iter().all(|c| c["status"] == "ok")
+            && valkey[0]["detail"]
+                .as_str()
+                .unwrap()
+                .contains("2 replica(s) running: a, b"),
+        "{report}"
+    );
+    evidence.push(format!("doctor: {}", valkey[0]["detail"].as_str().unwrap()));
+
     // Background jobs run on exactly one replica; when it dies, the other takes over.
     tokio::time::sleep(Duration::from_secs(4)).await;
     let (a_log, b_log) = (replicas[0].log(), replicas[1].log());
