@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use manthan_auth::{Accounts, AttemptLimiter, Auth};
+use manthan_auth::{Accounts, AttemptLimiter, Auth, SignIn};
 use manthan_backends::ModelManager;
 use manthan_config::Config;
 use manthan_db::Repos;
@@ -32,6 +32,8 @@ pub struct AppState {
     pub auth: Arc<dyn Auth>,
     /// Users, invites, API keys and the waitlist.
     pub accounts: Arc<dyn Accounts>,
+    /// Sign-in methods beyond the password, and the password login with its second step.
+    pub signin: Arc<dyn SignIn>,
     /// Throttles that belong to handlers, not to `auth`.
     pub attempts: Arc<dyn AttemptLimiter>,
     /// Model resolution, limits and queueing.

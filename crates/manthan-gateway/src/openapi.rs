@@ -1106,7 +1106,11 @@ fn bodies(verb: &str, path: &str, s: &mut Schemas) -> Bodies {
             .json("202", s.of::<WaitlistedResponse>()),
         ("POST", "/auth/login") => b
             .request(s.of::<LoginRequest>())
-            .json("200", s.of::<TokenResponse>()),
+            .json("200", s.of::<TokenResponse>())
+            .json(
+                "202",
+                s.of::<manthan_protocol::manthan::signin::MfaRequired>(),
+            ),
         ("POST", "/auth/refresh") => b
             .request(s.of::<RefreshRequest>())
             .json("200", s.of::<TokenResponse>()),
@@ -1180,7 +1184,7 @@ fn bodies(verb: &str, path: &str, s: &mut Schemas) -> Bodies {
     }
 }
 
-/// Bodies of the routes in [`crate::planned::GATES`] (`docs/specs/server-v1.md`).
+/// Bodies of the routes of `docs/specs/server-v1.md`, built or still in [`crate::planned::GATES`].
 #[allow(clippy::too_many_lines)] // one arm per endpoint
 fn planned_bodies(verb: &str, path: &str, s: &mut Schemas, b: Bodies) -> Bodies {
     use manthan_protocol::anthropic::{MessagesRequest, MessagesResponse, MessagesStreamEvent};
@@ -1208,7 +1212,7 @@ fn planned_bodies(verb: &str, path: &str, s: &mut Schemas, b: Bodies) -> Bodies 
         IdentityProvider, LdapLoginRequest, LinkedIdentity, MfaRequired, MfaVerifyRequest, Passkey,
         PasskeyLoginFinish, PasskeyLoginStart, PasskeyOptions, PasskeyRegisterFinish,
         RecoveryCodes, RenamePasskey, SignInMethods, TotpCodeRequest, TotpDisableRequest,
-        TotpSetup, UpdateIdentityProvider,
+        TotpSetup, TotpSetupRequest, UpdateIdentityProvider,
     };
     use manthan_protocol::openai::audio::{Transcription, TranscriptionUpload};
     use manthan_protocol::openai::files::{FileDeleted, FileObject, FileUpload};
@@ -1226,7 +1230,9 @@ fn planned_bodies(verb: &str, path: &str, s: &mut Schemas, b: Bodies) -> Bodies 
         ("POST", "/auth/mfa/verify") => b
             .request(s.of::<MfaVerifyRequest>())
             .json("200", s.of::<TokenResponse>()),
-        ("POST", "/auth/totp/setup") => b.json("200", s.of::<TotpSetup>()),
+        ("POST", "/auth/totp/setup") => b
+            .request(s.of::<TotpSetupRequest>())
+            .json("200", s.of::<TotpSetup>()),
         ("POST", "/auth/totp/enable" | "/auth/recovery-codes/regenerate") => b
             .request(s.of::<TotpCodeRequest>())
             .json("200", s.of::<RecoveryCodes>()),
@@ -1238,9 +1244,9 @@ fn planned_bodies(verb: &str, path: &str, s: &mut Schemas, b: Bodies) -> Bodies 
         ("POST", "/auth/passkeys/login/start") => b
             .request(s.of::<PasskeyLoginStart>())
             .json("200", s.of::<PasskeyOptions>()),
-        ("POST", "/auth/passkeys/login/finish") => b
-            .request(s.of::<PasskeyLoginFinish>())
-            .json("200", s.of::<TokenResponse>()),
+        ("POST", "/auth/passkeys/login/finish") => {
+            signed_in(b.request(s.of::<PasskeyLoginFinish>()), s)
+        }
         ("GET", "/v1/me/passkeys") => b.json("200", s.page::<Passkey>()),
         ("PATCH", "/v1/me/passkeys/{passkey_id}") => b
             .request(s.of::<RenamePasskey>())

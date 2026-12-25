@@ -85,6 +85,7 @@ impl TestApp {
             flags: flags.clone(),
             auth: auth.clone(),
             accounts: auth.clone(),
+            signin: auth.clone(),
             attempts: Arc::new(NoLimit),
             router: router.clone(),
             models,

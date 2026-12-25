@@ -1125,3 +1125,179 @@ fn b64(bytes: &[u8]) -> String {
     use base64::Engine as _;
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
 }
+
+// --- sign-in methods on the static fake ----------------------------------------------------------
+
+mod static_sign_in {
+    use async_trait::async_trait;
+    use manthan_protocol::error::ErrorCode;
+    use manthan_protocol::ids::{IdentityId, IdpId, PasskeyId};
+    use manthan_protocol::manthan::auth::LoginRequest;
+    use manthan_protocol::manthan::signin::{
+        CreateIdentityProvider, EmailLoginFinish, EmailLoginStart, EmailLoginStarted,
+        IdentityProvider, LdapLoginRequest, LinkedIdentity, MfaVerifyRequest, Passkey,
+        PasskeyLoginFinish, PasskeyLoginStart, PasskeyOptions, PasskeyRegisterFinish,
+        RecoveryCodes, RenamePasskey, SignInMethods, TotpCodeRequest, TotpDisableRequest,
+        TotpSetup, TotpSetupRequest, UpdateIdentityProvider,
+    };
+    use url::Url;
+
+    use super::StaticAuth;
+    use crate::identity::CallbackParams;
+    use crate::signin::{SignIn, SignedIn};
+    use crate::{Auth as _, AuthError, Principal, RequestMeta};
+
+    type R<T> = Result<T, AuthError>;
+
+    fn off<T>() -> R<T> {
+        Err(ErrorCode::NotImplemented.into())
+    }
+
+    /// The password login of [`StaticAuth`]; no other method is set up, so the rest answer
+    /// `not_implemented`. The real flows are tested against `AuthService`.
+    #[async_trait]
+    impl SignIn for StaticAuth {
+        async fn methods(&self) -> R<SignInMethods> {
+            Ok(SignInMethods {
+                object: "sign_in_methods".to_owned(),
+                password: true,
+                passkey: false,
+                magic_link: false,
+                email_code: false,
+                providers: Vec::new(),
+            })
+        }
+        async fn password_login(&self, req: LoginRequest, meta: &RequestMeta) -> R<SignedIn> {
+            self.login(req, meta).await.map(SignedIn::Tokens)
+        }
+        async fn mfa_verify(&self, _: MfaVerifyRequest, _: &RequestMeta) -> R<SignedIn> {
+            off()
+        }
+        async fn totp_setup(
+            &self,
+            _: Option<&Principal>,
+            _: TotpSetupRequest,
+            _: &RequestMeta,
+        ) -> R<TotpSetup> {
+            off()
+        }
+        async fn totp_enable(
+            &self,
+            _: Option<&Principal>,
+            _: TotpCodeRequest,
+            _: &RequestMeta,
+        ) -> R<RecoveryCodes> {
+            off()
+        }
+        async fn totp_disable(
+            &self,
+            _: &Principal,
+            _: TotpDisableRequest,
+            _: &RequestMeta,
+        ) -> R<()> {
+            off()
+        }
+        async fn regenerate_recovery_codes(
+            &self,
+            _: &Principal,
+            _: TotpCodeRequest,
+            _: &RequestMeta,
+        ) -> R<RecoveryCodes> {
+            off()
+        }
+        async fn passkey_register_start(
+            &self,
+            _: &Principal,
+            _: &RequestMeta,
+        ) -> R<PasskeyOptions> {
+            off()
+        }
+        async fn passkey_register_finish(
+            &self,
+            _: &Principal,
+            _: PasskeyRegisterFinish,
+            _: &RequestMeta,
+        ) -> R<Passkey> {
+            off()
+        }
+        async fn passkey_login_start(
+            &self,
+            _: PasskeyLoginStart,
+            _: &RequestMeta,
+        ) -> R<PasskeyOptions> {
+            off()
+        }
+        async fn passkey_login_finish(
+            &self,
+            _: PasskeyLoginFinish,
+            _: &RequestMeta,
+        ) -> R<SignedIn> {
+            off()
+        }
+        async fn passkeys(&self, _: &Principal) -> R<Vec<Passkey>> {
+            Ok(Vec::new())
+        }
+        async fn rename_passkey(
+            &self,
+            _: &Principal,
+            _: PasskeyId,
+            _: RenamePasskey,
+        ) -> R<Passkey> {
+            off()
+        }
+        async fn delete_passkey(&self, _: &Principal, _: PasskeyId, _: &RequestMeta) -> R<()> {
+            off()
+        }
+        async fn email_login_start(
+            &self,
+            _: EmailLoginStart,
+            _: &RequestMeta,
+        ) -> R<EmailLoginStarted> {
+            off()
+        }
+        async fn email_login_finish(&self, _: EmailLoginFinish, _: &RequestMeta) -> R<SignedIn> {
+            off()
+        }
+        async fn sso_start(&self, _: &str, _: &RequestMeta) -> R<Url> {
+            off()
+        }
+        async fn sso_finish(&self, _: &str, _: CallbackParams, _: &RequestMeta) -> R<SignedIn> {
+            off()
+        }
+        async fn ldap_login(&self, _: &str, _: LdapLoginRequest, _: &RequestMeta) -> R<SignedIn> {
+            off()
+        }
+        async fn identities(&self, _: &Principal) -> R<Vec<LinkedIdentity>> {
+            Ok(Vec::new())
+        }
+        async fn unlink_identity(&self, _: &Principal, _: IdentityId, _: &RequestMeta) -> R<()> {
+            off()
+        }
+        async fn admin_providers(&self, _: &Principal) -> R<Vec<IdentityProvider>> {
+            Ok(Vec::new())
+        }
+        async fn admin_provider(&self, _: &Principal, _: IdpId) -> R<IdentityProvider> {
+            Err(ErrorCode::NotFound.into())
+        }
+        async fn create_provider(
+            &self,
+            _: &Principal,
+            _: CreateIdentityProvider,
+            _: &RequestMeta,
+        ) -> R<IdentityProvider> {
+            off()
+        }
+        async fn update_provider(
+            &self,
+            _: &Principal,
+            _: IdpId,
+            _: UpdateIdentityProvider,
+            _: &RequestMeta,
+        ) -> R<IdentityProvider> {
+            off()
+        }
+        async fn delete_provider(&self, _: &Principal, _: IdpId, _: &RequestMeta) -> R<()> {
+            off()
+        }
+    }
+}

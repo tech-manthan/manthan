@@ -137,8 +137,11 @@ fn refuse(state: &AppState, req: &mut Request) -> Option<ApiError> {
         return Some(ApiError::new(ErrorCode::ShuttingDown));
     }
     let writes = [Method::POST, Method::PUT, Method::PATCH];
+    // A provider's form post (`response_mode=form_post`) comes back as a form.
+    let callback = path.starts_with("/auth/callback/");
     if writes.contains(req.method())
         && !FORM_ROUTES.contains(&path)
+        && !callback
         && !body::is_json(req.headers())
     {
         return Some(ApiError::new(ErrorCode::UnsupportedMediaType));

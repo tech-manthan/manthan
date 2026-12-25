@@ -42,14 +42,15 @@ pub async fn start(
     for warning in &loaded.warnings {
         tracing::warn!(%warning, "configuration");
     }
-    let core = Core::start(
+    // Boxed: the start-up state is large and would grow every caller's future.
+    let core = Box::pin(Core::start(
         loaded,
         env,
         CoreOptions {
             migrate: false,
             watch_flags: true,
         },
-    )
+    ))
     .await?;
     // Before the router and backends, which emit through the global recorder.
     core.metrics.install();

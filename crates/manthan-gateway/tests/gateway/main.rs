@@ -9,5 +9,6 @@ mod edge;
 mod planned;
 mod public;
 mod server;
+mod signin;
 mod ui;
 mod v1;

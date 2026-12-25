@@ -21,6 +21,7 @@ pub mod openapi;
 pub mod planned;
 pub mod public;
 pub mod server;
+pub mod signin_routes;
 pub mod site;
 pub mod sse;
 mod state;

@@ -6,3 +6,4 @@ mod common;
 mod docs;
 mod doctor;
 mod serve;
+mod signin;

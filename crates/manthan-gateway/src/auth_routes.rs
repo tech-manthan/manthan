@@ -15,8 +15,8 @@ use manthan_protocol::manthan::SignupMode;
 use manthan_protocol::manthan::auth::{
     AuthConfig, CaptchaConfig, ChangePasswordRequest, DeviceApproveRequest, DeviceApproveResponse,
     DeviceCodeRequest, DeviceCodeResponse, DeviceLookupResponse, DeviceTokenRequest,
-    ForgotPasswordRequest, LoginRequest, RefreshRequest, ResetPasswordRequest, SignupRequest,
-    TokenDelivery, TokenResponse, VerifyEmailRequest, WaitlistRequest, WaitlistedResponse,
+    ForgotPasswordRequest, RefreshRequest, ResetPasswordRequest, SignupRequest, TokenDelivery,
+    TokenResponse, VerifyEmailRequest, WaitlistRequest, WaitlistedResponse,
 };
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -69,7 +69,7 @@ fn new_csrf() -> String {
 }
 
 /// The token response, with cookies in cookie mode (ADR-0007).
-fn tokens(
+pub(crate) fn tokens(
     state: &AppState,
     issued: IssuedTokens,
     delivery: TokenDelivery,
@@ -239,25 +239,6 @@ pub async fn signup(
         )
             .into_response()),
     }
-}
-
-/// `POST /auth/login`.
-///
-/// # Errors
-/// As in api.md.
-pub async fn login(
-    State(state): State<AppState>,
-    Meta(meta): Meta,
-    ApiJson(req): ApiJson<LoginRequest>,
-) -> Result<Response, ApiError> {
-    maintenance(&state, &global())?;
-    let delivery = req.token_delivery;
-    let issued = state.auth.login(req, &meta).await.inspect_err(|e| {
-        if e.code == ErrorCode::TooManyAttempts {
-            state.metrics.rate_limited(e.code);
-        }
-    })?;
-    Ok(tokens(&state, issued, delivery, StatusCode::OK))
 }
 
 /// `POST /auth/refresh`: body mode, or cookie mode with the CSRF check.
