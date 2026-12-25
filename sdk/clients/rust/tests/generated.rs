@@ -377,13 +377,20 @@ fn ts_object(schema: &Value) -> String {
         Some(s) => Some(ts_type(s)),
     };
     let Some(props) = props.filter(|p| !p.is_empty()) else {
-        return format!("Record<string, {}>", extra_ty.unwrap_or_else(|| "unknown".into()));
+        return format!(
+            "Record<string, {}>",
+            extra_ty.unwrap_or_else(|| "unknown".into())
+        );
     };
     let required = required(schema);
     let mut fields: Vec<String> = props
         .iter()
         .map(|(k, v)| {
-            let opt = if required.contains(k.as_str()) { "" } else { "?" };
+            let opt = if required.contains(k.as_str()) {
+                ""
+            } else {
+                "?"
+            };
             format!("{}{opt}: {}", ts_key(k), ts_type(v))
         })
         .collect();
@@ -410,7 +417,11 @@ impl Api {
              /* eslint-disable */\n\n"
         );
         for (name, schema) in &self.schemas {
-            ts_doc(&mut out, "", schema["description"].as_str().unwrap_or_default());
+            ts_doc(
+                &mut out,
+                "",
+                schema["description"].as_str().unwrap_or_default(),
+            );
             let props = schema.get("properties").and_then(Value::as_object);
             let plain_object = types(schema) == ["object"]
                 && props.is_some_and(|p| !p.is_empty())
@@ -419,7 +430,11 @@ impl Api {
                 let req = required(schema);
                 let _ = writeln!(out, "export interface {name} {{");
                 for (key, prop) in props {
-                    ts_doc(&mut out, "  ", prop["description"].as_str().unwrap_or_default());
+                    ts_doc(
+                        &mut out,
+                        "  ",
+                        prop["description"].as_str().unwrap_or_default(),
+                    );
                     let opt = if req.contains(key.as_str()) { "" } else { "?" };
                     let _ = writeln!(out, "  {}{opt}: {};", ts_key(key), ts_type(prop));
                 }
@@ -452,7 +467,8 @@ impl Api {
         );
         out.push_str("/** Every operation, by operation id. */\nexport const OPERATIONS = {\n");
         for op in &self.operations {
-            let opt = |v: &Option<String>| v.as_ref().map_or("null".to_owned(), |s| format!("{s:?}"));
+            let opt =
+                |v: &Option<String>| v.as_ref().map_or("null".to_owned(), |s| format!("{s:?}"));
             let flags: Vec<String> = op.gate.iter().flatten().map(|f| format!("{f:?}")).collect();
             let _ = writeln!(
                 out,
@@ -471,7 +487,9 @@ impl Api {
             );
         }
         out.push_str("} as const satisfies Record<string, OperationInfo>;\n\n");
-        out.push_str("/** An operation id. */\nexport type OperationId = keyof typeof OPERATIONS;\n\n");
+        out.push_str(
+            "/** An operation id. */\nexport type OperationId = keyof typeof OPERATIONS;\n\n",
+        );
         out.push_str(
             "/** Every error code the server produces: HTTP status and error type. */\n\
              export const ERROR_CODES = {\n",
@@ -492,10 +510,10 @@ impl Api {
 
 /// Python keywords that cannot be TypedDict class attributes.
 const PY_KEYWORDS: &[&str] = &[
-    "False", "None", "True", "and", "as", "assert", "async", "await", "break", "class",
-    "continue", "def", "del", "elif", "else", "except", "finally", "for", "from", "global", "if",
-    "import", "in", "is", "lambda", "nonlocal", "not", "or", "pass", "raise", "return", "try",
-    "while", "with", "yield",
+    "False", "None", "True", "and", "as", "assert", "async", "await", "break", "class", "continue",
+    "def", "del", "elif", "else", "except", "finally", "for", "from", "global", "if", "import",
+    "in", "is", "lambda", "nonlocal", "not", "or", "pass", "raise", "return", "try", "while",
+    "with", "yield",
 ];
 
 /// Python output: helper classes for inline variants are collected while types are rendered.
@@ -525,7 +543,10 @@ impl Py {
         if let Some(list) = schema.get("enum").and_then(Value::as_array) {
             let lits: Vec<String> = list
                 .iter()
-                .map(|v| v.as_str().map_or_else(|| v.to_string(), |s| format!("{s:?}")))
+                .map(|v| {
+                    v.as_str()
+                        .map_or_else(|| v.to_string(), |s| format!("{s:?}"))
+                })
                 .collect();
             let lit = format!("Literal[{}]", lits.join(", "));
             return if types(schema).contains(&"null") {
@@ -563,7 +584,9 @@ impl Py {
     /// An inline object or `allOf` gets a helper TypedDict named after its parent and tag.
     fn variant(&mut self, schema: &Value, ctx: &str, index: usize) -> String {
         let inline = schema.get("allOf").is_some()
-            || schema.get("properties").is_some_and(|p| p.as_object().is_some_and(|p| !p.is_empty()));
+            || schema
+                .get("properties")
+                .is_some_and(|p| p.as_object().is_some_and(|p| !p.is_empty()));
         if !inline {
             return self.ty(schema, ctx);
         }
@@ -598,7 +621,7 @@ impl Py {
         let mut fields: Vec<(String, String, bool, String)> = Vec::new();
         let mut parts = vec![schema.clone()];
         if let Some(list) = schema.get("allOf").and_then(Value::as_array) {
-            parts = list.clone();
+            parts.clone_from(list);
         }
         for part in &parts {
             if let Some(base) = ref_name(part) {
@@ -606,14 +629,21 @@ impl Py {
                 continue;
             }
             let req = required(part);
-            for (key, prop) in part.get("properties").and_then(Value::as_object).into_iter().flatten() {
+            for (key, prop) in part
+                .get("properties")
+                .and_then(Value::as_object)
+                .into_iter()
+                .flatten()
+            {
                 let ty = self.ty(prop, &format!("{name}{}", pascal(key)));
                 let doc = first_line(prop["description"].as_str().unwrap_or_default()).to_owned();
                 fields.push((key.clone(), ty, req.contains(key.as_str()), doc));
             }
         }
         let doc = first_line(schema["description"].as_str().unwrap_or_default()).to_owned();
-        let needs_functional = fields.iter().any(|(k, ..)| PY_KEYWORDS.contains(&k.as_str()));
+        let needs_functional = fields
+            .iter()
+            .any(|(k, ..)| PY_KEYWORDS.contains(&k.as_str()));
         let (req, opt): (Vec<_>, Vec<_>) = fields.into_iter().partition(|f| f.2);
         let mut text = String::new();
         let base_list = |extra: &[String]| -> String {
@@ -641,10 +671,17 @@ impl Py {
         };
         if needs_functional {
             let dict = |fields: &[(String, String, bool, String)]| -> String {
-                let items: Vec<String> = fields.iter().map(|(k, t, ..)| format!("{k:?}: {t}")).collect();
+                let items: Vec<String> = fields
+                    .iter()
+                    .map(|(k, t, ..)| format!("{k:?}: {t}"))
+                    .collect();
                 format!("{{{}}}", items.join(", "))
             };
-            let _ = writeln!(text, "_{name}Required = TypedDict(\"_{name}Required\", {})", dict(&req));
+            let _ = writeln!(
+                text,
+                "_{name}Required = TypedDict(\"_{name}Required\", {})",
+                dict(&req)
+            );
             let _ = writeln!(
                 text,
                 "_{name}Optional = TypedDict(\"_{name}Optional\", {}, total=False)\n\n",
@@ -657,7 +694,11 @@ impl Py {
             );
             body(&mut text, &doc, &[]);
         } else if req.is_empty() {
-            let total = if bases.is_empty() { "TypedDict, total=False".to_owned() } else { format!("{}, total=False", base_list(&[])) };
+            let total = if bases.is_empty() {
+                "TypedDict, total=False".to_owned()
+            } else {
+                format!("{}, total=False", base_list(&[]))
+            };
             let _ = writeln!(text, "class {name}({total}):");
             body(&mut text, &doc, &opt);
         } else if opt.is_empty() {
@@ -762,7 +803,8 @@ impl Api {
              #: available (False while the server answers with a placeholder), flags that switch it on.\n\
              OPERATIONS: Dict[str, Dict[str, Any]] = {{\n"
         );
-        let py_opt = |v: &Option<String>| v.as_ref().map_or("None".to_owned(), |s| format!("{s:?}"));
+        let py_opt =
+            |v: &Option<String>| v.as_ref().map_or("None".to_owned(), |s| format!("{s:?}"));
         for op in &self.operations {
             let flags: Vec<String> = op.gate.iter().flatten().map(|f| format!("{f:?}")).collect();
             let flags = if flags.len() == 1 {
