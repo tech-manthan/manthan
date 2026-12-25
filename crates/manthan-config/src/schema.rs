@@ -28,6 +28,7 @@ pub struct Config {
     pub email: EmailConfig,
     pub backends: BackendsConfig,
     pub models: Vec<ModelConfig>,
+    pub files: FilesConfig,
     pub catalog: CatalogConfig,
     pub telemetry: TelemetryConfig,
     pub flags: BTreeMap<String, serde_json::Value>,
@@ -392,6 +393,7 @@ pub enum SmtpTls {
 pub struct BackendsConfig {
     pub models_dir: PathBuf,
     pub llama_server: LlamaServerConfig,
+    pub whisper: WhisperConfig,
     pub verify_checksums: VerifyChecksums,
 }
 
@@ -400,9 +402,69 @@ impl Default for BackendsConfig {
         Self {
             models_dir: PathBuf::from("models"),
             llama_server: LlamaServerConfig::default(),
+            whisper: WhisperConfig::default(),
             verify_checksums: VerifyChecksums::Load,
         }
     }
+}
+
+/// `[backends.whisper]`: the whisper.cpp `whisper-server` sidecar that serves models with the
+/// `transcription` capability. Host, port range and restart backoff are those of `llama_server`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct WhisperConfig {
+    pub binary: PathBuf,
+    #[serde(with = "crate::duration")]
+    pub startup_timeout: Duration,
+    /// 0 = whisper-server's own default.
+    pub threads: u32,
+    /// Let whisper-server convert other audio formats with ffmpeg (`--convert`).
+    pub convert: bool,
+    pub ffmpeg: PathBuf,
+    pub extra_args: Vec<String>,
+}
+
+impl Default for WhisperConfig {
+    fn default() -> Self {
+        Self {
+            binary: PathBuf::from("whisper-server"),
+            startup_timeout: Duration::from_secs(60),
+            threads: 0,
+            convert: false,
+            ffmpeg: PathBuf::from("ffmpeg"),
+            extra_args: Vec::new(),
+        }
+    }
+}
+
+/// `[files]`: where uploads of the Files API keep their bytes.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct FilesConfig {
+    pub store: FileStoreKind,
+    /// Empty = `{data.dir}/files`.
+    pub dir: PathBuf,
+}
+
+impl FilesConfig {
+    /// The directory of the local store.
+    #[must_use]
+    pub fn local_dir(&self, data_dir: &std::path::Path) -> PathBuf {
+        if self.dir.as_os_str().is_empty() {
+            data_dir.join("files")
+        } else {
+            self.dir.clone()
+        }
+    }
+}
+
+/// `files.store`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FileStoreKind {
+    #[default]
+    Local,
+    S3,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

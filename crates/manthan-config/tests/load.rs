@@ -587,9 +587,22 @@ fn models_are_validated_field_by_field() {
         ("aliases = [\"Bad Name\"]", "aliases"),
         ("api_key_env = \"KEY\"", "api_key_env"),
         ("idle_unload = \"soon\"", "idle_unload"),
+        ("capabilities = [\"rerank\", \"chat\"]", "capabilities"),
+        ("capabilities = [\"rerank\"]\npooling = \"last\"", "pooling"),
+        ("capabilities = [\"transcription\", \"chat\"]", "capabilities"),
     ] {
         Setup::new(&format!("{llama}{extra}\n")).rejects(&format!("models[0].{field}"));
     }
+    for extra in [
+        "capabilities = [\"rerank\"]",
+        "capabilities = [\"rerank\"]\npooling = \"rank\"",
+        "capabilities = [\"transcription\"]",
+    ] {
+        Setup::new(&format!("{llama}{extra}\n")).load().unwrap();
+    }
+    Setup::new("[files]\nstore = \"s3\"\n").rejects("files.store");
+    let files = Setup::new("[files]\ndir = \"uploads\"\n").load().unwrap();
+    assert_eq!(files.config.files.dir, std::path::PathBuf::from("uploads"));
     Setup::new("[[models]]\nname = \"m\"\n").rejects("models[0].backend");
     Setup::new("[[models]]\nname = \"m\"\nbackend = \"llama_server\"\n").rejects("models[0].path");
     let remote = "[[models]]\nname = \"m\"\nbackend = \"openai_compat\"\n";
