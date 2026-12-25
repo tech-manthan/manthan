@@ -11,8 +11,8 @@ mod concurrency;
 mod files;
 mod orgs;
 mod schema;
-mod workers;
 pub mod suite;
+mod workers;
 
 /// A migrated database and what has to be kept or removed with it.
 struct Target {

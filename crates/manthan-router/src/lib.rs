@@ -19,4 +19,6 @@ pub use admission::{Admission, AdmissionError, Lease, LeaseGuard, QueueStatus, Q
 pub use limits::MemoryRateLimitStore;
 pub use queue::{QueueRouter, RouterDeps};
 pub use quota::{OrgBudget, PeriodQuotas, QuotaRefusal, QuotaSubject};
-pub use router::{ModelDetails, QueueStats, RateLimitSnapshot, RateLimitStore, ResolvedModel, Router};
+pub use router::{
+    ModelDetails, QueueStats, RateLimitSnapshot, RateLimitStore, ResolvedModel, Router,
+};

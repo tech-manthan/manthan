@@ -44,13 +44,25 @@ pub async fn workers_register_beat_and_go_down_when_silent(r: Repos) {
     let models = vec!["qwen".to_owned(), "qwen-sql".to_owned()];
     let beat = r
         .workers
-        .heartbeat(again.id, WorkerStatus::Ready, models.clone(), report.clone(), at(10_000))
+        .heartbeat(
+            again.id,
+            WorkerStatus::Ready,
+            models.clone(),
+            report.clone(),
+            at(10_000),
+        )
         .await
         .unwrap();
     assert_eq!((beat.models, beat.capacity), (models, report));
     assert_eq!(
         r.workers
-            .heartbeat(Uuid::now_v7(), WorkerStatus::Ready, vec![], json!({}), at(1))
+            .heartbeat(
+                Uuid::now_v7(),
+                WorkerStatus::Ready,
+                vec![],
+                json!({}),
+                at(1)
+            )
             .await,
         Err(RepoError::NotFound)
     );
@@ -60,7 +72,10 @@ pub async fn workers_register_beat_and_go_down_when_silent(r: Repos) {
     let status: Vec<_> = list.iter().map(|w| (w.name.as_str(), w.status)).collect();
     assert_eq!(
         status,
-        [("gpu-a", WorkerStatus::Ready), ("gpu-b", WorkerStatus::Down)]
+        [
+            ("gpu-a", WorkerStatus::Ready),
+            ("gpu-b", WorkerStatus::Down)
+        ]
     );
     r.workers.remove(b.id).await.unwrap();
     assert_eq!(r.workers.remove(b.id).await, Err(RepoError::NotFound));
@@ -92,7 +107,10 @@ pub async fn stored_responses_belong_to_their_owner_and_expire(r: Repos) {
         .await
         .unwrap();
     assert_eq!(r.responses.get(ann, second.id, T0).await.unwrap(), second);
-    assert_eq!(r.responses.get(bob, second.id, T0).await, Err(RepoError::NotFound));
+    assert_eq!(
+        r.responses.get(bob, second.id, T0).await,
+        Err(RepoError::NotFound)
+    );
     // Bob cannot continue Ann's response.
     assert_eq!(
         r.responses.put(response(bob, Some(first.id), 60_000)).await,
@@ -103,7 +121,10 @@ pub async fn stored_responses_belong_to_their_owner_and_expire(r: Repos) {
         Err(RepoError::NotFound),
         "expired"
     );
-    assert_eq!(r.responses.delete(bob, first.id).await, Err(RepoError::NotFound));
+    assert_eq!(
+        r.responses.delete(bob, first.id).await,
+        Err(RepoError::NotFound)
+    );
     r.responses.delete(ann, first.id).await.unwrap();
     let kept = r.responses.get(ann, second.id, T0).await.unwrap();
     assert_eq!(kept.previous_id, None);

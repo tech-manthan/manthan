@@ -32,8 +32,8 @@ use uuid::Uuid;
 use crate::registry::{self, Registry};
 use crate::schedule::Schedule;
 use crate::{
-    Admission, AdmissionError, Lease, LeaseGuard, ModelDetails, QueueStats, QueueStatus, QueueTicket,
-    RateLimitSnapshot, RateLimitStore, ResolvedModel, Router,
+    Admission, AdmissionError, Lease, LeaseGuard, ModelDetails, QueueStats, QueueStatus,
+    QueueTicket, RateLimitSnapshot, RateLimitStore, ResolvedModel, Router,
 };
 
 const DAY: Duration = Duration::from_hours(24);

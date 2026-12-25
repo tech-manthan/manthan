@@ -44,7 +44,10 @@ impl Candidate {
     /// Share of its capacity in use; may exceed 1 when requests wait inside.
     #[must_use]
     pub fn load(&self) -> f64 {
-        let busy = self.in_flight.max(self.running).saturating_add(self.waiting);
+        let busy = self
+            .in_flight
+            .max(self.running)
+            .saturating_add(self.waiting);
         f64::from(busy) / f64::from(self.max.max(1))
     }
 
@@ -221,7 +224,10 @@ mod tests {
         assert_eq!(first.reason, Reason::Affinity);
         let sticky = first.order[0];
         for _ in 0..5 {
-            assert_eq!(choose(&workers, Some(&key), 10, BOTH).unwrap().order[0], sticky);
+            assert_eq!(
+                choose(&workers, Some(&key), 10, BOTH).unwrap().order[0],
+                sticky
+            );
         }
         // Different prefixes spread over the workers.
         let spread: std::collections::BTreeSet<_> = (0..64)

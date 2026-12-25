@@ -4,8 +4,8 @@ use std::process::Stdio;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use manthan_config::{GpuLayers, GpuLayersNamed, ModelEngine, Pooling, Secret, ToolCallFormat};
-use manthan_protocol::manthan::admin::BackendKind;
 use manthan_db::ModelRow;
+use manthan_protocol::manthan::admin::BackendKind;
 
 use crate::args::{
     validate_env_passthrough, validate_extra_args, validate_gpu_args, validate_whisper_args,
@@ -268,11 +268,32 @@ fn gpu_args(
     let settings = &model.settings;
     let path = utf8(&launch.model_file)?;
     let port = launch.port.to_string();
-    let (ctx, seqs) = (model.ctx_size.to_string(), settings.parallel.max(1).to_string());
+    let (ctx, seqs) = (
+        model.ctx_size.to_string(),
+        settings.parallel.max(1).to_string(),
+    );
     let mut args = launch.launcher_args.clone();
     let owned: [&str; 8] = match engine {
-        Engine::Vllm => [&path, "--host", "127.0.0.1", "--port", &port, "--served-model-name", &model.name, "--max-model-len"],
-        _ => ["--model-path", &path, "--host", "127.0.0.1", "--port", &port, "--served-model-name", &model.name],
+        Engine::Vllm => [
+            &path,
+            "--host",
+            "127.0.0.1",
+            "--port",
+            &port,
+            "--served-model-name",
+            &model.name,
+            "--max-model-len",
+        ],
+        _ => [
+            "--model-path",
+            &path,
+            "--host",
+            "127.0.0.1",
+            "--port",
+            &port,
+            "--served-model-name",
+            &model.name,
+        ],
     };
     args.extend(owned.map(str::to_owned));
     match engine {
@@ -300,7 +321,11 @@ fn gpu_args(
     }
     let parser = match settings.tool_call_format {
         Some(ToolCallFormat::Hermes | ToolCallFormat::Qwen) => Some("hermes"),
-        Some(ToolCallFormat::Llama3) => Some(if engine == Engine::Vllm { "llama3_json" } else { "llama3" }),
+        Some(ToolCallFormat::Llama3) => Some(if engine == Engine::Vllm {
+            "llama3_json"
+        } else {
+            "llama3"
+        }),
         Some(ToolCallFormat::Mistral) => Some("mistral"),
         Some(ToolCallFormat::Auto) | None => None,
     };
@@ -477,14 +502,31 @@ mod tests {
         let spec = build(&model, with.clone()).unwrap();
         assert_eq!(spec.engine, Engine::Sglang);
         let args = spec.args.join(" ");
-        assert!(args.starts_with("serve --model-path /models/qwen --host 127.0.0.1"), "{args}");
-        assert!(args.contains("--lora-paths sql=/models/qwen.lora/sql"), "{args}");
-        assert!(args.contains("--config /data/sidecars/m/sglang-key.yaml"), "{args}");
+        assert!(
+            args.starts_with("serve --model-path /models/qwen --host 127.0.0.1"),
+            "{args}"
+        );
+        assert!(
+            args.contains("--lora-paths sql=/models/qwen.lora/sql"),
+            "{args}"
+        );
+        assert!(
+            args.contains("--config /data/sidecars/m/sglang-key.yaml"),
+            "{args}"
+        );
         assert!(!args.contains(spec.api_key.expose().as_str()));
-        assert!(spec.files[0].1.expose().contains(spec.api_key.expose().as_str()));
+        assert!(
+            spec.files[0]
+                .1
+                .expose()
+                .contains(spec.api_key.expose().as_str())
+        );
 
         with.extra_args = vec!["--host=0.0.0.0".into()];
-        assert!(matches!(build(&model, with), Err(SidecarSpecError::ReservedArgs(_))));
+        assert!(matches!(
+            build(&model, with),
+            Err(SidecarSpecError::ReservedArgs(_))
+        ));
     }
 
     #[test]

@@ -255,23 +255,36 @@ async fn lora_adapters_and_fallbacks_resolve_behind_their_flags() {
         .sync_config(vec![model("a"), base, other], aliases, MIDNIGHT);
     sync.await.unwrap();
     s.router.reload_models().await.unwrap();
-    assert_eq!(s.resolve("c-sql", &who, &plan), Err(ErrorCode::ModelNotFound));
+    assert_eq!(
+        s.resolve("c-sql", &who, &plan),
+        Err(ErrorCode::ModelNotFound)
+    );
     assert!(!s.ids(&who, &plan).contains(&"c-sql".to_owned()));
 
     s.set("routing.lora_adapters", json!(true)).await;
     let adapter = s.router.resolve_model("c-sql", &who, &plan).unwrap();
-    assert_eq!((adapter.name.as_str(), adapter.requested.as_str()), ("c", "c-sql"));
+    assert_eq!(
+        (adapter.name.as_str(), adapter.requested.as_str()),
+        ("c", "c-sql")
+    );
     assert!(s.ids(&who, &plan).contains(&"c-sql".to_owned()));
     let details = s.router.details(&adapter);
     assert_eq!(details.adapter.as_deref(), Some("c-sql"));
-    assert_eq!(details.fallbacks, ["a"], "aliases resolved, unknown names dropped");
+    assert_eq!(
+        details.fallbacks,
+        ["a"],
+        "aliases resolved, unknown names dropped"
+    );
     assert_eq!(
         details.tool_call_format,
         Some(manthan_config::ToolCallFormat::Hermes)
     );
     let base = s.router.resolve_model("c", &who, &plan).unwrap();
     assert_eq!(s.router.details(&base).adapter, None);
-    assert!(base.capabilities.contains(&"json_schema".to_owned()), "vLLM");
+    assert!(
+        base.capabilities.contains(&"json_schema".to_owned()),
+        "vLLM"
+    );
     let unknown_engine = s.router.resolve_model("d", &who, &plan).unwrap();
     assert_eq!(unknown_engine.capabilities, ["chat"]);
 }

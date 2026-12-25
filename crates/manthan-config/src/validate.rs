@@ -12,7 +12,8 @@ use url::Url;
 
 use crate::urls::{is_localhost, parse_http_url};
 use crate::{
-    BindAddr, ClientIpHeader, Config, ExposureProvider, MailerKind, ModelConfig, ModelEngine, SmtpTls,
+    BindAddr, ClientIpHeader, Config, ExposureProvider, MailerKind, ModelConfig, ModelEngine,
+    SmtpTls,
 };
 
 /// Problems and warnings as `(key, message)`.
@@ -746,7 +747,10 @@ fn check_fallbacks(c: &Config, f: &mut Findings) {
             if own.contains(name.as_str()) {
                 f.error(&key, format!("`{name}` is this model itself"));
             } else if !known.contains(name.as_str()) {
-                f.error(&key, format!("`{name}` is not a model or alias of this config"));
+                f.error(
+                    &key,
+                    format!("`{name}` is not a model or alias of this config"),
+                );
             }
         }
         if model.fallbacks.len() > 8 {

@@ -37,8 +37,7 @@ use crate::{
     Backend, BackendError, BackendHealth, BackendRequestCtx, Capacity, Engine, MockBackend,
     ModelFileError, ModelManager, OpenAiCompatBackend, SidecarLaunch, SidecarSpec,
     SidecarSpecError, TranscriptionJob, WorkerDirectory, WorkerPool, backend_http_client,
-    resolve_model_path,
-    validate_env_passthrough, validate_extra_args,
+    resolve_model_path, validate_env_passthrough, validate_extra_args,
 };
 
 /// How long a backend given out by `ensure_loaded` protects its model before the first request.
@@ -307,8 +306,16 @@ fn check_config(config: &BackendsConfig) -> Result<Option<(u16, u16)>, ManagerEr
         return error("backends.llama_server.env_passthrough", problem);
     }
     for (key, env_key, gpu) in [
-        ("backends.vllm.extra_args", "backends.vllm.env_passthrough", &config.vllm),
-        ("backends.sglang.extra_args", "backends.sglang.env_passthrough", &config.sglang),
+        (
+            "backends.vllm.extra_args",
+            "backends.vllm.env_passthrough",
+            &config.vllm,
+        ),
+        (
+            "backends.sglang.extra_args",
+            "backends.sglang.env_passthrough",
+            &config.sglang,
+        ),
     ] {
         if let Err(args) = crate::args::validate_gpu_args(&gpu.extra_args) {
             return error(key, format!("reserved flags: {}", args.join(", ")));

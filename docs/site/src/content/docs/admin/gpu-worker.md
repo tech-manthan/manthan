@@ -1,55 +1,63 @@
 ---
 title: GPU worker (NVIDIA)
-description: Run a model on an NVIDIA graphics card, on your own PC or a rented cloud GPU, and serve it through Manthan Server. Includes a load test.
+description: Run models on an NVIDIA graphics card, on your own Windows or Linux PC, and let it register itself with Manthan Server over Tailscale.
 sidebar:
   order: 20
 ---
 
-Manthan Server can send a model's requests to another machine that runs
-[vLLM](https://docs.vllm.ai), a fast engine for NVIDIA graphics cards. The server stays where
-it is (accounts, keys, quotas, the console). The GPU machine only runs the model.
+Manthan Server can send a model's requests to other machines that run
+[vLLM](https://docs.vllm.ai) (or [SGLang](https://docs.sglang.ai), see
+[SGLang worker](../gpu-sglang/)), fast engines for NVIDIA graphics cards. The server stays
+where it is (accounts, keys, quotas, the console). The GPU machine only runs the model.
 
 ```
-people ──► Manthan Server ──(private network)──► GPU machine running vLLM
+people ──► Manthan Server ──(Tailscale, private)──► GPU machine running vLLM
+                 ▲                                          │
+                 └──── registration and heartbeats ◄────────┘
 ```
 
-This works today with the `openai_compat` backend: vLLM speaks the OpenAI API, so Manthan
-treats it like any other remote model. Automatic worker registration, health checks and
-cache-aware routing across several GPU machines come later and will be added to this page.
+The GPU machine **registers** itself with a worker token and then sends a **heartbeat** every
+few seconds with its load (requests running and waiting, how full its KV cache is, which LoRA
+adapters it has). The server routes requests only to workers it heard from recently, so a PC
+that is switched off simply drops out. With several workers the load is spread over them:
+[Several GPUs](../gpu-many-workers/). To rent a GPU instead of using your own, see
+[GPU in the cloud (RunPod)](../gpu-runpod/).
 
 ## What you need
 
-| | Minimum | Better |
+| | Laptop | Desktop |
 |---|---|---|
-| Graphics card | NVIDIA, 4 GB of video memory, RTX 20-series or newer | 12–24 GB |
+| Graphics card | NVIDIA RTX 3060 Laptop, **6 GB** | NVIDIA RTX 3060, **12 GB** (any RTX 20-series or newer works) |
 | Memory (RAM) | 16 GB | 32 GB |
 | Free disk | 30 GB | 60 GB |
-| System | Linux, or Windows 10/11 with WSL2 | Linux |
-| Network | [Tailscale](https://tailscale.com) on both machines (free plan is enough) | |
+| System | Windows 10/11 with WSL2, or Linux | the same |
+| Network | [Tailscale](https://tailscale.com) on the GPU machine and the server (the free plan is enough) | |
 
-Check your card's memory first. On Windows, open a Command Prompt; on Linux, a terminal:
+Check your card first. On Windows open a Command Prompt, on Linux a terminal:
 
 ```sh
 nvidia-smi
 ```
 
-The `Memory-Usage` column shows the total, for example `0MiB / 12288MiB` means 12 GB.
+The `Memory-Usage` column shows the total: `0MiB / 6144MiB` is 6 GB, `0MiB / 12288MiB` is 12 GB.
+The top right shows the highest CUDA version the driver supports; it must be 12.1 or newer.
 
-## Pick a model for your memory
+## Pick a model for your card
 
-vLLM keeps the whole model in video memory plus room for the conversations it is serving
+vLLM keeps the whole model in video memory, plus room for the conversations it is serving
 (the "KV cache"). More free memory means more people at once and longer chats.
 
-| Video memory | Example model | Context (`--max-model-len`) |
-|---|---|---|
-| 4 GB | `Qwen/Qwen3-0.6B` | 4096 |
-| 6–8 GB | `Qwen/Qwen3-1.7B` | 4096 |
-| 12 GB | `Qwen/Qwen3-4B` | 8192 |
-| 24 GB (for example a rented RTX 4090) | `Qwen/Qwen3-8B` | 16384 |
+| Card | Model | `--max-model-len` | `--gpu-memory-utilization` |
+|---|---|---|---|
+| RTX 3060 Laptop, 6 GB | `Qwen/Qwen3-1.7B` | 4096 | 0.85 |
+| RTX 3060, 12 GB | `Qwen/Qwen3-4B` | 8192 | 0.90 |
+| RTX 3060, 12 GB, more context | `Qwen/Qwen2.5-7B-Instruct-AWQ` (4-bit) | 8192 | 0.90 |
+| 24 GB (RTX 3090/4090) | `Qwen/Qwen3-8B` | 16384 | 0.90 |
 
-These are examples. Any model vLLM supports works; check the model's licence before you
-offer it to other people. If vLLM stops with "out of memory", pick the next smaller model or
-lower `--max-model-len`.
+These are examples that fit; any model vLLM supports works. Check the model's licence before
+you offer it to other people. If vLLM stops with "out of memory", take the next smaller model
+or lower `--max-model-len`. A laptop GPU also needs the laptop on mains power and the
+NVIDIA GPU selected for WSL (it is, when `nvidia-smi` works inside Ubuntu).
 
 ## Step 1: prepare the GPU machine
 
@@ -106,183 +114,237 @@ tailscale ip -4
 The last command prints the machine's private address (it starts with `100.`). In the
 Tailscale admin page you can also see its name, for example `gpu-pc`.
 
-## Step 4: start the model
+## Step 4: start vLLM
 
-Make a key that only Manthan Server will know:
+Choose the names first; they appear in several places and must match:
+
+| Name | Example | Where it goes |
+|---|---|---|
+| Model name | `gpu-qwen` | `--served-model-name` here, `name` in `manthan.toml`, `MODELS` of the worker script |
+| Engine key | 64 hex characters | `--api-key` here, `cluster.workers.engine_key` on the server |
+| Worker token | 64 hex characters | `cluster.workers.tokens` on the server, `WORKER_TOKEN` of the worker script |
+
+Make the two secrets (run it twice, keep both outputs private):
 
 ```sh
 openssl rand -hex 32
 ```
 
-Copy the output. Then start vLLM, listening **only** on the private Tailscale address:
+Start vLLM, listening **only** on the private Tailscale address (the 6 GB example; use the
+row of the table that fits your card):
 
 ```sh
-export VLLM_API_KEY='<the key you just made>'
-vllm serve Qwen/Qwen3-0.6B \
+source ~/vllm/bin/activate
+export VLLM_API_KEY='<engine key>'
+vllm serve Qwen/Qwen3-1.7B \
   --served-model-name gpu-qwen \
   --host "$(tailscale ip -4)" --port 8000 \
-  --api-key "$VLLM_API_KEY" \
-  --max-model-len 4096 \
-  --gpu-memory-utilization 0.85 \
+  --max-model-len 4096 --gpu-memory-utilization 0.85 \
   --enable-auto-tool-choice --tool-call-parser hermes
 ```
 
-- `--served-model-name` must equal the `name` you give the model in Manthan (Step 5).
+- vLLM reads the key from `VLLM_API_KEY`, so it is not visible in the process list.
 - `--enable-auto-tool-choice --tool-call-parser hermes` lets Qwen models call tools, which the
-  `manthan` coding agent needs. Other model families use other parsers; see the vLLM docs.
+  `manthan` coding agent needs. Llama 3.x uses `llama3_json`, Mistral `mistral`. When a model
+  writes tool calls as plain text anyway, Manthan can read them (Step 5, `tool_call_format`).
 - The first start downloads the model. Wait for `Application startup complete`.
 
-Check it from the GPU machine:
+Check it on the GPU machine:
 
 ```sh
 curl -s "http://$(tailscale ip -4):8000/v1/models" -H "Authorization: Bearer $VLLM_API_KEY"
 ```
 
-## Step 5: add it to Manthan Server
+## Step 5: let the server accept workers
 
 On the machine that runs Manthan Server:
 
-1. Check the GPU machine is reachable (use its Tailscale name or `100.` address):
+1. Find the GPU machine's Tailscale name. In the Tailscale admin page it looks like
+   `gpu-pc.<tailnet>.ts.net`, where `<tailnet>` is the name of your tailnet. Check it is reachable:
 
    ```sh
-   curl -s http://gpu-pc:8000/v1/models -H "Authorization: Bearer <the key>"
+   curl -s http://gpu-pc.<tailnet>.ts.net:8000/v1/models -H "Authorization: Bearer <engine key>"
    ```
 
-2. Add the model to `manthan.toml`:
+2. Allow addresses in `manthan.toml`. The server never connects to a worker address that is
+   not on this list:
+
+   ```toml
+   [cluster.workers]
+   allowed_base_urls = ["http://*.<tailnet>.ts.net:8000/v1"]
+   ```
+
+3. Give the server the two secrets through its environment (service file or shell), never in
+   `manthan.toml`:
+
+   ```sh
+   export MANTHAN_CLUSTER__WORKERS__TOKENS='<worker token>'
+   export MANTHAN_CLUSTER__WORKERS__ENGINE_KEY='<engine key>'
+   ```
+
+   Several workers: list one token per worker, separated by commas. The `…_FILE` variants
+   (`MANTHAN_CLUSTER__WORKERS__TOKENS_FILE`) read them from a file instead.
+4. Add the model. No `url` and no `path`: the registered workers serve it.
 
    ```toml
    [[models]]
    name = "gpu-qwen"
    display_name = "Qwen3 on the GPU PC"
    backend = "openai_compat"
-   url = "http://gpu-pc:8000/v1"
-   api_key_env = "GPU_WORKER_KEY"
+   engine = "vllm"
    capabilities = ["chat", "completions", "tools"]
    max_context = 4096
    max_output_tokens = 2048
+   parallel = 8                 # requests one worker runs at once, unless it reports its own
+   tool_call_format = "hermes"  # how Qwen writes tool calls, when vLLM leaves them as text
    ```
 
-   `max_context` should match vLLM's `--max-model-len`.
-3. Put the key in the environment variable named by `api_key_env` for the server process, for
-   example in the service file or before starting it:
+   `max_context` should match `--max-model-len`. Models with `engine = "vllm"` also get the
+   `json_schema` capability, so `response_format` with a JSON schema works.
+5. Restart Manthan Server, then in the console open **Settings → Feature flags** and turn on
+   `ops.workers.registration` (or `manthan-server flags set ops.workers.registration true`).
+
+## Step 6: run the worker script on the GPU machine
+
+vLLM does not register itself, so a small script does it: it registers, then sends a heartbeat
+with the load it reads from vLLM's `/metrics`. Save it as `~/manthan-worker.sh`:
+
+```sh
+#!/bin/sh
+# Registers a vLLM or SGLang server with Manthan Server and keeps it registered.
+set -eu
+: "${SERVER_URL:?the address of Manthan Server}" "${WORKER_TOKEN:?}" "${WORKER_NAME:?}"
+: "${WORKER_URL:?the address the server uses to reach this engine, ending in /v1}" "${MODELS:?}"
+ENGINE="${ENGINE:-vllm}"            # vllm or sglang
+LOCAL_URL="${LOCAL_URL:-http://$(tailscale ip -4):8000}"
+LORAS="${LORAS:-}"                  # LoRA adapter names, comma separated
+
+list() { printf '%s' "$1" | awk -v RS=',' 'BEGIN{printf "["} {gsub(/^[ \n]+|[ \n]+$/,"")} length {printf "%s\"%s\"", (n++ ? "," : ""), $0} END{printf "]"}'; }
+metric() { printf '%s\n' "$METRICS" | awk -v name="$1" 'index($0, name) == 1 {sum += $NF} END {printf "%g", sum}'; }
+
+while :; do
+  ANSWER=$(curl -fsS -X POST "$SERVER_URL/internal/workers/register" \
+    -H "Authorization: Bearer $WORKER_TOKEN" -H 'Content-Type: application/json' \
+    -d "{\"name\":\"$WORKER_NAME\",\"engine\":\"$ENGINE\",\"base_url\":\"$WORKER_URL\",\"models\":$(list "$MODELS")}") \
+    || { echo "registration failed, trying again in 10 s" >&2; sleep 10; continue; }
+  ID=$(printf '%s' "$ANSWER" | sed -n 's/.*"worker_id":"\([^"]*\)".*/\1/p')
+  EVERY=$(printf '%s' "$ANSWER" | sed -n 's/.*"heartbeat_interval_secs":\([0-9]*\).*/\1/p')
+  echo "registered as $ID, heartbeat every ${EVERY:-10} s"
+  while :; do
+    sleep "${EVERY:-10}"
+    METRICS=$(curl -fsS "$LOCAL_URL/metrics" 2>/dev/null || true)
+    if [ "$ENGINE" = sglang ]; then
+      RUN=$(metric 'sglang:num_running_reqs'); WAIT=$(metric 'sglang:num_queue_reqs'); KV=$(metric 'sglang:token_usage')
+    else
+      RUN=$(metric 'vllm:num_requests_running'); WAIT=$(metric 'vllm:num_requests_waiting'); KV=$(metric 'vllm:kv_cache_usage_perc')
+    fi
+    STATUS=ready
+    curl -fsS "$LOCAL_URL/health" >/dev/null 2>&1 || STATUS=down
+    BODY="{\"worker_id\":\"$ID\",\"status\":\"$STATUS\",\"models\":$(list "$MODELS"),\"active\":${RUN%.*},\"queued\":${WAIT%.*},\"kv_cache_usage\":$KV,\"loras\":$(list "$LORAS")}"
+    CODE=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$SERVER_URL/internal/workers/heartbeat" \
+      -H "Authorization: Bearer $WORKER_TOKEN" -H 'Content-Type: application/json' -d "$BODY")
+    [ "$CODE" = 204 ] || { echo "heartbeat answered $CODE, registering again" >&2; break; }
+  done
+done
+```
+
+Run it in a second terminal (or as a systemd service) with your values:
+
+```sh
+chmod +x ~/manthan-worker.sh
+SERVER_URL='https://your-server.example' \
+WORKER_TOKEN='<worker token>' \
+WORKER_NAME='gpu-pc' \
+WORKER_URL='http://gpu-pc.<tailnet>.ts.net:8000/v1' \
+MODELS='gpu-qwen' \
+~/manthan-worker.sh
+```
+
+It prints `registered as wrk_…`. Metric names differ a little between engine versions: if
+`active` stays 0 under load, look at `curl -s $LOCAL_URL/metrics` and adjust the names in the
+script. Older vLLM versions call the KV metric `vllm:gpu_cache_usage_perc`.
+
+## Step 7: check that it serves
+
+1. List the workers with an admin's access token in `ADMIN_TOKEN`:
 
    ```sh
-   export GPU_WORKER_KEY='<the key>'
+   curl -s "$SERVER_URL/admin/workers" -H "Authorization: Bearer $ADMIN_TOKEN"
    ```
 
-   Never put the key itself in `manthan.toml`. Do not start the variable's name with `MANTHAN_`:
-   the server reads every `MANTHAN_*` variable as a setting and refuses to start on an unknown one.
-4. Restart Manthan Server. The model appears on the console's **Models** page. Choose which
-   plans may use it there (see [Models](/docs/admin/models/#who-may-use-a-model)).
-5. Try it with any API key:
+   `gpu-pc` is there with `"status": "ready"`, `"routable": true` and its load.
+2. Send a request with any API key (`SERVER_URL` and `API_KEY` are your own shell variables):
 
    ```sh
-   curl -s "$MANTHAN_URL/v1/chat/completions" \
-     -H "Authorization: Bearer $MANTHAN_API_KEY" -H 'Content-Type: application/json' \
+   curl -s "$SERVER_URL/v1/chat/completions" \
+     -H "Authorization: Bearer $API_KEY" -H 'Content-Type: application/json' \
      -d '{"model":"gpu-qwen","messages":[{"role":"user","content":"Say hello"}]}'
    ```
 
    With the CLI: `manthan --model manthan/gpu-qwen`.
+3. Stop the worker script: after `ops.workers.heartbeat_timeout` (30 s by default) the worker
+   shows `down` and requests answer `503 model_unavailable` with `Retry-After`. Start it again
+   and it registers again.
 
-## Step 6: load test (many people at once)
+## Step 8: load test (many people at once)
 
 [`oha`](https://github.com/hatoo/oha) sends many requests at the same time. On the server
 machine (`brew install oha` on a Mac):
 
 ```sh
 oha -c 50 -n 200 \
-  -m POST -H "Authorization: Bearer $MANTHAN_API_KEY" -H 'Content-Type: application/json' \
+  -m POST -H "Authorization: Bearer $API_KEY" -H 'Content-Type: application/json' \
   -d '{"model":"gpu-qwen","max_tokens":128,"messages":[{"role":"user","content":"Write two sentences about rivers."}]}' \
-  "$MANTHAN_URL/v1/chat/completions"
+  "$SERVER_URL/v1/chat/completions"
 ```
 
 - `-c 50` is 50 requests at once, `-n 200` the total.
 - Read **Success rate** (should be 100 %) and the latency percentiles. Watch `nvidia-smi` on the
   GPU machine while it runs.
-- Errors with code `rate_limited` or `quota_exceeded` come from the API key's plan, not the
-  GPU: use a key whose plan allows 50 concurrent streams for the test.
-- To test streaming, add `"stream":true` to the body; `oha` then measures the whole stream.
+- `rate_limit_exceeded` or `concurrency_limit_exceeded` come from the API key's plan, not the
+  GPU: use a key whose plan allows 50 concurrent requests for the test.
 
-Save the output; it is the evidence for the load-test report.
+## Without registration: one fixed machine
 
-## Rent a GPU instead
+For a single GPU machine that never moves you can skip the script: give the model a `url`
+and the key in an environment variable named by `api_key_env`:
 
-If you have no NVIDIA card, rent one for a few hours. Pick a machine with a ready-made
-**PyTorch/CUDA** image and SSH access, then follow Steps 2–6 on it (it runs Linux, so skip
-the WSL part). Install Tailscale on it the same way, so vLLM is never open to the internet.
+```toml
+[[models]]
+name = "gpu-qwen"
+backend = "openai_compat"
+engine = "vllm"
+url = "http://gpu-pc.<tailnet>.ts.net:8000/v1"
+api_key_env = "GPU_WORKER_KEY"
+capabilities = ["chat", "completions", "tools"]
+max_context = 4096
+```
 
-| Provider | Good for | Typical price (late 2026) |
-|---|---|---|
-| [Vast.ai](https://vast.ai) | Cheapest; a marketplace of individual hosts | RTX 4090 about $0.40–0.60 an hour |
-| [RunPod](https://www.runpod.io) | Easy start; "Community" (cheaper) or "Secure" cloud | RTX 4090 about $0.34 (Community) to $0.89 (Secure) an hour; L4 about $0.69 |
-| [Lambda](https://lambda.ai) | Managed, reliable, bigger cards | A100 about $2–2.80, H100 about $3.80–4.30 an hour |
+Do not start that variable's name with `MANTHAN_`: the server reads every `MANTHAN_*` variable
+as a setting and refuses to start on an unknown one. Without registration there are no
+heartbeats, so the server only notices the machine is gone when a request fails.
 
-Prices change often; check the provider's own pricing page. Billing usually runs until you
-**stop and delete** the machine, and storage may be charged while it is stopped. A full test
-(setup, model download, load test) takes about 2–3 hours on one RTX 4090: roughly $1–3.
+## vLLM on the server machine itself
 
-### RunPod step by step
-
-1. **Tailscale key (on your own computer).** In the Tailscale admin page, open
-   **Settings → Keys → Generate auth key**. Turn on **Ephemeral** (the machine disappears from
-   your network when the pod is deleted) and copy the key. Keep it private.
-2. **Create the pod.** In the RunPod console choose **Pods → Deploy**:
-   - GPU: **RTX 4090** (24 GB). **Community Cloud** is the cheapest; Secure Cloud is more reliable.
-   - Template: **Runpod PyTorch** (any recent CUDA 12 version).
-   - **Container disk: 50 GB** (vLLM and the model need room). A volume is not needed for a test.
-   - Leave the HTTP port list as it is; you will not open vLLM to the internet.
-   - Deploy, then open **Connect → Web terminal** (or SSH).
-3. **Install vLLM** in the pod (it already has Python and the NVIDIA driver):
-
-   ```sh
-   python3 -m venv /root/vllm
-   /root/vllm/bin/pip install vllm
-   source /root/vllm/bin/activate
-   nvidia-smi
-   ```
-
-   A plain `pip install vllm` fails on recent templates with "externally-managed-environment";
-   the virtual environment avoids that.
-
-4. **Join Tailscale.** A pod is a container without a full system, so Tailscale runs in
-   "userspace" mode. Connections from your network then reach programs listening on
-   `127.0.0.1` inside the pod:
-
-   ```sh
-   curl -fsSL https://tailscale.com/install.sh | sh
-   (tailscaled --tun=userspace-networking --state=mem: > /tmp/tailscaled.log 2>&1 &)
-   tailscale up --authkey='<the auth key>' --hostname=gpu-pod
-   ```
-
-5. **Start the model** as in Step 4, with two changes: use `--host 127.0.0.1`, and a bigger
-   model fits on 24 GB:
-
-   ```sh
-   export VLLM_API_KEY="$(openssl rand -hex 32)"; echo "$VLLM_API_KEY"
-   vllm serve Qwen/Qwen3-8B --served-model-name gpu-qwen \
-     --host 127.0.0.1 --port 8000 --api-key "$VLLM_API_KEY" \
-     --max-model-len 16384 --gpu-memory-utilization 0.90 \
-     --enable-auto-tool-choice --tool-call-parser hermes
-   ```
-
-6. **Connect Manthan** as in Step 5 with `url = "http://gpu-pod:8000/v1"` and
-   `max_context = 16384`, then run the load test (Step 6).
-7. **Finish:** copy the load-test output, then **Terminate** the pod in the console. A stopped
-   pod still charges for its disk; a terminated one charges nothing.
-
-With $0.34–0.89 an hour, $7 of credit covers about 8–20 hours of an RTX 4090.
-
-**Simpler but public:** RunPod can also publish a port at
-`https://<pod id>-8000.proxy.runpod.net`. That skips Tailscale, but vLLM is then on the
-internet, protected only by its key. Use it only for a short test, with `--host 0.0.0.0` and
-`8000` added to the pod's HTTP ports, and terminate the pod right after.
+On a Linux server with an NVIDIA card, Manthan can start vLLM itself, like `llama-server`:
+give the model `engine = "vllm"` and a `path` (a model directory under `backends.models_dir`,
+or a Hugging Face repo id), and no `url`. Manthan picks a free local port, passes the key in
+the environment, sets `--served-model-name`, `--max-model-len` (`max_context`) and
+`--max-num-seqs` (`parallel`), restarts it when it crashes, and stops it with the server. Its
+binary and extra arguments are the `backends.vllm.*` settings
+([Settings](../../reference/settings/)).
 
 ## Troubleshooting
 
 - **`nvidia-smi` not found in WSL:** update the Windows NVIDIA driver and run `wsl --update`.
 - **`CUDA out of memory`:** smaller model, lower `--max-model-len`, or `--gpu-memory-utilization 0.80`.
-- **Manthan says the model is unavailable:** check Step 5.1 from the server machine, that the
-  key in `GPU_WORKER_KEY` matches `VLLM_API_KEY`, and that `--served-model-name` equals
-  the model's `name`.
+- **`503 model_unavailable`:** list the workers (Step 7.1). No worker: check the script
+  runs and `ops.workers.registration` is on. A worker that is `down`: its heartbeats stopped.
+  A worker that is `ready`: check Step 5.1 from the server machine, that the engine key matches
+  `VLLM_API_KEY`, and that `--served-model-name` and `MODELS` equal the model's `name`.
+- **Registration answers `400 invalid_body` on `base_url`:** `WORKER_URL` is not covered by
+  `cluster.workers.allowed_base_urls` (scheme, host, port and path must all match).
+- **Registration answers `401`:** `WORKER_TOKEN` is not one of `cluster.workers.tokens`.
+- **`409 already_exists`:** two machines use one token; give each worker its own.
 - **Tools are not called:** start vLLM with the tool-call flags from Step 4 and list `tools` in
   the model's `capabilities`.

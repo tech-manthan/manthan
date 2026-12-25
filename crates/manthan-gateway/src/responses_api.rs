@@ -64,7 +64,9 @@ fn public_id(id: Uuid) -> String {
 
 fn row_id(public: &str) -> Option<Uuid> {
     let hex = public.strip_prefix("resp_")?;
-    (hex.len() == 32).then(|| Uuid::try_parse(hex).ok()).flatten()
+    (hex.len() == 32)
+        .then(|| Uuid::try_parse(hex).ok())
+        .flatten()
 }
 
 fn not_found(param: &str) -> ApiError {
@@ -120,7 +122,11 @@ fn input_messages(input: &Value) -> Result<Vec<Value>, ApiError> {
         let param = format!("input[{i}]");
         let kind = item["type"]
             .as_str()
-            .unwrap_or(if item.get("role").is_some() { "message" } else { "" });
+            .unwrap_or(if item.get("role").is_some() {
+                "message"
+            } else {
+                ""
+            });
         match kind {
             "message" => {
                 let role = item["role"].as_str().unwrap_or_default();
@@ -137,12 +143,15 @@ fn input_messages(input: &Value) -> Result<Vec<Value>, ApiError> {
                     "function": {"name": item["name"], "arguments": item["arguments"]},
                 });
                 match out.last_mut() {
-                    Some(last) if last["role"] == "assistant" && last.get("tool_calls").is_some() => {
+                    Some(last)
+                        if last["role"] == "assistant" && last.get("tool_calls").is_some() =>
+                    {
                         if let Some(calls) = last["tool_calls"].as_array_mut() {
                             calls.push(call);
                         }
                     }
-                    _ => out.push(json!({"role": "assistant", "content": null, "tool_calls": [call]})),
+                    _ => out
+                        .push(json!({"role": "assistant", "content": null, "tool_calls": [call]})),
                 }
             }
             "function_call_output" => {
@@ -150,7 +159,9 @@ fn input_messages(input: &Value) -> Result<Vec<Value>, ApiError> {
                     Value::String(s) => s.clone(),
                     other => other.to_string(),
                 };
-                out.push(json!({"role": "tool", "tool_call_id": item["call_id"], "content": output}));
+                out.push(
+                    json!({"role": "tool", "tool_call_id": item["call_id"], "content": output}),
+                );
             }
             "reasoning" | "item_reference" => {}
             other => {
@@ -196,7 +207,10 @@ fn answer_messages(output: &[Value]) -> Vec<Value> {
 }
 
 /// The chat request, and the conversation without instructions (kept with a stored response).
-fn to_chat(req: &CreateResponse, history: Vec<Value>) -> Result<(ChatCompletionRequest, Vec<Value>), ApiError> {
+fn to_chat(
+    req: &CreateResponse,
+    history: Vec<Value>,
+) -> Result<(ChatCompletionRequest, Vec<Value>), ApiError> {
     let mut conversation = history;
     conversation.extend(input_messages(&req.input)?);
     let mut messages = Vec::new();
@@ -310,7 +324,12 @@ struct Head {
 }
 
 impl Head {
-    fn object(&self, status: &str, output: Vec<Value>, usage: Option<ResponseUsage>) -> ResponseObject {
+    fn object(
+        &self,
+        status: &str,
+        output: Vec<Value>,
+        usage: Option<ResponseUsage>,
+    ) -> ResponseObject {
         ResponseObject {
             id: public_id(self.id),
             object: "response".to_owned(),
@@ -450,24 +469,44 @@ impl Stream {
             Open::Text => {
                 let (id, text) = (self.item_id.clone(), std::mem::take(&mut self.text));
                 let part = json!({"type": "output_text", "text": text, "annotations": []});
-                self.emit(out, "response.output_text.done", json!({
-                    "item_id": id, "output_index": index, "content_index": 0, "text": text,
-                }));
-                self.emit(out, "response.content_part.done", json!({
-                    "item_id": id, "output_index": index, "content_index": 0, "part": part,
-                }));
+                self.emit(
+                    out,
+                    "response.output_text.done",
+                    json!({
+                        "item_id": id, "output_index": index, "content_index": 0, "text": text,
+                    }),
+                );
+                self.emit(
+                    out,
+                    "response.content_part.done",
+                    json!({
+                        "item_id": id, "output_index": index, "content_index": 0, "part": part,
+                    }),
+                );
                 let item = message_item(&id, &text, "completed");
-                self.emit(out, "response.output_item.done", json!({"output_index": index, "item": item}));
+                self.emit(
+                    out,
+                    "response.output_item.done",
+                    json!({"output_index": index, "item": item}),
+                );
                 self.output.push(item);
             }
             Open::Tool(_) => {
                 let id = self.item_id.clone();
                 let (call_id, name, args) = std::mem::take(&mut self.call);
-                self.emit(out, "response.function_call_arguments.done", json!({
-                    "item_id": id, "output_index": index, "arguments": args,
-                }));
+                self.emit(
+                    out,
+                    "response.function_call_arguments.done",
+                    json!({
+                        "item_id": id, "output_index": index, "arguments": args,
+                    }),
+                );
                 let item = call_item(&id, &call_id, &name, &args, "completed");
-                self.emit(out, "response.output_item.done", json!({"output_index": index, "item": item}));
+                self.emit(
+                    out,
+                    "response.output_item.done",
+                    json!({"output_index": index, "item": item}),
+                );
                 self.output.push(item);
             }
         }
@@ -495,17 +534,29 @@ impl Translate for Stream {
                 let id = self.item_id.clone();
                 let index = self.output.len();
                 let item = json!({"type": "message", "id": id, "status": "in_progress", "role": "assistant", "content": []});
-                self.emit(&mut out, "response.output_item.added", json!({"output_index": index, "item": item}));
-                self.emit(&mut out, "response.content_part.added", json!({
-                    "item_id": id, "output_index": index, "content_index": 0,
-                    "part": {"type": "output_text", "text": "", "annotations": []},
-                }));
+                self.emit(
+                    &mut out,
+                    "response.output_item.added",
+                    json!({"output_index": index, "item": item}),
+                );
+                self.emit(
+                    &mut out,
+                    "response.content_part.added",
+                    json!({
+                        "item_id": id, "output_index": index, "content_index": 0,
+                        "part": {"type": "output_text", "text": "", "annotations": []},
+                    }),
+                );
             }
             self.text.push_str(text);
             let (id, index) = (self.item_id.clone(), self.output.len());
-            self.emit(&mut out, "response.output_text.delta", json!({
-                "item_id": id, "output_index": index, "content_index": 0, "delta": text,
-            }));
+            self.emit(
+                &mut out,
+                "response.output_text.delta",
+                json!({
+                    "item_id": id, "output_index": index, "content_index": 0, "delta": text,
+                }),
+            );
         }
         for call in choice.delta.tool_calls.iter().flatten() {
             if self.open != Open::Tool(call.index) {
@@ -521,16 +572,24 @@ impl Translate for Stream {
                 self.call = (call_id.clone(), name.clone(), String::new());
                 let item = call_item(&self.item_id, &call_id, &name, "", "in_progress");
                 let index = self.output.len();
-                self.emit(&mut out, "response.output_item.added", json!({"output_index": index, "item": item}));
+                self.emit(
+                    &mut out,
+                    "response.output_item.added",
+                    json!({"output_index": index, "item": item}),
+                );
             }
             if let Some(args) = call.function.as_ref().and_then(|f| f.arguments.as_deref())
                 && !args.is_empty()
             {
                 self.call.2.push_str(args);
                 let (id, index) = (self.item_id.clone(), self.output.len());
-                self.emit(&mut out, "response.function_call_arguments.delta", json!({
-                    "item_id": id, "output_index": index, "delta": args,
-                }));
+                self.emit(
+                    &mut out,
+                    "response.function_call_arguments.delta",
+                    json!({
+                        "item_id": id, "output_index": index, "delta": args,
+                    }),
+                );
             }
         }
         if choice.finish_reason.is_some() {
@@ -608,7 +667,10 @@ pub async fn create(
                 Err(RepoError::NotFound) => return Err(not_found("previous_response_id")),
                 Err(error) => return Err(error.into()),
             };
-            let history = row.body["conversation"].as_array().cloned().unwrap_or_default();
+            let history = row.body["conversation"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default();
             (Some(id), history)
         }
     };
@@ -666,12 +728,21 @@ pub async fn create(
     )
 }
 
-async fn stored(state: &AppState, caller: &Caller, id: &str) -> Result<StoredResponseRow, ApiError> {
+async fn stored(
+    state: &AppState,
+    caller: &Caller,
+    id: &str,
+) -> Result<StoredResponseRow, ApiError> {
     caller.key_or_jwt(ApiKeyScope::Inference)?;
     enabled(state, &caller.who())?;
     let id = row_id(id).ok_or_else(|| not_found("response_id"))?;
     let now = state.clock.now();
-    match state.repos.responses.get(caller.principal.user.id, id, now).await {
+    match state
+        .repos
+        .responses
+        .get(caller.principal.user.id, id, now)
+        .await
+    {
         Ok(row) => Ok(row),
         Err(RepoError::NotFound) => Err(not_found("response_id")),
         Err(error) => Err(error.into()),
@@ -701,7 +772,12 @@ pub async fn delete(
     ApiPath(id): ApiPath<String>,
 ) -> Result<Json<ResponseDeleted>, ApiError> {
     let row = stored(&state, &caller, &id).await?;
-    match state.repos.responses.delete(caller.principal.user.id, row.id).await {
+    match state
+        .repos
+        .responses
+        .delete(caller.principal.user.id, row.id)
+        .await
+    {
         Ok(()) | Err(RepoError::NotFound) => {}
         Err(error) => return Err(error.into()),
     }
@@ -727,4 +803,3 @@ pub fn spawn_purge(state: &AppState) {
         }
     });
 }
-

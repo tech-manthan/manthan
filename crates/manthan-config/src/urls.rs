@@ -401,11 +401,26 @@ mod base_url_tests {
         assert!(allowed("http://10.0.0.5:8000", "http://10.0.0.5:8000/v1"));
         assert!(!allowed("http://10.0.0.5:8000", "http://10.0.0.5:8001/v1"));
         assert!(!allowed("http://10.0.0.5:8000", "https://10.0.0.5:8000/v1"));
-        assert!(allowed("http://*.example.ts.net:8000", "http://gpu-1.example.ts.net:8000/v1"));
-        assert!(!allowed("http://*.example.ts.net:8000", "http://example.ts.net:8000/v1"));
-        assert!(!allowed("http://*.example.ts.net:8000", "http://evilexample.ts.net:8000/"));
-        assert!(allowed("https://gpu.example.com/pool/", "https://gpu.example.com/pool/a/v1"));
-        assert!(!allowed("https://gpu.example.com/pool/", "https://gpu.example.com/other/v1"));
+        assert!(allowed(
+            "http://*.example.ts.net:8000",
+            "http://gpu-1.example.ts.net:8000/v1"
+        ));
+        assert!(!allowed(
+            "http://*.example.ts.net:8000",
+            "http://example.ts.net:8000/v1"
+        ));
+        assert!(!allowed(
+            "http://*.example.ts.net:8000",
+            "http://evilexample.ts.net:8000/"
+        ));
+        assert!(allowed(
+            "https://gpu.example.com/pool/",
+            "https://gpu.example.com/pool/a/v1"
+        ));
+        assert!(!allowed(
+            "https://gpu.example.com/pool/",
+            "https://gpu.example.com/other/v1"
+        ));
         assert!(!allowed("http://h:1", "http://user@h:1/"));
         for bad in ["ftp://h", "http://h/?q=1", "not a url", "http://u:p@h"] {
             assert!(BaseUrlPattern::parse(bad).is_none(), "{bad}");

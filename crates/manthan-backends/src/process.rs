@@ -190,7 +190,11 @@ pub(crate) async fn start(
             return Ok(());
         }
         // `/health` needs no key, so it proves nothing.
-        let guarded = if spec.engine.is_gpu() { "v1/models" } else { "props" };
+        let guarded = if spec.engine.is_gpu() {
+            "v1/models"
+        } else {
+            "props"
+        };
         let probe = http.get(format!("{url}{guarded}")).send().await;
         match probe {
             Ok(response) if response.status().as_u16() == 401 => Ok(()),

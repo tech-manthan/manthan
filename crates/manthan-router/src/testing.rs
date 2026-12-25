@@ -18,8 +18,8 @@ use tokio::sync::watch;
 use uuid::Uuid;
 
 use crate::{
-    Admission, AdmissionError, Lease, LeaseGuard, ModelDetails, QueueStats, QueueStatus, QueueTicket,
-    RateLimitSnapshot, RateLimitStore, ResolvedModel, Router,
+    Admission, AdmissionError, Lease, LeaseGuard, ModelDetails, QueueStats, QueueStatus,
+    QueueTicket, RateLimitSnapshot, RateLimitStore, ResolvedModel, Router,
 };
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {

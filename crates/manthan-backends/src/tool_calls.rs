@@ -151,7 +151,9 @@ fn qwen_xml(mut body: &str) -> Option<Vec<ParsedCall>> {
             let value = serde_json::from_str::<Value>(raw.trim())
                 .unwrap_or_else(|_| Value::String(raw.to_owned()));
             arguments.insert(key, value);
-            params = value_text.get(value_end + "</parameter>".len()..).unwrap_or("");
+            params = value_text
+                .get(value_end + "</parameter>".len()..)
+                .unwrap_or("");
         }
         if name.is_empty() {
             return None;
@@ -170,7 +172,10 @@ fn llama(text: &str) -> Option<Parsed> {
         Some(at) => (text[..at].trim(), &text[at + LLAMA_TAG.len()..]),
         None => ("", text),
     };
-    let json = json.trim().trim_end_matches("<|eom_id|>").trim_end_matches("<|eot_id|>");
+    let json = json
+        .trim()
+        .trim_end_matches("<|eom_id|>")
+        .trim_end_matches("<|eot_id|>");
     // Several calls may be separated by `;`.
     let mut calls = Vec::new();
     match calls_from_json(json) {
@@ -191,7 +196,10 @@ fn mistral(text: &str) -> Option<Parsed> {
     let first = text.find(MISTRAL_TAG)?;
     let content = text[..first].trim().to_owned();
     let mut calls = Vec::new();
-    for part in text[first..].split(MISTRAL_TAG).filter(|p| !p.trim().is_empty()) {
+    for part in text[first..]
+        .split(MISTRAL_TAG)
+        .filter(|p| !p.trim().is_empty())
+    {
         let part = part.trim().trim_end_matches("</s>");
         match part.split_once(MISTRAL_ARGS) {
             Some((name, args)) => {
@@ -233,7 +241,10 @@ pub fn normalise_completion(
         if message.tool_calls.as_ref().is_some_and(|c| !c.is_empty()) {
             continue;
         }
-        let Some(parsed) = message.content.as_deref().and_then(|t| parse(t, format, tools))
+        let Some(parsed) = message
+            .content
+            .as_deref()
+            .and_then(|t| parse(t, format, tools))
         else {
             continue;
         };
@@ -303,7 +314,11 @@ impl StreamNormaliser {
         }
     }
 
-    fn chunk_with(&self, delta: ChatDelta, finish: Option<FinishReason>) -> Option<ChatCompletionChunk> {
+    fn chunk_with(
+        &self,
+        delta: ChatDelta,
+        finish: Option<FinishReason>,
+    ) -> Option<ChatCompletionChunk> {
         let mut chunk = self.head.clone()?;
         chunk.usage = None;
         chunk.choices = vec![ChunkChoice {
@@ -374,10 +389,14 @@ impl StreamNormaliser {
         let mut out = Vec::new();
         self.held.push_str(&text);
         if !self.holding {
-            let starts_like_json = matches!(self.format, ToolCallFormat::Llama3 | ToolCallFormat::Auto)
-                && !self.sent_text
-                && self.held.trim_start().starts_with(['{', '[']);
-            let marker = markers(self.format).iter().filter_map(|m| self.held.find(m)).min();
+            let starts_like_json =
+                matches!(self.format, ToolCallFormat::Llama3 | ToolCallFormat::Auto)
+                    && !self.sent_text
+                    && self.held.trim_start().starts_with(['{', '[']);
+            let marker = markers(self.format)
+                .iter()
+                .filter_map(|m| self.held.find(m))
+                .min();
             if let Some(at) = marker {
                 let before: String = self.held.drain(..at).collect();
                 self.holding = true;
@@ -459,31 +478,39 @@ type Chunks = BoxStream<'static, Result<ChatCompletionChunk, BackendError>>;
 
 /// [`normalise_completion`] for a stream.
 pub fn normalise_stream(stream: Chunks, format: ToolCallFormat, tools: Vec<String>) -> Chunks {
-    let state = (stream, StreamNormaliser::new(format, tools), VecDeque::new(), false);
-    futures::stream::unfold(state, |(mut stream, mut n, mut queue, mut ended)| async move {
-        loop {
-            if let Some(item) = queue.pop_front() {
-                return Some((item, (stream, n, queue, ended)));
-            }
-            if ended {
-                return None;
-            }
-            match stream.next().await {
-                Some(Ok(chunk)) => queue.extend(n.push(chunk).into_iter().map(Ok)),
-                Some(Err(error)) => {
-                    // Mid-stream errors end the answer; held text is dropped with it.
-                    ended = true;
-                    queue.push_back(Err(error));
+    let state = (
+        stream,
+        StreamNormaliser::new(format, tools),
+        VecDeque::new(),
+        false,
+    );
+    futures::stream::unfold(
+        state,
+        |(mut stream, mut n, mut queue, mut ended)| async move {
+            loop {
+                if let Some(item) = queue.pop_front() {
+                    return Some((item, (stream, n, queue, ended)));
                 }
-                None => {
-                    ended = true;
-                    if n.holding || !n.held.is_empty() {
-                        queue.extend(n.finish(None).into_iter().map(Ok));
+                if ended {
+                    return None;
+                }
+                match stream.next().await {
+                    Some(Ok(chunk)) => queue.extend(n.push(chunk).into_iter().map(Ok)),
+                    Some(Err(error)) => {
+                        // Mid-stream errors end the answer; held text is dropped with it.
+                        ended = true;
+                        queue.push_back(Err(error));
+                    }
+                    None => {
+                        ended = true;
+                        if n.holding || !n.held.is_empty() {
+                            queue.extend(n.finish(None).into_iter().map(Ok));
+                        }
                     }
                 }
             }
-        }
-    })
+        },
+    )
     .boxed()
 }
 
@@ -518,16 +545,22 @@ mod tests {
         );
         let coder = "<tool_call>\n<function=get_weather>\n<parameter=city>\nPune\n</parameter>\n<parameter=days>\n3\n</parameter>\n</function>\n</tool_call>";
         let parsed = parse(coder, ToolCallFormat::Qwen, &tools()).unwrap();
-        assert_eq!(parsed.calls, [call("get_weather", r#"{"city":"Pune","days":3}"#)]);
+        assert_eq!(
+            parsed.calls,
+            [call("get_weather", r#"{"city":"Pune","days":3}"#)]
+        );
         assert_eq!(parse(coder, ToolCallFormat::Hermes, &tools()), None);
     }
 
     #[test]
     fn llama_and_mistral_calls_are_found() {
-        let tagged = "<|python_tag|>{\"name\": \"search\", \"parameters\": {\"q\": \"x\"}}<|eom_id|>";
+        let tagged =
+            "<|python_tag|>{\"name\": \"search\", \"parameters\": {\"q\": \"x\"}}<|eom_id|>";
         let bare = "{\"name\": \"get_weather\", \"parameters\": {\"city\": \"Pune\"}}";
         assert_eq!(
-            parse(tagged, ToolCallFormat::Llama3, &tools()).unwrap().calls,
+            parse(tagged, ToolCallFormat::Llama3, &tools())
+                .unwrap()
+                .calls,
             [call("search", r#"{"q":"x"}"#)]
         );
         assert_eq!(
@@ -542,10 +575,16 @@ mod tests {
         );
         assert_eq!(
             parse(new, ToolCallFormat::Mistral, &tools()).unwrap().calls,
-            [call("search", r#"{"q":"x"}"#), call("get_weather", r#"{"city":"Pune"}"#)]
+            [
+                call("search", r#"{"q":"x"}"#),
+                call("get_weather", r#"{"city":"Pune"}"#)
+            ]
         );
         for text in [tagged, bare, old, new] {
-            assert!(parse(text, ToolCallFormat::Auto, &tools()).is_some(), "{text}");
+            assert!(
+                parse(text, ToolCallFormat::Auto, &tools()).is_some(),
+                "{text}"
+            );
         }
     }
 

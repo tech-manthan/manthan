@@ -11,8 +11,8 @@ use tower_http::cors::{AllowOrigin, CorsLayer};
 
 use crate::{
     AppState, admin, admin_catalog as catalog, admin_flags as flags, admin_models as models,
-    auth_routes as auth, docs, edge, extra_apis, files_api, health, me, openapi, orgs, planned,
-    messages_api, public, responses_api, scim, signin_routes as signin, ui, v1, workers,
+    auth_routes as auth, docs, edge, extra_apis, files_api, health, me, messages_api, openapi,
+    orgs, planned, public, responses_api, scim, signin_routes as signin, ui, v1, workers,
 };
 
 /// Headers a browser may send cross-origin.
@@ -279,8 +279,7 @@ pub fn router(state: AppState) -> Router {
         )
         .route(
             "/v1/messages",
-            post(messages_api::messages)
-                .layer(axum::middleware::from_fn(messages_api::layer)),
+            post(messages_api::messages).layer(axum::middleware::from_fn(messages_api::layer)),
         )
         .route("/v1/models", get(v1::models))
         .route("/v1/models/{model}", get(v1::model))

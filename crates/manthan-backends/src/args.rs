@@ -315,18 +315,34 @@ mod gpu_tests {
 
     #[test]
     fn gpu_engine_args_keep_their_owned_flags() {
-        let ok: Vec<String> = ["--gpu-memory-utilization", "0.85", "--dtype=half", "--enforce-eager"]
-            .map(str::to_owned)
-            .to_vec();
+        let ok: Vec<String> = [
+            "--gpu-memory-utilization",
+            "0.85",
+            "--dtype=half",
+            "--enforce-eager",
+        ]
+        .map(str::to_owned)
+        .to_vec();
         assert_eq!(validate_gpu_args(&ok), Ok(()));
-        let bad: Vec<String> = ["--api_key=x", "--port", "1", "--trust-remote-code", "--host=0.0.0.0"]
-            .map(str::to_owned)
-            .to_vec();
+        let bad: Vec<String> = [
+            "--api_key=x",
+            "--port",
+            "1",
+            "--trust-remote-code",
+            "--host=0.0.0.0",
+        ]
+        .map(str::to_owned)
+        .to_vec();
         assert_eq!(
             validate_gpu_args(&bad),
-            Err(["--api_key=x", "--port", "--trust-remote-code", "--host=0.0.0.0"]
-                .map(str::to_owned)
-                .to_vec())
+            Err([
+                "--api_key=x",
+                "--port",
+                "--trust-remote-code",
+                "--host=0.0.0.0"
+            ]
+            .map(str::to_owned)
+            .to_vec())
         );
     }
 }

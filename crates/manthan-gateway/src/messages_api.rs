@@ -14,7 +14,9 @@ use manthan_protocol::anthropic::messages::{
     MessagesError, MessagesErrorDetail, MessagesRequest, MessagesResponse, MessagesUsage,
 };
 use manthan_protocol::error::ErrorCode;
-use manthan_protocol::openai::{ChatCompletion, ChatCompletionChunk, ChatCompletionRequest, FinishReason};
+use manthan_protocol::openai::{
+    ChatCompletion, ChatCompletionChunk, ChatCompletionRequest, FinishReason,
+};
 use manthan_protocol::sse::SseFrame;
 use serde_json::{Map, Value, json};
 
@@ -78,7 +80,10 @@ pub(crate) struct Anthropic;
 
 impl Dialect for Anthropic {
     fn error(error: &ApiError) -> SseFrame {
-        event("error", &serde_json::to_value(error_body(error)).unwrap_or_default())
+        event(
+            "error",
+            &serde_json::to_value(error_body(error)).unwrap_or_default(),
+        )
     }
 }
 
@@ -133,7 +138,8 @@ fn turn(index: usize, role: &str, content: &Value, out: &mut Vec<Value>) -> Resu
         match (role, block["type"].as_str().unwrap_or_default()) {
             (_, "text") => parts.push(json!({"type": "text", "text": block["text"]})),
             ("user", "image") => parts.push(
-                image(block).ok_or_else(|| invalid(&param, "This image source is not supported."))?,
+                image(block)
+                    .ok_or_else(|| invalid(&param, "This image source is not supported."))?,
             ),
             ("user", "tool_result") => {
                 let id = block["tool_use_id"].as_str().unwrap_or_default();
@@ -352,16 +358,19 @@ impl Stream {
     fn start(&mut self, out: &mut Vec<SseFrame>) {
         if !self.started {
             self.started = true;
-            out.push(event("message_start", &json!({"type": "message_start", "message": {
-                "id": random_id("msg"),
-                "type": "message",
-                "role": "assistant",
-                "model": self.model,
-                "content": [],
-                "stop_reason": null,
-                "stop_sequence": null,
-                "usage": {"input_tokens": 0, "output_tokens": 0},
-            }})));
+            out.push(event(
+                "message_start",
+                &json!({"type": "message_start", "message": {
+                    "id": random_id("msg"),
+                    "type": "message",
+                    "role": "assistant",
+                    "model": self.model,
+                    "content": [],
+                    "stop_reason": null,
+                    "stop_sequence": null,
+                    "usage": {"input_tokens": 0, "output_tokens": 0},
+                }}),
+            ));
         }
     }
 }
@@ -382,42 +391,54 @@ impl Translate for Stream {
             if self.open != Open::Text {
                 self.close(&mut out);
                 self.open = Open::Text;
-                out.push(event("content_block_start", &json!({
-                    "type": "content_block_start",
-                    "index": self.block,
-                    "content_block": {"type": "text", "text": ""},
-                })));
+                out.push(event(
+                    "content_block_start",
+                    &json!({
+                        "type": "content_block_start",
+                        "index": self.block,
+                        "content_block": {"type": "text", "text": ""},
+                    }),
+                ));
             }
-            out.push(event("content_block_delta", &json!({
-                "type": "content_block_delta",
-                "index": self.block,
-                "delta": {"type": "text_delta", "text": text},
-            })));
+            out.push(event(
+                "content_block_delta",
+                &json!({
+                    "type": "content_block_delta",
+                    "index": self.block,
+                    "delta": {"type": "text_delta", "text": text},
+                }),
+            ));
         }
         for call in choice.delta.tool_calls.iter().flatten() {
             if self.open != Open::Tool(call.index) {
                 self.close(&mut out);
                 self.open = Open::Tool(call.index);
                 let name = call.function.as_ref().and_then(|f| f.name.clone());
-                out.push(event("content_block_start", &json!({
-                    "type": "content_block_start",
-                    "index": self.block,
-                    "content_block": {
-                        "type": "tool_use",
-                        "id": call.id.clone().unwrap_or_else(|| random_id("toolu")),
-                        "name": name.unwrap_or_default(),
-                        "input": {},
-                    },
-                })));
+                out.push(event(
+                    "content_block_start",
+                    &json!({
+                        "type": "content_block_start",
+                        "index": self.block,
+                        "content_block": {
+                            "type": "tool_use",
+                            "id": call.id.clone().unwrap_or_else(|| random_id("toolu")),
+                            "name": name.unwrap_or_default(),
+                            "input": {},
+                        },
+                    }),
+                ));
             }
             if let Some(args) = call.function.as_ref().and_then(|f| f.arguments.as_deref())
                 && !args.is_empty()
             {
-                out.push(event("content_block_delta", &json!({
-                    "type": "content_block_delta",
-                    "index": self.block,
-                    "delta": {"type": "input_json_delta", "partial_json": args},
-                })));
+                out.push(event(
+                    "content_block_delta",
+                    &json!({
+                        "type": "content_block_delta",
+                        "index": self.block,
+                        "delta": {"type": "input_json_delta", "partial_json": args},
+                    }),
+                ));
             }
         }
         if choice.finish_reason.is_some() {
@@ -430,11 +451,14 @@ impl Translate for Stream {
         let mut out = Vec::new();
         self.start(&mut out);
         self.close(&mut out);
-        out.push(event("message_delta", &json!({
-            "type": "message_delta",
-            "delta": {"stop_reason": stop_reason(self.stop.as_ref()), "stop_sequence": null},
-            "usage": {"input_tokens": self.usage.0, "output_tokens": self.usage.1},
-        })));
+        out.push(event(
+            "message_delta",
+            &json!({
+                "type": "message_delta",
+                "delta": {"stop_reason": stop_reason(self.stop.as_ref()), "stop_sequence": null},
+                "usage": {"input_tokens": self.usage.0, "output_tokens": self.usage.1},
+            }),
+        ));
         out.push(event("message_stop", &json!({"type": "message_stop"})));
         out
     }
@@ -467,8 +491,8 @@ pub async fn messages(
                 let open: sse::Open<Events<Anthropic>> = Box::new(move |lease, cancel| {
                     Box::pin(async move {
                         let (lease, result) = open(lease, cancel).await;
-                        let result = result
-                            .map(|inner| events::translate(inner, Stream::new(&model)));
+                        let result =
+                            result.map(|inner| events::translate(inner, Stream::new(&model)));
                         (lease, result)
                     })
                 });

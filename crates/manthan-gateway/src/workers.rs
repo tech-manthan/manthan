@@ -132,7 +132,10 @@ fn check_names(name: &str, models: &[String]) -> Result<(), ApiError> {
                 .all(|c| c.is_ascii_alphanumeric() || "-_.:/@".contains(c))
     };
     if name.len() > MAX_NAME || !plain(name) {
-        return Err(invalid("name", "`name` must be 1–64 letters, digits or -_.:/@."));
+        return Err(invalid(
+            "name",
+            "`name` must be 1–64 letters, digits or -_.:/@.",
+        ));
     }
     if models.len() > MAX_MODELS || !models.iter().all(|m| plain(m)) {
         return Err(invalid("models", "`models` must be up to 64 model names."));
@@ -218,7 +221,10 @@ pub async fn heartbeat(
         max_concurrency: beat.max_concurrency.or(old.max_concurrency),
         running: beat.active,
         waiting: beat.queued,
-        kv_cache_usage: beat.kv_cache_usage.filter(|u| u.is_finite()).map(|u| u.clamp(0.0, 1.0)),
+        kv_cache_usage: beat
+            .kv_cache_usage
+            .filter(|u| u.is_finite())
+            .map(|u| u.clamp(0.0, 1.0)),
         kv_blocks_total: beat.kv_blocks_total,
         kv_blocks_free: beat.kv_blocks_free,
         kv_block_size: beat.kv_block_size.filter(|s| *s > 0),

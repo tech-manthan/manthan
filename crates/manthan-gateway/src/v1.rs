@@ -18,8 +18,9 @@ use manthan_protocol::ids::{ApiKeyId, RequestId};
 use manthan_protocol::manthan::admin::ModelState;
 use manthan_protocol::manthan::{ApiKeyScope, Priority};
 use manthan_protocol::openai::{
-    ChatCompletion, ChatCompletionRequest, ChatMessage, CompletionRequest, ContentPart, EmbeddingRequest,
-    KnownContentPart, MessageContent, Model, ModelList, StreamOptions, TextOrTokens, Usage,
+    ChatCompletion, ChatCompletionRequest, ChatMessage, CompletionRequest, ContentPart,
+    EmbeddingRequest, KnownContentPart, MessageContent, Model, ModelList, StreamOptions,
+    TextOrTokens, Usage,
 };
 use manthan_router::{Admission, ModelDetails, QueueTicket, RateLimitSnapshot, ResolvedModel};
 use sha2::Digest as _;
@@ -762,9 +763,9 @@ pub async fn chat(
             Ok(ChatOutcome::Plain { answer, headers }) => {
                 with_headers(Json(answer).into_response(), headers)
             }
-            Ok(ChatOutcome::Stream(s)) => sse::respond(
-                s.ticket, s.open, s.fixed, s.settings, s.recorder, s.headers,
-            ),
+            Ok(ChatOutcome::Stream(s)) => {
+                sse::respond(s.ticket, s.open, s.fixed, s.settings, s.recorder, s.headers)
+            }
         },
     )
 }

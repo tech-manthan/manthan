@@ -147,9 +147,12 @@ impl WorkerDirectory {
             }
             return;
         }
-        let Some(url) = row.base_url.parse::<Url>().ok().filter(|u| {
-            matches!(u.scheme(), "http" | "https") && u.has_host()
-        }) else {
+        let Some(url) = row
+            .base_url
+            .parse::<Url>()
+            .ok()
+            .filter(|u| matches!(u.scheme(), "http" | "https") && u.has_host())
+        else {
             tracing::warn!(worker = row.name, "a worker row has an unusable base_url");
             return;
         };
@@ -207,7 +210,11 @@ impl WorkerDirectory {
         let now = self.clock.now();
         for entry in self.read().values() {
             let name = entry.row.name.clone();
-            let up = if self.fresh(&entry.row, now) { 1.0 } else { 0.0 };
+            let up = if self.fresh(&entry.row, now) {
+                1.0
+            } else {
+                0.0
+            };
             metrics::gauge!("manthan_worker_up", "worker" => name.clone()).set(up);
             if let Some(usage) = entry.report.kv_cache_usage {
                 metrics::gauge!("manthan_worker_kv_usage", "worker" => name).set(usage);
@@ -279,7 +286,12 @@ impl WorkerPool {
     fn adapter<'a>(&self, requested: &'a str) -> Option<&'a str> {
         let on = self.flags.routing_lora_adapters(&EvalContext::default());
         (on && requested != self.model.name
-            && self.model.settings.lora_adapters.iter().any(|a| a == requested))
+            && self
+                .model
+                .settings
+                .lora_adapters
+                .iter()
+                .any(|a| a == requested))
         .then_some(requested)
     }
 
@@ -302,8 +314,16 @@ impl WorkerPool {
             Ok(route) => route,
             Err(refusal) => {
                 let (reason, retry, message) = match refusal {
-                    NoRoute::NoWorker => ("no_worker", NO_WORKER_RETRY, "no worker serves this model now"),
-                    NoRoute::NoRoom => ("no_kv_room", NO_ROOM_RETRY, "every worker's KV cache is full"),
+                    NoRoute::NoWorker => (
+                        "no_worker",
+                        NO_WORKER_RETRY,
+                        "no worker serves this model now",
+                    ),
+                    NoRoute::NoRoom => (
+                        "no_kv_room",
+                        NO_ROOM_RETRY,
+                        "every worker's KV cache is full",
+                    ),
                 };
                 metrics::counter!("manthan_route_decisions_total", "model" => model, "reason" => reason)
                     .increment(1);
@@ -358,7 +378,9 @@ impl WorkerPool {
         Fut: Future<Output = Result<T, BackendError>>,
     {
         let order = self.route(requested, prefix.as_deref(), prompt_tokens)?;
-        let fallbacks = self.flags.routing_fallbacks_enabled(&EvalContext::default());
+        let fallbacks = self
+            .flags
+            .routing_fallbacks_enabled(&EvalContext::default());
         let mut last = None;
         for (tried, (name, backend)) in order.into_iter().enumerate() {
             if tried > 0 {

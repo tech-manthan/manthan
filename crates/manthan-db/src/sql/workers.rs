@@ -78,13 +78,7 @@ impl WorkerRepo for SqlRepos {
     ) -> Result<WorkerRow> {
         let sql = "UPDATE workers SET status = $2, models = $3, capacity = $4,
                 last_heartbeat_at = $5 WHERE id = $1 RETURNING *";
-        let args = args![
-            id,
-            status.as_str(),
-            json(&models)?,
-            object(&capacity)?,
-            now
-        ];
+        let args = args![id, status.as_str(), json(&models)?, object(&capacity)?, now];
         self.one(sql, args).await
     }
 
