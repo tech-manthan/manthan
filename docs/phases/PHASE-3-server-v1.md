@@ -83,6 +83,15 @@ flowchart TB
 ### 3.G Extra APIs — owns `crates/manthan-gateway` (new routes), `crates/manthan-backends`
 - Embeddings + rerank endpoints, vision input on chat, audio transcription (whisper.cpp sidecar), Files API (upload once, reference by id).
 
+### 3.H Manthan client libraries — owns `sdk/clients/`
+- Added at the user's request (2026-12-25): our own client libraries, like OpenAI's `openai` and Anthropic's `anthropic` packages. **Python** and **TypeScript** first, then **Rust** (reusing the CLI's client code).
+- Generated from the server's OpenAPI description (`docs/specs/api.md` / the OpenAPI list), with a thin hand-written layer on top. A CI check fails when the libraries drift from the API.
+- Chat, completions, embeddings and models use the same call shapes as the OpenAI library, so switching is easy. Manthan-only parts: API keys, usage and quotas, admin (people, invites, waitlist, plans), feature flags, model catalog, public info. Later: chat history, projects and files (3.F/3.G). The Phase 4 Agent SDK (4.H) becomes part of the same packages (`manthan.agent`).
+- Streaming, retries with backoff, typed errors that match the server's error codes, and timeouts. No telemetry.
+- Tests run against a real server with a tiny model, like the Phase 1 OpenAI SDK suites.
+- Docs: a "Client libraries" section in the docs site with examples in each language.
+- **Publishing to PyPI, npm and crates.io needs the user's approval.** Check package-name availability first.
+
 ### 3.L Public-launch readiness — coordinator + user
 - Terms of use, privacy policy (what is stored, retention, prompt logging off by default), acceptable-use policy — **drafted for the user's review, not published without approval**.
 - Abuse controls: CAPTCHA on, sign-up rate limits, per-plan caps, report/ban tools, content moderation hook (optional classifier model).
@@ -96,4 +105,5 @@ flowchart TB
 3. On a GPU machine (cloud rental is fine): vLLM backend serves ≥50 concurrent streams within the agreed latency targets; load-test report.
 4. `docker compose up` and `helm install` both bring up a working stack from published images.
 5. Web chat UI usable by an invited user, including projects, search, edit/regenerate, artifacts, uploads and the per-plan admin controls. Tools, memory and voice are each tested on and off.
-6. Launch checklist (3.L) complete and approved by the user before `auth.signup.mode = open` on any public deployment.
+6. Manthan client libraries (3.H): Python and TypeScript pass their suites against a real server, and the drift check is green in CI.
+7. Launch checklist (3.L) complete and approved by the user before `auth.signup.mode = open` on any public deployment.
