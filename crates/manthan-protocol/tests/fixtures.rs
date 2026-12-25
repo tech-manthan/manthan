@@ -17,6 +17,7 @@ use manthan_protocol::manthan::admin::AdminModel;
 use manthan_protocol::manthan::auth::{DeviceCodeResponse, DeviceLookupResponse, TokenResponse};
 use manthan_protocol::manthan::flags::{ClientFlags, FlagView};
 use manthan_protocol::manthan::me::{CreatedApiKey, CreatedInvite};
+use manthan_protocol::manthan::public::PublicInfo;
 use manthan_protocol::openai::{
     ChatCompletion, ChatCompletionChunk, ChatCompletionRequest, ChatMessage, CompletionRequest,
     ContentPart, EmbeddingRequest, EmbeddingResponse, EmbeddingVector, FinishReason,
@@ -346,6 +347,8 @@ fn manthan_bodies() {
     let f: FlagView = round_trip("manthan/flag_view.json");
     assert_eq!(f.rules.unwrap()[0].condition.percent, Some(2500));
     round_trip::<ListPage<AdminModel>>("manthan/admin_model_list.json");
+    let p: PublicInfo = round_trip("manthan/public_info.json");
+    assert_eq!(p.models.map(|m| m.len()), Some(2));
 }
 
 /// Every code in `docs/specs/errors.md` exists in `ErrorCode` with the same status and type,

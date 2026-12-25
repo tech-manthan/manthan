@@ -18,6 +18,7 @@ pub mod error;
 pub mod health;
 pub mod me;
 pub mod openapi;
+pub mod public;
 pub mod server;
 pub mod site;
 pub mod sse;

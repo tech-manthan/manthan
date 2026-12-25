@@ -201,7 +201,8 @@ pub async fn config(State(state): State<AppState>) -> Json<AuthConfig> {
     })
 }
 
-fn waitlist_open(state: &AppState, who: &EvalContext) -> bool {
+/// Whether `POST /auth/waitlist` is open now (also in `GET /public/info`).
+pub(crate) fn waitlist_open(state: &AppState, who: &EvalContext) -> bool {
     match state.flags.auth_signup_mode(who) {
         SignupMode::Approval => true,
         SignupMode::InviteOnly | SignupMode::Closed => state.flags.auth_waitlist_enabled(who),

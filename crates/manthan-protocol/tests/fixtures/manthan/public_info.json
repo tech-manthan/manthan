@@ -1,0 +1,13 @@
+{
+  "object": "public_info",
+  "description": "Private language models for the research group.",
+  "signup_mode": "invite_only",
+  "waitlist_enabled": true,
+  "base_url": "https://manthan.example/v1",
+  "docs_enabled": true,
+  "show_powered_by": true,
+  "models": [
+    { "id": "qwen3-4b", "capabilities": ["chat", "tools"], "state": "ready" },
+    { "id": "gemma-3-4b", "capabilities": ["chat"], "state": "unloaded" }
+  ]
+}

@@ -19,7 +19,7 @@ This is the hand-written contract. The OpenAPI document generated with `utoipa` 
   - every response: `x-content-type-options: nosniff`, `referrer-policy: no-referrer`, `x-frame-options: DENY`, and `strict-transport-security: max-age=31536000` when `public_url` is https. **No** `server` or `x-powered-by` header.
   - JSON and SSE responses: `content-security-policy: default-src 'none'; frame-ancestors 'none'`.
   - Documentation responses (`/docs` and `/docs/*`): `content-security-policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`. The only addition to the SPA policy is `'wasm-unsafe-eval'`, which the in-browser search (Pagefind) needs to compile its WebAssembly module; it does not allow `eval` of strings. No `unsafe-inline`: the build check refuses inline scripts, inline styles and style attributes.
-  - SPA responses (`{ui.base_path}/*`): `content-security-policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`. No `unsafe-inline`, no `unsafe-eval`. When a captcha is configured (`auth.turnstile.site_key` and the secret are set), and only then, the widget's origin `auth.turnstile.script_origin` (default `https://challenges.cloudflare.com`) is added as `script-src 'self' <origin>` and a `frame-src <origin>` directive is inserted after `font-src`; nothing else changes. Without it, a login that needs a captcha (after `auth.login.max_failures_per_account_global`) could not be completed in the SPA, so failed-login spraying would lock the owner out (1.H review M2).
+  - SPA responses (`{ui.base_path}/*`, and `/`, which serves the front page): `content-security-policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`. No `unsafe-inline`, no `unsafe-eval`. When a captcha is configured (`auth.turnstile.site_key` and the secret are set), and only then, the widget's origin `auth.turnstile.script_origin` (default `https://challenges.cloudflare.com`) is added as `script-src 'self' <origin>` and a `frame-src <origin>` directive is inserted after `font-src`; nothing else changes. Without it, a login that needs a captcha (after `auth.login.max_failures_per_account_global`) could not be completed in the SPA, so failed-login spraying would lock the owner out (1.H review M2).
 - **Host allow-list** (GAP-05): the main listener accepts only a `Host` (or HTTP/2 `:authority`) equal to the host of `public_url`, a loopback name or address (`localhost`, `127.0.0.1`, `[::1]`, any port), or a host of `exposure.extra_origins`. Anything else → 421 `misdirected_request`. Generated links never use the request's `Host`; they come from `public_url`.
 - **Request logging** (GAP-08) records the method, the **path without the query string**, the status, the latency and the request id. Query strings, bodies and auth headers are never logged. Email and invite links carry their secrets in the URL **fragment** (`#token=`, `#invite=`), which never reaches the server; the SPA reads it and POSTs it.
 - **Free-text fields** (GAP-22) are trimmed, may not contain control characters (Unicode category Cc) or bidi controls (U+202A–U+202E, U+2066–U+2069), and are limited to: `display_name` 100 chars, invite `note` 500, waitlist `message` 1000, flag override `note` / rule `description` 500, model `display_name` 100, API key `name` 100. Violations → 400 `invalid_body` with `param`.
@@ -83,7 +83,7 @@ The gateway calls the sidecar's `/health`, `/props`, `/slots`, `/metrics`, `/tok
 
 ## Endpoint index
 
-**91 endpoints** in total (7 health/meta/UI/docs + 5 OpenAI + 1 flags + 7 me + 15 auth + 56 admin).
+**92 endpoints** in total (8 health/meta/UI/docs/public + 5 OpenAI + 1 flags + 7 me + 15 auth + 56 admin).
 
 | # | Method | Path | Auth | Notes |
 |---|---|---|---|---|
@@ -91,7 +91,7 @@ The gateway calls the sidecar's `/health`, `/props`, `/slots`, `/metrics`, `/tok
 | 2 | GET | `/readyz` | none | readiness |
 | 3 | GET | `/metrics` | metrics listener / admin | Prometheus |
 | 4 | GET | `/openapi.json` | jwt (none if `api.openapi.public`) | generated spec |
-| 5 | GET | `/` | none | 302 to `{ui.base_path}/` when `features.admin_ui` is on |
+| 5 | GET | `/` | none | while `features.admin_ui` is on: the public front page (the SPA's `index.html`) when `features.front_page` is on, else 302 to `{ui.base_path}/`. See § Public info |
 | 6 | GET | `{ui.base_path}/*` | none | embedded SPA (static files, `index.html` fallback) |
 | 7 | POST | `/v1/chat/completions` | key[inference]\|jwt | stream + non-stream |
 | 8 | POST | `/v1/completions` | key[inference]\|jwt | legacy; flag `features.legacy_completions` |
@@ -135,6 +135,7 @@ The gateway calls the sidecar's `/health`, `/props`, `/slots`, `/metrics`, `/tok
 | 89 | GET | `/docs/{path}` | none | embedded documentation site (static pages and the search index); flag `features.docs`. See § Documentation site |
 | 90 | GET | `/admin/email/status` | admin | mailer in use and delivery health (request 128) |
 | 91 | POST | `/admin/email/test` | admin | send a test mail; flag `email.test.per_hour` |
+| 92 | GET | `/public/info` | none | what the front page shows; flag `features.front_page`. See § Public info |
 
 Not in Phase 1 (deliberately): session listing, organisations, `/v1/messages` (Anthropic), Files/Batch APIs.
 
@@ -641,6 +642,43 @@ A **variant** is one installable model: a single `.gguf` file, or a split model 
 `user.admin_created` is an **alert**: it is written whenever a user becomes admin by any route (sign-up with an admin invite, create, update, CLI), logged at `warn`, and mailed to every other active, verified admin (R4-3).
 `details` never contains passwords, tokens, keys, codes or prompt text. Login failures record the normalized email only when an account with that email exists (otherwise `"email": null`), so unknown addresses are not collected.
 
+## Public info
+
+The **front page** is what a visitor who is not signed in sees at `/`: the organisation's name, logo and one-line description, how to get access, the models, the base URL with code samples, and a status strip. It is a route of the SPA (`GET /` answers the SPA's `index.html` with the SPA CSP, `no-cache`), so it follows the runtime theme, and its data comes from `GET /public/info`. Flag `features.front_page` (default on); off: `/` is the 302 to `{ui.base_path}/` as before and `/public/info` answers 404. With `features.admin_ui` off, `/` is 404 either way.
+
+**Signed-in visitors.** The refresh cookie is scoped to `/auth` (§ Browser sessions), so the server cannot tell at `/` whether the visitor is signed in. The SPA restores the session first, as on every page; when there is a user it replaces the address with `{ui.base_path}/` and the console opens (admins on the Overview, members on Keys); otherwise it shows the front page. `{ui.base_path}/welcome` shows the front page to anyone, as a preview.
+
+### `GET /public/info`
+
+Auth none. The same answer for every caller (a bearer changes nothing). Throttled to 60 requests per client IP per minute (a constant; IPv6 counts as its /64); past it 429 `too_many_attempts` with `Retry-After`. 404 `not_found` while `features.front_page` is off.
+
+```json
+{
+  "object": "public_info",
+  "description": "Private language models for the research group.",
+  "signup_mode": "invite_only",
+  "waitlist_enabled": true,
+  "base_url": "https://manthan.example/v1",
+  "docs_enabled": true,
+  "show_powered_by": true,
+  "models": [
+    {"id": "qwen3-4b", "capabilities": ["chat", "tools"], "state": "ready"},
+    {"id": "gemma-3-4b", "capabilities": ["chat"], "state": "unloaded"}
+  ]
+}
+```
+
+| Field | From |
+|---|---|
+| `description` | flag `ui.brand.description` (one line of plain text, may be `""`) |
+| `signup_mode`, `waitlist_enabled` | the same values as `GET /auth/config` |
+| `base_url` | `public_url` + `/v1` |
+| `docs_enabled` | flag `features.docs` |
+| `show_powered_by` | flag `ui.front_page.show_powered_by` |
+| `models` | only while `ui.front_page.show_models` is on (absent otherwise): the models an account on the sign-up plan (`plans.open_signup`) would see in `GET /v1/models`, without aliases, with `id`, `capabilities` and `state` (`ready`, `loading`, `unloaded`, `error`; `unloaded` starts on the first request). `[]` if that plan cannot be read |
+
+Nothing else: no secrets, no user data, no counts of users, no internal hosts, ports or paths, no context sizes or backend details. The name and logo are not here: they are part of the theme (request 120), which the SPA already reads.
+
 ## Documentation site
 
 Served from `/docs` (a fixed path: the site is built for it), public, no sign-in, flag `features.docs` (default on; off → every `/docs` path answers 404 `not_found` in the error format). The pages come from `docs/site` (Astro Starlight), embedded in the binary at build time like the SPA; without a build `/docs/` serves a placeholder page.
@@ -652,7 +690,7 @@ Served from `/docs` (a fixed path: the site is built for it), public, no sign-in
 
 ## Browser pages (SPA, not JSON)
 
-Served from `{ui.base_path}` (default `/ui`; ADR-0013, flag `features.admin_ui`). The base path keeps the SPA apart from the `/admin/*` JSON API. Routes: `/ui/login`, `/ui/signup#invite=`, `/ui/verify-email#token=`, `/ui/reset-password#token=`, `/ui/device?user_code=`, `/ui/account` (own keys, own invites), `/ui/admin/…` (dashboard, users, invites, waitlist, models, flags, audit). Unknown paths under the base serve `index.html`. Email links and `verification_uri` point here.
+Served from `{ui.base_path}` (default `/ui`; ADR-0013, flag `features.admin_ui`). The base path keeps the SPA apart from the `/admin/*` JSON API. Routes: `/` (the front page, § Public info), `/ui/welcome` (the same page as a preview), `/ui/login`, `/ui/signup#invite=`, `/ui/verify-email#token=`, `/ui/reset-password#token=`, `/ui/device?user_code=`, `/ui/account` (own keys, own invites), `/ui/admin/…` (dashboard, users, invites, waitlist, models, flags, audit). Unknown paths under the base serve `index.html`. Email links and `verification_uri` point here.
 
 What the SPA does (request 71):
 - **After login** it goes to the query parameter of `{base}/login?next=<path>`, but only to a same-origin path under the base; anything else goes to `{base}/`.

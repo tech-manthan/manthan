@@ -20,7 +20,7 @@ use crate::error::{ApiError, REQUEST_ID};
 
 /// CSP of JSON and SSE responses.
 pub const JSON_CSP: &str = "default-src 'none'; frame-ancestors 'none'";
-/// CSP of the SPA (`{ui.base_path}/*`).
+/// CSP of the SPA (`{ui.base_path}/*` and `/`).
 pub const SPA_CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
 /// CSP of the documentation site (`/docs/*`): the SPA policy plus `'wasm-unsafe-eval'`, which
@@ -162,9 +162,11 @@ fn is_docs(path: &str) -> bool {
             .is_some_and(|rest| rest.starts_with('/'))
 }
 
+/// Under the base path, and `/` (the front page is the SPA's `index.html`).
 fn is_spa(state: &AppState, path: &str) -> bool {
     let base = state.site.ui_base.as_str();
-    path == base
+    path == "/"
+        || path == base
         || path
             .strip_prefix(base)
             .is_some_and(|rest| rest.starts_with('/'))

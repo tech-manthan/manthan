@@ -109,6 +109,26 @@ export interface AuthConfig {
   theme?: unknown;
 }
 
+/** `GET /public/info`: what the public front page shows (api.md § Public info). */
+export interface PublicModel {
+  id: string;
+  capabilities: string[];
+  /** `ready` | `loading` | `unloaded` | `error`. */
+  state: string;
+}
+
+export interface PublicInfo {
+  object: 'public_info';
+  description: string;
+  signup_mode: SignupMode;
+  waitlist_enabled: boolean;
+  base_url: string;
+  docs_enabled: boolean;
+  show_powered_by: boolean;
+  /** Absent while `ui.front_page.show_models` is off. */
+  models?: PublicModel[];
+}
+
 export interface ApiKey {
   id: string;
   object: 'api_key';

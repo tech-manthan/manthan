@@ -1,4 +1,5 @@
-//! The embedded admin SPA at `{ui.base_path}` (ADR-0013) and the `/` redirect.
+//! The embedded admin SPA at `{ui.base_path}` (ADR-0013), and `/`: the public front page (flag
+//! `features.front_page`, part of the same SPA) or a redirect to the console.
 //!
 //! The files come from `web/admin/dist`, built by `just web` (1.H). When that folder is missing or
 //! has no `index.html`, a placeholder page is served, so the server builds without Node.
@@ -60,16 +61,20 @@ fn base(state: &AppState) -> &str {
     state.site.ui_base.as_str()
 }
 
-/// `GET /`: 302 to `{ui.base_path}/` while `features.admin_ui` is on, a fixed target (T-UI-03).
+/// `GET /`: the SPA's front page while `features.front_page` is on (the SPA sends a signed-in
+/// visitor on to the console), else 302 to `{ui.base_path}/`, a fixed target (T-UI-03).
 ///
 /// # Errors
-/// 404 while the flag is off.
-pub async fn root(State(state): State<AppState>) -> Result<Response, ApiError> {
+/// 404 while `features.admin_ui` is off.
+pub async fn root(
+    State(state): State<AppState>,
+    Extension(index): Extension<Index>,
+) -> Result<Response, ApiError> {
     enabled(&state)?;
-    // 302 as api.md says (request 75); axum's `Redirect::to` would be 303.
-    let target = format!("{}/", base(&state));
-    let location = HeaderValue::from_str(&target).map_err(|_| ApiError::internal("ui base"))?;
-    Ok((StatusCode::FOUND, [(header::LOCATION, location)]).into_response())
+    if state.flags.features_front_page(&EvalContext::default()) {
+        return Ok(index.response());
+    }
+    redirect(&state)
 }
 
 /// `GET {ui.base_path}`: 302 to the same path with a slash, so relative URLs resolve.
@@ -77,7 +82,15 @@ pub async fn root(State(state): State<AppState>) -> Result<Response, ApiError> {
 /// # Errors
 /// 404 while the flag is off.
 pub async fn bare(State(state): State<AppState>) -> Result<Response, ApiError> {
-    root(State(state)).await
+    enabled(&state)?;
+    redirect(&state)
+}
+
+fn redirect(state: &AppState) -> Result<Response, ApiError> {
+    // 302 as api.md says (request 75); axum's `Redirect::to` would be 303.
+    let target = format!("{}/", base(state));
+    let location = HeaderValue::from_str(&target).map_err(|_| ApiError::internal("ui base"))?;
+    Ok((StatusCode::FOUND, [(header::LOCATION, location)]).into_response())
 }
 
 /// `index.html` with the base path filled in, prepared once when the router is built.

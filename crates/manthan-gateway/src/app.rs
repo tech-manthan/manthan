@@ -10,7 +10,7 @@ use tower_http::cors::{AllowOrigin, CorsLayer};
 
 use crate::{
     AppState, admin, admin_catalog as catalog, admin_flags as flags, admin_models as models,
-    auth_routes as auth, docs, edge, health, me, openapi, ui, v1,
+    auth_routes as auth, docs, edge, health, me, openapi, public, ui, v1,
 };
 
 /// Headers a browser may send cross-origin.
@@ -79,6 +79,7 @@ pub const ROUTES: &[&str] = &[
     "/v1/me/invites",
     "/v1/me/invites/{invite_id}",
     "/auth/config",
+    "/public/info",
     "/auth/signup",
     "/auth/login",
     "/auth/logout",
@@ -166,6 +167,7 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/v1/me/invites/{invite_id}", delete(me::revoke_invite))
         .route("/auth/config", get(auth::config))
+        .route("/public/info", get(public::info))
         .route("/auth/signup", post(auth::signup))
         .route("/auth/login", post(auth::login))
         .route("/auth/logout", post(auth::logout))

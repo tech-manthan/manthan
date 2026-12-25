@@ -190,6 +190,7 @@ For every registered model `<name>` there are these keys: `models.<name>.enabled
 | `features.logprobs` | bool | `false` | role, plan, user | yes | no | Accept `logprobs`/`top_logprobs`. Off: requests asking for them get `feature_disabled` (R5-3) |
 | `features.admin_ui` | bool | `true` | global | no | yes | Serve the embedded SPA (ADR-0013). The JSON API is unaffected |
 | `features.docs` | bool | `true` | global | yes | no | Serve the embedded documentation site at /docs (public, no sign-in). Off: /docs answers 404 and the web console hides its Docs and Learn more links |
+| `features.front_page` | bool | `true` | global | no | no | GET / serves the public front page (name, description, how to get access, models, base URL, status) to visitors who are not signed in; signed-in users go on to the console. Off: / redirects to the console as before and GET /public/info answers 404 |
 
 ### `api.*`
 
@@ -227,7 +228,17 @@ For every registered model `<name>` there are these keys: `models.<name>.enabled
 | `privacy.usage_retention_days` | int (1–3650) | `90` | global | no | no | Delete `usage_events` older than this |
 | `privacy.audit_retention_days` | int (30–3650) | `365` | global | no | no | Delete `audit_log` entries older than this |
 
-**Count:** 90 fixed keys + 5 templated per-model keys (so 5 per registered model). The 1.A registry test parses every catalogue row whose first cell is a dotted key, and asserts that the registry has exactly these 90 fixed keys and 5 templates, with the same type, default, scope and client-visible values. Rows in other tables (rule match fields, examples) are not counted.
+**Count:** 96 fixed keys + 5 templated per-model keys (so 5 per registered model). The 1.A registry test parses every catalogue row whose first cell is a dotted key, and asserts that the registry has exactly these 96 fixed keys and 5 templates, with the same type, default, scope and client-visible values. Rows in other tables (rule match fields, examples) are not counted.
+
+### `ui.*` (the public front page, [api.md § Public info](api.md#get-publicinfo))
+
+| Key | Type | Default | Scopes | CV | RR | Description |
+|---|---|---|---|---|---|---|
+| `ui.brand.description` | string | `""` | global | no | no | One line under the name on the front page, e.g. what the server is for. Plain text, at most 200 characters. Empty: no line |
+| `ui.front_page.show_models` | bool | `true` | global | no | no | The front page and GET /public/info list the names, capabilities and state of the models a new account gets. Off: no model names are public |
+| `ui.front_page.show_powered_by` | bool | `true` | global | no | no | The small "Runs on Manthan" line in the front page footer. Policy not decided: whether a company may turn it off is still open |
+
+The organisation's name and logo come from the theme (`ui.theme.*`, request 120), not from these flags. `ui.brand.description` refuses newlines and other control characters (`invalid_flag_value`).
 
 ## Login throttling semantics (GAP-23)
 

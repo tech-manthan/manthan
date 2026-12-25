@@ -1,0 +1,457 @@
+/* The public front page (design "B"). Loaded with its chunk only. Every colour is a theme
+   variable (src/lib/theme/apply.ts), so any theme, light or dark, looks right. */
+
+.fp {
+  min-height: 100vh;
+  font-size: 16px;
+  line-height: 1.55;
+  display: flex;
+  flex-direction: column;
+}
+
+.fp main {
+  flex: 1;
+  outline: none;
+}
+
+.fp-box {
+  max-width: 1180px;
+  margin: 0 auto;
+}
+
+.fp-band {
+  padding: 56px 40px;
+}
+
+.fp-top {
+  padding-top: 64px;
+}
+
+.fp-tight {
+  padding-top: 8px;
+}
+
+#status.fp-band {
+  padding-top: 8px;
+}
+
+/* Header */
+
+.fp-hd {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  height: 68px;
+  padding: 0 max(40px, calc((100% - 1180px) / 2));
+  border-bottom: 1px solid var(--line);
+}
+
+.fp-org {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-weight: 600;
+  font-size: 18px;
+  text-decoration: none;
+  min-width: 0;
+}
+
+.fp-org > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fp-org img {
+  width: 32px;
+  height: 32px;
+}
+
+.fp-nav {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.fp-l {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 12px;
+  text-decoration: none;
+  font-size: 15px;
+  color: var(--muted);
+}
+
+.fp-l:hover {
+  color: var(--fg);
+}
+
+.fp .btn {
+  min-height: 44px;
+  font-size: 15px;
+}
+
+/* Hero */
+
+.fp-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr);
+  gap: 48px;
+  align-items: start;
+}
+
+.fp-online {
+  margin: 0 0 16px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+}
+
+.fp h1 {
+  font-size: 48px;
+  line-height: 1.05;
+  font-weight: 500;
+  letter-spacing: -0.025em;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.fp-lede {
+  font-size: 19px;
+  max-width: 560px;
+  margin: 16px 0 0;
+}
+
+.fp-sub {
+  margin: 12px 0 0;
+  font-size: 15px;
+  max-width: 540px;
+}
+
+/* Access card */
+
+.fp-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 24px;
+}
+
+.fp-card h2 {
+  margin: 0 0 6px;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.fp-card > p {
+  margin: 0 0 16px;
+  font-size: 15px;
+  color: var(--muted);
+}
+
+.fp-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.fp-form label {
+  font-size: 14px;
+}
+
+.fp-card > p.fp-signin {
+  margin: 16px 0 0;
+  font-size: 14px;
+}
+
+.fp-signin a {
+  color: var(--fg);
+}
+
+/* Section headings, models, connect */
+
+.fp-h {
+  font-size: 24px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  margin: 0 0 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.fp-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  gap: 40px;
+  align-items: start;
+}
+
+.fp-tag {
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0;
+  line-height: 20px;
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  padding: 0 8px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.fp-models {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--fg);
+}
+
+.fp-models li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.fp-models code {
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.fp-st {
+  margin-left: auto;
+  font-size: 14px;
+}
+
+.fp-note,
+.fp-empty {
+  margin: 12px 0 0;
+  font-size: 13.5px;
+}
+
+.fp-note a {
+  color: var(--fg);
+}
+
+.fp-label {
+  margin: 0 0 6px;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.fp-url {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  padding: 6px 6px 6px 14px;
+  margin-bottom: 16px;
+}
+
+.fp-url code {
+  flex: 1;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.fp-url .lbl {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+/* The code window: the .term plate with macOS buttons, tabs in the title bar. */
+
+.fp-code .term-bar {
+  min-height: 44px;
+  padding: 0 6px 0 14px;
+  gap: 12px;
+}
+
+.fp-code .term-bar .dots span {
+  width: 12px;
+  height: 12px;
+}
+
+.fp-code .tabs {
+  border-bottom: 0;
+  gap: 2px;
+}
+
+.fp-code .tabs > button {
+  color: var(--plate-muted);
+  font-size: 13.5px;
+  min-height: 44px;
+  padding: 0 12px;
+}
+
+.fp-code .tabs > [data-state='active'] {
+  color: var(--plate-fg);
+  font-weight: 400;
+  box-shadow: inset 0 -2px 0 var(--plate-fg);
+}
+
+.fp-copy {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.fp-copy .btn.on-plate {
+  border-color: var(--plate-line);
+}
+
+.fp-copy .lbl {
+  color: var(--plate-muted);
+  font-size: 12.5px;
+}
+
+.fp-code pre {
+  color: var(--plate-fg);
+  font-size: 13px;
+  line-height: 1.7;
+  white-space: pre;
+  overflow-wrap: normal;
+  overflow-x: auto;
+}
+
+.fp-code pre .kw {
+  color: color-mix(in srgb, var(--accent) 70%, var(--plate-fg));
+}
+
+.fp-code pre .str {
+  color: color-mix(in srgb, var(--plate-fg) 82%, var(--plate));
+}
+
+/* Status strip */
+
+.fp-stat {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.fp-stat > div {
+  padding: 18px 20px 18px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.fp-stat > div + div {
+  padding-left: 20px;
+  border-left: 1px solid var(--line);
+}
+
+.fp-stat b {
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.fp-stat span:not(.lamp) {
+  font-size: 14px;
+  color: var(--muted);
+}
+
+/* A healthy API is the status colour, not the accent. */
+.fp-health .lamp:not(.off):not(.bad) {
+  background: var(--ok);
+  box-shadow: none;
+}
+
+/* Footer */
+
+.fp-ft {
+  border-top: 1px solid var(--line);
+  padding: 24px max(40px, calc((100% - 1180px) / 2));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 24px;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+
+.fp-ft a {
+  text-decoration: none;
+  min-height: 32px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.fp-ft a:hover {
+  color: var(--fg);
+}
+
+.fp-ro {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.fp-ro img {
+  width: 18px;
+  height: 18px;
+}
+
+/* Phones and narrow windows */
+
+@media (max-width: 900px) {
+  .fp-band {
+    padding: 36px 20px;
+  }
+  .fp-top {
+    padding-top: 36px;
+  }
+  .fp-hd {
+    padding: 0 20px;
+  }
+  .fp-l {
+    display: none;
+  }
+  .fp-hero,
+  .fp-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 28px;
+  }
+  .fp h1 {
+    font-size: 34px;
+  }
+  .fp-lede {
+    font-size: 17px;
+  }
+  .fp-code .term-bar {
+    gap: 8px;
+    padding-left: 12px;
+  }
+  .fp-code .tabs > button {
+    padding: 0 8px;
+    font-size: 13px;
+  }
+  .fp-stat {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .fp-stat > div + div {
+    padding-left: 0;
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+  .fp-ft {
+    padding: 20px;
+  }
+  .fp-ro {
+    margin-left: 0;
+  }
+}
