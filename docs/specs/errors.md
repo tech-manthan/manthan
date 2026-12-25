@@ -118,6 +118,7 @@ Every error response on `/v1/*`, `/auth/*`, `/admin/*` and the health routes use
 | 409 | conflict_error | `plan_builtin` | Deleting a builtin plan |
 | 409 | conflict_error | `already_decided` | Waitlist entry or device code already approved/denied |
 | 409 | conflict_error | `download_finished` | Cancelling a catalog download that is already `registering` (its files are in place; delete the model instead), `done`, `failed` or `cancelled` |
+| 409 | conflict_error | `last_sign_in_method` | Removing a passkey or unlinking a provider that is the account's only way to sign in; add another first |
 | 409 | conflict_error | `read_only_resource` | Editing static fields of a `source = config` model or alias (change `manthan.toml` instead) |
 
 ### Limits (429)
