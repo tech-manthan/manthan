@@ -23,10 +23,7 @@ target\release\manthan.exe
 
 Copy `target/release/manthan` (`manthan.exe` on Windows) to a folder on your `PATH`.
 
-:::note[Coming in a later release]
-Today the binary prints its version and exits. The commands described in this section arrive
-with the CLI release.
-:::
+`manthan --help` lists the commands; `manthan status` shows the configuration it found.
 
 The CLI keeps its files in `~/.manthan` (set `MANTHAN_CLI_HOME` to use another folder), created
 readable only by you.
