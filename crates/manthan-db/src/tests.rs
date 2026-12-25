@@ -7,6 +7,7 @@ use crate::testing::MemoryDb;
 use crate::{Database, Repos};
 
 mod app_fakes;
+mod chat;
 mod concurrency;
 mod files;
 mod orgs;
@@ -168,6 +169,18 @@ suite!(
     orgs::scim_tokens_are_found_by_prefix_until_revoked,
     orgs::usage_events_carry_org_and_team,
 );
+
+mod web_chat {
+    use super::{MemoryDb, Repos, Target, chat};
+
+    suite!(
+        "current_thread",
+        chat::chats_belong_to_their_owner_or_their_org,
+        chat::messages_form_a_tree_and_finish_once,
+        chat::lists_pin_first_page_and_search_literally,
+        chat::projects_artifacts_shares_memory_and_settings,
+    );
+}
 
 mod uploads {
     use super::{MemoryDb, Repos, Target, files};

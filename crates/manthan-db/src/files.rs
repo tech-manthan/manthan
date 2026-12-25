@@ -62,6 +62,16 @@ pub trait FileRepo: Send + Sync + 'static {
     /// Rows that expired before `now`, oldest first, at most `limit` (the cleanup job deletes
     /// their bytes, then the rows).
     async fn expired(&self, now: UnixMillis, limit: u32) -> Result<Vec<FileRow>, RepoError>;
+    /// A file made in this organisation, whoever uploaded it (for its owners and admins; the
+    /// handler checks the role).
+    async fn org_get(&self, org_id: Uuid, id: Uuid) -> Result<FileRow, RepoError>;
+    /// Every file made in this organisation, newest first.
+    async fn org_list(
+        &self,
+        org_id: Uuid,
+        purpose: Option<FilePurpose>,
+        page: PageReq,
+    ) -> Result<Page<FileRow>, RepoError>;
 }
 
 /// Why the file store failed.

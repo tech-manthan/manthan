@@ -470,6 +470,8 @@ pub struct Repos {
     pub orgs: Arc<dyn crate::tenancy::OrgRepo>,
     /// Uploaded files (metadata only; the bytes are in a `FileStore`).
     pub files: Arc<dyn crate::files::FileRepo>,
+    /// Web chat: projects, conversations, messages, artifacts, shares, memory, chat settings.
+    pub chat: Arc<dyn crate::chat::ConversationRepo>,
     /// Units of work: admin writes with their audit rows.
     pub atomic: Arc<dyn AtomicRepo>,
 }
