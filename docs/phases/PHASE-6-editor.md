@@ -29,6 +29,7 @@ flowchart TB
 - **Decided (user, 2026-12-25): a separate repo**, consuming `manthan-app-server` as a crate (rscode is very large and has its own tooling). Creating the repo needs the user's go-ahead.
 - Set up regular upstream merges (weekly), keeping our changes in clearly separated modules to reduce conflicts.
 - Verify it builds and passes its own checks on macOS, Linux, Windows before changing anything.
+- **Decided (user, 2026-12-25): stay with rscode**, but the user reports that rscode breaks on their Mac. So before forking: run the current rscode on the user's Mac, list every crash or broken feature (with logs), check upstream issues, and fix or report each one; Manthan Editor must be stable on macOS before anything else in this phase. If rscode cannot be made stable on macOS in reasonable time, bring the fallback (fork the open-source VS Code, Code-OSS, MIT) back to the user.
 
 ### 6.A Rebrand + product config — owns product files in the fork
 - Name, icons, `product.json` overlay, user-data dir `~/.manthan-editor`, URL handlers, Open VSX gallery (Microsoft's Marketplace terms don't allow third-party editors).
