@@ -101,6 +101,12 @@ pub enum Event {
         /// New model.
         model: ModelRef,
     },
+    /// The thinking level for following turns changed (`None`: the configured default).
+    ThinkingChanged {
+        /// New level.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        level: Option<crate::op::ThinkingLevel>,
+    },
     /// A non-fatal problem worth showing (retrying after 429, memory file unreadable, ...).
     Warning {
         /// Message.

@@ -12,6 +12,7 @@ members = [
     "crates/manthan-router",
     "crates/manthan-catalog",
     "crates/manthan-gateway",
+    "crates/manthan-cluster",
     "crates/manthan-server",
     "crates/manthan-agent-protocol",
     "crates/manthan-providers",
@@ -47,6 +48,7 @@ manthan-backends = { path = "crates/manthan-backends" }
 manthan-router = { path = "crates/manthan-router" }
 manthan-catalog = { path = "crates/manthan-catalog" }
 manthan-gateway = { path = "crates/manthan-gateway" }
+manthan-cluster = { path = "crates/manthan-cluster" }
 # Agent crates (Phase 2; DAG in docs/specs/agent-interfaces.md § Crate homes).
 manthan-agent-protocol = { path = "crates/manthan-agent-protocol" }
 manthan-providers = { path = "crates/manthan-providers" }
@@ -88,6 +90,12 @@ aws-lc-rs = { version = "1.20.0", default-features = false, features = ["aws-lc-
 # A private CA for LDAP over TLS (`tls_ca_pem`); the rustls that reqwest and ldap3 use.
 rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "std"] }
 ldap3 = { version = "0.12.1", default-features = false, features = ["tls-rustls-aws-lc-rs"] }
+# Valkey over TLS (`rediss://`) and the S3 store: the tokio-rustls and system-root verifier that
+# lettre and reqwest already bring, so no new crates. The Valkey protocol client is our own
+# (`manthan-cluster`): the `redis` crate needs xxhash-rust (BSL-1.0) and `fred` old copies of
+# rand and socket2, which the licence and duplicate rules refuse.
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_lc_rs", "tls12", "logging"] }
+rustls-platform-verifier = "0.7.1"
 lettre = { version = "0.11.26", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls", "aws-lc-rs", "rustls-platform-verifier"] }
 
 # Telemetry

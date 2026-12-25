@@ -19,8 +19,9 @@ use crate::repo::RepoError;
 /// Who holds a job's lease after a call.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Leadership {
-    /// This replica leads until `until`; renew before then.
-    Leader { until: UnixMillis },
+    /// This replica leads until `until`; renew before then. `term` grows each time the lease
+    /// changes hands, so work started under an older term knows it was overtaken (fencing).
+    Leader { until: UnixMillis, term: u64 },
     /// Another replica leads (its id, when known).
     Follower { holder: Option<String> },
 }
@@ -80,6 +81,7 @@ impl LeaderElection for SingleNodeLeader {
     async fn acquire(&self, _job: &str, ttl: Duration) -> Result<Leadership, RepoError> {
         Ok(Leadership::Leader {
             until: self.clock.now().saturating_add(ttl),
+            term: 1,
         })
     }
 
@@ -89,6 +91,85 @@ impl LeaderElection for SingleNodeLeader {
 
     async fn release(&self, _job: &str) -> Result<(), RepoError> {
         Ok(())
+    }
+}
+
+/// Runs `run` every `every` on the one replica that holds `job`'s lease, until `cancel`.
+///
+/// The lease lasts `lease` and is renewed every third of it, also while a long step runs. A
+/// replica that loses it (or cannot reach the database) stops running it, and another takes over
+/// once the lease has expired. On `cancel` the lease is released, so the next replica need not wait.
+/// The first step runs after the first `every`; each step gets the term it runs under.
+pub async fn run_leader_job<F, Fut>(
+    leader: std::sync::Arc<dyn LeaderElection>,
+    job: &'static str,
+    lease: Duration,
+    every: Duration,
+    cancel: tokio_util::sync::CancellationToken,
+    mut run: F,
+) where
+    F: FnMut(u64) -> Fut + Send,
+    Fut: std::future::Future<Output = ()> + Send,
+{
+    let renew_every = (lease / 3).max(Duration::from_millis(100));
+    let mut leading: Option<u64> = None;
+    let mut next_step = tokio::time::Instant::now() + every;
+    let mut renew = tokio::time::interval(renew_every);
+    renew.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tokio::select! {
+            () = cancel.cancelled() => break,
+            _ = renew.tick() => {
+                let result = if leading.is_some() {
+                    leader.renew(job, lease).await
+                } else {
+                    leader.acquire(job, lease).await
+                };
+                let now_leading = match result {
+                    Ok(Leadership::Leader { term, .. }) => Some(term),
+                    Ok(Leadership::Follower { .. }) => None,
+                    Err(error) => {
+                        tracing::warn!(job, %error, "background job lease could not be checked");
+                        None
+                    }
+                };
+                if now_leading.is_some() != leading.is_some() {
+                    if now_leading.is_some() {
+                        tracing::info!(job, holder = leader.holder(), "leading background job");
+                    } else {
+                        tracing::info!(job, holder = leader.holder(), "no longer leading background job");
+                    }
+                }
+                leading = now_leading;
+            }
+            () = tokio::time::sleep_until(next_step) => {
+                next_step = tokio::time::Instant::now() + every;
+                let Some(term) = leading else { continue };
+                // The lease is renewed while the step runs: a step may take longer than it.
+                let work = run(term);
+                tokio::pin!(work);
+                loop {
+                    tokio::select! {
+                        () = &mut work => break,
+                        () = cancel.cancelled() => break,
+                        _ = renew.tick() => match leader.renew(job, lease).await {
+                            Ok(Leadership::Leader { term, .. }) => leading = Some(term),
+                            Ok(Leadership::Follower { .. }) | Err(_) => {
+                                // Finishing the step is safe (jobs are idempotent); the next
+                                // one waits for the lease.
+                                leading = None;
+                            }
+                        },
+                    }
+                }
+                tracing::debug!(job, holder = leader.holder(), term, "background job ran");
+            }
+        }
+    }
+    if leading.is_some()
+        && let Err(error) = leader.release(job).await
+    {
+        tracing::warn!(job, %error, "background job lease not released");
     }
 }
 

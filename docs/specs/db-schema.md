@@ -279,7 +279,7 @@ erDiagram
 | `memory_items` | Per person; `source` user/assistant |
 | `chat_settings` | PK `user_id`; `memory_enabled` default FALSE; `custom_instructions`; `settings` JSON |
 | `stored_responses` | `/v1/responses` objects for `previous_response_id`; `body` JSON; `expires_at` |
-| `leader_leases` | PK `name` (the job); `holder`, `lease_until` |
+| `leader_leases` | PK `name` (the job); `holder`, `lease_until`, `acquired_at`; `term` (migration 0010) grows by one each time another holder takes the lease, a fencing token. A release sets `lease_until` to 0 and keeps the row |
 | `workers` | `engine` llama_server/vllm/sglang; `status` ready/draining/down; `name` and `token_hash` unique; `models` JSON; `last_heartbeat_at` |
 | `abuse_reports` | `target_kind` conversation/message/share_link/user; `reason` spam/harassment/illegal/sexual/other; `status` open/resolved/dismissed |
 
@@ -299,6 +299,8 @@ crash. `chat_settings.settings` JSON also holds `theme` (`light`, `dark`, `syste
 `(org_id, team_id, created_at)` for the per-org and per-team usage views. Removing a membership
 (`OrgRepo::remove_member`) also deletes its team memberships and revokes the person's API keys
 with that `org_id`, in the same transaction.
+
+**Migration 0010** (`0010_leader_lease_terms.sql`) adds `leader_leases.term` (BIGINT, NOT NULL, default 0, `>= 0`). `SqlLeader` (`manthan-db`) takes a lease with one `INSERT … ON CONFLICT (name) DO UPDATE … WHERE holder = excluded.holder OR lease_until <= now`, which both engines run atomically, so racing replicas get one leader.
 
 ## Migration policy
 - Files are named `NNNN_name.sql`, are forward-only, and are applied by `sqlx migrate run` or `manthan-server migrate` (embedded with `sqlx::migrate!`).

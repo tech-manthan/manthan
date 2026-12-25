@@ -370,6 +370,8 @@ export interface ChatSettings {
    * deleted.
    */
   retention_seconds?: number;
+  /** Appearance of the chat for this person: `light`, `dark` or `system` (follow the device). */
+  theme?: string;
 }
 
 /** `choices[].logprobs`. */
@@ -544,7 +546,7 @@ export interface ConversationEvent {
 }
 
 /** Kind of a [`ConversationEvent`]. */
-export type ConversationEventKind = "message" | "delta" | "tool" | "artifact" | "done" | "error";
+export type ConversationEventKind = "message" | "delta" | "reasoning" | "tool" | "artifact" | "done" | "error";
 
 /** `GET /v1/conversations/{conversation_id}/export?format=json`. */
 export interface ConversationExport {
@@ -1426,7 +1428,7 @@ export type MemorySource = "user" | "assistant";
 export type MessageContent = string | Array<ContentPart>;
 
 /** Where a message is. */
-export type MessageState = "complete" | "streaming" | "stopped" | "error";
+export type MessageState = "complete" | "streaming" | "stopped" | "error" | "truncated" | "filtered";
 
 /** Messages request. */
 export interface MessagesRequest {
@@ -1899,6 +1901,8 @@ export interface RefreshRequest {
 export interface RegenerateMessage {
   /** Another model. */
   model?: string | null;
+  /** As in [`SendMessage::reasoning_effort`]. */
+  reasoning_effort?: string | null;
   /** Stream (default `true`). */
   stream?: boolean | null;
 }
@@ -2260,6 +2264,11 @@ export interface SendMessage {
   /** Model for this answer. */
   model?: string | null;
   parent_id?: null | Id_msg;
+  /**
+   * How hard a thinking model thinks: `low`, `medium` or `high`. Left out: the model's
+   * default. Used only while `features.reasoning_content` is on for the caller.
+   */
+  reasoning_effort?: string | null;
   /** Stream the answer as [`ConversationEvent`]s (default `true`). */
   stream?: boolean | null;
   /**
@@ -2388,6 +2397,8 @@ export interface StoredMessage {
   created_at: number;
   /** Why it failed. */
   error?: string | null;
+  /** Why the model stopped (`stop`, `length`, `content_filter`, `tool_calls`), for answers. */
+  finish_reason?: string | null;
   /** `msg_…`. */
   id: Id_msg;
   /** Model, for assistant messages. */
@@ -2716,6 +2727,8 @@ export interface UpdateChatSettings {
   default_model?: string | null;
   /** Memory on or off. */
   memory_enabled?: boolean | null;
+  /** `light`, `dark` or `system`. */
+  theme?: string | null;
 }
 
 /** `PATCH /v1/conversations/{conversation_id}`. */

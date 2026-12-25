@@ -361,7 +361,7 @@ async fn export_settings_memory_and_search() {
     assert_eq!(status, StatusCode::OK, "{found}");
     assert_eq!(ids(&found), vec![chat.clone()]);
     let (_, none) = call(&app, "GET", "/v1/conversations?q=badgers", "ann", None).await;
-    assert!(ids(&none).is_empty());
+    assert_eq!(ids(&none), Vec::<String>::new());
 
     let (status, settings) = call(
         &app,
@@ -393,7 +393,7 @@ async fn export_settings_memory_and_search() {
     let (status, _) = call(&app, "DELETE", &format!("/v1/me/memory/{id}"), "ann", None).await;
     assert!(status.is_success());
     let (_, list) = call(&app, "GET", "/v1/me/memory", "ann", None).await;
-    assert!(ids(&list).is_empty());
+    assert_eq!(ids(&list), Vec::<String>::new());
 
     app.flags.set("chat.memory.enabled", json!(false));
     let (status, _) = call(&app, "GET", "/v1/me/memory", "ann", None).await;
@@ -732,7 +732,7 @@ async fn org_chats_belong_to_the_org_and_admins_can_read_them() {
     }
     let (status, list) = call_in(app, "GET", org_list, "otto", Some(&t.b), None).await;
     assert_eq!(status, StatusCode::OK);
-    assert!(ids(&list).is_empty());
+    assert_eq!(ids(&list), Vec::<String>::new());
     let (status, _) = call_in(app, "GET", org_list, "otto", Some(&t.a), None).await;
     assert_eq!(status, StatusCode::NOT_FOUND, "not a member of org a");
 }
@@ -805,7 +805,7 @@ async fn someone_who_left_cannot_reach_the_org_chats() {
     let (_, list) = call(app, "GET", "/v1/conversations", "mia", None).await;
     assert_eq!(ids(&list), vec![personal]);
     let (_, projects) = call(app, "GET", "/v1/projects", "mia", None).await;
-    assert!(ids(&projects).is_empty());
+    assert_eq!(ids(&projects), Vec::<String>::new());
 
     // The org keeps it: the owner still reads it, and lists the project.
     let (status, _) = call_in(app, "GET", &path, "olive", Some(&t.a), None).await;
@@ -864,7 +864,7 @@ async fn org_files_follow_the_same_rules() {
         assert_eq!(status, StatusCode::NOT_FOUND, "{method} {target}");
     }
     let (_, mine) = call(app, "GET", "/v1/files", "mia", None).await;
-    assert!(ids(&mine).is_empty());
+    assert_eq!(ids(&mine), Vec::<String>::new());
     let (status, _) = call_in(app, "GET", &file, "olive", Some(&t.a), None).await;
     assert_eq!(status, StatusCode::OK);
 }
@@ -937,7 +937,7 @@ async fn the_retention_sweep_deletes_old_chats_only_when_set() {
     person(&app, "ann", Role::Member).await;
     let old = new_chat(&app, "ann", None).await;
     app.clock
-        .advance(std::time::Duration::from_secs(10 * 86_400));
+        .advance(std::time::Duration::from_hours(10 * 24));
     let fresh = new_chat(&app, "ann", None).await;
     assert_eq!(
         manthan_gateway::chat::retention_sweep_once(&app.state)

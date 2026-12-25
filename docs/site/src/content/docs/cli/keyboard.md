@@ -161,6 +161,7 @@ allowed: that takes `/mode bypass` and `MANTHAN_CLI_ALLOW_BYPASS=1` ([Modes](../
 | PgUp / PgDn | scroll the conversation |
 | Ctrl+C | interrupt; on an empty input press twice to quit |
 | Ctrl+D | quit (empty input) |
+| Ctrl+O | show or hide the model's thinking |
 
 The status line under the input reminds you of the keys that apply: the menu's keys while it is
 open, the search keys during Ctrl+R, and that a `!` line runs in your shell.

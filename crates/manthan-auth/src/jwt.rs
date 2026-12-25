@@ -104,6 +104,12 @@ struct Claims {
 }
 
 impl JwtService {
+    /// The id of the signing key (as in the JWKS), for comparing replicas.
+    #[must_use]
+    pub fn kid(&self) -> &str {
+        &self.kid
+    }
+
     /// Loads `cfg.key_file` and the previous keys. Without a configured file it uses
     /// `{data_dir}/jwt-ed25519.pem` and creates it (mode 0600) when it is missing. `public_url`
     /// becomes `iss`.

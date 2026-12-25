@@ -15,13 +15,13 @@ What the contract step delivered, and where:
 | Repository traits and fakes | `manthan-db`: `tenancy`, `identity`, `chat`, `files`, `cluster`, `reports`; fakes in `manthan_db::testing` (`MemoryAppDb`, `MemoryFileStore`, `MemoryLeader`) |
 | Other traits | `manthan-auth::identity` (`IdentityProvider`, `IdentityProviders`, `SecretSealer`), `manthan-auth::org_authz` (role table), `manthan-router::RateLimitStore` (window counters, slots), `manthan-flags::FlagChangeFeed`, `manthan-tools::web_search::WebSearchProvider` |
 | Wire types | `manthan-protocol`: `manthan::{signin, orgs, scim, chat, cluster, reports}`, `openai::{files, rerank, audio, responses}`, `anthropic` |
-| Routes | [api.md](api.md) rows 93–202; `manthan-gateway::planned` answers them until each feature lands |
+| Routes | [api.md](api.md) rows 93–203; `manthan-gateway::planned` answers them until each feature lands |
 | Flags | [flags.md](flags.md) § Organisations, sign-in methods, web chat, extra APIs and cluster |
 | New error code | `not_implemented` (501), [errors.md](errors.md) |
 
 ## 1. Placeholder routes
 
-Every route in api.md rows 93–202 exists in the router, the OpenAPI document and the metrics
+Every route in api.md rows 93–203 exists in the router, the OpenAPI document and the metrics
 labels from now on, so client libraries (3.H) can be generated before the features are built.
 
 - First the caller is checked as the route's auth says (`admin`, `jwt`, `key[inference]|jwt`), with
@@ -327,19 +327,42 @@ left gets 404), and the org's owners and admins may read, list and export it, ea
 ## 8. Cluster mode
 
 - One server needs nothing new. A cluster is several replicas on one Postgres plus Valkey, selected
-  by config `cluster.mode = "cluster"` and `cluster.valkey_url` (secret).
+  by config `cluster.mode = "cluster"` and `cluster.valkey_url` (secret). Cluster mode also needs a
+  `postgres://` `database.url` and an explicit `auth.jwt.key_file`; config validation refuses it
+  otherwise and warns about `files.store = "local"` and a missing sealing key. Crate
+  `manthan-cluster` holds what replicas share besides the database; the Valkey client is our own
+  (RESP2 over TCP or TLS), because the usual client crates do not pass `cargo deny`.
 - `RateLimitStore` now has window counters (`add_window`, `get_window`) and concurrency slots
   (`acquire_slot`, `release_slot`) and `check`. The in-memory store keeps its behaviour; a Valkey
   store implements the same trait. Its default methods keep the existing test stores compiling. A
-  shared store that cannot be reached fails closed for `take` and reads counters as 0, and
-  `/readyz` reports it.
+  shared store that cannot be reached fails closed for `take` (or open, config
+  `cluster.rate_limit_unavailable`) and reads counters as 0, and `/readyz` reports `valkey`.
+  `ValkeyRateLimitStore` runs each operation as one Lua script on server time, so replicas with
+  skewed clocks share one bucket. The router counts concurrency in process for now
+  (`acquire_slot` is implemented but not called: requests.md).
 - `FlagChangeFeed`: the replica that changes a flag publishes the keys; every replica reloads at
-  once. The 2 s database poll stays, so a lost message only delays a change. One server uses
-  `LocalFlagChangeFeed`.
+  once. The database poll stays (`cluster.flags_poll_interval`), so a lost message only delays a
+  change; after a Valkey reconnection every replica reloads. One server uses `LocalFlagChangeFeed`.
+- Auth events on the same connection (channel `events:auth`): revoked session families and users
+  (`RevocationPeer` of `SessionRegistry`), credential-cache invalidations (`SharedCredentialCache`)
+  and login-throttle failures and resets (`SharedAttemptLimiter`). Each replica keeps its in-process
+  state and applies the others' events; the database stays the source of truth (5 s cache TTL,
+  5 s revocation sync). An access token of an unknown session family is looked up once
+  (`SessionRepo::family`). Known limit: the refresh replay window (a retried refresh within a few
+  seconds gets the same answer) is per process, so a retry that lands on another replica counts as
+  reuse and revokes the family; load balancers should retry `POST /auth/refresh` on the same
+  replica or not at all.
+- Each replica announces itself (`node:<id>`, 30 s expiry) with its version, JWT `kid` and sealing
+  key id; `doctor` (checks `cluster`, `valkey`, `bucket`) compares them.
 - `LeaderElection` (`manthan-db::cluster`): background jobs (usage retention, budget alerts, chat
   retention, challenge purge, worker sweep, expired files and responses) run on one replica per
-  job. The lease is a `leader_leases` row (`acquire`, `renew`, `release`); `SingleNodeLeader`
-  always leads.
+  job. The lease is a `leader_leases` row (`acquire`, `renew`, `release`, with a `term` that grows
+  when the holder changes); `SingleNodeLeader` always leads. `run_leader_job` renews every third
+  of `cluster.leader_lease` and runs a step every `cluster.job_interval` while leading. The server
+  runs `files_sweep`, `auth_challenges` and `retention` (usage and audit rows past
+  `privacy.*_retention_days`) this way, in single mode too.
+- `files.store = "s3"`: `S3FileStore` (Signature Version 4, path or virtual-host style, one `PUT`
+  up to 8 MiB, multipart above with an abort on any failure).
 
 ## 9. Abuse reports and status
 

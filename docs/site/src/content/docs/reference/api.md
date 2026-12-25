@@ -553,6 +553,7 @@ The request and response bodies named above, with their fields. Required fields 
 <tr><th scope="row"><code>memory_enabled</code> <span class="ref-req">required</span></th><td class="ref-type">boolean</td><td>The person's own memory switch (also needs <code>chat.memory.enabled</code>). Default <code>false</code>.</td></tr>
 <tr><th scope="row"><code>object</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Always <code>chat_settings</code>.</td></tr>
 <tr><th scope="row"><code>retention_seconds</code></th><td class="ref-type">integer</td><td>Chats not changed for this many seconds are deleted (<code>chat.retention</code>); 0 = kept until deleted.</td></tr>
+<tr><th scope="row"><code>theme</code></th><td class="ref-type">string</td><td>Appearance of the chat for this person: <code>light</code>, <code>dark</code> or <code>system</code> (follow the device).</td></tr>
 </tbody></table></div>
 
 <h3 id="schema-choicelogprobs" class="ref-schema"><code>ChoiceLogprobs</code></h3>
@@ -708,7 +709,7 @@ The request and response bodies named above, with their fields. Required fields 
 
 <p>Kind of a [<code>ConversationEvent</code>].</p>
 
-<p>Type: <code>message</code> | <code>delta</code> | <code>tool</code> | <code>artifact</code> | <code>done</code> | <code>error</code></p>
+<p>Type: <code>message</code> | <code>delta</code> | <code>reasoning</code> | <code>tool</code> | <code>artifact</code> | <code>done</code> | <code>error</code></p>
 
 <h3 id="schema-conversationexport" class="ref-schema"><code>ConversationExport</code></h3>
 
@@ -1658,7 +1659,7 @@ The request and response bodies named above, with their fields. Required fields 
 
 <p>Where a message is.</p>
 
-<p>Type: <code>complete</code> | <code>streaming</code> | <code>stopped</code> | <code>error</code></p>
+<p>Type: <code>complete</code> | <code>streaming</code> | <code>stopped</code> | <code>error</code> | <code>truncated</code> | <code>filtered</code></p>
 
 <h3 id="schema-messagesrequest" class="ref-schema"><code>MessagesRequest</code></h3>
 
@@ -2079,6 +2080,7 @@ The request and response bodies named above, with their fields. Required fields 
 
 <div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
 <tr><th scope="row"><code>model</code></th><td class="ref-type">string | null</td><td>Another model.</td></tr>
+<tr><th scope="row"><code>reasoning_effort</code></th><td class="ref-type">string | null</td><td>As in [<code>SendMessage::reasoning_effort</code>].</td></tr>
 <tr><th scope="row"><code>stream</code></th><td class="ref-type">boolean | null</td><td>Stream (default <code>true</code>).</td></tr>
 </tbody></table></div>
 
@@ -2435,6 +2437,7 @@ The request and response bodies named above, with their fields. Required fields 
 <tr><th scope="row"><code>file_ids</code></th><td class="ref-type">array of <a href="#schema-id_file">Id_file</a></td><td>Uploaded files to attach.</td></tr>
 <tr><th scope="row"><code>model</code></th><td class="ref-type">string | null</td><td>Model for this answer.</td></tr>
 <tr><th scope="row"><code>parent_id</code></th><td class="ref-type">null | <a href="#schema-id_msg">Id_msg</a></td><td></td></tr>
+<tr><th scope="row"><code>reasoning_effort</code></th><td class="ref-type">string | null</td><td>How hard a thinking model thinks: <code>low</code>, <code>medium</code> or <code>high</code>. Left out: the model's default. Used only while <code>features.reasoning_content</code> is on for the caller.</td></tr>
 <tr><th scope="row"><code>stream</code></th><td class="ref-type">boolean | null</td><td>Stream the answer as [<code>ConversationEvent</code>]s (default <code>true</code>).</td></tr>
 <tr><th scope="row"><code>tools</code></th><td class="ref-type">array of string</td><td>Chat tools to offer (<code>web_search</code>, <code>fetch_page</code>, <code>run_code</code>, MCP tool names); each needs its flag.</td></tr>
 </tbody></table></div>
@@ -2553,6 +2556,7 @@ The request and response bodies named above, with their fields. Required fields 
 <tr><th scope="row"><code>content</code> <span class="ref-req">required</span></th><td class="ref-type">array of any</td><td>Content parts, in the chat completions shape (<code>text</code>, <code>image_url</code>, <code>file</code>, tool calls and results).</td></tr>
 <tr><th scope="row"><code>created_at</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Unix seconds.</td></tr>
 <tr><th scope="row"><code>error</code></th><td class="ref-type">string | null</td><td>Why it failed.</td></tr>
+<tr><th scope="row"><code>finish_reason</code></th><td class="ref-type">string | null</td><td>Why the model stopped (<code>stop</code>, <code>length</code>, <code>content_filter</code>, <code>tool_calls</code>), for answers.</td></tr>
 <tr><th scope="row"><code>id</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-id_msg">Id_msg</a></td><td><code>msg_…</code>.</td></tr>
 <tr><th scope="row"><code>model</code></th><td class="ref-type">string | null</td><td>Model, for assistant messages.</td></tr>
 <tr><th scope="row"><code>object</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Always <code>conversation.message</code>.</td></tr>
@@ -2872,6 +2876,7 @@ The request and response bodies named above, with their fields. Required fields 
 <tr><th scope="row"><code>custom_instructions</code></th><td class="ref-type">string | null</td><td>Custom instructions, at most 4000 characters.</td></tr>
 <tr><th scope="row"><code>default_model</code></th><td class="ref-type">string | null</td><td>Default model.</td></tr>
 <tr><th scope="row"><code>memory_enabled</code></th><td class="ref-type">boolean | null</td><td>Memory on or off.</td></tr>
+<tr><th scope="row"><code>theme</code></th><td class="ref-type">string | null</td><td><code>light</code>, <code>dark</code> or <code>system</code>.</td></tr>
 </tbody></table></div>
 
 <h3 id="schema-updateconversation" class="ref-schema"><code>UpdateConversation</code></h3>

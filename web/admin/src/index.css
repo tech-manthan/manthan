@@ -2102,3 +2102,62 @@ dialog.dlg.drawer {
 .form.idp-form {
   max-width: none;
 }
+
+/* ---------- Pinned page chrome ----------
+   The header stays at the top. On wide screens the page title stays pinned under it, and the
+   section list and table headings stay pinned under the title, so only the content scrolls.
+   Heights come from lib/sticky.ts (--hd-h, --ph-h). */
+
+.hd {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  background: var(--bg);
+}
+
+html {
+  scroll-padding-top: calc(var(--hd-h, 0px) + var(--ph-h, 0px) + 16px);
+}
+
+@media (min-width: 901px) {
+  .ph {
+    position: sticky;
+    top: var(--hd-h, 0px);
+    z-index: 30;
+    background: var(--bg);
+    /* Pull the bar up into the page padding so it covers content scrolling under it. */
+    margin-top: -32px;
+    padding: 24px 0 16px;
+    transition: box-shadow 120ms ease;
+  }
+  html[data-scrolled] .ph {
+    box-shadow: 0 1px 0 var(--line);
+  }
+  .side {
+    top: calc(var(--hd-h, 0px) + var(--ph-h, 0px) + 20px);
+    max-height: calc(100vh - var(--hd-h, 0px) - var(--ph-h, 0px) - 40px);
+    overflow-y: auto;
+  }
+  /* Tables scroll with the page, so their headings can pin under the title. */
+  .table-scroll {
+    overflow-x: visible;
+  }
+  .t thead th {
+    position: sticky;
+    top: calc(var(--hd-h, 0px) + var(--ph-h, 0px));
+    z-index: 10;
+    background: var(--bg);
+    padding-top: 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ph {
+    transition: none;
+  }
+}
+@media (min-width: 901px) {
+  .card .t thead th {
+    background: var(--surface);
+  }
+}

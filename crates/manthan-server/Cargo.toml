@@ -11,6 +11,15 @@ publish = false
 name = "manthan-server"
 path = "src/main.rs"
 
+[features]
+# The two-replica test (`just test-cluster`): needs MANTHAN_TEST_POSTGRES_URL and valkey-server.
+cluster-tests = []
+
+[[test]]
+name = "cluster"
+path = "tests/cluster.rs"
+required-features = ["cluster-tests"]
+
 [dependencies]
 manthan-os = { workspace = true }
 manthan-protocol = { workspace = true }
@@ -23,6 +32,7 @@ manthan-backends = { workspace = true }
 manthan-router = { workspace = true }
 manthan-gateway = { workspace = true }
 manthan-catalog = { workspace = true }
+manthan-cluster = { workspace = true }
 serde_json = { workspace = true }
 async-trait = { workspace = true }
 uuid = { workspace = true }
@@ -45,6 +55,8 @@ windows-service = { workspace = true }
 
 [dev-dependencies]
 manthan-os = { workspace = true, features = ["test-util"] }
+manthan-cluster = { workspace = true, features = ["valkey-tests"] }
+sqlx = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
 tempfile = { workspace = true }
 reqwest = { workspace = true }

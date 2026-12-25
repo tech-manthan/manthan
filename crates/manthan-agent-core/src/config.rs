@@ -197,7 +197,7 @@ pub struct UiConfig {
 impl Default for UiConfig {
     fn default() -> Self {
         Self {
-            show_reasoning: true,
+            show_reasoning: false,
             color: true,
             suggestions: true,
             file_suggestions: true,

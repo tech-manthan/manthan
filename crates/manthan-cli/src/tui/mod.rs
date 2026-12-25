@@ -25,8 +25,8 @@ use futures::StreamExt;
 use futures::stream::BoxStream;
 use manthan_agent_core::{Agent, ThreadHandle};
 use manthan_agent_protocol::{
-    ApprovalDecision, EventEnvelope, Op, PermissionMode, ThreadId, UnixMillis, UserContent,
-    UserInput,
+    ApprovalDecision, EventEnvelope, Op, PermissionMode, ThinkingLevel, ThreadId, UnixMillis,
+    UserContent, UserInput,
 };
 use manthan_permissions::{ApprovalUi, CliRules, PermissionRequest, RuleEffect, RuleSource};
 use manthan_providers::ModelProvider;
@@ -222,6 +222,8 @@ struct Session {
     sets: Vec<(String, String)>,
     /// A `/login` or `/logout` is running.
     account_busy: Arc<std::sync::atomic::AtomicBool>,
+    /// The `/thinking` level chosen in this run, applied to every thread it opens.
+    thinking: Option<ThinkingLevel>,
 }
 
 /// Results of work done off the input loop.
@@ -280,6 +282,13 @@ impl Session {
             None => self.runtime.agent.start_thread(options).await?,
         };
         self.events = Some(thread.subscribe());
+        if self.thinking.is_some() {
+            thread
+                .submit(Op::SetThinking {
+                    level: self.thinking,
+                })
+                .await?;
+        }
         app.thread = Some(thread.id());
         self.thread = Some(thread);
         Ok(())
@@ -442,6 +451,7 @@ pub async fn run_loop<B: Backend>(
                 env: config_env,
                 sets: config_sets,
                 account_busy: Arc::default(),
+                thinking: None,
             })
         }
         Err(e) => {
@@ -651,6 +661,25 @@ async fn command(s: &mut Session, app: &mut App, cmd: Slash) {
             Some(mode) => set_mode(s, app, mode).await,
             None => app.error(format!(
                 "unknown mode {name}; use plan, default, accept-edits or bypass"
+            )),
+        },
+        Slash::Thinking(None) => app.notice(format!(
+            "thinking: {}. Set it with /thinking low|medium|high|default; Ctrl+O shows or hides it.",
+            app::thinking_name(s.thinking)
+        )),
+        Slash::Thinking(Some(name)) => match app::parse_thinking(&name) {
+            Some(level) => {
+                s.thinking = level;
+                if let Some(thread) = &s.thread {
+                    if let Err(e) = thread.submit(Op::SetThinking { level }).await {
+                        app.error(e.message);
+                    }
+                } else {
+                    app.notice(format!("thinking: {}", app::thinking_name(level)));
+                }
+            }
+            None => app.error(format!(
+                "unknown level {name}; use low, medium, high or default"
             )),
         },
         Slash::Model(None) => {

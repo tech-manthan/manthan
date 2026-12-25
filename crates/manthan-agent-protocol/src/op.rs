@@ -14,6 +14,18 @@ pub struct UserInput {
     pub content: Vec<UserContent>,
 }
 
+/// How much a model that can think does so before it answers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThinkingLevel {
+    /// Brief.
+    Low,
+    /// The usual amount.
+    Medium,
+    /// Thorough.
+    High,
+}
+
 /// Something the client asks the thread to do.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -47,6 +59,13 @@ pub enum Op {
     SetModel {
         /// New model.
         model: ModelRef,
+    },
+    /// Change how much the model thinks in following turns (`None`: back to the configured
+    /// default). Models that cannot think ignore it.
+    SetThinking {
+        /// New level.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        level: Option<ThinkingLevel>,
     },
     /// Compact the context now (`/compact`), optionally with instructions for the summary.
     Compact {

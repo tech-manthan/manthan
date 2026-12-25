@@ -36,7 +36,76 @@ pub struct Config {
     pub catalog: CatalogConfig,
     pub telemetry: TelemetryConfig,
     pub secrets: SecretsConfig,
+    pub cluster: ClusterConfig,
     pub flags: BTreeMap<String, serde_json::Value>,
+}
+
+/// `[cluster]`: several replicas on one Postgres and one Valkey.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ClusterConfig {
+    pub mode: ClusterMode,
+    /// Empty = a random id per process.
+    pub node_id: String,
+    pub valkey_url: Option<Secret<String>>,
+    pub valkey_url_file: Option<PathBuf>,
+    /// Put before every Valkey key and channel, so several installations can share one Valkey.
+    pub key_prefix: String,
+    /// What the shared rate limits do while Valkey cannot be reached.
+    pub rate_limit_unavailable: FailMode,
+    #[serde(with = "crate::duration")]
+    pub valkey_timeout: Duration,
+    #[serde(with = "crate::duration")]
+    pub leader_lease: Duration,
+    #[serde(with = "crate::duration")]
+    pub job_interval: Duration,
+    #[serde(with = "crate::duration")]
+    pub flags_poll_interval: Duration,
+}
+
+impl Default for ClusterConfig {
+    fn default() -> Self {
+        Self {
+            mode: ClusterMode::Single,
+            node_id: String::new(),
+            valkey_url: None,
+            valkey_url_file: None,
+            key_prefix: "manthan:".to_owned(),
+            rate_limit_unavailable: FailMode::Closed,
+            valkey_timeout: Duration::from_secs(2),
+            leader_lease: Duration::from_secs(30),
+            job_interval: Duration::from_mins(5),
+            flags_poll_interval: Duration::from_secs(2),
+        }
+    }
+}
+
+impl ClusterConfig {
+    /// `cluster.mode = "cluster"`.
+    #[must_use]
+    pub fn is_cluster(&self) -> bool {
+        self.mode == ClusterMode::Cluster
+    }
+}
+
+/// `cluster.mode`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClusterMode {
+    #[default]
+    Single,
+    Cluster,
+}
+
+/// `cluster.rate_limit_unavailable`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FailMode {
+    /// Refuse (429 with a short retry) while the shared store is down.
+    #[default]
+    Closed,
+    /// Let requests through while the shared store is down.
+    Open,
 }
 
 /// `[secrets]`: keys that protect stored secrets.
@@ -178,8 +247,15 @@ pub struct DatabaseConfig {
     pub url: Secret<String>,
     pub url_file: Option<PathBuf>,
     pub max_connections: u32,
+    pub min_connections: u32,
     #[serde(with = "crate::duration")]
     pub acquire_timeout: Duration,
+    /// Zero = never closed for being idle.
+    #[serde(with = "crate::duration")]
+    pub idle_timeout: Duration,
+    /// Zero = never closed for being old.
+    #[serde(with = "crate::duration")]
+    pub max_lifetime: Duration,
     #[serde(with = "crate::duration")]
     pub sqlite_busy_timeout: Duration,
     pub auto_migrate: bool,
@@ -191,7 +267,10 @@ impl Default for DatabaseConfig {
             url: Secret::new("sqlite://data/manthan.db?mode=rwc".to_owned()),
             url_file: None,
             max_connections: 8,
+            min_connections: 0,
             acquire_timeout: Duration::from_secs(5),
+            idle_timeout: Duration::from_mins(10),
+            max_lifetime: Duration::from_mins(30),
             sqlite_busy_timeout: Duration::from_secs(5),
             auto_migrate: false,
         }
@@ -485,6 +564,43 @@ pub struct FilesConfig {
     pub store: FileStoreKind,
     /// Empty = `{data.dir}/files`.
     pub dir: PathBuf,
+    pub s3: S3Config,
+}
+
+/// `[files.s3]`: an S3-compatible bucket (AWS S3, Cloudflare R2, Backblaze B2, MinIO, Garage).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct S3Config {
+    pub bucket: String,
+    pub region: String,
+    /// Empty = AWS (`https://s3.<region>.amazonaws.com`).
+    pub endpoint: String,
+    /// `https://endpoint/bucket/key` instead of `https://bucket.endpoint/key`.
+    pub path_style: bool,
+    /// Put before every object key, e.g. `manthan/`.
+    pub prefix: String,
+    /// Empty = `AWS_ACCESS_KEY_ID` from the environment.
+    pub access_key_id: String,
+    pub secret_access_key: Option<Secret<String>>,
+    pub secret_access_key_file: Option<PathBuf>,
+    #[serde(with = "crate::duration")]
+    pub timeout: Duration,
+}
+
+impl Default for S3Config {
+    fn default() -> Self {
+        Self {
+            bucket: String::new(),
+            region: "us-east-1".to_owned(),
+            endpoint: String::new(),
+            path_style: false,
+            prefix: String::new(),
+            access_key_id: String::new(),
+            secret_access_key: None,
+            secret_access_key_file: None,
+            timeout: Duration::from_secs(60),
+        }
+    }
 }
 
 impl FilesConfig {

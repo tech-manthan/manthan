@@ -76,6 +76,8 @@ pub fn check(c: &Config, env: &BTreeMap<String, String>, f: &mut Findings) {
     check_backends(c, f);
     check_models(c, env, f);
     check_catalog(c, f);
+    check_cluster(c, f);
+    check_files(c, f);
 }
 
 fn check_ranges(c: &Config, f: &mut Findings) {
@@ -283,6 +285,131 @@ fn check_database(c: &Config, f: &mut Findings) {
         url.contains(':') && matches!(scheme, "sqlite" | "postgres" | "postgresql"),
         "database.url",
         "must start with sqlite:// or postgres://",
+    );
+    f.require(
+        c.database.min_connections <= c.database.max_connections,
+        "database.min_connections",
+        "must not be more than database.max_connections",
+    );
+}
+
+fn check_cluster(c: &Config, f: &mut Findings) {
+    let cluster = &c.cluster;
+    for (key, value) in [
+        ("cluster.valkey_timeout", cluster.valkey_timeout),
+        ("cluster.leader_lease", cluster.leader_lease),
+        ("cluster.job_interval", cluster.job_interval),
+        ("cluster.flags_poll_interval", cluster.flags_poll_interval),
+    ] {
+        f.require(value > Duration::ZERO, key, "must be longer than 0s");
+    }
+    f.require(
+        cluster.leader_lease >= Duration::from_secs(2),
+        "cluster.leader_lease",
+        "must be at least 2s",
+    );
+    f.require(
+        !cluster.key_prefix.is_empty()
+            && cluster
+                .key_prefix
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, ':' | '_' | '-' | '.')),
+        "cluster.key_prefix",
+        "must be letters, digits and `:_-.`",
+    );
+    f.require(
+        cluster.node_id.len() <= 64
+            && cluster
+                .node_id
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '.')),
+        "cluster.node_id",
+        "must be at most 64 letters, digits and `_-.`",
+    );
+    if let Some(url) = &cluster.valkey_url {
+        let ok = Url::parse(url.expose())
+            .is_ok_and(|u| matches!(u.scheme(), "redis" | "rediss" | "valkey" | "valkeys"));
+        f.require(
+            ok,
+            "cluster.valkey_url",
+            "must be a redis://, rediss://, valkey:// or valkeys:// URL",
+        );
+    }
+    if !cluster.is_cluster() {
+        return;
+    }
+    f.require(
+        cluster.valkey_url.is_some(),
+        "cluster.valkey_url",
+        "is required with cluster.mode = \"cluster\"",
+    );
+    let url = c.database.url.expose();
+    f.require(
+        url.starts_with("postgres:") || url.starts_with("postgresql:"),
+        "database.url",
+        "must be a postgres:// URL with cluster.mode = \"cluster\": every replica needs the same database",
+    );
+    f.require(
+        c.auth.jwt.key_file.is_some(),
+        "auth.jwt.key_file",
+        "must be set with cluster.mode = \"cluster\": every replica signs with the same key",
+    );
+    if c.files.store == crate::schema::FileStoreKind::Local {
+        f.warn(
+            "files.store",
+            "`local` keeps uploads on one replica; use `s3`, or a folder every replica shares",
+        );
+    }
+    if c.secrets.sealing_key.is_none() {
+        f.warn(
+            "secrets.sealing_key",
+            "not set: sign-in methods that store secrets stay off; every replica needs the same key",
+        );
+    }
+}
+
+fn check_files(c: &Config, f: &mut Findings) {
+    if c.files.store != crate::schema::FileStoreKind::S3 {
+        return;
+    }
+    let s3 = &c.files.s3;
+    let bucket_ok = (3..=63).contains(&s3.bucket.len())
+        && s3
+            .bucket
+            .chars()
+            .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || matches!(ch, '-' | '.'));
+    f.require(
+        bucket_ok,
+        "files.s3.bucket",
+        "must be a bucket name: 3–63 lowercase letters, digits, `-` and `.`",
+    );
+    f.require(
+        !s3.region.is_empty(),
+        "files.s3.region",
+        "must be set (`auto` for Cloudflare R2)",
+    );
+    f.require(
+        s3.timeout > Duration::ZERO,
+        "files.s3.timeout",
+        "must be longer than 0s",
+    );
+    if !s3.endpoint.is_empty() {
+        let ok = Url::parse(&s3.endpoint).is_ok_and(|u| {
+            let local = crate::urls::is_loopback(&u);
+            (u.scheme() == "https" || (u.scheme() == "http" && local))
+                && u.path().trim_end_matches('/').is_empty()
+                && u.query().is_none()
+        });
+        f.require(
+            ok,
+            "files.s3.endpoint",
+            "must be an https:// URL without a path (http only for a loopback host)",
+        );
+    }
+    f.require(
+        !s3.prefix.starts_with('/') && !s3.prefix.contains(".."),
+        "files.s3.prefix",
+        "must not start with `/` or contain `..`",
     );
 }
 
@@ -496,11 +623,6 @@ fn check_telemetry(c: &Config, f: &mut Findings) {
 }
 
 fn check_backends(c: &Config, f: &mut Findings) {
-    f.require(
-        c.files.store == crate::schema::FileStoreKind::Local,
-        "files.store",
-        "only `local` is available so far",
-    );
     let llama = &c.backends.llama_server;
     f.require(
         llama.host.is_loopback(),

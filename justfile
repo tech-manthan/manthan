@@ -25,6 +25,13 @@ test:
 test-pg:
     cargo test -p manthan-db --features pg-tests
 
+# Cluster mode: the Valkey client and the S3 store against a local valkey-server, then two server
+# replicas on one Postgres and one Valkey. Needs MANTHAN_TEST_POSTGRES_URL (as test-pg) and
+# valkey-server on PATH.
+test-cluster:
+    cargo test -p manthan-cluster --features valkey-tests
+    cargo test -p manthan-server --features cluster-tests --test cluster -- --nocapture
+
 deny:
     cargo deny check
 

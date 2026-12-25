@@ -28,3 +28,5 @@ how much they may use, and how the server is kept healthy.
 - [Appearance and branding](appearance/): your name, logo and colours, and the front page.
 - [Feature flags](feature-flags/): changing settings while the server runs.
 - [Backups](backups/) and [Upgrades](upgrades/).
+- [Run several servers](several-servers/): replicas on one PostgreSQL and one [Valkey](valkey/), and
+  [upload storage](file-storage/) in an S3-compatible bucket.

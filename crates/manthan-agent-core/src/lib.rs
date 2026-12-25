@@ -218,6 +218,7 @@ impl CoreAgent {
             control: std::sync::Mutex::new(Control {
                 model: options.model.clone(),
                 mode: options.mode,
+                reasoning: deps.config.agent.reasoning,
                 running: None,
                 steers: std::collections::VecDeque::new(),
                 approvals: std::collections::HashMap::new(),

@@ -873,6 +873,15 @@ impl SessionRepo for MemoryDb {
             Ok(families)
         })
     }
+
+    async fn family(&self, family_id: Uuid) -> Result<(ClientKind, bool)> {
+        self.read(|s| {
+            let first = s.sessions.iter().find(|r| r.id == family_id);
+            let first = first.ok_or(RepoError::NotFound)?;
+            s.active_user(first.user_id)?;
+            Ok((first.client_kind, first.revoked_at.is_some()))
+        })
+    }
 }
 
 #[async_trait]

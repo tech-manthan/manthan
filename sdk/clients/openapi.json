@@ -1302,6 +1302,10 @@
             "format": "int64",
             "minimum": 0,
             "type": "integer"
+          },
+          "theme": {
+            "description": "Appearance of the chat for this person: `light`, `dark` or `system` (follow the device).",
+            "type": "string"
           }
         },
         "required": [
@@ -1912,6 +1916,7 @@
         "enum": [
           "message",
           "delta",
+          "reasoning",
           "tool",
           "artifact",
           "done",
@@ -4420,7 +4425,9 @@
           "complete",
           "streaming",
           "stopped",
-          "error"
+          "error",
+          "truncated",
+          "filtered"
         ],
         "type": "string"
       },
@@ -5706,6 +5713,13 @@
               "null"
             ]
           },
+          "reasoning_effort": {
+            "description": "As in [`SendMessage::reasoning_effort`].",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "stream": {
             "description": "Stream (default `true`).",
             "type": [
@@ -6830,6 +6844,13 @@
               }
             ]
           },
+          "reasoning_effort": {
+            "description": "How hard a thinking model thinks: `low`, `medium` or `high`. Left out: the model's\ndefault. Used only while `features.reasoning_content` is on for the caller.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "stream": {
             "description": "Stream the answer as [`ConversationEvent`]s (default `true`).",
             "type": [
@@ -7168,6 +7189,13 @@
           },
           "error": {
             "description": "Why it failed.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "finish_reason": {
+            "description": "Why the model stopped (`stop`, `length`, `content_filter`, `tool_calls`), for answers.",
             "type": [
               "string",
               "null"
@@ -8202,6 +8230,13 @@
             "description": "Memory on or off.",
             "type": [
               "boolean",
+              "null"
+            ]
+          },
+          "theme": {
+            "description": "`light`, `dark` or `system`.",
+            "type": [
+              "string",
               "null"
             ]
           }

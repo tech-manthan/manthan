@@ -396,6 +396,8 @@ class ChatSettings(_ChatSettingsRequired, total=False):
     default_model: Optional[str]
     #: Chats not changed for this many seconds are deleted (`chat.retention`); 0 = kept until
     retention_seconds: int
+    #: Appearance of the chat for this person: `light`, `dark` or `system` (follow the device).
+    theme: str
 
 
 class ChoiceLogprobs(TypedDict, total=False):
@@ -1888,6 +1890,8 @@ class RegenerateMessage(TypedDict, total=False):
     """`POST /v1/conversations/{conversation_id}/messages/{message_id}/regenerate`."""
     #: Another model.
     model: Optional[str]
+    #: As in [`SendMessage::reasoning_effort`].
+    reasoning_effort: Optional[str]
     #: Stream (default `true`).
     stream: Optional[bool]
 
@@ -2297,6 +2301,8 @@ class SendMessage(_SendMessageRequired, total=False):
     #: Model for this answer.
     model: Optional[str]
     parent_id: Optional["Id_msg"]
+    #: How hard a thinking model thinks: `low`, `medium` or `high`. Left out: the model's
+    reasoning_effort: Optional[str]
     #: Stream the answer as [`ConversationEvent`]s (default `true`).
     stream: Optional[bool]
     #: Chat tools to offer (`web_search`, `fetch_page`, `run_code`, MCP tool names); each needs its
@@ -2427,6 +2433,8 @@ class StoredMessage(_StoredMessageRequired, total=False):
     """One stored message. Messages form a tree through `parent_id`; editing or regenerating adds a"""
     #: Why it failed.
     error: Optional[str]
+    #: Why the model stopped (`stop`, `length`, `content_filter`, `tool_calls`), for answers.
+    finish_reason: Optional[str]
     #: Model, for assistant messages.
     model: Optional[str]
     parent_id: Optional["Id_msg"]
@@ -2752,6 +2760,8 @@ class UpdateChatSettings(TypedDict, total=False):
     default_model: Optional[str]
     #: Memory on or off.
     memory_enabled: Optional[bool]
+    #: `light`, `dark` or `system`.
+    theme: Optional[str]
 
 
 class UpdateConversation(TypedDict, total=False):
@@ -3151,7 +3161,7 @@ ChatRole = Literal["system", "user", "assistant", "tool"]
 ContentPart = Union["KnownContentPart", "ContentPartVariant1"]
 
 #: Kind of a [`ConversationEvent`].
-ConversationEventKind = Literal["message", "delta", "tool", "artifact", "done", "error"]
+ConversationEventKind = Literal["message", "delta", "reasoning", "tool", "artifact", "done", "error"]
 
 #: User decision on a device request.
 DeviceDecision = Literal["approve", "deny"]
@@ -3283,7 +3293,7 @@ MemorySource = Literal["user", "assistant"]
 MessageContent = Union[str, List["ContentPart"]]
 
 #: Where a message is.
-MessageState = Literal["complete", "streaming", "stopped", "error"]
+MessageState = Literal["complete", "streaming", "stopped", "error", "truncated", "filtered"]
 
 #: A second sign-in step.
 MfaMethod = Literal["totp", "recovery_code", "passkey"]

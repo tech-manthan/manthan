@@ -325,7 +325,11 @@ pub(crate) fn request(
         mentions: &state.mentions,
         micro_through: state.micro_through,
         max_output_tokens: cfg.max_output_tokens.map(|m| m.min(caps.max_output_tokens)),
-        reasoning: if caps.reasoning { cfg.reasoning } else { None },
+        reasoning: if caps.reasoning {
+            inner.control().reasoning
+        } else {
+            None
+        },
     })
 }
 

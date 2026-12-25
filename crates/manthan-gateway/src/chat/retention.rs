@@ -24,6 +24,20 @@ pub async fn sweep_once(state: &AppState) -> Result<u64, manthan_db::RepoError> 
     state.repos.chat.delete_older_than(before).await
 }
 
+/// One round of the chat's clean-up, for a job that runs on one server of a cluster at a time:
+/// chats past `chat.retention`, then answers still `streaming` after `limits.request_timeout`.
+pub async fn sweep_logged(state: &AppState) {
+    match sweep_once(state).await {
+        Ok(0) => {}
+        Ok(n) => tracing::info!(deleted = n, "chats past their retention deleted"),
+        Err(error) => tracing::warn!(%error, "chat retention sweep failed"),
+    }
+    let limit = state.flags.limits_request_timeout(&EvalContext::default());
+    if let Err(error) = stop_stale_streams(state, limit).await {
+        tracing::warn!(%error, "could not mark cut-off chat answers");
+    }
+}
+
 /// Runs [`sweep_once`] every `every` until shutdown, and marks answers older than
 /// `limits.request_timeout` that are still `streaming` as failed (their server stopped).
 pub async fn sweep(state: AppState, every: Duration) {

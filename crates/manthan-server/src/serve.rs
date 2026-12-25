@@ -76,8 +76,8 @@ pub async fn start(
     };
     let server = Box::pin(Server::start(core)).await?;
     let state = server.state.clone();
-    // Chat answers cut off by the last stop, then chats past `chat.retention`.
-    // An answer older than the request time limit cannot still be written anywhere.
+    // Chat answers cut off by the last stop. Answers younger than the request time limit are
+    // left alone: another server of a cluster may still be writing them.
     let limit = {
         use manthan_flags::FlagsExt as _;
         state
@@ -92,15 +92,13 @@ pub async fn start(
         ),
         Err(error) => tracing::warn!(%error, "could not mark cut-off chat answers"),
     }
-    tokio::spawn(manthan_gateway::chat::retention_sweep(
-        state.clone(),
-        Duration::from_secs(600),
-    ));
-    // Expired uploads (`expires_after_seconds`, `files.default_ttl`).
-    tokio::spawn(manthan_gateway::files_api::sweep_expired(
-        state.clone(),
-        Duration::from_secs(300),
-    ));
+    // Expired uploads, sign-in challenges and retention, on one replica at a time.
+    crate::cluster::spawn_jobs(
+        &state,
+        &server.core.leader,
+        config.cluster.leader_lease,
+        config.cluster.job_interval,
+    );
 
     let app = manthan_gateway::router(state.clone());
     let options = ServeOptions::from_config(&config.server);

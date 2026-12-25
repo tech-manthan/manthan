@@ -151,6 +151,14 @@ pub trait SessionRepo: Send + Sync + 'static {
     ) -> Result<u64, RepoError>;
     /// Family ids revoked since `since`, to keep the in-memory access-token revocation set fresh.
     async fn revoked_families_since(&self, since: UnixMillis) -> Result<Vec<Uuid>, RepoError>;
+    /// The client kind of a family and whether it is revoked, from its first row, for a replica
+    /// that sees an access token another replica issued. `NotFound` for an unknown family or a
+    /// user who is not active. The default finds nothing, so a store without it makes such a
+    /// client refresh.
+    async fn family(&self, family_id: Uuid) -> Result<(ClientKind, bool), RepoError> {
+        let _ = family_id;
+        Err(RepoError::NotFound)
+    }
 }
 
 #[async_trait]

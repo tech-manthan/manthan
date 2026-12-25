@@ -327,3 +327,51 @@ async fn one_replica_leads_until_its_lease_expires() {
     b.release("retention").await.unwrap();
     assert!(a.acquire("retention", ttl).await.unwrap().is_leader());
 }
+
+#[tokio::test]
+async fn a_leader_job_runs_on_one_replica_and_moves_on_release() {
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    let clock: Arc<dyn manthan_protocol::time::Clock> =
+        Arc::new(manthan_protocol::time::SystemClock);
+    let leases = Arc::new(MemoryLeases::default());
+    let counts = [Arc::new(AtomicU32::new(0)), Arc::new(AtomicU32::new(0))];
+    let stops = [
+        tokio_util::sync::CancellationToken::new(),
+        tokio_util::sync::CancellationToken::new(),
+    ];
+    let mut tasks = Vec::new();
+    for (n, name) in ["a", "b"].into_iter().enumerate() {
+        let leader: Arc<dyn LeaderElection> =
+            Arc::new(MemoryLeader::new(name, leases.clone(), clock.clone()));
+        let count = counts[n].clone();
+        tasks.push(tokio::spawn(crate::run_leader_job(
+            leader,
+            "sweep",
+            Duration::from_millis(600),
+            Duration::from_millis(50),
+            stops[n].clone(),
+            move |_term| {
+                let count = count.clone();
+                async move {
+                    count.fetch_add(1, Ordering::SeqCst);
+                }
+            },
+        )));
+        // `a` asks first.
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let (a, b) = (
+        counts[0].load(Ordering::SeqCst),
+        counts[1].load(Ordering::SeqCst),
+    );
+    assert!(a > 3 && b == 0, "a {a}, b {b}");
+    stops[0].cancel();
+    tasks.remove(0).await.unwrap();
+    // Released: `b` takes over at its next renewal (a third of the lease).
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(counts[1].load(Ordering::SeqCst) > 0);
+    stops[1].cancel();
+    tasks.remove(0).await.unwrap();
+}

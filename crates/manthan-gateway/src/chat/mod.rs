@@ -38,7 +38,8 @@ use crate::error::ApiError;
 
 pub(crate) use access::{audit_read, making_in, org_file, reading_org, role_in};
 pub use retention::{
-    stop_stale_streams, sweep as retention_sweep, sweep_once as retention_sweep_once,
+    stop_stale_streams, sweep as retention_sweep, sweep_logged as retention_sweep_once_logged,
+    sweep_once as retention_sweep_once,
 };
 pub use tools::{FetchSettings, SearxngSearch};
 

@@ -18,8 +18,9 @@ use manthan_protocol::manthan::flags::{
     FlagExplanation, FlagLayer, FlagRule, LayerValue, RuleMatch,
 };
 use serde_json::Value;
-use tokio::sync::watch;
+use tokio::sync::{broadcast, watch};
 
+use crate::change_feed::{FlagChange, FlagChangeFeed};
 use crate::source::{FilePoller, Layer, db_layer, parse_env, parse_file};
 use crate::value::{Checker, matches};
 use crate::{
@@ -142,6 +143,21 @@ pub struct FlagService {
     repo: tokio::sync::Mutex<DynRepo>,
     poller: tokio::sync::Mutex<Option<FilePoller>>,
     recheck_file: AtomicBool,
+    /// The other replicas, in a cluster: this replica's origin id and the feed.
+    feed: OnceLock<Feed>,
+}
+
+struct Feed {
+    origin: String,
+    feed: Arc<dyn FlagChangeFeed>,
+}
+
+impl std::fmt::Debug for Feed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Feed")
+            .field("origin", &self.origin)
+            .finish_non_exhaustive()
+    }
 }
 
 struct DynRepo(Arc<dyn FlagRepo>);
@@ -198,6 +214,7 @@ impl FlagService {
             repo: tokio::sync::Mutex::new(DynRepo(repo)),
             poller: tokio::sync::Mutex::new(poller),
             recheck_file: AtomicBool::new(false),
+            feed: OnceLock::new(),
         });
         service.rebuild();
         if !options.poll_interval.is_zero() {
@@ -207,6 +224,38 @@ impl FlagService {
             ));
         }
         Ok(service)
+    }
+
+    /// Connects the replicas of a cluster: every [`FlagAdmin::refresh`] (which admin writes call)
+    /// publishes a change, and every change another replica publishes reloads the database layer
+    /// here at once. The database poll stays, so a lost message only delays a change. Once, at
+    /// startup; the listener ends with the service.
+    pub fn connect_feed(self: &Arc<Self>, origin: String, feed: Arc<dyn FlagChangeFeed>) {
+        let mut changes = feed.subscribe();
+        let connected = Feed {
+            origin: origin.clone(),
+            feed,
+        };
+        if self.feed.set(connected).is_err() {
+            tracing::warn!("the flag service already has a change feed");
+            return;
+        }
+        let service = Arc::downgrade(self);
+        tokio::spawn(async move {
+            loop {
+                let reload = match changes.recv().await {
+                    Ok(change) => change.origin != origin,
+                    Err(broadcast::error::RecvError::Lagged(_)) => true,
+                    Err(broadcast::error::RecvError::Closed) => return,
+                };
+                let Some(service) = service.upgrade() else {
+                    return;
+                };
+                if reload && let Err(error) = service.reload_db().await {
+                    tracing::warn!(%error, "flag change from another replica not loaded yet");
+                }
+            }
+        });
     }
 
     /// Reads the flag file again if it changed. A file with any mistake is refused as a whole and
@@ -267,6 +316,21 @@ impl FlagService {
     }
 }
 
+impl FlagService {
+    /// Re-reads overrides and rules from the database, without telling anyone.
+    async fn reload_db(&self) -> Result<(), RepoError> {
+        let repo = self.repo.lock().await;
+        let rows = (repo.0.overrides().await?, repo.0.rules().await?);
+        let (layer, skipped) = db_layer(rows.0, rows.1, &self.db.snapshot());
+        report_skipped(&self.skipped.load(), &skipped);
+        self.skipped.store(Arc::new(skipped));
+        if self.db.replace(layer) {
+            self.rebuild();
+        }
+        Ok(())
+    }
+}
+
 /// Parses the file if it changed since the last call.
 async fn read_changed(
     poller: &mut FilePoller,
@@ -305,7 +369,7 @@ async fn watch_changes(service: Weak<FlagService>, interval: Duration) {
         }
         // An outage lasts many ticks; say so once.
         let error = service
-            .refresh()
+            .reload_db()
             .await
             .map_or_else(|e| e.to_string(), |()| String::new());
         if error != last_error && !error.is_empty() {
@@ -493,13 +557,17 @@ impl FlagAdmin for FlagService {
     }
 
     async fn refresh(&self) -> Result<(), RepoError> {
-        let repo = self.repo.lock().await;
-        let rows = (repo.0.overrides().await?, repo.0.rules().await?);
-        let (layer, skipped) = db_layer(rows.0, rows.1, &self.db.snapshot());
-        report_skipped(&self.skipped.load(), &skipped);
-        self.skipped.store(Arc::new(skipped));
-        if self.db.replace(layer) {
-            self.rebuild();
+        self.reload_db().await?;
+        // Called after a write: the other replicas reload too, whether or not this one had
+        // already seen the change through its poll.
+        if let Some(Feed { origin, feed }) = self.feed.get() {
+            let change = FlagChange {
+                origin: origin.clone(),
+                keys: Vec::new(),
+            };
+            if let Err(error) = feed.publish(change).await {
+                tracing::warn!(%error, "flag change not published; other replicas see it at their next poll");
+            }
         }
         Ok(())
     }
