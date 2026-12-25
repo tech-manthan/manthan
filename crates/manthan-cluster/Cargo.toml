@@ -9,8 +9,9 @@ publish = false
 
 [features]
 # Also run the tests that need a `valkey-server` binary on PATH (or MANTHAN_TEST_VALKEY_SERVER).
-# Without the binary those tests fail, they never skip.
-valkey-tests = []
+# Without the binary those tests fail, they never skip. Also makes `testing::ValkeyServer` public
+# for the tests of other crates.
+valkey-tests = ["dep:tempfile"]
 
 [dependencies]
 manthan-protocol = { workspace = true }
@@ -36,6 +37,7 @@ tokio-util = { workspace = true }
 tracing = { workspace = true }
 url = { workspace = true }
 uuid = { workspace = true }
+tempfile = { workspace = true, optional = true }
 
 [dev-dependencies]
 manthan-db = { workspace = true, features = ["test-util"] }

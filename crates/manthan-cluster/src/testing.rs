@@ -1,5 +1,6 @@
 //! A `valkey-server` of the tests' own: a free port, a temporary directory, no persistence,
-//! stopped when dropped.
+//! stopped when dropped. For tests only: every failure panics.
+#![allow(clippy::missing_panics_doc)]
 
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
