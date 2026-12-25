@@ -3,6 +3,7 @@
 mod admin;
 mod auth;
 mod catalog;
+mod chat;
 mod common;
 mod docs;
 mod edge;

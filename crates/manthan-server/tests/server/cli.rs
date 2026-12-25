@@ -37,12 +37,12 @@ async fn flags_set_explain_and_clear_are_audited_as_cli() {
     let file = tmp.path().join("manthan.toml");
     let flags = |command| {
         let loaded = reload(&file);
-        async move {
+        Box::pin(async move {
             let mut out = Vec::new();
             commands::flags(loaded, BTreeMap::new(), command, &mut out)
                 .await
                 .map(|()| String::from_utf8(out).unwrap())
-        }
+        })
     };
     drop(loaded);
     let set = flags(FlagsCommand::Set {

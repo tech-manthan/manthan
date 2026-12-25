@@ -31,6 +31,8 @@ pub struct Config {
     pub models: Vec<ModelConfig>,
     pub files: FilesConfig,
     pub images: ImagesConfig,
+    pub chat: ChatConfig,
+    pub web_search: WebSearchConfig,
     pub catalog: CatalogConfig,
     pub telemetry: TelemetryConfig,
     pub secrets: SecretsConfig,
@@ -155,6 +157,8 @@ pub enum ExposureProvider {
 #[serde(default, deny_unknown_fields)]
 pub struct UiConfig {
     pub base_path: String,
+    /// Where the web chat is mounted (flag `features.web_chat_ui`).
+    pub chat_base_path: String,
     pub dev_proxy: String,
 }
 
@@ -162,6 +166,7 @@ impl Default for UiConfig {
     fn default() -> Self {
         Self {
             base_path: "/ui".to_owned(),
+            chat_base_path: "/chat".to_owned(),
             dev_proxy: String::new(),
         }
     }
@@ -514,6 +519,60 @@ impl Default for ImagesConfig {
             fetch_allowed_networks: Vec::new(),
             fetch_timeout: Duration::from_secs(10),
             fetch_max_redirects: 3,
+        }
+    }
+}
+
+/// `[chat]`: the web chat's server-side tools.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ChatConfig {
+    /// Private or local networks the fetch page tool may still read (a LAN wiki). Empty =
+    /// public addresses only.
+    pub fetch_allowed_networks: Vec<IpNet>,
+    /// Whole fetch of one page, redirects and robots.txt included.
+    #[serde(with = "crate::duration")]
+    pub fetch_timeout: Duration,
+    /// Largest page read, in bytes; the rest is cut off.
+    pub fetch_max_bytes: u64,
+    /// Redirects followed; each target is checked again.
+    pub fetch_max_redirects: u32,
+}
+
+impl Default for ChatConfig {
+    fn default() -> Self {
+        Self {
+            fetch_allowed_networks: Vec::new(),
+            fetch_timeout: Duration::from_secs(10),
+            fetch_max_bytes: 2 * 1024 * 1024,
+            fetch_max_redirects: 3,
+        }
+    }
+}
+
+/// `[web_search]`: where searches go (flag `web_search.provider` picks the provider).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct WebSearchConfig {
+    pub searxng: SearxngConfig,
+}
+
+/// `[web_search.searxng]`: a self-hosted SearXNG.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct SearxngConfig {
+    /// Base URL of the SearXNG instance, e.g. `http://127.0.0.1:8888`. Empty = not set up.
+    pub base_url: String,
+    /// One search.
+    #[serde(with = "crate::duration")]
+    pub timeout: Duration,
+}
+
+impl Default for SearxngConfig {
+    fn default() -> Self {
+        Self {
+            base_url: String::new(),
+            timeout: Duration::from_secs(8),
         }
     }
 }

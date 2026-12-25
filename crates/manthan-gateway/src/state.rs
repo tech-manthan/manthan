@@ -66,4 +66,6 @@ pub struct AppState {
     pub catalog: Arc<manthan_catalog::Catalog>,
     /// The bytes of uploaded files (`files.store`).
     pub files: Arc<dyn FileStore>,
+    /// The web chat's running answers and tool providers.
+    pub chat: Arc<crate::chat::ChatRuntime>,
 }

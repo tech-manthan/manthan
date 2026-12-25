@@ -101,11 +101,18 @@ impl Index {
     /// The embedded `index.html` (or the placeholder) for the SPA at `base`.
     #[must_use]
     pub fn new(base: &str) -> Self {
+        Self::with_chat(base, "")
+    }
+
+    /// The same, with the web chat's base in `<meta name="manthan-chat">` (empty = no chat), so
+    /// the console can link to it and send people back to it after signing in.
+    #[must_use]
+    pub fn with_chat(base: &str, chat: &str) -> Self {
         let raw = Assets::get("index.html").map_or_else(
             || PLACEHOLDER.to_owned(),
             |f| String::from_utf8_lossy(&f.data).into_owned(),
         );
-        Self(prepare_index(&raw, base).into())
+        Self(set_meta(&prepare_index(&raw, base), "manthan-chat", chat).into())
     }
 
     fn response(&self) -> Response {
@@ -206,6 +213,31 @@ pub fn prepare_index(html: &str, base: &str) -> String {
         }
     }
     out
+}
+
+/// Sets `<meta name="{name}" content="{value}">`, replacing the tag or adding it after
+/// `<head>`.
+#[must_use]
+pub fn set_meta(html: &str, name: &str, value: &str) -> String {
+    let meta = format!("<meta name=\"{name}\" content=\"{}\">", attr(value));
+    match find_named_meta(html, name) {
+        Some((start, end)) => format!("{}{meta}{}", &html[..start], &html[end..]),
+        None => match html.find("<head>") {
+            Some(at) => {
+                let at = at + "<head>".len();
+                format!("{}\n    {meta}{}", &html[..at], &html[at..])
+            }
+            None => format!("{meta}{html}"),
+        },
+    }
+}
+
+fn find_named_meta(html: &str, name: &str) -> Option<(usize, usize)> {
+    let needle = format!("name=\"{name}\"");
+    let at = html.find(&needle)?;
+    let start = html[..at].rfind("<meta")?;
+    let end = at + html[at..].find('>')? + 1;
+    Some((start, end))
 }
 
 /// The byte range of the `<meta …>` tag with `name="manthan-base"`.

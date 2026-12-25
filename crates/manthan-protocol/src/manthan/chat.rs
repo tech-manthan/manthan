@@ -147,6 +147,9 @@ pub struct AddProjectFile {
 pub struct Conversation {
     /// `cnv_…`.
     pub id: ConversationId,
+    /// Who made it. Shown to org owners and admins reading the org's chats.
+    #[serde(default)]
+    pub user_id: Option<crate::ids::UserId>,
     /// Always `conversation`.
     pub object: String,
     /// Title.
@@ -262,9 +265,14 @@ pub struct ConversationDetail {
 pub struct SendMessage {
     /// A string or content parts.
     pub content: Value,
-    /// Parent; default the current leaf. Another parent edits (a new branch).
-    #[serde(default)]
-    pub parent_id: Option<MessageId>,
+    /// Parent. Left out: the current leaf (the chat goes on). Another message, or `null` for a
+    /// new first message, edits: a new branch.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::openai::common::double_option"
+    )]
+    pub parent_id: Option<Option<MessageId>>,
     /// Model for this answer.
     #[serde(default)]
     pub model: Option<String>,
@@ -374,6 +382,9 @@ pub struct CreateShare {
     /// Share up to this message (default: the current leaf). Later messages are never shown.
     #[serde(default)]
     pub upto_message_id: Option<MessageId>,
+    /// Show the sharer's display name on the shared page (default `false`).
+    #[serde(default)]
+    pub show_name: Option<bool>,
 }
 
 /// A share link (the token is shown once, at creation).
@@ -393,6 +404,9 @@ pub struct Share {
     pub org_id: Option<OrgId>,
     /// Last message shown.
     pub upto_message_id: MessageId,
+    /// The shared page shows the sharer's name.
+    #[serde(default)]
+    pub show_name: bool,
     /// Unix seconds.
     pub created_at: i64,
     /// Unix seconds.
@@ -421,8 +435,11 @@ pub struct SharedConversation {
     pub object: String,
     /// Title.
     pub title: String,
-    /// Owner's display name.
+    /// Owner's display name, or empty when the sharer chose to hide it.
     pub shared_by: String,
+    /// Model of the last answer shown.
+    #[serde(default)]
+    pub model: Option<String>,
     /// Who can open it.
     pub visibility: ShareVisibility,
     /// The path from the first message to `upto_message_id`, without system and tool messages.
@@ -482,6 +499,24 @@ pub struct ChatSettings {
     /// Model for new chats.
     #[serde(default)]
     pub default_model: Option<String>,
+    /// Chat tools this person can turn on now (`web_search`, `fetch_page`): their flag is on and
+    /// the server is set up for them.
+    #[serde(default)]
+    pub available_tools: Vec<String>,
+    /// Chats not changed for this many seconds are deleted (`chat.retention`); 0 = kept until
+    /// deleted.
+    #[serde(default)]
+    pub retention_seconds: u64,
+}
+
+/// `DELETE /v1/conversations`: how many personal chats were deleted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ConversationsDeleted {
+    /// Always `conversations.deleted`.
+    pub object: String,
+    /// Personal chats deleted (chats made in an organisation belong to it and stay).
+    pub deleted: u64,
 }
 
 /// `PATCH /v1/me/chat-settings`.

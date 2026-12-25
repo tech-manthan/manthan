@@ -382,6 +382,7 @@ pub async fn lists_pin_first_page_and_search_literally(r: Repos) {
     assert_eq!(ids(&page.items), vec![made[3].id]);
 }
 
+#[allow(clippy::too_many_lines)] // One walk through the smaller tables.
 pub async fn projects_artifacts_shares_memory_and_settings(r: Repos) {
     let (ann, bob) = (user(&r, "ann@x").await, user(&r, "bob@x").await);
     let project = ProjectRow {
@@ -516,14 +517,14 @@ pub async fn projects_artifacts_shares_memory_and_settings(r: Repos) {
         r.chat.create_share(again).await,
         Err(RepoError::Conflict("token_hash"))
     );
-    let (found, conv, path) = r.chat.shared(&share.token_hash, at(6)).await.unwrap();
-    assert_eq!((found.id, conv.id), (share.id, c.id));
+    let (link, chat_row, shown) = r.chat.shared(&share.token_hash, at(6)).await.unwrap();
+    assert_eq!((link.id, chat_row.id), (share.id, c.id));
     assert_eq!(
-        path.iter().map(|m| m.id).collect::<Vec<_>>(),
+        shown.iter().map(|m| m.id).collect::<Vec<_>>(),
         vec![q.id, a.id],
         "later messages are never shown"
     );
-    assert!(!path.iter().any(|m| m.id == later.id));
+    assert!(!shown.iter().any(|m| m.id == later.id));
     assert_eq!(r.chat.shares(ann, c.id).await.unwrap(), vec![share.clone()]);
     assert_eq!(
         r.chat.revoke_share(bob, share.id, at(7)).await,

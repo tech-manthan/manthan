@@ -107,6 +107,9 @@ impl TestApp {
             ready: Arc::default(),
             catalog,
             files: Arc::new(manthan_db::testing::MemoryFileStore::default()),
+            chat: Arc::new(crate::chat::ChatRuntime::new(
+                crate::chat::FetchSettings::default(),
+            )),
         };
         registrar.bind(state.clone());
         Self {

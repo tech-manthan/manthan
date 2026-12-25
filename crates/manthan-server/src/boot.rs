@@ -385,6 +385,7 @@ impl Server {
             )),
             ready: Arc::default(),
             files: file_store(&config)?,
+            chat: Arc::new(manthan_gateway::chat::ChatRuntime::from_config(&config)),
             config,
         };
         manthan_gateway::body::watch_parse_limit(&state);

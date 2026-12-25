@@ -76,6 +76,26 @@ pub async fn start(
     };
     let server = Box::pin(Server::start(core)).await?;
     let state = server.state.clone();
+    // Chat answers cut off by the last stop, then chats past `chat.retention`.
+    // An answer older than the request time limit cannot still be written anywhere.
+    let limit = {
+        use manthan_flags::FlagsExt as _;
+        state
+            .flags
+            .limits_request_timeout(&manthan_flags::EvalContext::default())
+    };
+    match manthan_gateway::chat::stop_stale_streams(&state, limit).await {
+        Ok(0) => {}
+        Ok(n) => tracing::info!(
+            stopped = n,
+            "chat answers cut off by the last stop marked failed"
+        ),
+        Err(error) => tracing::warn!(%error, "could not mark cut-off chat answers"),
+    }
+    tokio::spawn(manthan_gateway::chat::retention_sweep(
+        state.clone(),
+        Duration::from_secs(600),
+    ));
     // Expired uploads (`expires_after_seconds`, `files.default_ttl`).
     tokio::spawn(manthan_gateway::files_api::sweep_expired(
         state.clone(),

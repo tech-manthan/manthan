@@ -240,6 +240,7 @@ pub const ROUTES: &[&str] = &[
 /// The whole HTTP API on one router.
 pub fn router(state: AppState) -> Router {
     let base = state.site.ui_base.clone();
+    let chat_base = crate::chat_ui::base(&state);
     let routes = Router::new()
         .route("/healthz", get(health::healthz))
         .route("/readyz", get(health::readyz))
@@ -249,7 +250,13 @@ pub fn router(state: AppState) -> Router {
         .route(&base, get(ui::bare))
         .route(&format!("{base}/"), get(ui::index))
         .route(&format!("{base}/{{*path}}"), get(ui::file))
-        .layer(axum::Extension(ui::Index::new(&base)))
+        .layer(axum::Extension(ui::Index::with_chat(&base, &chat_base)))
+        .route(&chat_base, get(crate::chat_ui::bare))
+        .route(&format!("{chat_base}/"), get(crate::chat_ui::index))
+        .route(&format!("{chat_base}/{{*path}}"), get(crate::chat_ui::file))
+        .layer(axum::Extension(crate::chat_ui::ChatIndex::new(
+            &chat_base, &base,
+        )))
         .route(docs::DOCS_BASE, get(docs::bare))
         .route(&format!("{}/", docs::DOCS_BASE), get(docs::index))
         .route(&format!("{}/{{*path}}", docs::DOCS_BASE), get(docs::file))
@@ -301,6 +308,7 @@ pub fn router(state: AppState) -> Router {
         .route("/auth/device/lookup", get(auth::device_lookup))
         .merge(signin_routes())
         .merge(admin_routes())
+        .merge(crate::chat::routes())
         .merge(planned::routes());
     routes
         .fallback(edge::not_found)

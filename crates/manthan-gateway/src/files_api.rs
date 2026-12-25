@@ -231,6 +231,8 @@ pub async fn upload(
     req: Request,
 ) -> Result<Json<FileObject>, ApiError> {
     let who = enabled(&state, &caller)?;
+    // A file uploaded in an organisation belongs to it (`X-Manthan-Org`).
+    let org_id = crate::chat::making_in(&state, &caller, req.headers(), None).await?;
     let user = caller.user_id().uuid();
     let max = u64::from(state.flags.files_max_bytes(&who));
     let quota = u64::from(state.flags.files_storage_per_user_mb(&who)) * 1024 * 1024;
@@ -278,7 +280,7 @@ pub async fn upload(
     let row = FileRow {
         id: uuid::Uuid::now_v7(),
         user_id: user,
-        org_id: None,
+        org_id,
         purpose: to_db(purpose),
         filename: stored.filename,
         media_type: stored.media_type,
@@ -314,6 +316,8 @@ pub struct FilesQuery {
     pub after: Option<String>,
     /// Only files with this purpose.
     pub purpose: Option<FilePurpose>,
+    /// `org`: every file of the org named by `X-Manthan-Org` (its owners and admins).
+    pub scope: Option<String>,
 }
 
 /// `GET /v1/files`: own files, newest first.
@@ -322,6 +326,7 @@ pub struct FilesQuery {
 /// 403 `feature_disabled`; 400 for bad paging.
 pub async fn list_files(
     State(state): State<AppState>,
+    headers: http::HeaderMap,
     caller: Caller,
     ApiQuery(query): ApiQuery<FilesQuery>,
 ) -> Result<Json<ListPage<FileObject>>, ApiError> {
@@ -331,11 +336,57 @@ pub async fn list_files(
         after: query.after,
     };
     let page = paging.request::<FileKind>()?;
-    let rows = state
+    if query.scope.as_deref() == Some("org") {
+        let org = crate::chat::reading_org(&state, &caller, &headers)
+            .await?
+            .ok_or_else(|| ApiError::new(ErrorCode::OrgRoleRequired))?;
+        let rows = state
+            .repos
+            .files
+            .org_list(org, query.purpose.map(to_db), page)
+            .await?;
+        crate::chat::audit_read(
+            &state,
+            &caller,
+            "org",
+            manthan_protocol::ids::OrgId::from_uuid(org).to_string(),
+            org,
+            "list files",
+        )
+        .await?;
+        return Ok(Json(list(
+            rows,
+            |r| FileId::from_uuid(r.id).to_string(),
+            view,
+        )));
+    }
+    let mut rows = state
         .repos
         .files
         .list(caller.user_id().uuid(), query.purpose.map(to_db), page)
         .await?;
+    // Files uploaded in an org the caller left belong to the org, not to them any more.
+    let mut left = std::collections::HashMap::new();
+    let mut kept = Vec::with_capacity(rows.items.len());
+    for row in rows.items {
+        let Some(org) = row.org_id else {
+            kept.push(row);
+            continue;
+        };
+        let member = if let Some(member) = left.get(&org) {
+            *member
+        } else {
+            let member = crate::chat::role_in(&state, org, caller.user_id().uuid())
+                .await?
+                .is_some();
+            left.insert(org, member);
+            member
+        };
+        if member {
+            kept.push(row);
+        }
+    }
+    rows.items = kept;
     Ok(Json(list(
         rows,
         |r| FileId::from_uuid(r.id).to_string(),
@@ -343,14 +394,17 @@ pub async fn list_files(
     )))
 }
 
-/// One of the caller's files that has not expired; anything else is 404.
-async fn own(state: &AppState, caller: &Caller, id: &str) -> Result<FileRow, ApiError> {
+/// A file the caller may read that has not expired; anything else is 404. Their own (while
+/// still a member of the org it was uploaded in), or for an org owner or admin naming the org
+/// in `X-Manthan-Org`, any file of the org (audited).
+async fn own(
+    state: &AppState,
+    caller: &Caller,
+    headers: &http::HeaderMap,
+    id: &str,
+) -> Result<FileRow, ApiError> {
     let id: FileId = id.parse().map_err(|_| ApiError::new(ErrorCode::NotFound))?;
-    let row = state
-        .repos
-        .files
-        .get(caller.user_id().uuid(), id.uuid())
-        .await?;
+    let row = crate::chat::org_file(state, caller, headers, id.uuid(), false).await?;
     if row.expires_at.is_some_and(|at| at <= state.clock.now()) {
         return Err(ApiError::new(ErrorCode::NotFound));
     }
@@ -363,11 +417,12 @@ async fn own(state: &AppState, caller: &Caller, id: &str) -> Result<FileRow, Api
 /// 403 `feature_disabled`; 404 `not_found`, also for another person's file.
 pub async fn get_file(
     State(state): State<AppState>,
+    headers: http::HeaderMap,
     caller: Caller,
     ApiPath(id): ApiPath<String>,
 ) -> Result<Json<FileObject>, ApiError> {
     enabled(&state, &caller)?;
-    Ok(Json(view(&own(&state, &caller, &id).await?)))
+    Ok(Json(view(&own(&state, &caller, &headers, &id).await?)))
 }
 
 /// `DELETE /v1/files/{file_id}`: the row, then the bytes.
@@ -381,6 +436,8 @@ pub async fn delete_file(
 ) -> Result<Json<FileDeleted>, ApiError> {
     enabled(&state, &caller)?;
     let id: FileId = id.parse().map_err(|_| ApiError::new(ErrorCode::NotFound))?;
+    // Only the uploader deletes, and only while still a member of the file's org.
+    crate::chat::org_file(&state, &caller, &http::HeaderMap::new(), id.uuid(), true).await?;
     let row = state
         .repos
         .files
@@ -426,11 +483,12 @@ fn disposition(name: &str) -> String {
 /// 403 `feature_disabled`; 404 `not_found`.
 pub async fn file_content(
     State(state): State<AppState>,
+    headers: http::HeaderMap,
     caller: Caller,
     ApiPath(id): ApiPath<String>,
 ) -> Result<Response, ApiError> {
     enabled(&state, &caller)?;
-    let row = own(&state, &caller, &id).await?;
+    let row = own(&state, &caller, &headers, &id).await?;
     let stream = match state.files.get(&row.storage_key).await {
         Ok(stream) => stream,
         Err(FileStoreError::NotFound) => return Err(ApiError::new(ErrorCode::NotFound)),
