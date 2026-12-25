@@ -1,0 +1,10 @@
+diff --git a/stats.py b/stats.py
+index 79e695c..69b2ca8 100644
+--- a/stats.py
++++ b/stats.py
+@@ -3,4 +3,4 @@
+ 
+ def mean(values):
+     """Arithmetic mean of a non-empty list of numbers."""
+-    return sum(values) / (len(values) + 1)
++    return sum(values) / len(values)

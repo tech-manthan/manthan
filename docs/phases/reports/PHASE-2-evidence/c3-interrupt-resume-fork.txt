@@ -1,0 +1,68 @@
+# Criterion 3: interrupt, resume, fork (2026-12-25, debug build of main at 84a93d9, qwen3-4b on the local Manthan Server)
+
+## Real run: interrupt with Ctrl-C (SIGINT), then resume
+
+$ manthan exec "Read stats.py and test_stats.py and write a long, detailed explanation of every line." &
+$ sleep 6; kill -INT $!; wait $!
+exit code: 130
+(stderr, last lines)
+> read stats.py
+> read test_stats.py
+interrupted
+
+$ manthan sessions list
+thr_01map1h5nmen29asc4afkwd8mm    0s ago    1 turns  manthan/qwen3-4b  Read stats.py and test_stats.py and write a long, detailed explanation of every …
+thr_01map1eataeqk9dtk9gxze45zp    1m ago    1 turns  manthan/qwen3-4b  The tests in test_stats.py fail. Find the bug in stats.py, fix it, then run `pyt…
+
+$ manthan exec --resume thr_01map1h5nmen29asc4afkwd8mm "You were interrupted. In two sentences, what does mean() in stats.py return?"
+The `mean()` function in stats.py returns the arithmetic mean of a non-empty list of numbers by calculating the sum of all values divided by the number of values in the list. It takes a list of numbers as input and returns a single floating-point number representing the average value.
+exit code: 0
+
+## The thread's transcript (summarised one line per entry by summarize.py)
+
+thread thr_01map1h5nmen29asc4afkwd8mm model=manthan/qwen3-4b mode=default
+turn_started turn_01map1h5nve3p83xvfj3fjwz7b model=qwen3-4b
+user: Read stats.py and test_stats.py and write a long, detailed explanation of every line.
+assistant: I'll help you understand the content of stats.py and test_stats.py. However, I should note that reading and explaining every line of a file in detail would be e…
+tool_call read {"path": "stats.py"}
+tool_result error=False      1	"""Small statistics helpers."""\n     2	\n     3	\n     4	def mean(values):\n     5	    """Arithmetic mean of a n…
+assistant: I'll continue with the analysis of stats.py and test_stats.py, focusing on the key components and functionality:\n\n
+tool_call read {"path": "test_stats.py"}
+tool_result error=False      1	import unittest\n     2	\n     3	from stats import mean\n     4	\n     5	\n     6	class MeanTest(unittest.TestCas…
+turn_completed status=interrupted tokens in=4806 out=139
+turn_started turn_01map1hj9eetxs725nysev7578 model=qwen3-4b
+user: You were interrupted. In two sentences, what does mean() in stats.py return?
+assistant: The `mean()` function in stats.py returns the arithmetic mean of a non-empty list of numbers by calculating the sum of all values divided by the number of value…
+turn_completed status=completed tokens in=2681 out=57
+
+The resumed turn makes no tool call: the file contents it answers from were read in the
+interrupted turn and rebuilt from the transcript. This run was in the sample repository after the
+criterion 1 fix, so stats.py already divides by len(values).
+
+## Tests
+
+test interrupt_mid_tool_cancels_it_and_skips_the_rest ... ok
+test interrupt_mid_stream_keeps_a_consistent_transcript ... ok
+test resume_rebuilds_the_context_and_mode_and_model_changes_persist ... ok
+test fork_cut_inside_a_turn_resumes_cleanly ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 11 filtered out; finished in 0.00s
+test interrupting_an_approval_in_a_read_batch_answers_every_call ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+test fork_of_a_whole_thread_and_bad_fork_points ... ok
+test fork_copies_through_the_item_and_is_independent ... ok
+test transcripts_round_trip_and_resume_in_a_new_process ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 16 filtered out; finished in 0.02s
+test ctrl_c_interrupts_a_hanging_request ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 1.79s
+test esc_interrupts_a_running_command ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 0.42s
+test cancel_kills_the_whole_process_tree ... ok
+test cancellation_stops_promptly ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 15 filtered out; finished in 0.52s
+
+## Fork
+
+`AgentCore::fork_thread` (manthan-agent-core) and `SessionStore::fork` (manthan-store) exist and
+are tested above (fork_cut_inside_a_turn_resumes_cleanly, fork_copies_through_the_item_and_is_independent,
+fork_of_a_whole_thread_and_bad_fork_points). No `manthan` command or TUI slash command calls fork
+yet, so there is no real-run fork evidence.
