@@ -32,7 +32,7 @@ pub use item::{
 };
 pub use manthan_protocol::time::{Clock, SystemClock, UnixMillis};
 pub use mode::PermissionMode;
-pub use op::{Op, UserInput};
+pub use op::{Op, ThinkingLevel, UserInput};
 pub use thread::{ForkPoint, ModelRef, Thread, Turn, TurnStatus};
 pub use tool::{PathAccess, PermissionTarget, ToolKind, ToolSpec};
 pub use usage::{ContextUsage, Usage};

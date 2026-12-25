@@ -13,9 +13,9 @@ use async_trait::async_trait;
 use futures::stream::BoxStream;
 use manthan_agent_protocol::{
     AgentError, AgentErrorCode, ApprovalDecision, ApprovalId, Event, EventEnvelope, Item, ItemId,
-    ModelRef, Op, PermissionMode, Thread, ThreadId, TodoItem, UserInput,
+    ModelRef, Op, PermissionMode, ThinkingLevel, Thread, ThreadId, TodoItem, UserInput,
 };
-use manthan_providers::ModelCapabilities;
+use manthan_providers::{ModelCapabilities, ReasoningEffort};
 use manthan_store::{MemoryFile, SessionPatch, TranscriptEntry};
 use manthan_tools::ToolsConfig;
 use tokio::sync::oneshot;
@@ -49,6 +49,8 @@ pub(crate) struct Control {
     pub model: ModelRef,
     /// Current mode (mirrors the permission engine).
     pub mode: PermissionMode,
+    /// Thinking level for the next turn (`/thinking`); starts at the configured one.
+    pub reasoning: Option<ReasoningEffort>,
     /// The running work's cancel token.
     pub running: Option<CancellationToken>,
     /// Messages for the next model call.
@@ -160,6 +162,17 @@ impl Inner {
         Ok(())
     }
 
+    fn set_thinking(&self, level: Option<ThinkingLevel>) {
+        let effort = match level {
+            None => self.deps().config.agent.reasoning,
+            Some(ThinkingLevel::Low) => Some(ReasoningEffort::Low),
+            Some(ThinkingLevel::Medium) => Some(ReasoningEffort::Medium),
+            Some(ThinkingLevel::High) => Some(ReasoningEffort::High),
+        };
+        self.control().reasoning = effort;
+        self.events.emit(Event::ThinkingChanged { level });
+    }
+
     async fn set_model(&self, model: ModelRef) -> Result<(), AgentError> {
         if !self.deps().providers.contains_key(&model.provider) {
             return Err(error(
@@ -252,6 +265,10 @@ impl ThreadHandle for CoreThread {
             }
             Op::SetMode { mode } => inner.set_mode(mode).await,
             Op::SetModel { model } => inner.set_model(model).await,
+            Op::SetThinking { level } => {
+                inner.set_thinking(level);
+                Ok(())
+            }
             Op::Compact { instructions } => {
                 let mut control = inner.control();
                 if control.running.is_some() {
