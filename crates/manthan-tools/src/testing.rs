@@ -105,3 +105,57 @@ pub fn context(root: PathBuf) -> ToolContext {
         config: Arc::new(ToolsConfig::default()),
     }
 }
+
+/// A [`crate::web_search::WebSearchProvider`] that answers every query with the same results
+/// and records the queries. No traffic.
+#[derive(Default)]
+pub struct FakeWebSearch {
+    results: Vec<crate::web_search::SearchResult>,
+    queries: Mutex<Vec<crate::web_search::SearchQuery>>,
+}
+
+impl FakeWebSearch {
+    /// A provider that returns `results` (cut to the query's limit).
+    pub fn new(results: Vec<crate::web_search::SearchResult>) -> Self {
+        Self {
+            results,
+            queries: Mutex::default(),
+        }
+    }
+
+    /// The queries received so far.
+    pub fn queries(&self) -> Vec<crate::web_search::SearchQuery> {
+        self.queries
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+}
+
+#[async_trait]
+impl crate::web_search::WebSearchProvider for FakeWebSearch {
+    fn name(&self) -> &'static str {
+        "fake"
+    }
+
+    async fn search(
+        &self,
+        query: &crate::web_search::SearchQuery,
+        cancel: &CancellationToken,
+    ) -> Result<Vec<crate::web_search::SearchResult>, crate::web_search::SearchError> {
+        crate::web_search::validate_query(query)?;
+        if cancel.is_cancelled() {
+            return Err(crate::web_search::SearchError::Cancelled);
+        }
+        self.queries
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(query.clone());
+        Ok(self
+            .results
+            .iter()
+            .take(usize::from(query.limit))
+            .cloned()
+            .collect())
+    }
+}

@@ -22,6 +22,7 @@ pub mod state;
 pub mod testing;
 pub mod todo;
 pub mod web_fetch;
+pub mod web_search;
 pub mod write;
 
 use std::path::PathBuf;

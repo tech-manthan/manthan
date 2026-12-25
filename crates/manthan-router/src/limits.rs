@@ -25,6 +25,8 @@ pub struct MemoryRateLimitStore {
 struct State {
     buckets: HashMap<String, Bucket>,
     daily: HashMap<String, Daily>,
+    /// Counters with their own lifetime: total and when they are forgotten.
+    windows: HashMap<String, (u64, UnixMillis)>,
     next_sweep: UnixMillis,
 }
 
@@ -58,6 +60,7 @@ impl MemoryRateLimitStore {
         let state = State {
             buckets: HashMap::new(),
             daily: HashMap::new(),
+            windows: HashMap::new(),
             next_sweep: clock.now().saturating_add(SWEEP_EVERY),
         };
         Self {
@@ -74,6 +77,7 @@ impl MemoryRateLimitStore {
             state
                 .daily
                 .retain(|_, d| d.at.saturating_add(DAILY_LIFETIME) > now);
+            state.windows.retain(|_, (_, until)| *until > now);
         }
         state
     }
@@ -139,6 +143,30 @@ impl RateLimitStore for MemoryRateLimitStore {
         let state = self.lock(self.clock.now());
         state.daily.get(key).map_or(0, |d| d.total)
     }
+
+    async fn add_window(&self, key: &str, amount: u64, ttl: Duration) -> u64 {
+        let now = self.clock.now();
+        let mut state = self.lock(now);
+        let entry = state
+            .windows
+            .entry(key.to_owned())
+            .or_insert((0, now.saturating_add(ttl)));
+        if entry.1 <= now {
+            *entry = (0, now.saturating_add(ttl));
+        }
+        entry.0 = entry.0.saturating_add(amount);
+        entry.0
+    }
+
+    async fn get_window(&self, key: &str) -> u64 {
+        let now = self.clock.now();
+        let state = self.lock(now);
+        state
+            .windows
+            .get(key)
+            .filter(|(_, until)| *until > now)
+            .map_or(0, |(total, _)| *total)
+    }
 }
 
 #[cfg(test)]
@@ -170,6 +198,28 @@ mod tests {
         assert!(store.take("k", 1, 2, 0.5).await.is_err());
         clock.advance(Duration::from_secs(2));
         assert_eq!(store.take("k", 1, 2, 0.5).await, Ok(0), "clock set back");
+    }
+
+    #[tokio::test]
+    async fn window_counters_live_for_their_ttl() {
+        let (clock, store) = store();
+        let month = Duration::from_hours(24 * 31);
+        assert_eq!(store.add_window("m", 5, month).await, 5);
+        clock.advance(Duration::from_hours(72));
+        assert_eq!(
+            store.add_window("m", 2, month).await,
+            7,
+            "outlives a daily counter"
+        );
+        assert_eq!(store.get_window("m").await, 7);
+        clock.advance(month);
+        assert_eq!(store.get_window("m").await, 0);
+        assert_eq!(store.add_window("m", 1, month).await, 1);
+        assert!(
+            store.acquire_slot("s", "r1", 1, month).await,
+            "one server always grants"
+        );
+        assert_eq!(store.check().await, Ok(()));
     }
 
     #[tokio::test]

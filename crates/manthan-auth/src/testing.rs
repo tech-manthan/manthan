@@ -807,3 +807,173 @@ mod tests {
         assert!(!PlainHasher.verify(secret("no"), &phc).await.unwrap().ok);
     }
 }
+
+// --- external sign-in --------------------------------------------------------------------------
+
+/// The authorization code that [`FakeIdentityProvider`] accepts in a callback.
+pub const FAKE_IDP_CODE: &str = "fake-code";
+/// The password that [`FakeIdentityProvider`] accepts for LDAP-style sign-in.
+pub const FAKE_IDP_PASSWORD: &str = "fake-password";
+
+/// A provider that speaks no protocol: `start` points at `https://idp.invalid/authorize` with a
+/// fresh state, `finish` accepts the matching state with `code = FAKE_IDP_CODE`, and the password
+/// check accepts [`FAKE_IDP_PASSWORD`]. Each returns the identity it was built with. No traffic.
+#[derive(Debug)]
+pub struct FakeIdentityProvider {
+    slug: String,
+    kind: manthan_db::IdpKind,
+    identity: Mutex<crate::identity::ExternalIdentity>,
+    starts: Mutex<u32>,
+}
+
+impl FakeIdentityProvider {
+    /// A provider called `slug` that signs in `subject` with a verified `email`.
+    pub fn new(slug: &str, kind: manthan_db::IdpKind, subject: &str, email: &str) -> Arc<Self> {
+        Arc::new(Self {
+            slug: slug.to_owned(),
+            kind,
+            identity: Mutex::new(crate::identity::ExternalIdentity {
+                subject: subject.to_owned(),
+                email: email.to_owned(),
+                email_verified: true,
+                display_name: String::new(),
+                groups: Vec::new(),
+            }),
+            starts: Mutex::new(0),
+        })
+    }
+
+    /// Changes who the next sign-in returns (groups, an unverified email, ...).
+    pub fn set_identity(&self, identity: crate::identity::ExternalIdentity) {
+        *lock(&self.identity) = identity;
+    }
+
+    /// How many redirect sign-ins were started.
+    pub fn starts(&self) -> u32 {
+        *lock(&self.starts)
+    }
+}
+
+#[async_trait]
+impl crate::identity::IdentityProvider for FakeIdentityProvider {
+    fn slug(&self) -> &str {
+        &self.slug
+    }
+
+    fn kind(&self) -> manthan_db::IdpKind {
+        self.kind
+    }
+
+    async fn start(
+        &self,
+        redirect_uri: &url::Url,
+    ) -> Result<crate::identity::AuthorizationStart, crate::identity::IdentityError> {
+        if self.kind == manthan_db::IdpKind::Ldap {
+            return Err(crate::identity::IdentityError::Unsupported);
+        }
+        *lock(&self.starts) += 1;
+        let state = Uuid::now_v7().simple().to_string();
+        let mut to = url::Url::parse("https://idp.invalid/authorize")
+            .map_err(|e| crate::identity::IdentityError::Misconfigured(e.to_string()))?;
+        to.query_pairs_mut()
+            .append_pair("state", &state)
+            .append_pair("redirect_uri", redirect_uri.as_str());
+        Ok(crate::identity::AuthorizationStart {
+            redirect_to: to,
+            pending: crate::identity::PendingLogin {
+                state,
+                nonce: Some("nonce".into()),
+                pkce_verifier: Some("verifier".into()),
+                request_id: None,
+            },
+        })
+    }
+
+    async fn finish(
+        &self,
+        _redirect_uri: &url::Url,
+        pending: &crate::identity::PendingLogin,
+        callback: &crate::identity::CallbackParams,
+    ) -> Result<crate::identity::ExternalIdentity, crate::identity::IdentityError> {
+        use crate::identity::IdentityError;
+        let get = |k: &str| callback.0.get(k).map(String::as_str);
+        if get("error") == Some("access_denied") {
+            return Err(IdentityError::Denied);
+        }
+        if get("state") != Some(pending.state.as_str()) {
+            return Err(IdentityError::InvalidResponse("state"));
+        }
+        if get("code") != Some(FAKE_IDP_CODE) {
+            return Err(IdentityError::InvalidResponse("code"));
+        }
+        Ok(lock(&self.identity).clone())
+    }
+
+    async fn authenticate_password(
+        &self,
+        _username: &str,
+        password: &Secret<String>,
+    ) -> Result<crate::identity::ExternalIdentity, crate::identity::IdentityError> {
+        if self.kind != manthan_db::IdpKind::Ldap {
+            return Err(crate::identity::IdentityError::Unsupported);
+        }
+        if password.expose() != FAKE_IDP_PASSWORD {
+            return Err(crate::identity::IdentityError::InvalidCredentials);
+        }
+        Ok(lock(&self.identity).clone())
+    }
+}
+
+/// A fixed set of providers.
+#[derive(Default)]
+pub struct StaticIdentityProviders(Mutex<Vec<Arc<dyn crate::identity::IdentityProvider>>>);
+
+impl StaticIdentityProviders {
+    /// Adds a provider.
+    pub fn add(&self, provider: Arc<dyn crate::identity::IdentityProvider>) {
+        lock(&self.0).push(provider);
+    }
+}
+
+impl crate::identity::IdentityProviders for StaticIdentityProviders {
+    fn get(&self, slug: &str) -> Option<Arc<dyn crate::identity::IdentityProvider>> {
+        lock(&self.0).iter().find(|p| p.slug() == slug).cloned()
+    }
+
+    fn list(&self) -> Vec<Arc<dyn crate::identity::IdentityProvider>> {
+        lock(&self.0).clone()
+    }
+}
+
+/// A sealer that only labels: `fake:<context>:<hex>`. Opening checks the context. Not secret.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct FakeSealer;
+
+impl crate::identity::SecretSealer for FakeSealer {
+    fn seal(&self, plain: &[u8], context: &str) -> Result<String, crate::identity::SealError> {
+        let hex: String = plain.iter().fold(String::new(), |mut s, b| {
+            use std::fmt::Write as _;
+            let _ = write!(s, "{b:02x}");
+            s
+        });
+        Ok(format!("fake:{context}:{hex}"))
+    }
+
+    fn open(
+        &self,
+        sealed: &str,
+        context: &str,
+    ) -> Result<Secret<Vec<u8>>, crate::identity::SealError> {
+        let invalid = crate::identity::SealError::Invalid;
+        let rest = sealed.strip_prefix("fake:").ok_or(invalid.clone())?;
+        let (ctx, hex) = rest.rsplit_once(':').ok_or(invalid.clone())?;
+        if ctx != context || hex.len() % 2 != 0 {
+            return Err(invalid);
+        }
+        let bytes: Result<Vec<u8>, _> = (0..hex.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16))
+            .collect();
+        bytes.map(Secret::new).map_err(|_| invalid)
+    }
+}

@@ -23,6 +23,7 @@ use tokio::sync::watch;
 
 mod accessors;
 pub mod catalogue;
+pub mod change_feed;
 mod models;
 mod openfeature;
 mod service;
@@ -33,6 +34,7 @@ pub mod theme;
 mod value;
 
 pub use catalogue::FlagsExt;
+pub use change_feed::{FeedError, FlagChange, FlagChangeFeed, LocalFlagChangeFeed};
 pub use models::{estimate_memory_mb, models_from_config};
 pub use openfeature::OpenFeatureProvider;
 pub use service::{FlagService, FlagServiceOptions, FlagStartError};
