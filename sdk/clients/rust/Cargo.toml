@@ -1,0 +1,31 @@
+[package]
+name = "manthan-client"
+description = "Client library for Manthan Server: OpenAI-shaped chat, completions, embeddings and models, plus keys, usage, admin, flags and the model catalog."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+# The wire types the server itself uses (and its OpenAPI document is generated from).
+manthan-protocol = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+futures = { workspace = true }
+tokio = { workspace = true }
+url = { workspace = true }
+bytes = { workspace = true }
+reqwest = { workspace = true }
+
+[dev-dependencies]
+# The OpenAPI generator, for the snapshot drift check.
+manthan-gateway = { workspace = true }
+manthan-config = { workspace = true }
+axum = { workspace = true }
+pretty_assertions = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }
+
+[lints]
+workspace = true

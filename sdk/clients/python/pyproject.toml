@@ -1,0 +1,21 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "manthan-client"
+version = "0.0.0"
+description = "Client library for Manthan Server: OpenAI-shaped chat, completions, embeddings and models, plus keys, usage, admin, flags and the model catalog."
+readme = "README.md"
+license = "FSL-1.1-ALv2"
+license-files = ["LICENSE.md"]
+requires-python = ">=3.10"
+# No runtime dependencies: the standard library does the HTTP.
+dependencies = []
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Typing :: Typed",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/manthan"]

@@ -1,0 +1,36 @@
+{
+  "name": "manthan-client",
+  "version": "0.0.0",
+  "description": "Client library for Manthan Server: OpenAI-shaped chat, completions, embeddings and models, plus keys, usage, admin, flags and the model catalog.",
+  "license": "FSL-1.1-ALv2",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "check": "tsc --noEmit -p tsconfig.json",
+    "test": "node --test --test-timeout=20000 --test-reporter=spec test/unit.test.ts",
+    "test:live": "node --test --test-timeout=300000 --test-reporter=spec test/live.test.ts",
+    "licenses": "node scripts/check-licenses.mjs",
+    "ci": "npm run check && npm run test && npm run build && npm run licenses"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "typescript": "^7.1.2"
+  }
+}
