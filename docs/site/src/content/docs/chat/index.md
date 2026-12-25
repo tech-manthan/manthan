@@ -20,6 +20,25 @@ The model picker lists only the models your plan allows. Your admin can add more
 Answers are written in Markdown: headings, lists, tables, links and code. Every code block has a
 **Copy** button. Shell commands are shown as a terminal block.
 
+## Thinking
+
+Some models think before they answer. While one does, a **Thinking…** block above the answer
+shows its thoughts in grey as they come. When the answer starts, the block folds into
+**Thought for N seconds**. Click it to read the thinking again, also later in the chat's history.
+The thinking is never sent back to the model with your next message, and shared links and
+exports leave it out.
+
+For models that think, **Off**, **Normal** and **Deep** next to the model picker choose how hard
+the model thinks. Deep is slower and uses more tokens. Your admin decides whether thinking is
+shown at all (`features.reasoning_content`).
+
+## Long answers
+
+A model can write only so much in one answer. When an answer reaches that limit, it ends with
+"Stopped: the answer reached the length limit" and a **Continue** button. **Continue** asks the
+model to go on exactly where it stopped, as the next message of the chat. If the model's content
+filter ends an answer, the chat says so instead.
+
 ## Your chats
 
 The sidebar lists your chats under **Pinned**, **Today**, **Yesterday**, **Previous 7 days**,
@@ -62,7 +81,10 @@ holds the branch you are looking at.
 
 **Settings** (the gear next to your name) has your default model, custom instructions (a note
 that goes with every chat), memory, how long chats are kept, whether prompt logging is on, a
-button to delete all your personal chats, a link to your API keys, and the theme for the tab.
+button to delete all your personal chats, and a link to your API keys.
+
+Under **Appearance**, choose **Light**, **Dark** or **Match the system** (follows your device).
+The choice is saved with your account, so it stays after a reload and on your other devices.
 
 ## Privacy
 

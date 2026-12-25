@@ -495,6 +495,30 @@ Auth `jwt`. Members may use these only when `auth.invites.enabled` is on **and**
 
 ---
 
+## Web chat (`/v1/conversations*`, `/v1/projects*`, `/v1/shares/*`, `/v1/me/memory*`, `/v1/me/chat-settings`)
+
+JWT only (the access token of the chat page). Rows made with `X-Manthan-Org` belong to that org
+(server-v1.md § Web chat). Bodies are the types of `manthan_protocol::manthan::chat`; the generated
+OpenAPI document (`/openapi.json`) has every field. The parts that need saying:
+
+- `POST /v1/conversations/{id}/messages`: `content`, optional `file_ids`, `tools`, `model`,
+  `stream` (default true), `parent_id` (missing = after the branch on screen; `null` = a new first
+  message, i.e. editing the first one; an id = edit or continue from there) and `reasoning_effort`
+  (`low`, `medium`, `high`; 400 `invalid_body` otherwise; ignored while `features.reasoning_content`
+  is off). Streaming answers are `text/event-stream` with `event: conversation` frames whose `type`
+  is `message`, `delta`, `reasoning`, `tool`, `artifact`, `done` or `error`; without streaming the
+  answer is the conversation detail.
+- `POST …/messages/{message_id}/regenerate`: optional `model`, `reasoning_effort`.
+- A message's `status` is `complete`, `streaming`, `stopped`, `truncated` (cut at the length limit),
+  `filtered` (content filter) or `error`; `finish_reason` is the model's own reason, `null` for
+  people's messages. An answer's thinking is a first `content` part `{"type":"reasoning","text",
+  "seconds"}`.
+- `GET`/`PATCH /v1/me/chat-settings`: `memory_enabled`, `custom_instructions`, `default_model`,
+  `theme` (`light`, `dark`, `system`; default `system`; anything else is 400), plus read-only
+  `available_tools` and `retention_seconds`.
+- `DELETE /v1/conversations`: deletes all the caller's personal chats (not org ones); answers the
+  count.
+
 ## Auth
 
 ### `GET /auth/config`

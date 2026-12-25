@@ -246,7 +246,7 @@ export function SettingsPage() {
 
             <Panel id="appearance" title="Appearance">
               <div className="lrow">
-                <span className="grow">Theme for this tab</span>
+                <span className="grow">Theme (saved with your account)</span>
                 <div className="seg" role="group" aria-label="Theme">
                   {(
                     [

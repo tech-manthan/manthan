@@ -1,6 +1,7 @@
 //! The web chat's own API: conversations with a message tree, projects, artifacts, share links,
-//! memory and chat settings (`docs/specs/server-v1.md` § Web chat). Every route acts only on the
-//! caller's own data; anything else is 404 `not_found`.
+//! memory and chat settings (`docs/specs/server-v1.md` § Web chat). A route acts on the caller's
+//! own data, or on data of an organisation they are a current member of; the org's owners and
+//! admins may also read every member's. Anything else is 404 `not_found`.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

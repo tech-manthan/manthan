@@ -75,6 +75,7 @@ If `public_url` is empty, `serve` uses `http://<server.bind>` and logs a warning
 | Key | Type | Default | Env | Description |
 |---|---|---|---|---|
 | `ui.base_path` | path | `"/ui"` | `MANTHAN_UI__BASE_PATH` | Where the SPA is mounted. Must not be `/`, `/v1`, `/auth`, `/admin`, `/docs`, `/healthz`, `/readyz`, `/metrics`, `/openapi.json` or under them. Admin pages are at `{base_path}/admin/…`, user pages at `{base_path}/login`, `/signup`, `/verify-email`, `/reset-password`, `/device`, `/account`. `GET /` redirects to it. Whether the SPA is served at all is the flag `features.admin_ui` |
+| `ui.chat_base_path` | path | `"/chat"` | `MANTHAN_UI__CHAT_BASE_PATH` | Where the web chat is mounted (served while the flag `features.web_chat_ui` is on; otherwise its pages answer 404). Same shape rules as `base_path`; must not be a reserved path (also `/public`, `/scim`, `/internal`), nor under or above `ui.base_path`. The console's sign-in page sends people back here after sign-in |
 | `ui.dev_proxy` | URL | `""` | `MANTHAN_UI__DEV_PROXY` | **Deferred** (request 73): accepted and checked as an `http(s)` URL, but ignored with a startup warning; the gateway always serves the SPA embedded at build time. Planned: debug builds only, proxy `{base_path}` to a Vite dev server. Why deferred: the Vite dev server needs a WebSocket for hot reload and injects scripts that the SPA CSP forbids, so a proxy in the gateway would need a weaker CSP in debug builds; the reverse already works, as `npm run dev` in `web/admin` with `MANTHAN_DEV_API` set proxies the API to the server (add the Vite origin to `exposure.extra_origins`). The embedded `dist` is read at compile time: after `just web`, rebuild the server |
 
 ### `[database]`
@@ -289,6 +290,22 @@ parallel = 4
 | `files.dir` | path | `""` | `MANTHAN_FILES__DIR` | The local store's directory; empty = `{data.dir}/files`. Created private (0700). Keep it on the same disk as the database backups |
 
 Metadata is in the `files` table; the bytes are stored under a random key (never the file name), written to `{dir}/.tmp` first and renamed when complete. Size limits are flags (`files.max_bytes`, `files.storage_per_user_mb`).
+
+### `[chat]` (web chat, server-v1.md § Web chat)
+
+| Key | Type | Default | Env | Description |
+|---|---|---|---|---|
+| `chat.fetch_allowed_networks` | list of CIDRs | `[]` | `MANTHAN_CHAT__FETCH_ALLOWED_NETWORKS` | Private or local networks the chat's `fetch_page` tool may still read pages from. Empty = public addresses only (the same guard as `[images]`) |
+| `chat.fetch_timeout` | duration | `"10s"` | `MANTHAN_CHAT__FETCH_TIMEOUT` | Time for one page fetch, redirects included |
+| `chat.fetch_max_bytes` | int | `2097152` | `MANTHAN_CHAT__FETCH_MAX_BYTES` | Largest page read; the model gets at most 20 000 characters of it as Markdown |
+| `chat.fetch_max_redirects` | int | `3` | `MANTHAN_CHAT__FETCH_MAX_REDIRECTS` | Redirects followed; every target is checked again |
+
+### `[web_search.searxng]` (the chat's web search tool)
+
+| Key | Type | Default | Env | Description |
+|---|---|---|---|---|
+| `web_search.searxng.base_url` | URL | `""` | `MANTHAN_WEB_SEARCH__SEARXNG__BASE_URL` | The SearXNG instance the `web_search` tool asks (its JSON format must be on). Empty = no provider: the tool is not offered even when `web_search.provider` is `searxng` |
+| `web_search.searxng.timeout` | duration | `"8s"` | `MANTHAN_WEB_SEARCH__SEARXNG__TIMEOUT` | Time for one search |
 
 ### `[images]` (image URLs in chat, api.md § Images)
 

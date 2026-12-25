@@ -272,10 +272,10 @@ erDiagram
 | `auth_challenges` | `purpose` magic_link/email_code/mfa/passkey_register/passkey_login/sso; `token_hash` unique; `user_id` or `email_normalized`; `data` JSON (secrets in it sealed); `attempts` 0–1000; `expires_at` > `created_at`; `used_at`; indexed by expiry for the purge job |
 | `projects`, `project_files` | Per person, optional `org_id`; files attached by id |
 | `conversations` | Per person; `project_id` ON DELETE SET NULL; `pinned`, `archived_at`, `current_leaf_id`; hard delete |
-| `messages` | `role` system/user/assistant/tool; `content` JSON array; `status` complete/streaming/stopped/error; `parent_id` with FK `(parent_id, conversation_id)` → `messages (id, conversation_id)`, so a branch never crosses conversations |
+| `messages` | `role` system/user/assistant/tool; `content` JSON array; `status` complete/streaming/stopped/error (the API also reports `truncated` and `filtered`, from `finish_reason`); `finish_reason` (migration 0009) the model's reason, NULL for people's messages; `parent_id` with FK `(parent_id, conversation_id)` → `messages (id, conversation_id)`, so a branch never crosses conversations |
 | `artifacts` | `(conversation_id, artifact_key, version)` unique; `kind` code/document/html/svg/diagram |
 | `files` | `purpose` chat/project/vision/audio/user_data; `status` uploaded/processed/error; `storage_key` unique (random, never the file name); `media_type`, `bytes`, `expires_at` (index `files_expires_idx`, migration 0008). SQL in `manthan-db` (`sql/files.rs`), part of `Repos` as `files` |
-| `share_links` | `visibility` org/public, with CHECK `(visibility = 'org') = (org_id IS NOT NULL)`; `token_hash` unique; `upto_message_id`; `revoked_at` |
+| `share_links` | `visibility` org/public, with CHECK `(visibility = 'org') = (org_id IS NOT NULL)`; `token_hash` unique; `upto_message_id`; `revoked_at`; `show_name` (migration 0009) whether the shared page names the sharer, default FALSE |
 | `memory_items` | Per person; `source` user/assistant |
 | `chat_settings` | PK `user_id`; `memory_enabled` default FALSE; `custom_instructions`; `settings` JSON |
 | `stored_responses` | `/v1/responses` objects for `previous_response_id`; `body` JSON; `expires_at` |
@@ -287,6 +287,11 @@ erDiagram
 indexes: the one portable way to change a CHECK) so that `endpoint` also allows `rerank`,
 `transcriptions`, `responses`, `messages` and `web_chat`, and adds `org_id` and `team_id`
 (nullable, ON DELETE SET NULL, indexed). Existing rows keep their values with both NULL.
+
+**Migration 0009** (`0009_web_chat.sql`) adds `share_links.show_name` and `messages.finish_reason`,
+the indexes `conversations_org_idx`, `projects_org_idx`, `files_org_idx` on `(org_id, id)` for
+org owners' and admins' lists, and `messages_status_idx` for closing answers left streaming by a
+crash. `chat_settings.settings` JSON also holds `theme` (`light`, `dark`, `system`).
 
 **Migration 0007** (`0007_org_membership_external_id.sql`) adds `org_memberships.external_id`
 (the identity provider's id of the person, set by SCIM; unique per org where not NULL, index
