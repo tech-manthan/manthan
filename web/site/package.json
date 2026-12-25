@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "description": "The Manthan product website (Home, Server, Agent and CLI): static pages, no client framework",
   "type": "module",
-  "license": "UNLICENSED",
+  "license": "FSL-1.1-ALv2",
   "engines": {
     "node": ">=20.19"
   },

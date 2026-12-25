@@ -80,6 +80,17 @@ flowchart TB
 - Extend `evals/` to 100+ tasks including multi-file refactors, tool-heavy tasks, long sessions that need compaction, MCP tasks.
 - Tune system prompt and tool descriptions per model family; track pass rate per commit.
 
+### 4.K Terminal experience — `manthan-cli` (TUI)
+The everyday feel of the terminal app, matched to the best coding agents (user request, 2026-12-25). Each item is behind a flag. The first batch (suggestions menu, `@` files, Shift+Tab, saved history and Ctrl+R, multi-line input, `!` shell mode, `/init`, `/context`) is built ahead of this phase as terminal polish; the rest lands here:
+- Esc Esc to rewind to an earlier message (uses the 4.F checkpoints); `/rewind`.
+- `#` to add a line to project memory from the prompt.
+- Live todo/plan panel; collapsible tool output; diffs with syntax highlighting for every edit.
+- Configurable status line (model, context used, quota left, git branch).
+- Paste images and large text (collapsed to a chip); drag in files (4.G).
+- `/cost` (usage against the plan's quota), `/doctor`, `/export`, `/review`, `/config`, `/bug`.
+- Vim mode, a keybindings file, themes (light/dark/high-contrast), a notification when a long turn finishes.
+- Output styles (concise, explanatory) and a `--continue` shortcut for the last session.
+
 ## Exit criteria
 1. Capability table §7.1: every row demonstrably works (a test or a recorded demo per row).
 2. Sandbox escape suite passes on macOS, Linux, Windows.
