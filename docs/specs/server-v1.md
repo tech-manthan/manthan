@@ -24,7 +24,9 @@ What the contract step delivered, and where:
 Every route in api.md rows 93–202 exists in the router, the OpenAPI document and the metrics
 labels from now on, so client libraries (3.H) can be generated before the features are built.
 
-- While every flag in the route's gate is off, it answers **403 `feature_disabled`** with `param`
+- First the caller is checked as the route's auth says (`admin`, `jwt`, `key[inference]|jwt`), with
+  the usual 401/403 errors. SCIM and worker tokens are not checked until those features land.
+- Then, while every flag in the route's gate is off, it answers **403 `feature_disabled`** with `param`
   = the first flag of the gate (the gates are `manthan_gateway::planned::GATES`).
 - Once one of them is on, it answers **501 `not_implemented`** (`type: server_error`).
 - Routes without a flag (admin identity providers, workers, cluster, `GET /auth/providers`) answer

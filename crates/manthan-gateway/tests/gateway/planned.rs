@@ -51,3 +51,12 @@ async fn a_planned_route_says_not_implemented_once_its_flag_is_on() {
     assert_eq!(body["error"]["code"], "not_implemented");
     assert_eq!(body["error"]["type"], "server_error");
 }
+
+#[tokio::test]
+async fn a_planned_route_checks_the_caller_before_the_flag() {
+    let app = app();
+    let response = send(&app.state, get("/v1/orgs", None)).await;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    let response = send(&app.state, get("/admin/cluster", Some(KEY_NO_SCOPE))).await;
+    assert_eq!(json(response).await["error"]["code"], "api_key_not_allowed");
+}

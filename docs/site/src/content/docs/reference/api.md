@@ -748,6 +748,7 @@ The request and response bodies named above, with their fields. Required fields 
 <tr><th scope="row"><code>enabled</code></th><td class="ref-type">boolean</td><td>Default <code>false</code>.</td></tr>
 <tr><th scope="row"><code>jit_provisioning</code></th><td class="ref-type">boolean</td><td>Default <code>false</code>.</td></tr>
 <tr><th scope="row"><code>kind</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-providerkind">ProviderKind</a></td><td>Protocol.</td></tr>
+<tr><th scope="row"><code>org_id</code></th><td class="ref-type">null | <a href="#schema-id_org">Id_org</a></td><td></td></tr>
 <tr><th scope="row"><code>preset</code></th><td class="ref-type">null | <a href="#schema-providerpreset">ProviderPreset</a></td><td></td></tr>
 <tr><th scope="row"><code>secret</code></th><td class="ref-type">string | null</td><td>Client secret or bind password; stored sealed, never returned.</td></tr>
 <tr><th scope="row"><code>settings</code></th><td class="ref-type">any</td><td>Protocol settings.</td></tr>
@@ -885,7 +886,7 @@ The request and response bodies named above, with their fields. Required fields 
 
 <div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
 <tr><th scope="row"><code>scim_token</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-scimtoken">ScimToken</a></td><td>The record.</td></tr>
-<tr><th scope="row"><code>token</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td><code>mk_scim_…</code>, shown only now.</td></tr>
+<tr><th scope="row"><code>token</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td><code>mks_…</code>, shown only now.</td></tr>
 </tbody></table></div>
 
 <h3 id="schema-createdshare" class="ref-schema"><code>CreatedShare</code></h3>
@@ -1476,6 +1477,7 @@ The request and response bodies named above, with their fields. Required fields 
 <tr><th scope="row"><code>jit_provisioning</code> <span class="ref-req">required</span></th><td class="ref-type">boolean</td><td>Accounts are created at the first sign-in (also needs <code>auth.sso.jit_provisioning</code>).</td></tr>
 <tr><th scope="row"><code>kind</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-providerkind">ProviderKind</a></td><td>Protocol.</td></tr>
 <tr><th scope="row"><code>object</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Always <code>identity_provider</code>.</td></tr>
+<tr><th scope="row"><code>org_id</code></th><td class="ref-type">null | <a href="#schema-id_org">Id_org</a></td><td></td></tr>
 <tr><th scope="row"><code>preset</code></th><td class="ref-type">null | <a href="#schema-providerpreset">ProviderPreset</a></td><td></td></tr>
 <tr><th scope="row"><code>settings</code> <span class="ref-req">required</span></th><td class="ref-type">any</td><td>Protocol settings: issuer, client id, scopes, claim names, SAML metadata, LDAP server and search base, <code>group_roles</code>, allowed email domains (server-v1.md § Provider settings).</td></tr>
 <tr><th scope="row"><code>slug</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Lowercase slug, used in sign-in paths.</td></tr>

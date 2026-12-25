@@ -83,7 +83,7 @@ The gateway calls the sidecar's `/health`, `/props`, `/slots`, `/metrics`, `/tok
 
 ## Endpoint index
 
-**202 endpoints** in total: 92 served since Phase 1 (8 health/meta/UI/docs/public + 5 OpenAI + 1 flags + 7 me + 15 auth + 56 admin), and rows 93–202, the Server v1 contract ([server-v1.md](server-v1.md)). Until its feature lands, each of rows 93–202 answers 403 `feature_disabled` (`param` = its first flag) while all its flags are off and 501 `not_implemented` once one is on; rows without a flag answer 501. New auth kinds: `scim token` (an organisation's SCIM bearer token), `worker token` (an inference worker's bearer token, config `cluster.workers`), and `none, or jwt for org shares`.
+**202 endpoints** in total: 92 served since Phase 1 (8 health/meta/UI/docs/public + 5 OpenAI + 1 flags + 7 me + 15 auth + 56 admin), and rows 93–202, the Server v1 contract ([server-v1.md](server-v1.md)). Until its feature lands, each of rows 93–202 checks the caller as its auth column says and then answers 403 `feature_disabled` (`param` = its first flag) while all its flags are off and 501 `not_implemented` once one is on; rows without a flag answer 501. New auth kinds: `scim token` (an organisation's SCIM bearer token), `worker token` (an inference worker's bearer token, config `cluster.workers`), and `none, or jwt for org shares`.
 
 | # | Method | Path | Auth | Notes |
 |---|---|---|---|---|

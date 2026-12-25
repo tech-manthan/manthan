@@ -177,11 +177,19 @@ fn write(
 }
 
 /// Catalog writes reach Hugging Face or the Ollama store; their audit entries are tested in
-/// `crates/manthan-gateway/tests/gateway/catalog.rs` against a mock Hub.
-const NOT_HERE: [(&str, &str); 3] = [
+/// `crates/manthan-gateway/tests/gateway/catalog.rs` against a mock Hub. The rest are routes whose
+/// feature is not built yet: they answer 403 or 501 and write nothing, and their audit check comes
+/// with the feature (`crates/manthan-gateway/src/planned.rs`).
+const NOT_HERE: &[(&str, &str)] = &[
     ("POST", "/admin/catalog/downloads"),
     ("DELETE", "/admin/catalog/downloads/{download_id}"),
     ("POST", "/admin/catalog/ollama/import"),
+    ("POST", "/admin/identity-providers"),
+    ("PATCH", "/admin/identity-providers/{idp_id}"),
+    ("DELETE", "/admin/identity-providers/{idp_id}"),
+    ("POST", "/admin/orgs"),
+    ("DELETE", "/admin/workers/{worker_id}"),
+    ("POST", "/admin/reports/{report_id}/resolve"),
 ];
 
 async fn run(server: &Server, admin: &str, w: &Write) -> Resp {

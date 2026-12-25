@@ -1,7 +1,10 @@
 //! Routes whose contract is fixed but whose feature is not built yet (`docs/specs/server-v1.md`).
 //!
-//! Each answers 403 `feature_disabled` (`param` = the first flag) while every flag in its gate is
-//! off, and 501 `not_implemented` once one is on. Routes with an empty gate answer 501 always.
+//! Each first checks the caller as its row of [`crate::openapi::ENDPOINTS`] says (`admin`, `jwt`,
+//! `key|jwt`), with the usual errors. Then it answers 403 `feature_disabled` (`param` = the first
+//! flag) while every flag in its gate is off, and 501 `not_implemented` once one is on. Routes with
+//! an empty gate answer 501 always. SCIM and worker tokens are not checked yet: those routes stay
+//! behind their flags until built.
 //! When a feature lands, its routes move to their own handlers and leave [`GATES`]; the
 //! endpoint table in [`crate::openapi::ENDPOINTS`] and `docs/specs/api.md` stay the same.
 
@@ -10,9 +13,12 @@ use axum::extract::State;
 use axum::routing::{MethodRouter, delete, get, patch, post, put};
 use manthan_flags::EvalContext;
 use manthan_protocol::error::ErrorCode;
+use manthan_protocol::manthan::ApiKeyScope;
 
 use crate::AppState;
+use crate::authz::Caller;
 use crate::error::ApiError;
+use crate::openapi::{Auth, ENDPOINTS};
 
 /// Method, path and the flags that switch the feature on.
 pub const GATES: &[(&str, &str, &[&str])] = &[
@@ -388,8 +394,31 @@ pub fn answer(state: &AppState, gate: &[&str]) -> ApiError {
     }
 }
 
-fn stub(method: &str, gate: &'static [&'static str]) -> MethodRouter<AppState> {
-    let handler = move |State(state): State<AppState>| async move {
+/// The caller check of a route's auth kind.
+fn authorise(
+    state: &AppState,
+    auth: Auth,
+    caller: Result<Caller, ApiError>,
+) -> Result<(), ApiError> {
+    match auth {
+        Auth::Admin => caller?.admin(state),
+        Auth::Jwt => caller?.jwt(),
+        Auth::KeyOrJwt => caller?.key_or_jwt(ApiKeyScope::Inference),
+        _ => Ok(()),
+    }
+}
+
+fn auth_of(method: &str, path: &str) -> Auth {
+    ENDPOINTS
+        .iter()
+        .find(|(m, p, ..)| *m == method && *p == path)
+        .map_or(Auth::Admin, |(.., auth, _)| *auth)
+}
+
+fn stub(method: &str, path: &str, gate: &'static [&'static str]) -> MethodRouter<AppState> {
+    let auth = auth_of(method, path);
+    let handler = move |State(state): State<AppState>, caller: Result<Caller, ApiError>| async move {
+        authorise(&state, auth, caller)?;
         Err::<(), ApiError>(answer(&state, gate))
     };
     match method {
@@ -405,7 +434,7 @@ fn stub(method: &str, gate: &'static [&'static str]) -> MethodRouter<AppState> {
 pub fn routes() -> Router<AppState> {
     let mut paths: Vec<(&str, MethodRouter<AppState>)> = Vec::new();
     for (method, path, gate) in GATES {
-        let route = stub(method, gate);
+        let route = stub(method, path, gate);
         match paths.iter_mut().find(|(p, _)| p == path) {
             Some((_, existing)) => *existing = std::mem::take(existing).merge(route),
             None => paths.push((path, route)),
