@@ -459,3 +459,14 @@ async fn aliases_never_carry_over_to_a_later_command() {
         assert!(!out.content.contains("pwned"), "{shell}: {}", out.content);
     }
 }
+
+#[tokio::test]
+async fn shells_run_without_job_control() {
+    // With job control on, bash under load can print a `setpgid` race warning into the output.
+    for shell in shells() {
+        let p = project_with_shell(shell);
+        let tool = BashTool::new();
+        let out = bash(&tool, &p, "case $- in *m*) echo on;; *) echo off;; esac").await;
+        assert_eq!(out.content, "off", "{shell}");
+    }
+}
