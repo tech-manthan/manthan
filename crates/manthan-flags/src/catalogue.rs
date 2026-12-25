@@ -11,7 +11,10 @@ use manthan_protocol::manthan::flags::{FlagScope, FlagType};
 use crate::accessors::{
     big_number, duration, list, model_list, model_truth, number, parsed, text, truth,
 };
-use crate::{BackoffScope, CaptchaProvider, EvalContext, FlagDef, Flags, WhoCanInvite};
+use crate::{
+    BackoffScope, CaptchaProvider, EvalContext, FlagDef, Flags, VoiceInput, WebSearchKind,
+    WhoCanInvite,
+};
 
 /// The fixed flags, in spec order.
 pub static FIXED: &[FlagDef] = &[
@@ -1578,6 +1581,738 @@ pub static FIXED: &[FlagDef] = &[
         restart_required: false,
         description: "Dark colour scheme: code and highlight backgrounds, as #rgb or #rrggbb. Empty: the built-in colour",
     },
+    FlagDef {
+        key: "auth.providers.passkey.enabled",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Global],
+        client_visible: true,
+        restart_required: false,
+        description: "Passkey (WebAuthn) registration and sign-in. A passkey is bound to the host of public_url: after a domain change people sign in another way and register again",
+    },
+    FlagDef {
+        key: "auth.providers.magic_link.enabled",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Global],
+        client_visible: true,
+        restart_required: false,
+        description: "Sign in with a one-time link sent by email. Needs a working mailer",
+    },
+    FlagDef {
+        key: "auth.providers.email_code.enabled",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Global],
+        client_visible: true,
+        restart_required: false,
+        description: "Sign in with a one-time code sent by email. Needs a working mailer",
+    },
+    FlagDef {
+        key: "auth.providers.email_code.max_attempts",
+        flag_type: FlagType::Int,
+        default_json: "5",
+        allowed: &[],
+        min: Some(1),
+        max: Some(10),
+        scopes: &[FlagScope::Global],
+        client_visible: false,
+        restart_required: false,
+        description: "Wrong codes allowed before the code stops working",
+    },
+    FlagDef {
+        key: "auth.providers.email_login.ttl",
+        flag_type: FlagType::Duration,
+        default_json: "\"15m\"",
+        allowed: &[],
+        min: Some(60_000),
+        max: Some(3_600_000),
+        scopes: &[FlagScope::Global],
+        client_visible: false,
+        restart_required: false,
+        description: "Lifetime of a sign-in link or code",
+    },
+    FlagDef {
+        key: "auth.providers.email_login.per_address_per_hour",
+        flag_type: FlagType::Int,
+        default_json: "5",
+        allowed: &[],
+        min: Some(1),
+        max: Some(100),
+        scopes: &[FlagScope::Global],
+        client_visible: false,
+        restart_required: false,
+        description: "Sign-in links and codes one address may ask for per hour; more is 429 too_many_attempts",
+    },
+    FlagDef {
+        key: "auth.providers.social.enabled",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Global],
+        client_visible: true,
+        restart_required: false,
+        description: "Social sign-in (Google, GitHub, Microsoft, Apple, GitLab). Each provider is also switched on by itself and needs its own client id and secret",
+    },
+    FlagDef {
+        key: "auth.providers.oidc.enabled",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Global],
+        client_visible: true,
+        restart_required: false,
+        description: "Company sign-in through any OpenID Connect provider (Keycloak, Zitadel, Authentik, Entra and others)",
+    },
+    FlagDef {
+        key: "auth.providers.saml.enabled",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Global],
+        client_visible: true,
+        restart_required: false,
+        description: "Company sign-in through SAML 2.0",
+    },
+    FlagDef {
+        key: "auth.providers.ldap.enabled",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Global],
+        client_visible: true,
+        restart_required: false,
+        description: "Sign-in with an LDAP or Active Directory user name and password",
+    },
+    FlagDef {
+        key: "auth.sso.jit_provisioning",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Global],
+        client_visible: false,
+        restart_required: false,
+        description: "Create an account at the first company or social sign-in when that provider allows it. Off: only people who already have an account (or an invite) get in",
+    },
+    FlagDef {
+        key: "auth.account_linking.by_verified_email",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Global],
+        client_visible: false,
+        restart_required: false,
+        description: "Link an external sign-in to the existing account with the same email, when the provider says the address is verified and the account's address is verified too. Off: signed-in people link other sign-ins themselves",
+    },
+    FlagDef {
+        key: "auth.mfa.totp.enabled",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Global],
+        client_visible: true,
+        restart_required: false,
+        description: "Two-step sign-in with an authenticator app (TOTP) and recovery codes",
+    },
+    FlagDef {
+        key: "auth.mfa.required",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Role, FlagScope::Plan, FlagScope::User],
+        client_visible: true,
+        restart_required: false,
+        description: "Require a second step (authenticator app or passkey) for these people; they set one up at their next sign-in. An organisation can also require it for its members",
+    },
+    FlagDef {
+        key: "auth.mfa.recovery_codes",
+        flag_type: FlagType::Int,
+        default_json: "10",
+        allowed: &[],
+        min: Some(5),
+        max: Some(20),
+        scopes: &[FlagScope::Global],
+        client_visible: false,
+        restart_required: false,
+        description: "Recovery codes made when two-step sign-in is turned on",
+    },
+    FlagDef {
+        key: "auth.mfa.challenge_ttl",
+        flag_type: FlagType::Duration,
+        default_json: "\"5m\"",
+        allowed: &[],
+        min: Some(60_000),
+        max: Some(900_000),
+        scopes: &[FlagScope::Global],
+        client_visible: false,
+        restart_required: false,
+        description: "Time to complete the second step after the password",
+    },
+    FlagDef {
+        key: "orgs.enabled",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Global],
+        client_visible: true,
+        restart_required: false,
+        description: "Organisations and teams: the /v1/orgs routes, organisation roles, and keys, chats and usage that belong to an organisation",
+    },
+    FlagDef {
+        key: "orgs.self_create",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Role, FlagScope::Plan, FlagScope::User],
+        client_visible: true,
+        restart_required: false,
+        description: "People may create organisations themselves. Off: only server admins create them",
+    },
+    FlagDef {
+        key: "orgs.max_owned",
+        flag_type: FlagType::Int,
+        default_json: "5",
+        allowed: &[],
+        min: Some(0),
+        max: Some(100),
+        scopes: &[FlagScope::Role, FlagScope::Plan, FlagScope::User],
+        client_visible: false,
+        restart_required: false,
+        description: "Organisations one person may own",
+    },
+    FlagDef {
+        key: "orgs.scim.enabled",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Global],
+        client_visible: false,
+        restart_required: false,
+        description: "SCIM 2.0 user and group provisioning at /scim/v2 for organisations that made a SCIM token",
+    },
+    FlagDef {
+        key: "orgs.budgets.enabled",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Global],
+        client_visible: false,
+        restart_required: false,
+        description: "Monthly token budgets per organisation: requests stop at the budget, and owners get an email at the alert percentage",
+    },
+    FlagDef {
+        key: "plans.monthly_quota.enabled",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Global],
+        client_visible: false,
+        restart_required: false,
+        description: "Enforce each plan's tokens_per_month. Off: the value is kept but not enforced",
+    },
+    FlagDef {
+        key: "features.rerank",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Role, FlagScope::Plan, FlagScope::User],
+        client_visible: true,
+        restart_required: false,
+        description: "POST /v1/rerank, for models with the rerank capability",
+    },
+    FlagDef {
+        key: "features.audio_transcriptions",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Role, FlagScope::Plan, FlagScope::User],
+        client_visible: true,
+        restart_required: false,
+        description: "POST /v1/audio/transcriptions through a whisper.cpp sidecar",
+    },
+    FlagDef {
+        key: "features.files",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Role, FlagScope::Plan, FlagScope::User],
+        client_visible: true,
+        restart_required: false,
+        description: "Files API: upload with POST /v1/files and refer to the file by id",
+    },
+    FlagDef {
+        key: "features.responses_api",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Role, FlagScope::Plan, FlagScope::User],
+        client_visible: true,
+        restart_required: false,
+        description: "POST /v1/responses, the OpenAI Responses shape",
+    },
+    FlagDef {
+        key: "features.anthropic_messages",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Role, FlagScope::Plan, FlagScope::User],
+        client_visible: true,
+        restart_required: false,
+        description: "POST /v1/messages, the Anthropic Messages shape",
+    },
+    FlagDef {
+        key: "features.web_chat_ui",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Global],
+        client_visible: true,
+        restart_required: false,
+        description: "Serve the web chat for signed-in people. Off: the chat pages answer 404; the API is unaffected",
+    },
+    FlagDef {
+        key: "files.max_bytes",
+        flag_type: FlagType::Int,
+        default_json: "26214400",
+        allowed: &[],
+        min: Some(1_024),
+        max: Some(536_870_912),
+        scopes: &[FlagScope::Role, FlagScope::Plan, FlagScope::User],
+        client_visible: true,
+        restart_required: false,
+        description: "Largest single upload, in bytes",
+    },
+    FlagDef {
+        key: "files.storage_per_user_mb",
+        flag_type: FlagType::Int,
+        default_json: "1024",
+        allowed: &[],
+        min: Some(0),
+        max: Some(1_048_576),
+        scopes: &[FlagScope::Role, FlagScope::Plan, FlagScope::User],
+        client_visible: false,
+        restart_required: false,
+        description: "Upload storage per person, in MiB. 0 = no uploads",
+    },
+    FlagDef {
+        key: "files.default_ttl",
+        flag_type: FlagType::Duration,
+        default_json: "\"0s\"",
+        allowed: &[],
+        min: Some(0),
+        max: Some(315_360_000_000),
+        scopes: &[FlagScope::Global],
+        client_visible: false,
+        restart_required: false,
+        description: "Uploads are deleted this long after upload. 0s = kept until deleted",
+    },
+    FlagDef {
+        key: "api.responses.store_ttl",
+        flag_type: FlagType::Duration,
+        default_json: "\"30d\"",
+        allowed: &[],
+        min: Some(3_600_000),
+        max: Some(7_776_000_000),
+        scopes: &[FlagScope::Global],
+        client_visible: false,
+        restart_required: false,
+        description: "How long stored /v1/responses objects are kept for previous_response_id",
+    },
+    FlagDef {
+        key: "chat.projects.enabled",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Role, FlagScope::Plan, FlagScope::User],
+        client_visible: true,
+        restart_required: false,
+        description: "Projects in the web chat: folders of chats with shared files and instructions",
+    },
+    FlagDef {
+        key: "chat.search.enabled",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Role, FlagScope::Plan, FlagScope::User],
+        client_visible: true,
+        restart_required: false,
+        description: "Search across one's own chats",
+    },
+    FlagDef {
+        key: "chat.export.enabled",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Role, FlagScope::Plan, FlagScope::User],
+        client_visible: true,
+        restart_required: false,
+        description: "Export a chat as Markdown or JSON",
+    },
+    FlagDef {
+        key: "chat.branches.enabled",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Role, FlagScope::Plan, FlagScope::User],
+        client_visible: true,
+        restart_required: false,
+        description: "Edit a sent message or regenerate an answer; earlier versions stay as branches",
+    },
+    FlagDef {
+        key: "chat.custom_instructions.enabled",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Role, FlagScope::Plan, FlagScope::User],
+        client_visible: true,
+        restart_required: false,
+        description: "Custom instructions per person and per project",
+    },
+    FlagDef {
+        key: "chat.artifacts.enabled",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Role, FlagScope::Plan, FlagScope::User],
+        client_visible: true,
+        restart_required: false,
+        description: "Code and documents in a side panel, with versions",
+    },
+    FlagDef {
+        key: "chat.uploads.enabled",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Role, FlagScope::Plan, FlagScope::User],
+        client_visible: true,
+        restart_required: false,
+        description: "Attach files and images to chat messages (uses the Files API limits)",
+    },
+    FlagDef {
+        key: "chat.slash_commands.enabled",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Role, FlagScope::Plan, FlagScope::User],
+        client_visible: true,
+        restart_required: false,
+        description: "Slash commands in the chat composer",
+    },
+    FlagDef {
+        key: "chat.quota_meter.enabled",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Role, FlagScope::Plan, FlagScope::User],
+        client_visible: true,
+        restart_required: false,
+        description: "Show the plan's token use in the chat",
+    },
+    FlagDef {
+        key: "chat.memory.enabled",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Role, FlagScope::Plan, FlagScope::User],
+        client_visible: true,
+        restart_required: false,
+        description: "Chat memory. Each person also has their own switch and can see and delete what is remembered",
+    },
+    FlagDef {
+        key: "chat.voice.mode",
+        flag_type: FlagType::Enum,
+        default_json: "\"off\"",
+        allowed: &["off", "server", "browser"],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Role, FlagScope::Plan, FlagScope::User],
+        client_visible: true,
+        restart_required: false,
+        description: "Voice input. server: transcribed by this server (needs features.audio_transcriptions). browser: by the browser's own speech recognition",
+    },
+    FlagDef {
+        key: "chat.tools.web_search.enabled",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Role, FlagScope::Plan, FlagScope::User],
+        client_visible: true,
+        restart_required: false,
+        description: "The web search tool in chat. Also needs web_search.provider",
+    },
+    FlagDef {
+        key: "chat.tools.fetch_page.enabled",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Role, FlagScope::Plan, FlagScope::User],
+        client_visible: true,
+        restart_required: false,
+        description: "The fetch page tool in chat: reads a public web page (robots.txt respected, size limited, no private network addresses)",
+    },
+    FlagDef {
+        key: "chat.tools.run_code.enabled",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Role, FlagScope::Plan, FlagScope::User],
+        client_visible: true,
+        restart_required: false,
+        description: "Run code in a sandbox from the chat",
+    },
+    FlagDef {
+        key: "chat.tools.mcp.enabled",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Role, FlagScope::Plan, FlagScope::User],
+        client_visible: true,
+        restart_required: false,
+        description: "MCP connectors in chat, from the servers an admin registered",
+    },
+    FlagDef {
+        key: "chat.share.org.enabled",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Role, FlagScope::Plan, FlagScope::User],
+        client_visible: true,
+        restart_required: false,
+        description: "Share a chat as a read-only link for members of the same organisation",
+    },
+    FlagDef {
+        key: "chat.share.public.enabled",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Role, FlagScope::Plan, FlagScope::User],
+        client_visible: true,
+        restart_required: false,
+        description: "Share a chat as a read-only link anyone can open",
+    },
+    FlagDef {
+        key: "chat.retention",
+        flag_type: FlagType::Duration,
+        default_json: "\"0s\"",
+        allowed: &[],
+        min: Some(0),
+        max: Some(315_360_000_000),
+        scopes: &[FlagScope::Global],
+        client_visible: false,
+        restart_required: false,
+        description: "Delete chats not changed for this long. 0s = keep until the person deletes them",
+    },
+    FlagDef {
+        key: "web_search.provider",
+        flag_type: FlagType::Enum,
+        default_json: "\"off\"",
+        allowed: &["off", "searxng"],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Global],
+        client_visible: false,
+        restart_required: false,
+        description: "The web search provider. off: no search. searxng: a self-hosted SearXNG set in config web_search.searxng",
+    },
+    FlagDef {
+        key: "web_search.max_results",
+        flag_type: FlagType::Int,
+        default_json: "5",
+        allowed: &[],
+        min: Some(1),
+        max: Some(20),
+        scopes: &[FlagScope::Global],
+        client_visible: false,
+        restart_required: false,
+        description: "Results per search given to the model",
+    },
+    FlagDef {
+        key: "web_search.safe_search",
+        flag_type: FlagType::Int,
+        default_json: "1",
+        allowed: &[],
+        min: Some(0),
+        max: Some(2),
+        scopes: &[FlagScope::Global],
+        client_visible: false,
+        restart_required: false,
+        description: "SafeSearch level sent to the provider: 0 off, 1 moderate, 2 strict",
+    },
+    FlagDef {
+        key: "routing.prefix_affinity",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Global],
+        client_visible: false,
+        restart_required: false,
+        description: "Send requests that share a prompt prefix to the worker that already holds it in its KV cache",
+    },
+    FlagDef {
+        key: "routing.fallbacks.enabled",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Global],
+        client_visible: false,
+        restart_required: false,
+        description: "When a model cannot serve, try the next model of its fallback chain",
+    },
+    FlagDef {
+        key: "ops.workers.registration",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Global],
+        client_visible: false,
+        restart_required: false,
+        description: "Inference workers (vLLM, SGLang, remote llama-server) may register themselves with a worker token",
+    },
+    FlagDef {
+        key: "ops.workers.heartbeat_timeout",
+        flag_type: FlagType::Duration,
+        default_json: "\"30s\"",
+        allowed: &[],
+        min: Some(5_000),
+        max: Some(600_000),
+        scopes: &[FlagScope::Global],
+        client_visible: false,
+        restart_required: false,
+        description: "A worker silent this long is marked down and gets no requests",
+    },
+    FlagDef {
+        key: "ops.status_page.enabled",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Global],
+        client_visible: false,
+        restart_required: false,
+        description: "Serve the public status summary at GET /public/status",
+    },
+    FlagDef {
+        key: "abuse.reports.enabled",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Role, FlagScope::Plan, FlagScope::User],
+        client_visible: true,
+        restart_required: false,
+        description: "People may report a chat, message, share link or person to the admins",
+    },
+    FlagDef {
+        key: "abuse.reports.per_day",
+        flag_type: FlagType::Int,
+        default_json: "10",
+        allowed: &[],
+        min: Some(1),
+        max: Some(1_000),
+        scopes: &[FlagScope::Role, FlagScope::Plan, FlagScope::User],
+        client_visible: false,
+        restart_required: false,
+        description: "Reports one person may file per day",
+    },
+    FlagDef {
+        key: "abuse.moderation.enabled",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Global],
+        client_visible: false,
+        restart_required: false,
+        description: "Check prompts with the moderation model from config before answering",
+    },
 ];
 
 /// The 5 per-model templates. `<name>` stands for the model name; the default shown here applies
@@ -2126,6 +2861,311 @@ pub trait FlagsExt: Flags {
     /// `ui.front_page.show_powered_by`
     fn ui_front_page_show_powered_by(&self, ctx: &EvalContext) -> bool {
         truth(self, "ui.front_page.show_powered_by", ctx)
+    }
+
+    /// `auth.providers.passkey.enabled`
+    fn auth_providers_passkey_enabled(&self, ctx: &EvalContext) -> bool {
+        truth(self, "auth.providers.passkey.enabled", ctx)
+    }
+
+    /// `auth.providers.magic_link.enabled`
+    fn auth_providers_magic_link_enabled(&self, ctx: &EvalContext) -> bool {
+        truth(self, "auth.providers.magic_link.enabled", ctx)
+    }
+
+    /// `auth.providers.email_code.enabled`
+    fn auth_providers_email_code_enabled(&self, ctx: &EvalContext) -> bool {
+        truth(self, "auth.providers.email_code.enabled", ctx)
+    }
+
+    /// `auth.providers.email_code.max_attempts`
+    fn auth_providers_email_code_max_attempts(&self, ctx: &EvalContext) -> u32 {
+        number(self, "auth.providers.email_code.max_attempts", ctx)
+    }
+
+    /// `auth.providers.email_login.ttl`
+    fn auth_providers_email_login_ttl(&self, ctx: &EvalContext) -> Duration {
+        duration(self, "auth.providers.email_login.ttl", ctx)
+    }
+
+    /// `auth.providers.email_login.per_address_per_hour`
+    fn auth_providers_email_login_per_address_per_hour(&self, ctx: &EvalContext) -> u32 {
+        number(self, "auth.providers.email_login.per_address_per_hour", ctx)
+    }
+
+    /// `auth.providers.social.enabled`
+    fn auth_providers_social_enabled(&self, ctx: &EvalContext) -> bool {
+        truth(self, "auth.providers.social.enabled", ctx)
+    }
+
+    /// `auth.providers.oidc.enabled`
+    fn auth_providers_oidc_enabled(&self, ctx: &EvalContext) -> bool {
+        truth(self, "auth.providers.oidc.enabled", ctx)
+    }
+
+    /// `auth.providers.saml.enabled`
+    fn auth_providers_saml_enabled(&self, ctx: &EvalContext) -> bool {
+        truth(self, "auth.providers.saml.enabled", ctx)
+    }
+
+    /// `auth.providers.ldap.enabled`
+    fn auth_providers_ldap_enabled(&self, ctx: &EvalContext) -> bool {
+        truth(self, "auth.providers.ldap.enabled", ctx)
+    }
+
+    /// `auth.sso.jit_provisioning`
+    fn auth_sso_jit_provisioning(&self, ctx: &EvalContext) -> bool {
+        truth(self, "auth.sso.jit_provisioning", ctx)
+    }
+
+    /// `auth.account_linking.by_verified_email`
+    fn auth_account_linking_by_verified_email(&self, ctx: &EvalContext) -> bool {
+        truth(self, "auth.account_linking.by_verified_email", ctx)
+    }
+
+    /// `auth.mfa.totp.enabled`
+    fn auth_mfa_totp_enabled(&self, ctx: &EvalContext) -> bool {
+        truth(self, "auth.mfa.totp.enabled", ctx)
+    }
+
+    /// `auth.mfa.required`
+    fn auth_mfa_required(&self, ctx: &EvalContext) -> bool {
+        truth(self, "auth.mfa.required", ctx)
+    }
+
+    /// `auth.mfa.recovery_codes`
+    fn auth_mfa_recovery_codes(&self, ctx: &EvalContext) -> u32 {
+        number(self, "auth.mfa.recovery_codes", ctx)
+    }
+
+    /// `auth.mfa.challenge_ttl`
+    fn auth_mfa_challenge_ttl(&self, ctx: &EvalContext) -> Duration {
+        duration(self, "auth.mfa.challenge_ttl", ctx)
+    }
+
+    /// `orgs.enabled`
+    fn orgs_enabled(&self, ctx: &EvalContext) -> bool {
+        truth(self, "orgs.enabled", ctx)
+    }
+
+    /// `orgs.self_create`
+    fn orgs_self_create(&self, ctx: &EvalContext) -> bool {
+        truth(self, "orgs.self_create", ctx)
+    }
+
+    /// `orgs.max_owned`
+    fn orgs_max_owned(&self, ctx: &EvalContext) -> u32 {
+        number(self, "orgs.max_owned", ctx)
+    }
+
+    /// `orgs.scim.enabled`
+    fn orgs_scim_enabled(&self, ctx: &EvalContext) -> bool {
+        truth(self, "orgs.scim.enabled", ctx)
+    }
+
+    /// `orgs.budgets.enabled`
+    fn orgs_budgets_enabled(&self, ctx: &EvalContext) -> bool {
+        truth(self, "orgs.budgets.enabled", ctx)
+    }
+
+    /// `plans.monthly_quota.enabled`
+    fn plans_monthly_quota_enabled(&self, ctx: &EvalContext) -> bool {
+        truth(self, "plans.monthly_quota.enabled", ctx)
+    }
+
+    /// `features.rerank`
+    fn features_rerank(&self, ctx: &EvalContext) -> bool {
+        truth(self, "features.rerank", ctx)
+    }
+
+    /// `features.audio_transcriptions`
+    fn features_audio_transcriptions(&self, ctx: &EvalContext) -> bool {
+        truth(self, "features.audio_transcriptions", ctx)
+    }
+
+    /// `features.files`
+    fn features_files(&self, ctx: &EvalContext) -> bool {
+        truth(self, "features.files", ctx)
+    }
+
+    /// `features.responses_api`
+    fn features_responses_api(&self, ctx: &EvalContext) -> bool {
+        truth(self, "features.responses_api", ctx)
+    }
+
+    /// `features.anthropic_messages`
+    fn features_anthropic_messages(&self, ctx: &EvalContext) -> bool {
+        truth(self, "features.anthropic_messages", ctx)
+    }
+
+    /// `features.web_chat_ui`
+    fn features_web_chat_ui(&self, ctx: &EvalContext) -> bool {
+        truth(self, "features.web_chat_ui", ctx)
+    }
+
+    /// `files.max_bytes`
+    fn files_max_bytes(&self, ctx: &EvalContext) -> u32 {
+        number(self, "files.max_bytes", ctx)
+    }
+
+    /// `files.storage_per_user_mb`
+    fn files_storage_per_user_mb(&self, ctx: &EvalContext) -> u32 {
+        number(self, "files.storage_per_user_mb", ctx)
+    }
+
+    /// `files.default_ttl`
+    fn files_default_ttl(&self, ctx: &EvalContext) -> Duration {
+        duration(self, "files.default_ttl", ctx)
+    }
+
+    /// `api.responses.store_ttl`
+    fn api_responses_store_ttl(&self, ctx: &EvalContext) -> Duration {
+        duration(self, "api.responses.store_ttl", ctx)
+    }
+
+    /// `chat.projects.enabled`
+    fn chat_projects_enabled(&self, ctx: &EvalContext) -> bool {
+        truth(self, "chat.projects.enabled", ctx)
+    }
+
+    /// `chat.search.enabled`
+    fn chat_search_enabled(&self, ctx: &EvalContext) -> bool {
+        truth(self, "chat.search.enabled", ctx)
+    }
+
+    /// `chat.export.enabled`
+    fn chat_export_enabled(&self, ctx: &EvalContext) -> bool {
+        truth(self, "chat.export.enabled", ctx)
+    }
+
+    /// `chat.branches.enabled`
+    fn chat_branches_enabled(&self, ctx: &EvalContext) -> bool {
+        truth(self, "chat.branches.enabled", ctx)
+    }
+
+    /// `chat.custom_instructions.enabled`
+    fn chat_custom_instructions_enabled(&self, ctx: &EvalContext) -> bool {
+        truth(self, "chat.custom_instructions.enabled", ctx)
+    }
+
+    /// `chat.artifacts.enabled`
+    fn chat_artifacts_enabled(&self, ctx: &EvalContext) -> bool {
+        truth(self, "chat.artifacts.enabled", ctx)
+    }
+
+    /// `chat.uploads.enabled`
+    fn chat_uploads_enabled(&self, ctx: &EvalContext) -> bool {
+        truth(self, "chat.uploads.enabled", ctx)
+    }
+
+    /// `chat.slash_commands.enabled`
+    fn chat_slash_commands_enabled(&self, ctx: &EvalContext) -> bool {
+        truth(self, "chat.slash_commands.enabled", ctx)
+    }
+
+    /// `chat.quota_meter.enabled`
+    fn chat_quota_meter_enabled(&self, ctx: &EvalContext) -> bool {
+        truth(self, "chat.quota_meter.enabled", ctx)
+    }
+
+    /// `chat.memory.enabled`
+    fn chat_memory_enabled(&self, ctx: &EvalContext) -> bool {
+        truth(self, "chat.memory.enabled", ctx)
+    }
+
+    /// `chat.voice.mode`
+    fn chat_voice_mode(&self, ctx: &EvalContext) -> VoiceInput {
+        parsed(self, "chat.voice.mode", ctx)
+    }
+
+    /// `chat.tools.web_search.enabled`
+    fn chat_tools_web_search_enabled(&self, ctx: &EvalContext) -> bool {
+        truth(self, "chat.tools.web_search.enabled", ctx)
+    }
+
+    /// `chat.tools.fetch_page.enabled`
+    fn chat_tools_fetch_page_enabled(&self, ctx: &EvalContext) -> bool {
+        truth(self, "chat.tools.fetch_page.enabled", ctx)
+    }
+
+    /// `chat.tools.run_code.enabled`
+    fn chat_tools_run_code_enabled(&self, ctx: &EvalContext) -> bool {
+        truth(self, "chat.tools.run_code.enabled", ctx)
+    }
+
+    /// `chat.tools.mcp.enabled`
+    fn chat_tools_mcp_enabled(&self, ctx: &EvalContext) -> bool {
+        truth(self, "chat.tools.mcp.enabled", ctx)
+    }
+
+    /// `chat.share.org.enabled`
+    fn chat_share_org_enabled(&self, ctx: &EvalContext) -> bool {
+        truth(self, "chat.share.org.enabled", ctx)
+    }
+
+    /// `chat.share.public.enabled`
+    fn chat_share_public_enabled(&self, ctx: &EvalContext) -> bool {
+        truth(self, "chat.share.public.enabled", ctx)
+    }
+
+    /// `chat.retention`
+    fn chat_retention(&self, ctx: &EvalContext) -> Duration {
+        duration(self, "chat.retention", ctx)
+    }
+
+    /// `web_search.provider`
+    fn web_search_provider(&self, ctx: &EvalContext) -> WebSearchKind {
+        parsed(self, "web_search.provider", ctx)
+    }
+
+    /// `web_search.max_results`
+    fn web_search_max_results(&self, ctx: &EvalContext) -> u32 {
+        number(self, "web_search.max_results", ctx)
+    }
+
+    /// `web_search.safe_search`
+    fn web_search_safe_search(&self, ctx: &EvalContext) -> u32 {
+        number(self, "web_search.safe_search", ctx)
+    }
+
+    /// `routing.prefix_affinity`
+    fn routing_prefix_affinity(&self, ctx: &EvalContext) -> bool {
+        truth(self, "routing.prefix_affinity", ctx)
+    }
+
+    /// `routing.fallbacks.enabled`
+    fn routing_fallbacks_enabled(&self, ctx: &EvalContext) -> bool {
+        truth(self, "routing.fallbacks.enabled", ctx)
+    }
+
+    /// `ops.workers.registration`
+    fn ops_workers_registration(&self, ctx: &EvalContext) -> bool {
+        truth(self, "ops.workers.registration", ctx)
+    }
+
+    /// `ops.workers.heartbeat_timeout`
+    fn ops_workers_heartbeat_timeout(&self, ctx: &EvalContext) -> Duration {
+        duration(self, "ops.workers.heartbeat_timeout", ctx)
+    }
+
+    /// `ops.status_page.enabled`
+    fn ops_status_page_enabled(&self, ctx: &EvalContext) -> bool {
+        truth(self, "ops.status_page.enabled", ctx)
+    }
+
+    /// `abuse.reports.enabled`
+    fn abuse_reports_enabled(&self, ctx: &EvalContext) -> bool {
+        truth(self, "abuse.reports.enabled", ctx)
+    }
+
+    /// `abuse.reports.per_day`
+    fn abuse_reports_per_day(&self, ctx: &EvalContext) -> u32 {
+        number(self, "abuse.reports.per_day", ctx)
+    }
+
+    /// `abuse.moderation.enabled`
+    fn abuse_moderation_enabled(&self, ctx: &EvalContext) -> bool {
+        truth(self, "abuse.moderation.enabled", ctx)
     }
 
     /// `ui.theme.*`: the web UI's theme as `GET /auth/config` publishes it; `None` while every

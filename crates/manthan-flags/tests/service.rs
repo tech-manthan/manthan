@@ -461,7 +461,7 @@ async fn model_flags_follow_the_known_models() {
         Duration::ZERO
     );
     assert_eq!(flags.model_max_context("qwen3.5-4b", &ANYONE), 4096);
-    assert_eq!(flags.definitions().len(), 134);
+    assert_eq!(flags.definitions().len(), 195);
 
     s.write(&format!("{toml}[flags.models.new]\nenabled = false\n"));
     flags.reload_file().await.unwrap();

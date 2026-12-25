@@ -1,6 +1,6 @@
 # Feature flags (Phase 1 catalogue, contract)
 
-Design: ARCHITECTURE-PLAN §12.3 and ADR-0010. This file is the **complete list of Phase 1 flags**. `manthan-flags` declares exactly these keys, and a test compares the registry against the tables below (1.A). Adding, removing or retyping a flag means editing this file in the same change.
+Design: ARCHITECTURE-PLAN §12.3 and ADR-0010. This file is the **complete list of flags** (Phase 1, plus the Server v1 section). `manthan-flags` declares exactly these keys, and a test compares the registry against the tables below (1.A). Adding, removing or retyping a flag means editing this file in the same change.
 
 **Config vs flags (ADR-0009):** boot-time infrastructure (bind address, database URL, paths, secrets, mailer transport) is **config** ([config.md](config.md)). Anything an admin may change at runtime or target at users is a **flag**. A setting is never both. Secrets are never flags.
 
@@ -277,6 +277,74 @@ The organisation's name and logo come from the theme (`ui.theme.*`), not from se
 - colours (`accent`, `light.*`, `dark.*`): `#rgb` or `#rrggbb` only, no colour names or other CSS;
 - `product_name` (at most 60 characters) and `sign_in_headline` (at most 120): one line, no control or bidi-override characters, not only spaces;
 - `logo.light` / `logo.dark`: an absolute same-origin path of URL-safe characters (`A–Z a–z 0–9 . _ ~ - /`, no `.` or `..` segment, not `//`), or `data:image/png;base64,…`, `data:image/svg+xml;base64,…` or `data:image/webp;base64,…`; at most 60 000 characters (about 44 kB of image, so the override fits the 64 KiB body limit of admin routes). Never another origin (the web UI's CSP allows `img-src 'self' data:` only).
+
+### Organisations, sign-in methods, web chat, extra APIs and cluster (`auth.*`, `orgs.*`, `plans.*`, `features.*`, `files.*`, `api.*`, `chat.*`, `web_search.*`, `routing.*`, `ops.*`, `abuse.*`)
+
+Added by the Server v1 contract ([server-v1.md](server-v1.md)). Every switch is off by default; the numbers only matter once their switch is on. Per-plan chat features are these flags targeted by `plan` rules, so an admin chooses them per plan in the flags screen. Infrastructure (Valkey, the file store, the SearXNG address, the sealing key, the moderation model, worker tokens) is config, not flags ([config.md](config.md)).
+
+| Key | Type | Default | Scopes | CV | RR | Description |
+|---|---|---|---|---|---|---|
+| `auth.providers.passkey.enabled` | bool | `false` | global | yes | no | Passkey (WebAuthn) registration and sign-in. A passkey is bound to the host of public_url: after a domain change people sign in another way and register again |
+| `auth.providers.magic_link.enabled` | bool | `false` | global | yes | no | Sign in with a one-time link sent by email. Needs a working mailer |
+| `auth.providers.email_code.enabled` | bool | `false` | global | yes | no | Sign in with a one-time code sent by email. Needs a working mailer |
+| `auth.providers.email_code.max_attempts` | int (1–10) | `5` | global | no | no | Wrong codes allowed before the code stops working |
+| `auth.providers.email_login.ttl` | duration (1m–1h) | `15m` | global | no | no | Lifetime of a sign-in link or code |
+| `auth.providers.email_login.per_address_per_hour` | int (1–100) | `5` | global | no | no | Sign-in links and codes one address may ask for per hour; more is 429 too_many_attempts |
+| `auth.providers.social.enabled` | bool | `false` | global | yes | no | Social sign-in (Google, GitHub, Microsoft, Apple, GitLab). Each provider is also switched on by itself and needs its own client id and secret |
+| `auth.providers.oidc.enabled` | bool | `false` | global | yes | no | Company sign-in through any OpenID Connect provider (Keycloak, Zitadel, Authentik, Entra and others) |
+| `auth.providers.saml.enabled` | bool | `false` | global | yes | no | Company sign-in through SAML 2.0 |
+| `auth.providers.ldap.enabled` | bool | `false` | global | yes | no | Sign-in with an LDAP or Active Directory user name and password |
+| `auth.sso.jit_provisioning` | bool | `false` | global | no | no | Create an account at the first company or social sign-in when that provider allows it. Off: only people who already have an account (or an invite) get in |
+| `auth.account_linking.by_verified_email` | bool | `false` | global | no | no | Link an external sign-in to the existing account with the same email, when the provider says the address is verified and the account's address is verified too. Off: signed-in people link other sign-ins themselves |
+| `auth.mfa.totp.enabled` | bool | `false` | global | yes | no | Two-step sign-in with an authenticator app (TOTP) and recovery codes |
+| `auth.mfa.required` | bool | `false` | role, plan, user | yes | no | Require a second step (authenticator app or passkey) for these people; they set one up at their next sign-in. An organisation can also require it for its members |
+| `auth.mfa.recovery_codes` | int (5–20) | `10` | global | no | no | Recovery codes made when two-step sign-in is turned on |
+| `auth.mfa.challenge_ttl` | duration (1m–15m) | `5m` | global | no | no | Time to complete the second step after the password |
+| `orgs.enabled` | bool | `false` | global | yes | no | Organisations and teams: the /v1/orgs routes, organisation roles, and keys, chats and usage that belong to an organisation |
+| `orgs.self_create` | bool | `false` | role, plan, user | yes | no | People may create organisations themselves. Off: only server admins create them |
+| `orgs.max_owned` | int (0–100) | `5` | role, plan, user | no | no | Organisations one person may own |
+| `orgs.scim.enabled` | bool | `false` | global | no | no | SCIM 2.0 user and group provisioning at /scim/v2 for organisations that made a SCIM token |
+| `orgs.budgets.enabled` | bool | `false` | global | no | no | Monthly token budgets per organisation: requests stop at the budget, and owners get an email at the alert percentage |
+| `plans.monthly_quota.enabled` | bool | `false` | global | no | no | Enforce each plan's tokens_per_month. Off: the value is kept but not enforced |
+| `features.rerank` | bool | `false` | role, plan, user | yes | no | POST /v1/rerank, for models with the rerank capability |
+| `features.audio_transcriptions` | bool | `false` | role, plan, user | yes | no | POST /v1/audio/transcriptions through a whisper.cpp sidecar |
+| `features.files` | bool | `false` | role, plan, user | yes | no | Files API: upload with POST /v1/files and refer to the file by id |
+| `features.responses_api` | bool | `false` | role, plan, user | yes | no | POST /v1/responses, the OpenAI Responses shape |
+| `features.anthropic_messages` | bool | `false` | role, plan, user | yes | no | POST /v1/messages, the Anthropic Messages shape |
+| `features.web_chat_ui` | bool | `false` | global | yes | no | Serve the web chat for signed-in people. Off: the chat pages answer 404; the API is unaffected |
+| `files.max_bytes` | int (1 KiB–512 MiB) | `26214400` | role, plan, user | yes | no | Largest single upload, in bytes |
+| `files.storage_per_user_mb` | int (0–1048576) | `1024` | role, plan, user | no | no | Upload storage per person, in MiB. 0 = no uploads |
+| `files.default_ttl` | duration (`0s`–3650d) | `0s` | global | no | no | Uploads are deleted this long after upload. 0s = kept until deleted |
+| `api.responses.store_ttl` | duration (1h–90d) | `30d` | global | no | no | How long stored /v1/responses objects are kept for previous_response_id |
+| `chat.projects.enabled` | bool | `false` | role, plan, user | yes | no | Projects in the web chat: folders of chats with shared files and instructions |
+| `chat.search.enabled` | bool | `false` | role, plan, user | yes | no | Search across one's own chats |
+| `chat.export.enabled` | bool | `false` | role, plan, user | yes | no | Export a chat as Markdown or JSON |
+| `chat.branches.enabled` | bool | `false` | role, plan, user | yes | no | Edit a sent message or regenerate an answer; earlier versions stay as branches |
+| `chat.custom_instructions.enabled` | bool | `false` | role, plan, user | yes | no | Custom instructions per person and per project |
+| `chat.artifacts.enabled` | bool | `false` | role, plan, user | yes | no | Code and documents in a side panel, with versions |
+| `chat.uploads.enabled` | bool | `false` | role, plan, user | yes | no | Attach files and images to chat messages (uses the Files API limits) |
+| `chat.slash_commands.enabled` | bool | `false` | role, plan, user | yes | no | Slash commands in the chat composer |
+| `chat.quota_meter.enabled` | bool | `false` | role, plan, user | yes | no | Show the plan's token use in the chat |
+| `chat.memory.enabled` | bool | `false` | role, plan, user | yes | no | Chat memory. Each person also has their own switch and can see and delete what is remembered |
+| `chat.voice.mode` | enum `off` \| `server` \| `browser` | `off` | role, plan, user | yes | no | Voice input. server: transcribed by this server (needs features.audio_transcriptions). browser: by the browser's own speech recognition |
+| `chat.tools.web_search.enabled` | bool | `false` | role, plan, user | yes | no | The web search tool in chat. Also needs web_search.provider |
+| `chat.tools.fetch_page.enabled` | bool | `false` | role, plan, user | yes | no | The fetch page tool in chat: reads a public web page (robots.txt respected, size limited, no private network addresses) |
+| `chat.tools.run_code.enabled` | bool | `false` | role, plan, user | yes | no | Run code in a sandbox from the chat |
+| `chat.tools.mcp.enabled` | bool | `false` | role, plan, user | yes | no | MCP connectors in chat, from the servers an admin registered |
+| `chat.share.org.enabled` | bool | `false` | role, plan, user | yes | no | Share a chat as a read-only link for members of the same organisation |
+| `chat.share.public.enabled` | bool | `false` | role, plan, user | yes | no | Share a chat as a read-only link anyone can open |
+| `chat.retention` | duration (`0s`–3650d) | `0s` | global | no | no | Delete chats not changed for this long. 0s = keep until the person deletes them |
+| `web_search.provider` | enum `off` \| `searxng` | `off` | global | no | no | The web search provider. off: no search. searxng: a self-hosted SearXNG set in config web_search.searxng |
+| `web_search.max_results` | int (1–20) | `5` | global | no | no | Results per search given to the model |
+| `web_search.safe_search` | int (0–2) | `1` | global | no | no | SafeSearch level sent to the provider: 0 off, 1 moderate, 2 strict |
+| `routing.prefix_affinity` | bool | `false` | global | no | no | Send requests that share a prompt prefix to the worker that already holds it in its KV cache |
+| `routing.fallbacks.enabled` | bool | `false` | global | no | no | When a model cannot serve, try the next model of its fallback chain |
+| `ops.workers.registration` | bool | `false` | global | no | no | Inference workers (vLLM, SGLang, remote llama-server) may register themselves with a worker token |
+| `ops.workers.heartbeat_timeout` | duration (5s–10m) | `30s` | global | no | no | A worker silent this long is marked down and gets no requests |
+| `ops.status_page.enabled` | bool | `false` | global | no | no | Serve the public status summary at GET /public/status |
+| `abuse.reports.enabled` | bool | `false` | role, plan, user | yes | no | People may report a chat, message, share link or person to the admins |
+| `abuse.reports.per_day` | int (1–1000) | `10` | role, plan, user | no | no | Reports one person may file per day |
+| `abuse.moderation.enabled` | bool | `false` | global | no | no | Check prompts with the moderation model from config before answering |
 
 ## Login throttling semantics (GAP-23)
 
