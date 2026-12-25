@@ -945,6 +945,21 @@ impl crate::identity::IdentityProviders for StaticIdentityProviders {
     }
 }
 
+/// Builds the registered provider of a row's slug, whatever the row says, so the sign-in flows
+/// run without traffic.
+impl crate::signin::ProviderFactory for StaticIdentityProviders {
+    fn build(
+        &self,
+        row: &manthan_db::IdentityProviderRow,
+        _secret: Option<Secret<String>>,
+    ) -> Result<Arc<dyn crate::identity::IdentityProvider>, crate::identity::IdentityError> {
+        use crate::identity::IdentityProviders as _;
+        self.get(&row.slug).ok_or_else(|| {
+            crate::identity::IdentityError::Misconfigured(format!("no fake for {}", row.slug))
+        })
+    }
+}
+
 /// A sealer that only labels: `fake:<context>:<hex>`. Opening checks the context. Not secret.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct FakeSealer;

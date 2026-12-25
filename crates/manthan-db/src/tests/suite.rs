@@ -2205,7 +2205,7 @@ pub async fn identities_link_by_subject_and_keep_a_way_in(r: Repos) {
         .await
         .unwrap();
     r.identity.unlink_identity(bob, bobs.id).await.unwrap();
-    assert!(r.identity.identities_of(bob).await.unwrap().is_empty());
+    assert_eq!(r.identity.identities_of(bob).await.unwrap().len(), 0);
 
     // A passkey is another way in too.
     r.identity

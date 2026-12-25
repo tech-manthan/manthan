@@ -17,10 +17,9 @@ use super::sessions::before;
 use super::{DAY, Inner, ip_subject, optional};
 use crate::bounded::lock;
 use crate::secrets::{new_token, sha256_hex};
+use crate::signin::SignedIn;
 use crate::text::Email;
-use crate::{
-    AttemptDecision, AttemptKey, AttemptPolicy, AuthError, IssuedTokens, RequestMeta, ip_key,
-};
+use crate::{AttemptDecision, AttemptKey, AttemptPolicy, AuthError, RequestMeta, ip_key};
 
 /// An IP that logged in to an account this recently is not slowed down by strangers' failures.
 const KNOWN_IP_FOR: Duration = Duration::from_hours(90 * 24);
@@ -265,7 +264,7 @@ impl Inner {
         &self,
         req: LoginRequest,
         meta: &RequestMeta,
-    ) -> Result<IssuedTokens, AuthError> {
+    ) -> Result<SignedIn, AuthError> {
         self.password_login_enabled()?;
         let email = Email::parse(&req.email).ok().map(|e| e.normalized);
         let guess = Guess::new(email.as_deref().unwrap_or(req.email.trim()), meta);
@@ -307,7 +306,7 @@ impl Inner {
         };
 
         let _user = self.user_locks.lock(id).await;
-        let mut account = self.account(id).await?;
+        let account = self.account(id).await?;
         if !account.is_active() {
             return Err(self.login_failed(&guess, known, "disabled", meta).await);
         }
@@ -331,29 +330,17 @@ impl Inner {
         }
         self.attempts.reset(&self.per_account(&guess).0);
         lock(&self.known_ips).insert((guess.account.clone(), guess.ip.clone()), now, now.0);
-        self.repos.users.touch_login(id, now).await?;
-        account.row.last_login_at = Some(now);
         let kind = client_kind(req.token_delivery);
-        let issued = self
-            .open_session(&account, kind, now, meta, now, Some(&verified))
+        let signed = self
+            .first_step_done(account, kind, "password", false, Some(verified), meta)
             .await;
-        let issued = match issued {
+        match signed {
             Err(e) if e.code == ErrorCode::InvalidCredentials => {
                 let reason = "password_changed_meanwhile";
-                return Err(self.login_failed(&guess, known, reason, meta).await);
+                Err(self.login_failed(&guess, known, reason, meta).await)
             }
-            other => other?,
-        };
-        self.record(
-            meta,
-            Actor::User(id),
-            "auth.login.success",
-            ("user", &UserId::from_uuid(id)),
-            Outcome::Success,
-            json!({"client": kind.as_str()}),
-        )
-        .await?;
-        Ok(issued)
+            other => other,
+        }
     }
 
     /// Counts and audits a failed password check. The one answer for every reason.

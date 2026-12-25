@@ -9,7 +9,8 @@ use uuid::Uuid;
 use super::{FromRow, Result, Row, SqlRepos, Tx, args, in_tx, json};
 use crate::identity::{
     AuthChallengeRow, ChallengePurpose, IdentityProviderPatch, IdentityProviderRow, IdentityRepo,
-    IdpSource, NewAuthChallenge, NewIdentityProvider, PasskeyRow, TotpRow, UserIdentityRow,
+    IdpPreset, IdpSource, NewAuthChallenge, NewIdentityProvider, PasskeyRow, TotpRow,
+    UserIdentityRow,
 };
 use crate::repo::RepoError;
 
@@ -120,7 +121,7 @@ fn provider_args(new: &NewIdentityProvider) -> Result<Vec<super::Arg>> {
         new.id,
         new.slug.as_str(),
         new.kind.as_str(),
-        new.preset.map(|p| p.as_str()),
+        new.preset.map(IdpPreset::as_str),
         new.display_name.as_str(),
         new.org_id,
         new.source.as_str(),
@@ -288,7 +289,7 @@ impl IdentityRepo for SqlRepos {
                             args![
                                 p.id,
                                 new.kind.as_str(),
-                                new.preset.map(|p| p.as_str()),
+                                new.preset.map(IdpPreset::as_str),
                                 new.display_name.as_str(),
                                 new.org_id,
                                 json(&new.settings)?,

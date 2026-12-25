@@ -11,6 +11,7 @@ mod keys;
 mod login;
 mod password;
 mod sessions;
+mod signin;
 mod signup;
 #[cfg(test)]
 mod tests;
@@ -206,12 +207,21 @@ struct Inner {
     /// Bumped by every invalidation, so that a lookup that raced with one is not cached.
     cache_epoch: AtomicU64,
     last_sync: AtomicI64,
+    /// Sealer, organisations and providers of the sign-in methods.
+    signin: signin::SignInState,
 }
 
 impl AuthService {
-    /// Wires the service up. Does no work yet.
+    /// Wires the service up, without a sealing key or organisations. Does no work yet.
     pub fn new(deps: AuthDeps) -> Self {
+        let signin = crate::SignInDeps::new(Arc::clone(&deps.clock));
+        Self::with_sign_in(deps, signin)
+    }
+
+    /// Wires the service up with what the sign-in methods need. Does no work yet.
+    pub fn with_sign_in(deps: AuthDeps, signin: crate::SignInDeps) -> Self {
         Self(Arc::new(Inner {
+            signin: signin::SignInState::new(signin),
             outbox: Outbox::new(
                 deps.mailer,
                 Arc::clone(&deps.clock),

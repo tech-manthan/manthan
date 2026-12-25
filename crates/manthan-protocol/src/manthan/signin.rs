@@ -158,14 +158,28 @@ pub struct TotpSetup {
 }
 redacted_debug!(TotpSetup { digits, period } secret { secret, otpauth_uri });
 
+/// `POST /auth/totp/setup`: empty with an access token. Without one, the pending sign-in of a
+/// 202 `mfa_required` with `setup_required: true`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct TotpSetupRequest {
+    /// The pending sign-in that must set up a second step first.
+    #[serde(default)]
+    pub challenge_id: Option<ChallengeId>,
+}
+
 /// `POST /auth/totp/enable` and `POST /auth/recovery-codes/regenerate`: a current code.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct TotpCodeRequest {
     /// Authenticator app code.
     pub code: String,
+    /// `enable` only, without an access token: the pending sign-in of the setup. After it,
+    /// `POST /auth/mfa/verify` with this `challenge_id` (and no code) finishes the sign-in.
+    #[serde(default)]
+    pub challenge_id: Option<ChallengeId>,
 }
-redacted_debug!(TotpCodeRequest {} secret { code });
+redacted_debug!(TotpCodeRequest { challenge_id } secret { code });
 
 /// `POST /auth/totp/disable`: a current code or the password.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -258,6 +272,10 @@ pub struct Passkey {
     /// Unix seconds.
     #[serde(default)]
     pub last_used_at: Option<i64>,
+    /// Registered while `public_url` had another host: it no longer works here. Add a new
+    /// passkey and remove this one.
+    #[serde(default)]
+    pub outdated: bool,
 }
 
 /// `PATCH /v1/me/passkeys/{passkey_id}`.

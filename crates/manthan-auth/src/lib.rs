@@ -28,6 +28,7 @@ pub mod sealer;
 mod secrets;
 mod service;
 mod sessions;
+pub mod signin;
 mod smtp;
 #[cfg(any(test, feature = "test-util"))]
 pub mod testing;
@@ -57,4 +58,5 @@ pub use service::{
     waitlist_view,
 };
 pub use sessions::{FamilyState, SessionRegistry};
+pub use signin::{ProviderFactory, SignIn, SignInDeps, SignedIn, StandardProviders};
 pub use smtp::SmtpMailer;

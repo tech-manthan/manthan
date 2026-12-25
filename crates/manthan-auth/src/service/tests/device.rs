@@ -253,7 +253,16 @@ impl World {
     fn other_process(&self) -> AuthService {
         let (flags, audit, clock) = (&self.flags, &self.audit, &self.clock);
         let (hasher, mailer, dir) = (&self.hasher, &self.mailer, &self.dir);
-        build(&self.repos, flags, audit, clock, hasher, mailer, dir)
+        build(
+            &self.repos,
+            flags,
+            audit,
+            clock,
+            hasher,
+            mailer,
+            dir,
+            (&self.idps, &self.orgs),
+        )
     }
 }
 

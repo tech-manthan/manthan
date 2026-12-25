@@ -48,6 +48,10 @@ pub enum EmailKind {
     SignupExisting,
     /// A test message an admin asked for (`POST /admin/email/test`).
     Test,
+    /// A one-time sign-in link.
+    SignInLink,
+    /// A one-time sign-in code.
+    SignInCode,
 }
 
 /// Sends mail. A failure never fails the request that triggered it.

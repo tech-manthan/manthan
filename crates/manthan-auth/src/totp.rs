@@ -138,7 +138,7 @@ pub fn new_recovery_code() -> Secret<String> {
 pub fn normalize_recovery_code(typed: &str) -> String {
     typed
         .chars()
-        .filter(|c| c.is_ascii_alphanumeric())
+        .filter(char::is_ascii_alphanumeric)
         .map(|c| c.to_ascii_lowercase())
         .collect()
 }

@@ -286,7 +286,7 @@ impl IdentityProvider for LdapProvider {
                 .iter()
                 .find(|(k, _)| k.eq_ignore_ascii_case(name))
                 .and_then(|(_, v)| v.first())
-                .map(|b| b.iter().map(|x| format!("{x:02x}")).collect::<String>())
+                .map(|b| crate::secrets::hex(b))
         };
         let subject = s
             .id_attribute

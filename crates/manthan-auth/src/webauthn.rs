@@ -90,17 +90,17 @@ impl Cbor {
             let m = major << 5;
             match n {
                 0..=23 => out.push(m | u8::try_from(n).unwrap_or(0)),
-                24..=0xff => out.extend([m | 24, u8::try_from(n).unwrap_or(0)]),
+                24..=0xff => out.extend([m | 0x18, u8::try_from(n).unwrap_or(0)]),
                 0x100..=0xffff => {
-                    out.push(m | 25);
+                    out.push(m | 0x19);
                     out.extend(u16::try_from(n).unwrap_or(0).to_be_bytes());
                 }
                 0x1_0000..=0xffff_ffff => {
-                    out.push(m | 26);
+                    out.push(m | 0x1a);
                     out.extend(u32::try_from(n).unwrap_or(0).to_be_bytes());
                 }
                 _ => {
-                    out.push(m | 27);
+                    out.push(m | 0x1b);
                     out.extend(n.to_be_bytes());
                 }
             }
@@ -427,7 +427,7 @@ fn format_aaguid(bytes: &[u8]) -> String {
     if bytes.iter().all(|b| *b == 0) {
         return String::new();
     }
-    let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+    let hex = crate::secrets::hex(bytes);
     format!(
         "{}-{}-{}-{}-{}",
         &hex[..8],

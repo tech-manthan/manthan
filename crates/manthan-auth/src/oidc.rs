@@ -690,9 +690,9 @@ impl IdentityProvider for OidcProvider {
             && let Ok(user) = serde_json::from_str::<Value>(user)
         {
             let part = |k: &str| user["name"][k].as_str().unwrap_or_default().to_owned();
-            name = format!("{} {}", part("firstName"), part("lastName"))
+            format!("{} {}", part("firstName"), part("lastName"))
                 .trim()
-                .to_owned();
+                .clone_into(&mut name);
         }
         Ok(ExternalIdentity {
             subject,
