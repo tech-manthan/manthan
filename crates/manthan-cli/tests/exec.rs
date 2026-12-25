@@ -272,3 +272,66 @@ async fn ctrl_c_interrupts_a_hanging_request() {
         .unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&out.stdout)));
     assert_eq!(value["status"], "interrupted", "{value}");
 }
+
+/// A config that names the provider twice (`model = "manthan/nope"` on provider `manthan`,
+/// as an older `manthan login --model manthan/nope` wrote it) asks the server for `nope`, and
+/// the unknown model is reported once, with the provider and the models the server offers.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn unknown_model_is_reported_once_with_the_models_on_offer() {
+    let models = json!({
+        "object": "list",
+        "data": [{"id": "tiny", "object": "model", "created": 0, "owned_by": "manthan"}]
+    });
+    let server = MockServer::start(vec![
+        Reply::json(200, &models),
+        Reply::json(200, &models),
+        Reply::json(200, &models),
+    ])
+    .await;
+    let home = TempDir::new("exec-unknown-model");
+    let repo = TempDir::new("exec-unknown-model-repo");
+    std::fs::create_dir_all(home.0.join(".manthan")).unwrap();
+    std::fs::write(
+        home.0.join(".manthan/config.toml"),
+        format!(
+            r#"model = {{ provider = "manthan", model = "manthan/nope" }}
+
+[providers.manthan]
+kind = "manthan-server"
+base_url = "{}/v1"
+api_key_env = "MANTHAN_TEST_KEY"
+max_retries = 0
+
+[store]
+sync_transcripts = false
+"#,
+            server.url()
+        ),
+    )
+    .unwrap();
+    std::fs::create_dir_all(repo.0.join(".git")).unwrap();
+    let out = tokio::process::Command::new(env!("CARGO_BIN_EXE_manthan"))
+        .args(["exec", "hi"])
+        .current_dir(&repo.0)
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .env("HOME", &home.0)
+        .env("MANTHAN_CLI_HOME", home.0.join(".manthan"))
+        .env("MANTHAN_TEST_KEY", "k")
+        .env("NO_COLOR", "1")
+        .output()
+        .await
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{stderr}");
+    assert_eq!(stderr.matches("unknown model").count(), 1, "{stderr}");
+    assert!(
+        stderr.contains(r#"unknown model "nope" on provider "manthan"; it offers: tiny"#),
+        "{stderr}"
+    );
+    assert!(
+        server.paths().iter().all(|p| p == "/v1/models"),
+        "{:?}",
+        server.paths()
+    );
+}
