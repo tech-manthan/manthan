@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { apiError, list, makeUser, renderApp, screen, waitFor, type Call } from '../../test/harness';
 import { expectAccessible } from '../../test/a11y';
 import { audit } from '../../test/fixtures';
-import type { FlagView } from '../../lib/api/types';
+import type { FlagView, Json } from '../../lib/api/types';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -150,23 +150,104 @@ describe('settings', () => {
     expect(document.querySelector('b')).toBeNull();
   });
 
-  it('previews a theme in both modes and keeps saving for the server change', async () => {
-    await renderApp('/admin/settings/appearance', { user: me, handler: server() });
+  const THEME_FLAGS: FlagView[] = [
+    f('ui.theme.product_name', { type: 'string', default: '', value: '' }),
+    f('ui.theme.accent', { type: 'string', default: '', value: '' }),
+    f('ui.theme.mode', { type: 'enum', allowed: ['light', 'dark', 'system'], default: 'system', value: 'system' }),
+    f('ui.theme.font', { type: 'enum', allowed: ['plex', 'system'], default: 'plex', value: 'plex' }),
+    f('ui.theme.sign_in_headline', { type: 'string', default: '', value: 'Old headline', source: 'override', override: { value: 'Old headline', note: '', updated_by: null, updated_at: 1797638400 } }),
+    f('ui.theme.logo.light', { type: 'string', default: '', value: '' }),
+    f('ui.theme.logo.dark', { type: 'string', default: '', value: '' }),
+    f('ui.theme.light.bg', { type: 'string', default: '', value: '' }),
+    f('ui.theme.dark.bg', { type: 'string', default: '', value: '' }),
+  ];
+  const FRONT_FLAGS: FlagView[] = [
+    f('ui.brand.description', { type: 'string', default: '', value: '' }),
+    f('ui.front_page.show_models', { default: true, value: true }),
+    f('ui.front_page.show_powered_by', { default: true, value: true }),
+  ];
+  function themeServer(extra?: (c: Call) => [number, unknown] | undefined) {
+    // A server of its own per test, so saved values come back in the next list.
+    const flags = [...THEME_FLAGS, ...FRONT_FLAGS].map((x) => ({ ...x }));
+    return server((c) => {
+      const r = extra?.(c);
+      if (r) return r;
+      if (c.path === '/admin/flags' && c.query.get('prefix') === 'ui.theme.') return list(flags.filter((x) => x.key.startsWith('ui.theme.')));
+      const m = /^\/admin\/flags\/([^/]+)(\/override)?$/.exec(c.path);
+      const hit = m ? flags.find((x) => x.key === m[1]) : undefined;
+      if (hit && c.method === 'GET') return [200, hit];
+      if (hit && c.method === 'PUT') {
+        const value = (c.body as { value: Json }).value;
+        Object.assign(hit, { value, source: 'override', override: { value, note: '', updated_by: null, updated_at: 1797638400 } });
+        return [200, hit];
+      }
+      if (hit && c.method === 'DELETE') {
+        Object.assign(hit, { value: hit.default, source: 'default', override: null });
+        return [200, hit];
+      }
+      return undefined;
+    });
+  }
+
+  it('previews a theme in both modes and can try it in this tab', async () => {
+    await renderApp('/admin/settings/appearance', { user: me, handler: themeServer() });
     const name = await screen.findByLabelText(/^Product name/);
-    await userEvent.clear(name);
     await userEvent.type(name, 'Team AI');
-    const code = screen.getByLabelText('Accent colour code');
-    await userEvent.clear(code);
+    const code = screen.getByLabelText('Accent colour');
     await userEvent.type(code, '#2255CC');
     expect(screen.getByTestId('preview-light').textContent).toContain('Team AI');
     expect(screen.getByTestId('preview-dark').style.getPropertyValue('--accent')).toBe('#2255CC');
-    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText('2 unsaved changes')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Try it in this tab' }));
     await waitFor(() => expect(document.documentElement.style.getPropertyValue('--accent')).toBe('#2255CC'));
     expect(document.title).toBe('Team AI');
     await userEvent.click(screen.getByRole('button', { name: 'Stop trying it' }));
     await waitFor(() => expect(document.documentElement.style.getPropertyValue('--accent')).toBe('#FF5B1F'));
     expectAccessible();
+  });
+
+  it('saves only the changed theme flags, and a reset field drops its override', async () => {
+    const { calls } = await renderApp('/admin/settings/appearance', { user: me, handler: themeServer() });
+    await userEvent.type(await screen.findByLabelText(/^Product name/), 'Team AI');
+    await userEvent.click(screen.getByRole('radio', { name: 'Dark' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Use the default sign-in page headline' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await screen.findByText(/^Saved\./);
+    const writes = calls.filter((c) => c.method === 'PUT' || c.method === 'DELETE').map((c) => [c.method, c.path, (c.body as { value?: unknown } | undefined)?.value]);
+    expect(writes).toEqual([
+      ['PUT', '/admin/flags/ui.theme.product_name/override', 'Team AI'],
+      ['PUT', '/admin/flags/ui.theme.mode/override', 'dark'],
+      ['DELETE', '/admin/flags/ui.theme.sign_in_headline/override', undefined],
+    ]);
+    expect(calls.some((c) => c.path === '/auth/config' && calls.indexOf(c) > calls.findIndex((x) => x.method === 'DELETE'))).toBe(true);
+  });
+
+  it('refuses a colour that is not a hex code before sending', async () => {
+    const { calls } = await renderApp('/admin/settings/appearance', { user: me, handler: themeServer() });
+    const code = await screen.findByLabelText('Accent colour');
+    await userEvent.type(code, 'orange');
+    expect(code.getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByText(/A colour code such as/)).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Save changes' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(calls.some((c) => c.method === 'PUT')).toBe(false);
+  });
+
+  it('shows a refusal from the server at the field', async () => {
+    await renderApp('/admin/settings/appearance', {
+      user: me,
+      handler: themeServer((c) => (c.method === 'PUT' && c.path.includes('product_name') ? apiError(400, 'invalid_flag_value', 'must be one line') : undefined)),
+    });
+    await userEvent.type(await screen.findByLabelText(/^Product name/), 'Team AI');
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText(/One change was not saved/)).toBeTruthy();
+    expect(screen.getByLabelText(/^Product name/).getAttribute('aria-invalid')).toBe('true');
+  });
+
+  it('edits the front page settings and links to the front page', async () => {
+    const { calls } = await renderApp('/admin/settings/appearance', { user: me, handler: themeServer() });
+    await userEvent.click(await screen.findByRole('switch', { name: 'List the models' }));
+    await waitFor(() => expect(calls.find((c) => c.method === 'PUT')).toMatchObject({ path: '/admin/flags/ui.front_page.show_models/override', body: { value: false } }));
+    expect(screen.getByRole('link', { name: 'Open the front page' }).getAttribute('href')).toMatch(/\/welcome$/);
   });
 
   const smtpStatus = {
