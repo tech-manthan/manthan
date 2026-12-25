@@ -131,6 +131,7 @@ pub trait WorkerRepo: Send + Sync + 'static {
         capacity: Value,
         now: UnixMillis,
     ) -> Result<WorkerRow, RepoError>;
+    /// By name.
     async fn list(&self) -> Result<Vec<WorkerRow>, RepoError>;
     async fn remove(&self, id: Uuid) -> Result<(), RepoError>;
     /// Marks workers silent since `before` as `down`; returns how many.

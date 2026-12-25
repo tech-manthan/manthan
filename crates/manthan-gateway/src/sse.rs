@@ -44,6 +44,29 @@ pub trait Chunk: serde::Serialize + Send + 'static {
     fn wire(&self, _fixed: &Fixed) -> Option<String> {
         serde_json::to_string(self).ok()
     }
+    /// The frames of this chunk: one `data:` frame of [`Self::wire`] by default.
+    fn frames(&self, fixed: &Fixed) -> Vec<SseFrame> {
+        self.wire(fixed).map(SseFrame::Data).into_iter().collect()
+    }
+    /// The last frame of a complete stream: `data: [DONE]` by default.
+    fn done_frame() -> Option<SseFrame> {
+        Some(SseFrame::Done)
+    }
+    /// A mid-stream error: the OpenAI error body by default. Codes that are not mid-stream
+    /// codes become `backend_error`.
+    fn error_frame(error: &ApiError) -> SseFrame {
+        let json = serde_json::to_string(&error.body()).unwrap_or_default();
+        SseFrame::Data(json)
+    }
+}
+
+/// A mid-stream error, its code limited to the mid-stream codes.
+pub(crate) fn mid_stream(error: &ApiError) -> ApiError {
+    if ErrorCode::MID_STREAM.contains(&error.code) {
+        error.clone()
+    } else {
+        ApiError::new(ErrorCode::BackendError)
+    }
 }
 
 /// What every chunk of one response shares.
@@ -255,13 +278,8 @@ impl Writer {
         }
     }
 
-    async fn error(&mut self, error: &ApiError) -> Result<(), Gone> {
-        let mut error = error.clone();
-        if !ErrorCode::MID_STREAM.contains(&error.code) {
-            error = ApiError::new(ErrorCode::BackendError);
-        }
-        let json = serde_json::to_string(&error.body()).unwrap_or_default();
-        self.frame(&SseFrame::Data(json)).await
+    async fn error<C: Chunk>(&mut self, error: &ApiError) -> Result<(), Gone> {
+        self.frame(&C::error_frame(&mid_stream(error))).await
     }
 }
 
@@ -293,7 +311,7 @@ async fn pump<C: Chunk>(
                 return;
             }
             () = settings.shutdown.cancelled() => {
-                let _ = out.error(&ApiError::new(ErrorCode::ShuttingDown)).await;
+                let _ = out.error::<C>(&ApiError::new(ErrorCode::ShuttingDown)).await;
                 recorder.failed(ErrorCode::ShuttingDown);
                 return;
             }
@@ -325,7 +343,7 @@ async fn pump<C: Chunk>(
         Ok(lease) => lease,
         Err(error) => {
             let error = admission_error(error);
-            let _ = out.error(&error).await;
+            let _ = out.error::<C>(&error).await;
             recorder.failed(error.code);
             return;
         }
@@ -347,14 +365,14 @@ async fn pump<C: Chunk>(
             }
             () = settings.shutdown.cancelled() => {
                 cancel.cancel();
-                let _ = out.error(&ApiError::new(ErrorCode::ShuttingDown)).await;
+                let _ = out.error::<C>(&ApiError::new(ErrorCode::ShuttingDown)).await;
                 recorder.failed(ErrorCode::ShuttingDown);
                 return;
             }
             opened = &mut opening => break opened,
             () = sleep_until(deadline) => {
                 cancel.cancel();
-                let _ = out.error(&ApiError::new(ErrorCode::BackendTimeout)).await;
+                let _ = out.error::<C>(&ApiError::new(ErrorCode::BackendTimeout)).await;
                 recorder.failed(ErrorCode::BackendTimeout);
                 return;
             }
@@ -371,7 +389,7 @@ async fn pump<C: Chunk>(
         Ok(stream) => stream,
         Err(error) => {
             let error = ApiError::from(error);
-            let _ = out.error(&error).await;
+            let _ = out.error::<C>(&error).await;
             recorder.failed(error.code);
             return;
         }
@@ -392,13 +410,13 @@ async fn pump<C: Chunk>(
             }
             () = &mut grace => {
                 cancel.cancel();
-                let _ = out.error(&ApiError::new(ErrorCode::ShuttingDown)).await;
+                let _ = out.error::<C>(&ApiError::new(ErrorCode::ShuttingDown)).await;
                 recorder.failed(ErrorCode::ShuttingDown);
                 return;
             }
             () = sleep_until(deadline.min(last_backend + settings.idle)) => {
                 cancel.cancel();
-                let _ = out.error(&ApiError::new(ErrorCode::BackendTimeout)).await;
+                let _ = out.error::<C>(&ApiError::new(ErrorCode::BackendTimeout)).await;
                 recorder.failed(ErrorCode::BackendTimeout);
                 return;
             }
@@ -415,7 +433,10 @@ async fn pump<C: Chunk>(
         last_backend = Instant::now();
         let mut chunk = match item {
             None => {
-                let done = out.frame(&SseFrame::Done).await;
+                let done = match C::done_frame() {
+                    Some(frame) => out.frame(&frame).await,
+                    None => Ok(()),
+                };
                 if done.is_err() {
                     recorder.disconnected(DisconnectPhase::Running);
                 } else {
@@ -425,7 +446,7 @@ async fn pump<C: Chunk>(
             }
             Some(Err(error)) => {
                 let error = ApiError::from(error);
-                let _ = out.error(&error).await;
+                let _ = out.error::<C>(&error).await;
                 recorder.failed(error.code);
                 return;
             }
@@ -450,13 +471,12 @@ async fn pump<C: Chunk>(
         if chunk.usage().is_none() {
             fixed.first = false;
         }
-        let Some(json) = chunk.wire(&fixed) else {
-            continue;
-        };
-        if out.frame(&SseFrame::Data(json)).await.is_err() {
-            cancel.cancel();
-            recorder.disconnected(DisconnectPhase::Running);
-            return;
+        for frame in chunk.frames(&fixed) {
+            if out.frame(&frame).await.is_err() {
+                cancel.cancel();
+                recorder.disconnected(DisconnectPhase::Running);
+                return;
+            }
         }
     }
 }

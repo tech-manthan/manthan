@@ -22,6 +22,14 @@ pub enum SseFrame {
     Done,
     /// `: <text>` comment (keep-alive, queue position, or anything else).
     Comment(String),
+    /// `event: <name>` then `data: <json>`: the Responses and Messages streams. The name must
+    /// be a plain word (letters, digits, `.` and `_`).
+    Event {
+        /// The event name.
+        name: String,
+        /// The JSON.
+        data: String,
+    },
 }
 
 /// A comment contained CR or LF, which would let its text start a new SSE field or event.
@@ -48,6 +56,19 @@ impl SseFrame {
                 Ok(wire)
             }
             Self::Done => Ok(format!("data: {DONE}\n\n")),
+            Self::Event { name, .. }
+                if name.is_empty()
+                    || !name
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'_') =>
+            {
+                Err(CommentLineBreak)
+            }
+            Self::Event { name, data } => {
+                let mut wire = format!("event: {name}\n");
+                wire.push_str(&Self::Data(data.clone()).to_wire()?);
+                Ok(wire)
+            }
             Self::Comment(text) if text.contains(['\r', '\n']) => Err(CommentLineBreak),
             Self::Comment(text) => Ok(format!(": {text}\n\n")),
         }

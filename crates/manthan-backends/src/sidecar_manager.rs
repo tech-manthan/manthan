@@ -36,7 +36,8 @@ use crate::process::{
 use crate::{
     Backend, BackendError, BackendHealth, BackendRequestCtx, Capacity, Engine, MockBackend,
     ModelFileError, ModelManager, OpenAiCompatBackend, SidecarLaunch, SidecarSpec,
-    SidecarSpecError, TranscriptionJob, backend_http_client, resolve_model_path,
+    SidecarSpecError, TranscriptionJob, WorkerDirectory, WorkerPool, backend_http_client,
+    resolve_model_path,
     validate_env_passthrough, validate_extra_args,
 };
 
@@ -84,6 +85,8 @@ struct Inner {
     repo: Arc<dyn ModelRepo>,
     flags: Arc<dyn Flags>,
     clock: Arc<dyn Clock>,
+    /// Registered workers, for models served by them.
+    workers: Arc<WorkerDirectory>,
     state: Mutex<State>,
     /// Files that passed, for `verify_checksums = "startup"`.
     verified: Mutex<HashSet<(PathBuf, String)>>,
@@ -209,6 +212,28 @@ impl SidecarManager {
         flags: Arc<dyn Flags>,
         clock: Arc<dyn Clock>,
     ) -> Result<Self, ManagerError> {
+        let workers = Arc::new(WorkerDirectory::new(
+            backend_http_client()?,
+            None,
+            flags.clone(),
+            clock.clone(),
+        ));
+        Self::start_with_workers(config, data_dir, repo, flags, clock, workers).await
+    }
+
+    /// [`Self::start`], with the directory of registered workers that serves models without a
+    /// `url` or `path`.
+    ///
+    /// # Errors
+    /// As [`Self::start`].
+    pub async fn start_with_workers(
+        config: BackendsConfig,
+        data_dir: &Path,
+        repo: Arc<dyn ModelRepo>,
+        flags: Arc<dyn Flags>,
+        clock: Arc<dyn Clock>,
+        workers: Arc<WorkerDirectory>,
+    ) -> Result<Self, ManagerError> {
         let ports = check_config(&config)?;
         let dir = data_dir.join("sidecars");
         create_private_dir(&dir).map_err(ManagerError::Directory)?;
@@ -221,6 +246,7 @@ impl SidecarManager {
             repo,
             flags,
             clock,
+            workers,
             state: Mutex::default(),
             verified: Mutex::default(),
             version: watch::Sender::new(0),
@@ -279,6 +305,17 @@ fn check_config(config: &BackendsConfig) -> Result<Option<(u16, u16)>, ManagerEr
     if let Err(names) = validate_env_passthrough(&server.env_passthrough) {
         let problem = format!("reserved names: {}", names.join(", "));
         return error("backends.llama_server.env_passthrough", problem);
+    }
+    for (key, env_key, gpu) in [
+        ("backends.vllm.extra_args", "backends.vllm.env_passthrough", &config.vllm),
+        ("backends.sglang.extra_args", "backends.sglang.env_passthrough", &config.sglang),
+    ] {
+        if let Err(args) = crate::args::validate_gpu_args(&gpu.extra_args) {
+            return error(key, format!("reserved flags: {}", args.join(", ")));
+        }
+        if let Err(names) = validate_env_passthrough(&gpu.env_passthrough) {
+            return error(env_key, format!("reserved names: {}", names.join(", ")));
+        }
     }
     let Ok(ports) = parse_port_range(&server.port_range) else {
         let problem = "must be empty or \"low-high\"".to_owned();
@@ -495,8 +532,14 @@ impl Inner {
     ) -> Result<(Arc<dyn Backend>, Option<Sidecar>), LoadError> {
         match row.backend {
             BackendKind::Mock => Ok((Arc::new(MockBackend::new(row.name.as_str())), None)),
-            BackendKind::OpenaiCompat => Ok((Arc::new(self.remote(row)?), None)),
-            BackendKind::LlamaServer => {
+            BackendKind::OpenaiCompat if row.url.is_some() => {
+                Ok((Arc::new(self.remote(row)?), None))
+            }
+            BackendKind::OpenaiCompat if !(Engine::of(row).is_gpu() && row.path.is_some()) => {
+                let pool = WorkerPool::new(row.clone(), self.workers.clone(), self.flags.clone());
+                Ok((Arc::new(pool), None))
+            }
+            BackendKind::OpenaiCompat | BackendKind::LlamaServer => {
                 let sidecar = self.spawn(row, cancel).await?;
                 Ok((sidecar.backend.clone(), Some(sidecar)))
             }
@@ -540,6 +583,9 @@ impl Inner {
             .path
             .as_deref()
             .ok_or(LoadError::Model("path is missing"))?;
+        if Engine::of(row).is_gpu() {
+            return self.spawn_gpu(row, path, cancel).await;
+        }
         let always_check = self.config.verify_checksums == VerifyChecksums::Load;
         let model_file = self
             .check_file(path, row.sha256.as_deref(), always_check, cancel)
@@ -574,6 +620,7 @@ impl Inner {
                 whisper.startup_timeout,
                 "whisper-server is not installed",
             ),
+            Engine::Vllm | Engine::Sglang => return Err(LoadError::Model("not a GPU engine path")),
         };
         let binary = resolve_binary(binary, path.as_deref()).ok_or(LoadError::Model(missing))?;
         let ffmpeg = match (engine, whisper.convert) {
@@ -600,9 +647,51 @@ impl Inner {
             work_dir,
             threads: whisper.threads,
             ffmpeg,
+            launcher_args: Vec::new(),
         };
         let spec = SidecarSpec::build(row, launch, |name| std::env::var(name).ok())?;
         let flags = self.flags.clone();
+        let started = process::start(&spec, &self.dir, &self.http, flags, timeout, cancel).await;
+        Ok(started?)
+    }
+
+    /// vLLM or SGLang on this machine. `path` is a directory under `models_dir` when one exists
+    /// there, else a Hugging Face repository id that the engine downloads itself.
+    async fn spawn_gpu(
+        &self,
+        row: &ModelRow,
+        path: &str,
+        cancel: &CancellationToken,
+    ) -> Result<Sidecar, LoadError> {
+        let engine = Engine::of(row);
+        let gpu = match engine {
+            Engine::Sglang => &self.config.sglang,
+            _ => &self.config.vllm,
+        };
+        let model_file = match resolve_model_path(&self.config.models_dir, path) {
+            Ok(local) if local.exists() => local,
+            _ => PathBuf::from(path),
+        };
+        let binary = resolve_binary(&gpu.binary, std::env::var_os("PATH").as_deref())
+            .ok_or(LoadError::Model("the GPU engine is not installed"))?;
+        let work_dir = self.dir.join(format!("{}.work", row.name));
+        create_private_dir(&work_dir)
+            .map_err(|_| LoadError::Model("cannot create the sidecar work directory"))?;
+        let launch = SidecarLaunch {
+            binary,
+            port: self.reserve_port(&row.name)?,
+            model_file,
+            mmproj_file: None,
+            extra_args: gpu.extra_args.clone(),
+            env_passthrough: gpu.env_passthrough.clone(),
+            work_dir,
+            threads: 0,
+            ffmpeg: None,
+            launcher_args: gpu.launcher_args.clone(),
+        };
+        let spec = SidecarSpec::build(row, launch, |name| std::env::var(name).ok())?;
+        let flags = self.flags.clone();
+        let timeout = gpu.startup_timeout;
         let started = process::start(&spec, &self.dir, &self.http, flags, timeout, cancel).await;
         Ok(started?)
     }

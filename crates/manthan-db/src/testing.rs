@@ -63,6 +63,7 @@ impl MemoryDb {
 
     /// Every repository backed by this one database.
     pub fn into_repos(self: Arc<Self>) -> Repos {
+        let app = MemoryAppDb::new();
         Repos {
             users: self.clone(),
             credentials: self.clone(),
@@ -84,7 +85,9 @@ impl MemoryDb {
                 db: self.clone(),
                 app: MemoryAppDb::new(),
             }),
-            files: MemoryAppDb::new(),
+            files: app.clone(),
+            workers: app.clone(),
+            responses: app,
             atomic: Arc::new(MemoryAtomic(self)),
         }
     }

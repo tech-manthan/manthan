@@ -323,6 +323,7 @@ pub fn new_model(
         api_key_env: None,
         origin: None,
         shards: extra.shards.unwrap_or_default(),
+        ..ModelSettings::default()
     };
     let display = req.display_name.as_deref().unwrap_or(&req.name);
     let new = NewModel {

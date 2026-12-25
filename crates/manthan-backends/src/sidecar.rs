@@ -3,10 +3,13 @@ use std::process::Stdio;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use manthan_config::{GpuLayers, GpuLayersNamed, Pooling, Secret};
+use manthan_config::{GpuLayers, GpuLayersNamed, ModelEngine, Pooling, Secret, ToolCallFormat};
+use manthan_protocol::manthan::admin::BackendKind;
 use manthan_db::ModelRow;
 
-use crate::args::{validate_env_passthrough, validate_extra_args, validate_whisper_args};
+use crate::args::{
+    validate_env_passthrough, validate_extra_args, validate_gpu_args, validate_whisper_args,
+};
 
 /// Variables the child gets when they are set here. The Windows ones: the profile and temp
 /// directories, and `SystemRoot`, without which Winsock and the GPU runtimes fail to load.
@@ -30,12 +33,23 @@ pub enum Engine {
     LlamaServer,
     /// whisper.cpp's `whisper-server`: models with the `transcription` capability.
     Whisper,
+    /// `vllm serve`: `openai_compat` models with `engine = "vllm"` and a `path`.
+    Vllm,
+    /// `python3 -m sglang.launch_server`: `engine = "sglang"` and a `path`.
+    Sglang,
 }
 
 impl Engine {
     /// The engine of a local model.
     #[must_use]
     pub fn of(model: &ModelRow) -> Self {
+        if model.backend == BackendKind::OpenaiCompat {
+            match model.settings.engine {
+                Some(ModelEngine::Sglang) => return Self::Sglang,
+                Some(ModelEngine::Vllm) => return Self::Vllm,
+                _ => {}
+            }
+        }
         if model.capabilities.iter().any(|c| c == "transcription") {
             Self::Whisper
         } else {
@@ -49,7 +63,15 @@ impl Engine {
         match self {
             Self::LlamaServer => "llama-server",
             Self::Whisper => "whisper-server",
+            Self::Vllm => "vllm",
+            Self::Sglang => "sglang",
         }
+    }
+
+    /// vLLM or SGLang: an OpenAI-compatible server under `/v1`.
+    #[must_use]
+    pub const fn is_gpu(self) -> bool {
+        matches!(self, Self::Vllm | Self::Sglang)
     }
 }
 
@@ -72,6 +94,9 @@ pub struct SidecarSpec {
     pub args: Vec<String>,
     /// The complete child environment, applied after `env_clear()`.
     pub env: Vec<(String, Secret<String>)>,
+    /// Files written (private, new) before the spawn: SGLang reads its key from a config file,
+    /// since it has no environment variable for it.
+    pub files: Vec<(PathBuf, Secret<String>)>,
 }
 
 /// The inputs of [`SidecarSpec::build`] that do not come from the model row.
@@ -96,6 +121,8 @@ pub struct SidecarLaunch {
     pub threads: u32,
     /// whisper-server only: the resolved ffmpeg when `backends.whisper.convert` is on.
     pub ffmpeg: Option<PathBuf>,
+    /// vLLM and SGLang: arguments before the server's own (`serve`, `-m sglang.launch_server`).
+    pub launcher_args: Vec<String>,
 }
 
 /// Why a model cannot be launched as configured.
@@ -123,18 +150,27 @@ impl SidecarSpec {
         let check = match engine {
             Engine::LlamaServer => validate_extra_args,
             Engine::Whisper => validate_whisper_args,
+            Engine::Vllm | Engine::Sglang => validate_gpu_args,
         };
         check(&launch.extra_args).map_err(SidecarSpecError::ReservedArgs)?;
         check(&model.settings.extra_args).map_err(SidecarSpecError::ReservedArgs)?;
         validate_env_passthrough(&launch.env_passthrough).map_err(SidecarSpecError::ReservedEnv)?;
+        let api_key = Secret::new(URL_SAFE_NO_PAD.encode(rand::random::<[u8; 32]>()));
+        let mut files = Vec::new();
         let mut args = match engine {
             Engine::LlamaServer => fixed_args(model, &launch)?,
             Engine::Whisper => whisper_args(model, &launch)?,
+            Engine::Vllm | Engine::Sglang => gpu_args(engine, model, &launch)?,
         };
+        if engine == Engine::Sglang {
+            let file = launch.work_dir.join("sglang-key.yaml");
+            args.extend(["--config".to_owned(), utf8(&file)?]);
+            let yaml = format!("api-key: \"{}\"\n", api_key.expose());
+            files.push((file, Secret::new(yaml)));
+        }
         args.extend(launch.extra_args);
         args.extend(model.settings.extra_args.iter().cloned());
 
-        let api_key = Secret::new(URL_SAFE_NO_PAD.encode(rand::random::<[u8; 32]>()));
         let inherited = INHERITED_ENV.iter().map(|name| (*name).to_owned());
         let names = inherited.chain(launch.env_passthrough);
         let mut env: Vec<_> = names
@@ -142,6 +178,8 @@ impl SidecarSpec {
             .collect();
         match engine {
             Engine::LlamaServer => env.push(("LLAMA_API_KEY".to_owned(), api_key.clone())),
+            Engine::Vllm => env.push(("VLLM_API_KEY".to_owned(), api_key.clone())),
+            Engine::Sglang => {}
             Engine::Whisper => {
                 // `--convert` runs `ffmpeg` by name: only its own directory is searched.
                 let dir = launch.ffmpeg.as_deref().and_then(std::path::Path::parent);
@@ -158,6 +196,7 @@ impl SidecarSpec {
             api_key,
             args,
             env,
+            files,
         })
     }
 
@@ -215,6 +254,64 @@ fn whisper_args(model: &ModelRow, launch: &SidecarLaunch) -> Result<Vec<String>,
     if launch.ffmpeg.is_some() {
         let tmp = launch.work_dir.join("tmp");
         args.extend(["--convert".to_owned(), "--tmp-dir".to_owned(), utf8(&tmp)?]);
+    }
+    Ok(args)
+}
+
+/// vLLM and SGLang: loopback, the served name, the context and concurrency of the row, the LoRA
+/// adapters as their own names, and the tool parser when the row says which format it writes.
+fn gpu_args(
+    engine: Engine,
+    model: &ModelRow,
+    launch: &SidecarLaunch,
+) -> Result<Vec<String>, SidecarSpecError> {
+    let settings = &model.settings;
+    let path = utf8(&launch.model_file)?;
+    let port = launch.port.to_string();
+    let (ctx, seqs) = (model.ctx_size.to_string(), settings.parallel.max(1).to_string());
+    let mut args = launch.launcher_args.clone();
+    let owned: [&str; 8] = match engine {
+        Engine::Vllm => [&path, "--host", "127.0.0.1", "--port", &port, "--served-model-name", &model.name, "--max-model-len"],
+        _ => ["--model-path", &path, "--host", "127.0.0.1", "--port", &port, "--served-model-name", &model.name],
+    };
+    args.extend(owned.map(str::to_owned));
+    match engine {
+        Engine::Vllm => args.extend([ctx, "--max-num-seqs".to_owned(), seqs]),
+        _ => args.extend([
+            "--context-length".to_owned(),
+            ctx,
+            "--max-running-requests".to_owned(),
+            seqs,
+        ]),
+    }
+    if !settings.lora_adapters.is_empty() {
+        // Adapters live under `models_dir/<base path>.lora/<adapter name>`.
+        let dir = launch.model_file.with_extension("lora");
+        let pairs = settings
+            .lora_adapters
+            .iter()
+            .map(|name| Ok(format!("{name}={}", utf8(&dir.join(name))?)))
+            .collect::<Result<Vec<_>, SidecarSpecError>>()?;
+        match engine {
+            Engine::Vllm => args.extend(["--enable-lora".to_owned(), "--lora-modules".to_owned()]),
+            _ => args.push("--lora-paths".to_owned()),
+        }
+        args.extend(pairs);
+    }
+    let parser = match settings.tool_call_format {
+        Some(ToolCallFormat::Hermes | ToolCallFormat::Qwen) => Some("hermes"),
+        Some(ToolCallFormat::Llama3) => Some(if engine == Engine::Vllm { "llama3_json" } else { "llama3" }),
+        Some(ToolCallFormat::Mistral) => Some("mistral"),
+        Some(ToolCallFormat::Auto) | None => None,
+    };
+    if let Some(parser) = parser {
+        if engine == Engine::Vllm {
+            args.push("--enable-auto-tool-choice".to_owned());
+        }
+        args.extend(["--tool-call-parser".to_owned(), parser.to_owned()]);
+    }
+    if engine == Engine::Sglang {
+        args.push("--enable-metrics".to_owned());
     }
     Ok(args)
 }
@@ -306,7 +403,7 @@ fn fixed_args(model: &ModelRow, launch: &SidecarLaunch) -> Result<Vec<String>, S
 #[cfg(test)]
 mod tests {
     use manthan_db::{ModelSettings, ModelSource};
-    use manthan_protocol::manthan::admin::{BackendKind, LoadMode};
+    use manthan_protocol::manthan::admin::LoadMode;
     use manthan_protocol::time::UnixMillis;
     use pretty_assertions::assert_eq;
 
@@ -352,7 +449,42 @@ mod tests {
             work_dir: "/data/sidecars/m".into(),
             threads: 0,
             ffmpeg: None,
+            launcher_args: vec![],
         }
+    }
+
+    #[test]
+    fn vllm_and_sglang_get_loopback_their_key_and_adapters() {
+        let mut model = row();
+        model.backend = BackendKind::OpenaiCompat;
+        model.settings.engine = Some(ModelEngine::Vllm);
+        model.settings.lora_adapters = vec!["sql".into()];
+        model.settings.tool_call_format = Some(ToolCallFormat::Hermes);
+        let mut with = launch();
+        with.model_file = "/models/qwen".into();
+        with.launcher_args = vec!["serve".into()];
+        let spec = build(&model, with.clone()).unwrap();
+        assert_eq!(spec.engine, Engine::Vllm);
+        let expected = "serve /models/qwen --host 127.0.0.1 --port 4242 --served-model-name m \
+                        --max-model-len 8192 --max-num-seqs 2 --enable-lora --lora-modules \
+                        sql=/models/qwen.lora/sql --enable-auto-tool-choice --tool-call-parser hermes";
+        assert_eq!(spec.args.join(" "), expected);
+        let key = spec.env.iter().find(|(n, _)| n == "VLLM_API_KEY").unwrap();
+        assert_eq!(key.1.expose(), spec.api_key.expose());
+        assert!(!spec.args.join(" ").contains(spec.api_key.expose().as_str()));
+
+        model.settings.engine = Some(ModelEngine::Sglang);
+        let spec = build(&model, with.clone()).unwrap();
+        assert_eq!(spec.engine, Engine::Sglang);
+        let args = spec.args.join(" ");
+        assert!(args.starts_with("serve --model-path /models/qwen --host 127.0.0.1"), "{args}");
+        assert!(args.contains("--lora-paths sql=/models/qwen.lora/sql"), "{args}");
+        assert!(args.contains("--config /data/sidecars/m/sglang-key.yaml"), "{args}");
+        assert!(!args.contains(spec.api_key.expose().as_str()));
+        assert!(spec.files[0].1.expose().contains(spec.api_key.expose().as_str()));
+
+        with.extra_args = vec!["--host=0.0.0.0".into()];
+        assert!(matches!(build(&model, with), Err(SidecarSpecError::ReservedArgs(_))));
     }
 
     #[test]

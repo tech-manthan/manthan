@@ -11,6 +11,7 @@ mod concurrency;
 mod files;
 mod orgs;
 mod schema;
+mod workers;
 pub mod suite;
 
 /// A migrated database and what has to be kept or removed with it.
@@ -176,6 +177,16 @@ mod uploads {
         "current_thread",
         files::files_belong_to_their_owner,
         files::storage_keys_are_unique_and_expired_files_are_found,
+    );
+}
+
+mod engines {
+    use super::{MemoryDb, Repos, Target, workers};
+
+    suite!(
+        "current_thread",
+        workers::workers_register_beat_and_go_down_when_silent,
+        workers::stored_responses_belong_to_their_owner_and_expire,
     );
 }
 
