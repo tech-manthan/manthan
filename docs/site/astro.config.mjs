@@ -52,7 +52,7 @@ export default defineConfig({
           badge: { text: 'Being built', variant: 'note' },
           items: [{ autogenerate: { directory: 'cli' } }],
         },
-        { label: 'Help', items: ['troubleshooting'] },
+        { label: 'Help', items: ['troubleshooting', 'licence'] },
         { label: 'Reference', collapsed: true, items: [{ autogenerate: { directory: 'reference' } }] },
       ],
       head: [
