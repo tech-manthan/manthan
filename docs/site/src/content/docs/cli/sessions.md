@@ -5,12 +5,6 @@ sidebar:
   order: 6
 ---
 
-:::note[Coming in a later release]
-Session storage and memory loading are implemented; the commands `manthan resume`,
-`manthan sessions list` and `manthan sessions search` and the `/resume` command arrive with the
-CLI.
-:::
-
 ## Sessions
 
 Every conversation is a session, saved as you go:
@@ -19,11 +13,14 @@ Every conversation is a session, saved as you go:
   `~/.manthan/projects/<project>/sessions/<session id>.jsonl`;
 - an index with full-text search in `~/.manthan/sessions.db`.
 
-The files are readable only by you. You will be able to:
+The files are readable only by you. You can:
 
-- **resume** a session where it stopped (`manthan resume [<session id>]`, `/resume`);
-- **fork** a session from an earlier point and try something else;
+- **resume** a session where it stopped (`manthan resume [<session id>]`, `/resume`, or
+  `manthan exec --resume <session id> "<task>"`); an interrupted turn is kept and the next one
+  continues from it;
 - **list** and **search** past sessions (`manthan sessions list`, `manthan sessions search <words>`).
+
+Forking a session from an earlier point is built into the engine but has no command yet.
 
 When a conversation gets long, older turns are summarised (goal, decisions, files changed,
 to-dos) so the model keeps working; `/compact` does it on demand and `/clear` starts fresh. The

@@ -5,19 +5,15 @@ sidebar:
   order: 3
 ---
 
-:::note[Coming in a later release]
-`manthan login`, `logout`, `status` and the config file below are not in the `manthan` binary on
-`main` yet. This page describes the design.
-:::
-
 ## Sign in to Manthan Server
 
 ```bash
 manthan login https://your-server.example    # your server's public_url
 ```
 
-The CLI starts a device login: it shows a code and opens `{public_url}/ui/device`, where you
-sign in and approve the code. Its tokens are stored in `~/.manthan/credentials.json`
+The CLI starts a device login: it prints a code and the address of the server's device page
+(`{public_url}/ui/device`). Open it in a browser, sign in and approve the code; only approve a
+code from a login you started yourself. Its tokens are stored in `~/.manthan/credentials.json`
 (owner-only, one entry per server, never printed or logged). `manthan status` shows the
 connection; `manthan logout` removes it. At sign-in, and every `server.flags_refresh_secs`
 seconds, it reads the server's client-visible flags.
@@ -40,6 +36,10 @@ url = "https://your-server.example"          # written by manthan login
 kind = "manthan-server"
 base_url = "https://your-server.example/v1"
 ```
+
+To use a Manthan Server API key instead of the device login, add
+`api_key_env = "<VARIABLE>"` to `[providers.manthan]` and put the key in that environment
+variable; the key itself never goes in the file.
 
 Other provider kinds are `anthropic`, `openai` and `openai-compatible` (any OpenAI-compatible
 endpoint); each takes a

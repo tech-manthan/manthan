@@ -5,9 +5,8 @@ sidebar:
   order: 7
 ---
 
-:::note[Coming in a later release]
-The file formats below are defined and parsed by the engine; the CLI that reads them arrives
-in a later release. Keys may still change until then.
+:::note[Early release]
+Keys may still change before the first release.
 :::
 
 The CLI has two kinds of files, both under `~/.manthan` (or `MANTHAN_CLI_HOME`).

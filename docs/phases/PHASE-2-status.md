@@ -25,8 +25,13 @@ The Phase 1 rules apply (see `PHASE-1-status.md`), plus:
 | 2.D | done, merged 62bfbf5 after review (H1, H2, M1–M4 fixed: transcript locking and torn-tail repair before every append, concurrent sessions.db creation, no secret imports into memory, bounded reads) |
 | 2.A | done, merged after review (M1, M2 and five Lows fixed: Retry-After overflow, parallel tool calls sharing index 0, credential echo redaction). Rows renumbered to 99–101 |
 | 2.B | done, merged after review (H1, H2, M1–M7 fixed: whole process tree killed on timeout, symlink targets named, shell env without secrets, aliases off, sensitive files skipped by grep/glob, atomic writes, web_fetch refuses private addresses). Rows renumbered to 102–105 |
-| 2.C | in review on `ws/p2-c-permissions` |
-| 2.E | started from main after the 2.B merge (`ws/p2-e-core`) |
+| 2.C | done, merged 23ce94b after an adversarial review (13 bypasses fixed) |
+| 2.E | done, merged 87ebda4 after review |
+| 2.F | done, merged 241a016 after review; approval and trust prompt fixes F6/F7 merged f2c0d1b (request 119) |
+| 2.G | done, merged 7dff12c; `just eval` 07e7d2b (request 112); baseline 2ed0f8d: 12/22 for qwen3-4b |
+| Report | `reports/PHASE-2-report.md` written 2026-12-25 on `ws/p2-report` with demos against the live server: criteria 1, 2, 3 (fork engine-only), 4 and 6 met, 5 skipped (no key). **Waiting for the user (criterion 7)** |
+
+Also merged while Phase 2 ran (user requests, not in the plan): React web UI milestones 1 and 2, sign-up that hides existing accounts (request 10), the documentation site, production email, the product website, the server front page, the logo files.
 
 ## Build note
 A shared `CARGO_TARGET_DIR` across worktrees is unsafe: cargo gives each worktree's crate the same artifact name, so a test can link another worktree's build. Each worktree has its own target dir; the coordinator checks merges in `main`'s own `target/`.

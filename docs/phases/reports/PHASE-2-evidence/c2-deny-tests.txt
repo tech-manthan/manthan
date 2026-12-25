@@ -1,0 +1,30 @@
+$ cargo test -p manthan-permissions --test engine
+test additional_directories_count_as_project ... ok
+test allow_rules_are_strict ... ok
+test always_layer_is_the_contract_target ... ok
+test approvals_once_session_always_deny_edit ... ok
+test ask_rules_beat_allow_and_mode ... ok
+test bad_settings_are_errors ... ok
+test bare_tool_rules ... ok
+test bypass_needs_the_env_flag_and_the_server ... ok
+test deep_nesting_is_not_a_crash ... ok
+test deny_messages_name_the_rule_and_file ... ok
+test deny_rules_cannot_be_bypassed_in_any_mode ... ok
+test domain_rules ... ok
+test exact_allow_overrides_one_builtin_deny ... ok
+test many_globs_are_bounded ... ok
+test mode_defaults_for_commands ... ok
+test mode_defaults_for_paths_and_urls ... ok
+test never_reads_the_real_home ... ok
+test no_false_denies_for_lookalikes ... ok
+test path_rules ... ok
+test remove_rules ... ok
+test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.29s
+test secrets_stay_denied_in_every_mode ... ok
+test settings_layers_merge_and_deny_wins ... ok
+test suggestions_one_per_asking_part ... ok
+test symlinks_are_followed ... ok
+test untrusted_project_settings_only_tighten ... ok
+
+$ cargo test -p manthan-permissions --lib
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s

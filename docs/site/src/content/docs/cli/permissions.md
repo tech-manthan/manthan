@@ -5,10 +5,6 @@ sidebar:
   order: 5
 ---
 
-:::note[Coming in a later release]
-The rule engine is implemented and tested; you will use it through the CLI when it ships.
-:::
-
 Rules decide, before the mode does, whether a tool call is allowed, needs your approval, or is
 refused. They live in the `permissions` part of the [settings files](../settings/) and can be
 added per run with `--allow` and `--deny`.
@@ -48,9 +44,17 @@ path overrides one.
 
 ## Answering an approval
 
-When the agent asks, you can allow once, allow for the rest of the session, allow always in this
-project (the rule is written to `<project>/.manthan/settings.json`), deny with a note for the
-model, or edit the proposed action and then allow it.
+When the agent asks, the prompt shows the command, the diff or the URL. Press `y` to allow
+once, `s` to allow for the rest of the session, `a` to allow always in this project, `n` to
+deny, `d` to deny with a note for the model, or `e` to edit the proposed action and then allow
+it. Only a plain `y` allows: Enter answers nothing.
+
+"Always" writes the rule to the git-ignored `<project>/.manthan/settings.local.json`, so your
+approval is not shared with everyone who clones the project. In a folder you have not trusted,
+"always" lasts only for the session.
+
+In `manthan exec` nothing is asked: what the rules and the mode do not allow is refused, and the
+model is told why.
 
 ## Example
 
