@@ -1,0 +1,48 @@
+[package]
+name = "manthan-cluster"
+description = "Cluster mode: Valkey rate limits, flag changes and invalidations, the S3 file store."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[features]
+# Also run the tests that need a `valkey-server` binary on PATH (or MANTHAN_TEST_VALKEY_SERVER).
+# Without the binary those tests fail, they never skip.
+valkey-tests = []
+
+[dependencies]
+manthan-protocol = { workspace = true }
+manthan-config = { workspace = true }
+manthan-db = { workspace = true }
+manthan-flags = { workspace = true }
+manthan-auth = { workspace = true }
+manthan-router = { workspace = true }
+async-trait = { workspace = true }
+bytes = { workspace = true }
+futures = { workspace = true }
+rustls = { workspace = true }
+rustls-platform-verifier = { workspace = true }
+tokio-rustls = { workspace = true }
+reqwest = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+aws-lc-rs = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+tracing = { workspace = true }
+url = { workspace = true }
+uuid = { workspace = true }
+
+[dev-dependencies]
+manthan-db = { workspace = true, features = ["test-util"] }
+axum = { workspace = true }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }
+pretty_assertions = { workspace = true }
+
+[lints]
+workspace = true

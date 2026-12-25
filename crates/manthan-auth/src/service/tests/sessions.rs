@@ -2,9 +2,9 @@ use manthan_protocol::manthan::UserStatus;
 use pretty_assertions::assert_eq;
 
 use super::*;
+use crate::AuthMethod;
 use crate::service::DAY;
 use manthan_db::{ClientKind, RepoError};
-use crate::AuthMethod;
 use uuid::Uuid;
 
 impl World {
@@ -184,7 +184,10 @@ async fn sessions_survive_a_restart() {
         let tokens = w.refresh(&tokens).await.unwrap();
         w.who(&tokens).await;
         // A family the other process revoked is refused at once, without waiting for a sync.
-        first.logout(kept.refresh_token.clone(), &meta()).await.unwrap();
+        first
+            .logout(kept.refresh_token.clone(), &meta())
+            .await
+            .unwrap();
         let access = w.bearer(kept.access_token.expose()).await;
         assert_eq!(code(access), ErrorCode::InvalidAccessToken);
     }

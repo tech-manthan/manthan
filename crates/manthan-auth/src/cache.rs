@@ -56,6 +56,13 @@ impl TtlCredentialCache {
         }
     }
 
+    /// Forgets everything (after missed invalidations, e.g. a lost connection to the other
+    /// replicas).
+    pub fn clear(&self) {
+        lock(&self.keys).clear();
+        lock(&self.users).clear();
+    }
+
     fn fresh<T>(&self, cached: Option<&Cached<T>>) -> Option<Arc<T>> {
         let (value, at) = cached?;
         let now = self.clock.now();
