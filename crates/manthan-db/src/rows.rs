@@ -36,7 +36,7 @@ pub struct Page<T> {
 macro_rules! text_enum {
     ($(#[$meta:meta])* $name:ident { $($variant:ident => $text:literal),+ $(,)? }) => {
         $(#[$meta])*
-        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, ::serde::Serialize, ::serde::Deserialize)]
         pub enum $name { $(#[serde(rename = $text)] $variant),+ }
 
         impl $name {
@@ -63,7 +63,11 @@ text_enum! {
 }
 text_enum! { ClientKind { Browser => "browser", Cli => "cli", Device => "device" } }
 text_enum! {
-    UsageEndpoint { Chat => "chat", Completions => "completions", Embeddings => "embeddings" }
+    UsageEndpoint {
+        Chat => "chat", Completions => "completions", Embeddings => "embeddings",
+        Rerank => "rerank", Transcriptions => "transcriptions", Responses => "responses",
+        Messages => "messages", WebChat => "web_chat",
+    }
 }
 text_enum! {
     UsageStatus { Ok => "ok", Error => "error", Cancelled => "cancelled", Rejected => "rejected" }

@@ -2211,6 +2211,7 @@ name = "manthan-db"
 version = "0.0.0"
 dependencies = [
  "async-trait",
+ "bytes",
  "futures",
  "manthan-config",
  "manthan-os",
@@ -2218,6 +2219,7 @@ dependencies = [
  "pretty_assertions",
  "serde",
  "serde_json",
+ "sha2 0.11.3",
  "sqlx",
  "tempfile",
  "thiserror 2.0.21",

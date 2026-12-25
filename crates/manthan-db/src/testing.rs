@@ -17,6 +17,9 @@ use manthan_protocol::time::UnixMillis;
 use serde_json::Value;
 use uuid::Uuid;
 
+mod memory_app;
+pub use memory_app::{MemoryAppDb, MemoryFileStore, MemoryLeader, MemoryLeases};
+
 use crate::pool::Pool;
 use crate::{Database, DbError};
 #[allow(clippy::wildcard_imports)]

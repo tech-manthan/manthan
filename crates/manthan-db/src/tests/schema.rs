@@ -146,3 +146,63 @@ pub async fn unreadable_flag_rows_are_reported_and_can_be_repaired(db: &Database
     assert_eq!(flags.overrides().await.unwrap().skipped, []);
     assert_eq!(flags.rules().await.unwrap().skipped, []);
 }
+
+/// The organisation, sign-in, chat and cluster tables keep their rules on both engines:
+/// isolation keys (a team member must be an org member, a message's parent is in the same
+/// conversation), single owners of secrets, and the same range checks as the older tables.
+pub async fn org_identity_and_chat_tables_keep_their_rules(db: &Database) {
+    let r = db.repos();
+    user(&r, "a@x").await;
+    user(&r, "b@x").await;
+    let ok = [
+        "INSERT INTO organizations (id, slug, display_name, created_at, updated_at) VALUES ('o1', 'acme', 'Acme', 1, 1)",
+        "INSERT INTO organizations (id, slug, display_name, created_at, updated_at) VALUES ('o2', 'beta', 'Beta', 1, 1)",
+        "INSERT INTO org_memberships (id, org_id, user_id, role, created_at, updated_at) SELECT 'm1', 'o1', id, 'owner', 1, 1 FROM users ORDER BY id LIMIT 1",
+        "INSERT INTO teams (id, org_id, slug, display_name, created_at, updated_at) VALUES ('t1', 'o1', 'core', 'Core', 1, 1)",
+        "INSERT INTO team_memberships (team_id, org_id, user_id, created_at) SELECT 't1', 'o1', id, 1 FROM users ORDER BY id LIMIT 1",
+        "INSERT INTO identity_providers (id, slug, kind, display_name, source, created_at, updated_at) VALUES ('p1', 'corp', 'oidc', 'Corp', 'admin', 1, 1)",
+        "INSERT INTO user_identities (id, user_id, provider_id, subject, created_at) SELECT 'i1', id, 'p1', 'sub-1', 1 FROM users ORDER BY id LIMIT 1",
+        "INSERT INTO conversations (id, user_id, created_at, updated_at) SELECT 'c1', id, 1, 1 FROM users ORDER BY id LIMIT 1",
+        "INSERT INTO conversations (id, user_id, created_at, updated_at) SELECT 'c2', id, 1, 1 FROM users ORDER BY id LIMIT 1",
+        "INSERT INTO messages (id, conversation_id, role, created_at) VALUES ('m-a', 'c1', 'user', 1)",
+        "INSERT INTO messages (id, conversation_id, parent_id, role, created_at) VALUES ('m-b', 'c1', 'm-a', 'assistant', 2)",
+        "INSERT INTO messages (id, conversation_id, parent_id, role, created_at) VALUES ('m-c', 'c1', 'm-a', 'assistant', 3)",
+        "INSERT INTO leader_leases (name, holder, lease_until, acquired_at) VALUES ('retention', 'r1', 10, 1)",
+    ];
+    for sql in ok {
+        raw(db, sql).await.unwrap_or_else(|e| panic!("{sql}: {e}"));
+    }
+    for sql in [
+        // The second user is not a member of o1, so cannot join its team.
+        "INSERT INTO team_memberships (team_id, org_id, user_id, created_at) SELECT 't1', 'o1', id, 1 FROM users ORDER BY id DESC LIMIT 1",
+        // A team of o1 cannot be joined through o2.
+        "INSERT INTO team_memberships (team_id, org_id, user_id, created_at) SELECT 't1', 'o2', id, 1 FROM users ORDER BY id LIMIT 1",
+        // A parent in another conversation.
+        "INSERT INTO messages (id, conversation_id, parent_id, role, created_at) VALUES ('m-x', 'c2', 'm-a', 'user', 4)",
+        "INSERT INTO organizations (id, slug, display_name, created_at, updated_at) VALUES ('o3', 'acme', 'Again', 1, 1)",
+        "INSERT INTO organizations (id, slug, display_name, created_at, updated_at) VALUES ('o4', 'Upper', 'U', 1, 1)",
+        "INSERT INTO user_identities (id, user_id, provider_id, subject, created_at) SELECT 'i2', id, 'p1', 'sub-1', 1 FROM users ORDER BY id DESC LIMIT 1",
+        "UPDATE org_memberships SET role = 'superuser'",
+        "UPDATE organizations SET budget_alert_percent = 0",
+        "UPDATE organizations SET require_mfa = 'perhaps'",
+        "UPDATE plans SET tokens_per_month = -1",
+        "UPDATE identity_providers SET source = 'config', secret_sealed = 'x'",
+        "UPDATE messages SET content = 'hello'",
+        "UPDATE messages SET status = 'done'",
+        "UPDATE leader_leases SET lease_until = 'later'",
+        "INSERT INTO share_links (id, conversation_id, created_by, visibility, token_hash, upto_message_id, created_at) SELECT 's1', 'c1', id, 'org', '0000000000000000000000000000000000000000000000000000000000000000', 'm-b', 1 FROM users ORDER BY id LIMIT 1",
+        "INSERT INTO usage_events (id, request_id, user_id, model_name, requested_model, endpoint, stream, priority, status, created_at) SELECT 'u1', 'r', id, 'm', 'm', 'images', FALSE, 'interactive', 'ok', 1 FROM users ORDER BY id LIMIT 1",
+    ] {
+        assert!(raw(db, sql).await.is_err(), "accepted: {sql}");
+    }
+    // The rebuilt usage_events takes the new endpoints and the org.
+    let rerank = "INSERT INTO usage_events (id, request_id, user_id, model_name, requested_model, endpoint, stream, priority, status, created_at, org_id) SELECT 'u2', 'r', id, 'm', 'm', 'rerank', FALSE, 'interactive', 'ok', 1, 'o1' FROM users ORDER BY id LIMIT 1";
+    assert_eq!(raw(db, rerank).await.unwrap(), 1);
+    // Leaving the org leaves its teams; deleting a conversation deletes its messages.
+    raw(db, "DELETE FROM org_memberships").await.unwrap();
+    assert_eq!(raw(db, "DELETE FROM team_memberships").await.unwrap(), 0);
+    raw(db, "DELETE FROM conversations WHERE id = 'c1'")
+        .await
+        .unwrap();
+    assert_eq!(raw(db, "DELETE FROM messages").await.unwrap(), 0);
+}
