@@ -2,7 +2,7 @@
 title: Settings files
 description: The manthan CLI's config.toml, the three settings.json layers and its environment variables.
 sidebar:
-  order: 7
+  order: 8
 ---
 
 :::note[Early release]
@@ -42,7 +42,23 @@ web_fetch_max_bytes = 5242880
 [ui]
 show_reasoning = true
 color = true                   # NO_COLOR also turns colour off
+suggestions = true             # the / menu and its argument lists
+file_suggestions = true        # @ suggests files
+file_index_limit = 20000       # most files indexed for @
+mode_cycle = true              # Shift+Tab cycles default, accept-edits, plan
+save_history = true            # input history per project, never lines that look like secrets
+history_size = 1000
+multiline = true               # Shift+Enter and \ Enter add a line
+paste_collapse_lines = 10      # show a paste this long as [pasted N lines]; 0: never
+shell_mode = true              # !command runs through the bash tool and the permission rules
+init_command = true            # /init
+context_command = true         # /context
 ```
+
+What each `[ui]` key does is on [Keyboard and shortcuts](../keyboard/#settings).
+
+For one run, `--set <key>=<value>` (repeatable) sets any key and wins over the file and the
+environment: `manthan --set ui.shell_mode=false`.
 
 ## settings.json: permissions per user and project
 
@@ -80,6 +96,6 @@ Rule syntax: [Permissions and rules](../permissions/).
 |---|---|
 | `MANTHAN_CLI_HOME` | the CLI's folder (default `~/.manthan`) |
 | `MANTHAN_CLI_ALLOW_BYPASS=1` | permits `bypass` mode |
-| `MANTHAN_CLI_*` | any `config.toml` key, for example `MANTHAN_CLI_MODEL` |
+| `MANTHAN_CLI_*` | any `config.toml` key, `__` between levels: `MANTHAN_CLI_MODEL`, `MANTHAN_CLI_UI__SUGGESTIONS=false` |
 | the names in `api_key_env` | provider API keys |
 | `NO_COLOR` | no colour |

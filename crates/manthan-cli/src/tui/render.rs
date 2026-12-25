@@ -34,9 +34,12 @@ pub fn draw(frame: &mut Frame<'_>, app: &App) {
             .unwrap_or(u16::MAX)
             .min(max_prompt)
     };
-    let [body, prompt_area, input_area, status_area] = Layout::vertical([
+    let menu = menu_lines(app, &theme, width);
+    let menu_height = u16::try_from(menu.len()).unwrap_or(0);
+    let [body, prompt_area, menu_area, input_area, status_area] = Layout::vertical([
         Constraint::Min(1),
         Constraint::Length(prompt_height),
+        Constraint::Length(menu_height),
         Constraint::Length(u16::try_from(input_lines).unwrap_or(1) + 2),
         Constraint::Length(1),
     ])
@@ -62,8 +65,60 @@ pub fn draw(frame: &mut Frame<'_>, app: &App) {
             prompt_area,
         );
     }
+    if menu_height > 0 {
+        frame.render_widget(Clear, menu_area);
+        frame.render_widget(Paragraph::new(menu), menu_area);
+    }
     draw_input(frame, app, &theme, input_area);
     frame.render_widget(Paragraph::new(status_line(app, &theme)), status_area);
+}
+
+/// The suggestions menu (empty when closed): one row per visible entry, the highlighted one
+/// in the selection style, the value padded and the detail dimmed, and a last row that says
+/// how many more there are.
+pub fn menu_lines(app: &App, theme: &Theme, width: usize) -> Vec<Line<'static>> {
+    let Some(menu) = &app.menu else {
+        return Vec::new();
+    };
+    let first = menu.first_visible();
+    let shown = &menu.items[first..(first + super::suggest::VISIBLE).min(menu.items.len())];
+    let pad = shown
+        .iter()
+        .map(|s| Span::raw(s.value.clone()).width())
+        .max()
+        .unwrap_or(0)
+        .min(width / 2)
+        + 2;
+    let mut lines: Vec<Line<'static>> = shown
+        .iter()
+        .enumerate()
+        .map(|(i, s)| {
+            let selected = first + i == menu.selected;
+            let mark = if selected { "› " } else { "  " };
+            let value = format!("{mark}{:<pad$}", s.value);
+            let room = width.saturating_sub(Span::raw(value.clone()).width());
+            let detail: String = s.detail.chars().take(room).collect();
+            if selected {
+                Line::from(vec![
+                    Span::styled(value, theme.selected),
+                    Span::styled(detail, theme.selected),
+                ])
+            } else {
+                Line::from(vec![
+                    Span::styled(value, theme.accent),
+                    Span::styled(detail, theme.dim),
+                ])
+            }
+        })
+        .collect();
+    let rest = menu.items.len() - shown.len();
+    if rest > 0 {
+        lines.push(Line::from(Span::styled(
+            format!("  … {rest} more (keep typing to narrow)"),
+            theme.dim,
+        )));
+    }
+    lines
 }
 
 fn draw_transcript(frame: &mut Frame<'_>, app: &App, theme: &Theme, area: Rect) {
@@ -452,7 +507,7 @@ fn input_lines(app: &App, theme: &Theme) -> Vec<Line<'static>> {
         let hint = if app.running {
             "working… Esc to interrupt, Enter adds to the turn"
         } else {
-            "Ask Manthan to do something  (/help)"
+            "Ask Manthan to do something  (/ commands, @ files, ! shell, /help)"
         };
         return vec![Line::from(Span::styled(hint, theme.dim))];
     }
@@ -467,13 +522,32 @@ fn draw_input(frame: &mut Frame<'_>, app: &App, theme: &Theme, area: Rect) {
     let lines = wrap_all(&input_lines(app, theme), width);
     let inner_height = area.height.saturating_sub(2) as usize;
     let skip = lines.len().saturating_sub(inner_height);
-    let border_style = if app.running { theme.dim } else { theme.accent };
+    let shell = app.settings.shell_mode && app.search.is_none() && app.input.starts_with('!');
+    let border_style = if shell {
+        theme.warning
+    } else if app.running {
+        theme.dim
+    } else {
+        theme.accent
+    };
+    let mut border = Border::default()
+        .borders(Borders::TOP | Borders::BOTTOM)
+        .border_style(border_style);
+    if let Some(search) = &app.search {
+        let found = if search.found.is_some() || search.query.is_empty() {
+            ""
+        } else {
+            "  (no match)"
+        };
+        border = border.title(Span::styled(
+            format!(" reverse search: {}{found} ", search.query),
+            theme.accent,
+        ));
+    } else if shell {
+        border = border.title(Span::styled(" shell command ", theme.warning));
+    }
     frame.render_widget(
-        Paragraph::new(lines[skip..].to_vec()).block(
-            Border::default()
-                .borders(Borders::TOP | Borders::BOTTOM)
-                .border_style(border_style),
-        ),
+        Paragraph::new(lines[skip..].to_vec()).block(border),
         Rect {
             x: area.x + 1,
             width: area.width.saturating_sub(1),
@@ -509,18 +583,20 @@ pub fn status_line(app: &App, theme: &Theme) -> Line<'static> {
         PermissionMode::AcceptEdits => theme.added,
         PermissionMode::Bypass => theme.error,
     };
-    let mode = match app.mode {
-        PermissionMode::Plan => "plan",
-        PermissionMode::Default => "default",
-        PermissionMode::AcceptEdits => "accept-edits",
-        PermissionMode::Bypass => "bypass",
-    };
+    let mode = super::app::mode_name(app.mode);
     let mut spans = vec![
         Span::styled(
             format!(" {mode} "),
             mode_style.patch(Style::default().reversed()),
         ),
-        Span::styled(" (shift+tab) ", theme.dim),
+        Span::styled(
+            if app.settings.mode_cycle {
+                " (shift+tab) "
+            } else {
+                " "
+            },
+            theme.dim,
+        ),
         Span::raw(
             app.model
                 .as_ref()
@@ -564,6 +640,20 @@ pub fn status_line(app: &App, theme: &Theme) -> Line<'static> {
         spans.push(Span::styled("  working… (esc)", theme.warning));
     } else if app.starting {
         spans.push(Span::styled("  starting…", theme.dim));
+    }
+    let hint = if app.search.is_some() {
+        "  ctrl+r older · enter keep · esc cancel"
+    } else if app.menu.is_some() {
+        "  ↑↓ choose · tab complete · enter pick · esc close"
+    } else if app.settings.shell_mode && app.input.starts_with('!') {
+        "  runs in your shell, with the agent's permission rules"
+    } else if app.input.contains('\n') {
+        "  enter send · shift+enter new line"
+    } else {
+        ""
+    };
+    if !hint.is_empty() {
+        spans.push(Span::styled(hint, theme.dim));
     }
     Line::from(spans)
 }

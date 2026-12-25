@@ -6,8 +6,11 @@
 
 pub mod app;
 pub mod format;
+pub mod history;
 pub mod markdown;
 pub mod render;
+pub mod shell;
+pub mod suggest;
 pub mod theme;
 pub mod wrap;
 
@@ -23,7 +26,7 @@ use manthan_agent_protocol::{
     ApprovalDecision, EventEnvelope, Op, PermissionMode, ThreadId, UnixMillis, UserContent,
     UserInput,
 };
-use manthan_permissions::{CliRules, PermissionRequest, RuleEffect, RuleSource};
+use manthan_permissions::{ApprovalUi, CliRules, PermissionRequest, RuleEffect, RuleSource};
 use manthan_providers::ModelProvider;
 use manthan_store::{ManthanHome, ProjectKey, TranscriptEntry, TranscriptStore};
 use ratatui::Terminal;
@@ -31,6 +34,8 @@ use ratatui::backend::Backend;
 use tokio::sync::mpsc;
 
 use self::app::{Action, App, Slash};
+use self::shell::{Shell, ShellOutcome};
+use self::suggest::Suggestion;
 use crate::approval::ChannelApprovalUi;
 use crate::config::{model_label, parse_model_ref};
 use crate::project::Project;
@@ -88,10 +93,11 @@ pub async fn run(
 ) -> Result<TuiExit, CliError> {
     let mut terminal = ratatui::try_init().map_err(CliError::Terminal)?;
     let _ = crossterm::execute!(std::io::stdout(), crossterm::event::EnableBracketedPaste);
-    // ratatui's panic hook leaves raw mode and the alternate screen; bracketed paste must
-    // go too, or the shell gets `^[[200~` around every paste after a panic.
+    // ratatui's panic hook leaves raw mode and the alternate screen; bracketed paste and the
+    // keyboard mode must go too, or the shell gets `^[[200~` around every paste after a panic.
     let restore_terminal = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
+        pop_keyboard_mode();
         let _ = crossterm::execute!(std::io::stdout(), crossterm::event::DisableBracketedPaste);
         restore_terminal(info);
     }));
@@ -100,6 +106,8 @@ pub async fn run(
         options.config.ui.show_reasoning,
         options.color,
     );
+    app.settings = options.config.ui.clone();
+    let multiline = options.config.ui.multiline;
     let drawn = terminal.draw(|f| render::draw(f, &app));
     let first_frame = started.elapsed();
     if let Err(e) = drawn {
@@ -114,6 +122,18 @@ pub async fn run(
         );
         return Ok(TuiExit { thread: None });
     }
+    // After the first frame (the terminal is asked, which can take a moment).
+    // Terminals that can tell Shift+Enter from Enter (the kitty keyboard protocol) report it
+    // once asked to; others send a plain Enter, and `\` before Enter or Alt+Enter is used.
+    if multiline && crossterm::terminal::supports_keyboard_enhancement().unwrap_or(false) {
+        let pushed = crossterm::execute!(
+            std::io::stdout(),
+            crossterm::event::PushKeyboardEnhancementFlags(
+                crossterm::event::KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES
+            )
+        );
+        KEYBOARD_MODE_PUSHED.store(pushed.is_ok(), std::sync::atomic::Ordering::SeqCst);
+    }
     let (tx, rx) = mpsc::unbounded_channel();
     std::thread::spawn(move || {
         while let Ok(event) = crossterm::event::read() {
@@ -127,7 +147,21 @@ pub async fn run(
     result
 }
 
+/// The keyboard mode was changed (and must be put back on exit).
+static KEYBOARD_MODE_PUSHED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+fn pop_keyboard_mode() {
+    if KEYBOARD_MODE_PUSHED.swap(false, std::sync::atomic::Ordering::SeqCst) {
+        let _ = crossterm::execute!(
+            std::io::stdout(),
+            crossterm::event::PopKeyboardEnhancementFlags
+        );
+    }
+}
+
 fn restore() {
+    pop_keyboard_mode();
     let _ = crossterm::execute!(std::io::stdout(), crossterm::event::DisableBracketedPaste);
     ratatui::restore();
 }
@@ -143,6 +177,34 @@ struct Session {
     runtime: Runtime,
     thread: Option<Arc<dyn ThreadHandle>>,
     events: Option<BoxStream<'static, EventEnvelope>>,
+    /// Runs `!` commands (when `ui.shell_mode` is on).
+    shell: Option<Shell>,
+    /// Output of `!` commands, sent to the model with the next message.
+    shell_context: Vec<String>,
+    /// `!` commands run so far (for their ids).
+    shell_count: usize,
+    /// Where finished `!` commands report.
+    background: mpsc::UnboundedSender<Background>,
+}
+
+/// Results of work done off the input loop.
+#[derive(Debug)]
+pub enum Background {
+    /// Files found for `@` suggestions.
+    Files(Vec<String>),
+    /// Models the providers list.
+    Models(Vec<Suggestion>),
+    /// Recent sessions.
+    Sessions(Vec<Suggestion>),
+    /// A `!` command finished.
+    Shell {
+        /// Its id (the tool block).
+        id: String,
+        /// The command.
+        command: String,
+        /// What it came to.
+        outcome: ShellOutcome,
+    },
 }
 
 impl Session {
@@ -192,9 +254,19 @@ impl Session {
 
 /// The input as a message: the text, plus a mention for every `@path` word.
 pub fn user_input(text: &str) -> UserInput {
-    let mut content = vec![UserContent::Text {
+    user_input_with(text, Vec::new())
+}
+
+/// The input as a message after `context` (output of `!` commands, each its own text part,
+/// which the transcript view does not repeat under the message).
+pub fn user_input_with(text: &str, shell_output: Vec<String>) -> UserInput {
+    let mut content: Vec<UserContent> = shell_output
+        .into_iter()
+        .map(|text| UserContent::Text { text })
+        .collect();
+    content.push(UserContent::Text {
         text: text.to_owned(),
-    }];
+    });
     for word in text.split_whitespace() {
         if let Some(path) = word.strip_prefix('@') {
             let path = path.trim_end_matches([',', '.', ';', ':', ')', '!', '?']);
@@ -217,6 +289,24 @@ pub async fn run_loop<B: Backend>(
 ) -> Result<TuiExit, CliError> {
     let root = options.project.root.clone();
     let home_root = options.home.root().to_path_buf();
+    app.settings = options.config.ui.clone();
+    let (background_tx, mut background) = mpsc::unbounded_channel();
+    let history_file = history::path(&options.home, &root);
+    let history_cap = usize::try_from(options.config.ui.history_size).unwrap_or(usize::MAX);
+    if options.config.ui.save_history {
+        app.set_history(history::load(&history_file, history_cap));
+    }
+    if options.config.ui.file_suggestions {
+        let cwd = options.project.cwd.clone();
+        let limit = usize::try_from(options.config.ui.file_index_limit).unwrap_or(usize::MAX);
+        let sensitive = options.config.tools.search_skip_sensitive;
+        let tx = background_tx.clone();
+        std::thread::spawn(move || {
+            suggest::index_files(&cwd, limit, sensitive, |batch| {
+                let _ = tx.send(Background::Files(batch));
+            });
+        });
+    }
     let mut trusted = options.trust_project;
     if !trusted {
         match trust::state(&home_root, &root)? {
@@ -246,6 +336,7 @@ pub async fn run_loop<B: Backend>(
     app.always_session_only = !trusted;
 
     let (ui, mut asks) = ChannelApprovalUi::new();
+    let ui: Arc<dyn ApprovalUi> = Arc::new(ui);
     let server = options.config.server.url.clone();
     let refresh = options.config.server.flags_refresh_secs;
     let built = Runtime::build(RuntimeSpec {
@@ -256,7 +347,7 @@ pub async fn run_loop<B: Backend>(
         model: options.model,
         trust_project: trusted,
         allow_bypass: options.allow_bypass,
-        approvals: Arc::new(ui),
+        approvals: Arc::clone(&ui),
         providers: options.providers,
     })
     .await;
@@ -270,10 +361,32 @@ pub async fn run_loop<B: Backend>(
             for w in &runtime.warnings {
                 app.blocks.push(app::Block::Warning(w.clone()));
             }
+            let shell = app.settings.shell_mode.then(|| Shell {
+                tool: Arc::new(manthan_tools::bash::BashTool::new()),
+                id: ThreadId::new_v7(),
+                permissions: Arc::clone(&runtime.permissions),
+                approvals: Arc::clone(&ui),
+                config: Arc::new(manthan_agent_core::setup::effective_tools_config(
+                    &runtime.config,
+                )),
+                project_root: runtime.project.root.clone(),
+                cwd: runtime.project.cwd.clone(),
+                spill_dir: runtime
+                    .home
+                    .outputs_dir(&ProjectKey::for_root(&runtime.project.root))
+                    .join("shell"),
+            });
+            if app.settings.suggestions {
+                suggestions_in_background(&runtime, app, background_tx.clone());
+            }
             Some(Session {
                 runtime,
                 thread: None,
                 events: None,
+                shell,
+                shell_context: Vec::new(),
+                shell_count: 0,
+                background: background_tx.clone(),
             })
         }
         Err(e) => {
@@ -337,8 +450,24 @@ pub async fn run_loop<B: Backend>(
                 }
                 if quit { break; }
             }
+            done = background.recv() => {
+                if let Some(done) = done {
+                    on_background(app, session.as_mut(), done);
+                }
+            }
             _ = tick.tick() => app.tick(),
         }
+        if app.history_dirty {
+            app.history_dirty = false;
+            if app.settings.save_history
+                && let Err(e) = history::save(&history_file, app.history(), history_cap)
+            {
+                tracing::warn!("could not save the input history: {e}");
+            }
+        }
+    }
+    if let Some(shell) = session.as_ref().and_then(|s| s.shell.clone()) {
+        shell.close().await;
     }
     let thread = match &mut session {
         Some(s) => match s.thread.take() {
@@ -372,14 +501,16 @@ fn parse_mode(text: &str) -> Option<PermissionMode> {
 async fn perform(s: &mut Session, app: &mut App, action: Action) {
     match action {
         Action::Send(text) => {
+            let context = std::mem::take(&mut s.shell_context);
             s.submit(
                 app,
                 Op::StartTurn {
-                    input: user_input(&text),
+                    input: user_input_with(&text, context),
                 },
             )
             .await;
         }
+        Action::Shell(command) => run_shell(s, app, command),
         Action::Interrupt => {
             if let Some(thread) = &s.thread {
                 let _ = thread.submit(Op::Interrupt).await;
@@ -454,7 +585,7 @@ async fn command(s: &mut Session, app: &mut App, cmd: Slash) {
                 })
                 .collect();
             app.panel(
-                "Modes (Shift+Tab cycles; bypass needs MANTHAN_CLI_ALLOW_BYPASS=1)",
+                "Modes (Shift+Tab cycles default, accept-edits, plan; bypass needs MANTHAN_CLI_ALLOW_BYPASS=1 and /mode bypass)",
                 modes,
             );
         }
@@ -510,6 +641,16 @@ async fn command(s: &mut Session, app: &mut App, cmd: Slash) {
                 app.notice(format!("model: {}", model_label(&model)));
             }
         }
+        Slash::Init => {
+            s.submit(
+                app,
+                Op::StartTurn {
+                    input: user_input(app::INIT_PROMPT),
+                },
+            )
+            .await;
+        }
+        Slash::Context => context_panel(s, app).await,
         Slash::Permissions => {
             let mut lines: Vec<String> = s
                 .runtime
@@ -570,6 +711,185 @@ async fn command(s: &mut Session, app: &mut App, cmd: Slash) {
             Err(_) => app.error(format!("{text} is not a thread id (thr_…)")),
         },
     }
+}
+
+/// Starts a `!` command off the loop (the approval prompt must keep working while it waits)
+/// and shows it as a tool call that fills in when it finishes.
+fn run_shell(s: &mut Session, app: &mut App, command: String) {
+    let Some(shell) = s.shell.clone() else {
+        return app.error("shell commands are turned off (ui.shell_mode)");
+    };
+    s.shell_count += 1;
+    let id = format!("shell-{}", s.shell_count);
+    app.blocks.push(app::Block::User(format!("!{command}")));
+    app.blocks.push(app::Block::Tool(app::ToolBlock {
+        call_id: id.clone(),
+        tool: "bash".into(),
+        summary: format!("$ {command}"),
+        diff: None,
+        output: String::new(),
+        is_error: false,
+        done: false,
+    }));
+    app.scroll = 0;
+    let tx = s.background.clone();
+    tokio::spawn(async move {
+        let outcome = shell.run(&id, &command).await;
+        let _ = tx.send(Background::Shell {
+            id,
+            command,
+            outcome,
+        });
+    });
+}
+
+fn on_background(app: &mut App, session: Option<&mut Session>, done: Background) {
+    match done {
+        Background::Files(files) => app.add_files(files),
+        Background::Models(models) => app.set_models(models),
+        Background::Sessions(sessions) => app.set_sessions(sessions),
+        Background::Shell {
+            id,
+            command,
+            outcome,
+        } => {
+            if let Some(block) = app.blocks.iter_mut().rev().find_map(|b| match b {
+                app::Block::Tool(t) if t.call_id == id => Some(t),
+                _ => None,
+            }) {
+                block.output.clone_from(&outcome.output);
+                block.is_error = outcome.is_error;
+                block.done = true;
+            }
+            if outcome.ran
+                && let Some(s) = session
+            {
+                s.shell_context
+                    .push(shell::context_text(&command, &outcome));
+                app.notice("the output goes to the model with your next message");
+            }
+            app.scroll = 0;
+        }
+    }
+}
+
+/// Fetches the model list and the recent sessions for the suggestions menu without holding
+/// up typing; the menu fills in when they arrive.
+fn suggestions_in_background(runtime: &Runtime, app: &App, tx: mpsc::UnboundedSender<Background>) {
+    let providers = runtime.providers.clone();
+    let current = runtime.model.clone().or_else(|| app.model.clone());
+    let models_tx = tx.clone();
+    tokio::spawn(async move {
+        let mut models = Vec::new();
+        for (name, provider) in &providers {
+            if let Ok(list) = provider.list_models().await {
+                for m in list {
+                    let is_current = current
+                        .as_ref()
+                        .is_some_and(|c| c.provider == *name && c.model == m.id);
+                    let window = m
+                        .capabilities
+                        .as_ref()
+                        .map(|c| format!("{} context", format::tokens(c.context_window)))
+                        .unwrap_or_default();
+                    let detail = if is_current {
+                        format!("{window}  (current)").trim().to_owned()
+                    } else {
+                        window
+                    };
+                    models.push((
+                        is_current,
+                        Suggestion::new(format!("{name}/{}", m.id), detail),
+                    ));
+                }
+            }
+        }
+        // The current model first, so Enter on the open menu changes nothing.
+        models.sort_by_key(|(current, _)| !*current);
+        let _ = models_tx.send(Background::Models(
+            models.into_iter().map(|(_, m)| m).collect(),
+        ));
+    });
+    let store = Arc::clone(&runtime.sessions);
+    let key = ProjectKey::for_root(&runtime.project.root);
+    tokio::spawn(async move {
+        if let Ok(list) = sessions::list(&*store, Some(key), 20).await {
+            let items = list
+                .iter()
+                .map(|m| {
+                    Suggestion::new(
+                        m.id.to_string(),
+                        m.title.clone().unwrap_or_else(|| "(no title)".into()),
+                    )
+                })
+                .collect();
+            let _ = tx.send(Background::Sessions(items));
+        }
+    });
+}
+
+/// `/context`: tokens the next request would send against the model's window.
+async fn context_panel(s: &Session, app: &mut App) {
+    let mut lines = Vec::new();
+    let model = app.model.clone().or_else(|| s.runtime.model.clone());
+    if let Some(m) = &model {
+        lines.push(format!("model: {}", model_label(m)));
+    }
+    let compact = s.runtime.config.context.compact_percent;
+    if let Some(context) = app.context {
+        let percent = format::percent(&context);
+        let free = context.limit_tokens.saturating_sub(context.used_tokens);
+        lines.push(format!(
+            "used: {} of {} tokens ({percent}%){}",
+            format::tokens(context.used_tokens),
+            format::tokens(context.limit_tokens),
+            if context.exact { "" } else { ", estimated" }
+        ));
+        lines.push(format!("free: {} tokens", format::tokens(free)));
+        lines.push(bar(percent, 40));
+    } else {
+        let window = match &model {
+            Some(m) => match s.runtime.providers.get(&m.provider) {
+                Some(p) => p
+                    .capabilities(&m.model)
+                    .await
+                    .ok()
+                    .map(|c| c.context_window),
+                None => None,
+            },
+            None => None,
+        };
+        lines.push(match window {
+            Some(w) => format!(
+                "window: {} tokens; nothing sent yet in this session",
+                format::tokens(w)
+            ),
+            None => "nothing sent yet in this session".into(),
+        });
+    }
+    lines.push(format!(
+        "older turns are summarised above {compact}% (context.compact_percent); /compact does it now"
+    ));
+    let turn = app.turn_usage;
+    if turn.input_tokens + turn.output_tokens > 0 {
+        lines.push(format!(
+            "last turn: {} in, {} out",
+            format::tokens(turn.input_tokens),
+            format::tokens(turn.output_tokens)
+        ));
+    }
+    lines.push(
+        "The count covers the system prompt, tools, project instructions and the conversation \
+         together; the agent does not report them separately yet."
+            .into(),
+    );
+    app.panel("Context", lines);
+}
+
+/// A text bar `[#####.....]` for `percent`.
+fn bar(percent: u64, width: usize) -> String {
+    let filled = usize::try_from(percent.min(100)).unwrap_or(0) * width / 100;
+    format!("[{}{}]", "#".repeat(filled), ".".repeat(width - filled))
 }
 
 /// Where the TUI writes logs when `RUST_LOG` is set (stderr would garble the screen).

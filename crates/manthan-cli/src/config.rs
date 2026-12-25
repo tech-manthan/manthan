@@ -131,6 +131,22 @@ pub fn load(
     Ok(config)
 }
 
+/// `--set key=value` options as the `MANTHAN_CLI_*` variables they stand for, to be applied
+/// after the real environment (so they win): `ui.suggestions=false` is
+/// `MANTHAN_CLI_UI__SUGGESTIONS=false`.
+pub fn set_overrides(sets: &[String]) -> Result<Vec<(String, String)>, CliError> {
+    sets.iter()
+        .map(|set| {
+            let (key, value) = set
+                .split_once('=')
+                .filter(|(k, _)| !k.trim().is_empty())
+                .ok_or_else(|| CliError::Config(format!("--set {set}: write it as key=value")))?;
+            let key = key.trim().to_ascii_uppercase().replace('.', "__");
+            Ok((format!("{ENV_PREFIX}{key}"), value.trim().to_owned()))
+        })
+        .collect()
+}
+
 /// `server.flags_refresh_secs` when the file leaves it out.
 pub const DEFAULT_FLAGS_REFRESH_SECS: u64 = 300;
 
@@ -314,6 +330,30 @@ mod tests {
         assert_eq!(config.model, None);
         assert_eq!(config.context.compact_percent, 85);
         assert_eq!(config.server.flags_refresh_secs, DEFAULT_FLAGS_REFRESH_SECS);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The terminal settings layer like every key: file, then environment, then `--set`.
+    #[test]
+    fn ui_settings_layer_file_env_and_set() {
+        let dir = temp("ui");
+        let path = dir.join("config.toml");
+        std::fs::write(&path, "[ui]\nsuggestions = false\nhistory_size = 5\n").unwrap();
+        let config = load(&path, env(&[])).unwrap();
+        assert!(!config.ui.suggestions);
+        assert_eq!(config.ui.history_size, 5);
+        assert!(config.ui.shell_mode);
+
+        let mut vars = env(&[("MANTHAN_CLI_UI__SHELL_MODE", "false")]);
+        vars.extend(
+            set_overrides(&["ui.suggestions=true".into(), "ui.history_size = 9".into()]).unwrap(),
+        );
+        let config = load(&path, vars).unwrap();
+        assert!(config.ui.suggestions);
+        assert!(!config.ui.shell_mode);
+        assert_eq!(config.ui.history_size, 9);
+        assert!(set_overrides(&["nothing".into()]).is_err());
+        assert!(load(&path, set_overrides(&["ui.nope=1".into()]).unwrap()).is_err());
         let _ = std::fs::remove_dir_all(dir);
     }
 

@@ -2,7 +2,7 @@
 title: Permissions and rules
 description: Allow, ask and deny rules for the manthan agent's tools, and how approvals are remembered.
 sidebar:
-  order: 5
+  order: 6
 ---
 
 Rules decide, before the mode does, whether a tool call is allowed, needs your approval, or is

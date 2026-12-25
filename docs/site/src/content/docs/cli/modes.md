@@ -2,7 +2,7 @@
 title: Modes
 description: The four permission modes of the manthan agent and what each one allows without asking.
 sidebar:
-  order: 4
+  order: 5
 ---
 
 A mode sets what the agent may do **without asking you**. Rules ([Permissions](../permissions/))

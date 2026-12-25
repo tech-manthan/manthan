@@ -732,3 +732,81 @@ async fn always_in_an_untrusted_project_lasts_for_this_session_only() {
         app.blocks
     );
 }
+
+/// The new input features in the real loop: a `!` command runs through the permission rules
+/// and its output reaches the model with the next message, `@` completes a file that is then
+/// attached, `/context` shows a panel, input is saved per project, and `/` draws the menu.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn menu_shell_mentions_and_context_in_the_loop() {
+    let rig = Rig::new();
+    let options = rig.options(
+        vec![text("It printed shell-hi."), text("The file says hello.")],
+        CliRules {
+            allow: vec!["Bash(echo:*)".into()],
+            ..CliRules::default()
+        },
+    );
+    let mut terminal = Terminal::new(TestBackend::new(100, 40)).unwrap();
+    let mut app = App::new("repo".into(), true, false);
+    let (tx, rx) = mpsc::unbounded_channel();
+    let driver = async move {
+        rig.wait_for("\"thread\"").await;
+        send_text(&tx, "!echo shell-hi");
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        send_text(&tx, "what did it print?");
+        rig.wait_for("shell command run by the user").await;
+        rig.wait_for("It printed shell-hi.").await;
+        for c in "look at @greet".chars() {
+            tx.send(key(KeyCode::Char(c))).unwrap();
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        tx.send(key(KeyCode::Tab)).unwrap();
+        tx.send(key(KeyCode::Enter)).unwrap();
+        rig.wait_for("The file says hello.").await;
+        send_text(&tx, "/context");
+        for c in "/co".chars() {
+            tx.send(key(KeyCode::Char(c))).unwrap();
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        drop(tx);
+        rig
+    };
+    let (exit, rig) = tokio::join!(run_loop(&mut terminal, &mut app, options, rx), driver);
+    exit.unwrap();
+    let all = transcripts(&rig.home.0.join(".manthan/projects"));
+    assert!(all.contains("$ echo shell-hi"), "{all}");
+    assert!(all.contains("look at @greeting.txt"), "{all}");
+    assert!(all.contains("\"mention\""), "{all}");
+    let shell = app
+        .blocks
+        .iter()
+        .find_map(|b| match b {
+            Block::Tool(t) if t.call_id.starts_with("shell-") => Some(t.clone()),
+            _ => None,
+        })
+        .expect("a shell block");
+    assert!(
+        shell.done && !shell.is_error && shell.output.contains("shell-hi"),
+        "{shell:?}"
+    );
+    // The shell output went to the model but is not repeated under the user's message.
+    assert!(
+        app.blocks
+            .contains(&Block::User("what did it print?".into()))
+    );
+    assert!(
+        app.blocks
+            .iter()
+            .any(|b| matches!(b, Block::Panel { title, .. } if title == "Context"))
+    );
+    let history = std::fs::read_to_string(manthan_cli::tui::history::path(
+        &ManthanHome::new(rig.home.0.join(".manthan")),
+        &std::fs::canonicalize(&rig.repo.0).unwrap(),
+    ))
+    .unwrap();
+    assert!(history.contains("look at @greeting.txt"), "{history}");
+    let text = screen(&terminal);
+    assert!(text.contains("/compact"), "{text}");
+    assert!(text.contains("summarise older turns now"), "{text}");
+    assert!(text.contains("tab complete"), "{text}");
+}
