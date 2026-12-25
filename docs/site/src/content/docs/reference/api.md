@@ -258,6 +258,7 @@ The request and response bodies named above, with their fields. Required fields 
 <tr><th scope="row"><code>password_max_length</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Flag <code>auth.password.max_length</code>.</td></tr>
 <tr><th scope="row"><code>password_min_length</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Flag <code>auth.password.min_length</code>.</td></tr>
 <tr><th scope="row"><code>signup_mode</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-signupmode">SignupMode</a></td><td>Flag <code>auth.signup.mode</code>.</td></tr>
+<tr><th scope="row"><code>theme</code></th><td class="ref-type">null | <a href="#schema-theme">Theme</a></td><td></td></tr>
 <tr><th scope="row"><code>waitlist_enabled</code> <span class="ref-req">required</span></th><td class="ref-type">boolean</td><td>Whether <code>POST /auth/waitlist</code> is open.</td></tr>
 </tbody></table></div>
 
@@ -1283,6 +1284,62 @@ The request and response bodies named above, with their fields. Required fields 
 <p>Text or tokens input (<code>prompt</code> for completions, <code>input</code> for embeddings).</p>
 
 <p>Type: string | array of string | array of integer | array of array of integer</p>
+
+<h3 id="schema-theme" class="ref-schema"><code>Theme</code></h3>
+
+<p>White-label theme of the web UI, part of [<code>AuthConfig</code>]. Every field is optional: the UI keeps</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>accent</code></th><td class="ref-type">string | null</td><td>Flag <code>ui.theme.accent</code>.</td></tr>
+<tr><th scope="row"><code>dark</code></th><td class="ref-type">null | <a href="#schema-themepalette">ThemePalette</a></td><td></td></tr>
+<tr><th scope="row"><code>font</code></th><td class="ref-type">null | <a href="#schema-themefont">ThemeFont</a></td><td></td></tr>
+<tr><th scope="row"><code>light</code></th><td class="ref-type">null | <a href="#schema-themepalette">ThemePalette</a></td><td></td></tr>
+<tr><th scope="row"><code>logo</code></th><td class="ref-type">null | <a href="#schema-themelogo">ThemeLogo</a></td><td></td></tr>
+<tr><th scope="row"><code>mode</code></th><td class="ref-type">null | <a href="#schema-thememode">ThemeMode</a></td><td></td></tr>
+<tr><th scope="row"><code>product_name</code></th><td class="ref-type">string | null</td><td>Flag <code>ui.theme.product_name</code>.</td></tr>
+<tr><th scope="row"><code>sign_in_headline</code></th><td class="ref-type">string | null</td><td>Flag <code>ui.theme.sign_in_headline</code>.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-themefont" class="ref-schema"><code>ThemeFont</code></h3>
+
+<p>Value of flag <code>ui.theme.font</code>: the web UI's fonts (bundled sets only).</p>
+
+<p>Type: <code>plex</code> | <code>system</code></p>
+
+<h3 id="schema-themelogo" class="ref-schema"><code>ThemeLogo</code></h3>
+
+<p>Logo part of [<code>Theme</code>].</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>dark</code></th><td class="ref-type">string | null</td><td>Logo on dark backgrounds.</td></tr>
+<tr><th scope="row"><code>light</code></th><td class="ref-type">string | null</td><td>Logo on light backgrounds.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-thememode" class="ref-schema"><code>ThemeMode</code></h3>
+
+<p>Value of flag <code>ui.theme.mode</code>: the web UI's colour scheme.</p>
+
+<p>Type: <code>light</code> | <code>dark</code> | <code>system</code></p>
+
+<h3 id="schema-themepalette" class="ref-schema"><code>ThemePalette</code></h3>
+
+<p>One colour scheme of [<code>Theme</code>]: hex colours, each optional.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>bg</code></th><td class="ref-type">string | null</td><td>Page ground.</td></tr>
+<tr><th scope="row"><code>err</code></th><td class="ref-type">string | null</td><td>Error text.</td></tr>
+<tr><th scope="row"><code>fg</code></th><td class="ref-type">string | null</td><td>Text, primary buttons and rules.</td></tr>
+<tr><th scope="row"><code>field</code></th><td class="ref-type">string | null</td><td>Field borders.</td></tr>
+<tr><th scope="row"><code>hl</code></th><td class="ref-type">string | null</td><td>Code and highlight backgrounds.</td></tr>
+<tr><th scope="row"><code>line</code></th><td class="ref-type">string | null</td><td>Thin rules and borders.</td></tr>
+<tr><th scope="row"><code>muted</code></th><td class="ref-type">string | null</td><td>Secondary text.</td></tr>
+<tr><th scope="row"><code>ok</code></th><td class="ref-type">string | null</td><td>Success text.</td></tr>
+<tr><th scope="row"><code>plate</code></th><td class="ref-type">string | null</td><td>The dark instrument plate.</td></tr>
+<tr><th scope="row"><code>plate_fg</code></th><td class="ref-type">string | null</td><td>Text on the plate.</td></tr>
+<tr><th scope="row"><code>plate_line</code></th><td class="ref-type">string | null</td><td>Rules on the plate.</td></tr>
+<tr><th scope="row"><code>plate_muted</code></th><td class="ref-type">string | null</td><td>Secondary text on the plate.</td></tr>
+<tr><th scope="row"><code>surface</code></th><td class="ref-type">string | null</td><td>Cards, fields and dialogs.</td></tr>
+</tbody></table></div>
 
 <h3 id="schema-tokendelivery" class="ref-schema"><code>TokenDelivery</code></h3>
 
