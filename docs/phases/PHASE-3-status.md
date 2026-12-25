@@ -116,3 +116,5 @@ The Phase 1 and Phase 2 rules apply (see `PHASE-1-status.md`, `PHASE-2-status.md
 | 3.B | merged 2026-12-25 (`4486325`): orgs, roles, monthly quotas, budgets, SCIM, usage dashboards; live database migrated (0007); requests 160–162 |
 | 3.G | merged 2026-12-25: rerank, transcription (whisper.cpp), Files API, image links in chat; live database migrated (0008); requests 170–177 (173: whisper backend kind needs a decision) |
 | GPU early run | 2026-12-25: RTX 4090 on RunPod, vLLM, Qwen3-8B through Manthan Server: 50 concurrent, 100 % success, 50 streams 100 % ([evidence](reports/PHASE-3-evidence/gpu-load-test-2026-12-25.md)). Repeat after the GPU-engine work merges |
+| 3.A | merged 2026-12-25 (`966baf3`): authenticator apps, passkeys, email link and code, Google, Microsoft, Apple, GitLab, GitHub, any OpenID Connect provider, LDAP/AD, sealed secrets, admin provider editor, set-up guides; no migration needed; every method off by default; requests 150–157 (155: SAML waits for an XML-signature library that passes `cargo deny`) |
+| Wave 2 | started 2026-12-25: 3.F web chat, 3.D cluster mode, 3.C GPU engines (migrations 0009, 0010, 0011; requests 190–219) |
