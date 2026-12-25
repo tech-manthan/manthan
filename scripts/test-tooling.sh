@@ -261,4 +261,12 @@ fi
 
 # R3-5: pinned renderer
 grep -qE 'mermaid-cli@[0-9]+\.[0-9]+\.[0-9]+"' scripts/render_diagrams.py || fail "mermaid-cli is not pinned"
+# Applied migrations never change: sqlx refuses to start a database whose applied migration
+# differs from the file, even by a comment. Every migration file must be listed, unchanged, in
+# crates/migrations.sha256; a new migration adds its line there.
+sha() { if command -v sha256sum >/dev/null; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
+(cd crates && sha -c --quiet migrations.sha256) || fail "a migration file changed; add a new migration instead (crates/migrations.sha256)"
+for f in crates/*/migrations/*.sql; do
+  grep -qF "  ${f#crates/}" crates/migrations.sha256 || fail "$f is not listed in crates/migrations.sha256"
+done
 echo "tooling checks passed"

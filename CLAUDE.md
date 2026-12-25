@@ -48,5 +48,6 @@ One worktree + branch per workstream: `.worktrees/<branch-slug>` (git-ignored) o
 - **Commits and PRs must appear as the user's own**: plain `git commit` with the configured git identity. No `Co-Authored-By` trailers, no "Generated with ..." lines, no AI attribution, never `--author`. Conventional Commits (see `CONTRIBUTING.md`).
 - Diagrams: the user's Markdown viewer does not render Mermaid. Always render with `scripts/render_diagrams.py` so a PNG sits above the source.
 - Ask the user before outward-facing actions: pushing to a git remote, creating repos, publishing packages or extensions, enabling public exposure (Tailscale Funnel/Cloudflare), sending email to real addresses.
+- Never edit an applied migration file, not even a comment: the server will refuse to start. Add a new migration and its line in `crates/migrations.sha256`.
 - No secrets in git. `.env*`, `models/`, `data/`, `*.gguf` are ignored.
 - Each phase ends with a report in `docs/phases/reports/` and the user's approval before the next phase starts.
