@@ -5,9 +5,11 @@
 //! then is the agent built. `manthan --exit-after-first-frame` prints the time to that frame.
 
 pub mod app;
+pub mod clipboard;
 pub mod format;
 pub mod history;
 pub mod markdown;
+pub mod panels;
 pub mod render;
 pub mod shell;
 pub mod suggest;
@@ -75,6 +77,12 @@ pub struct TuiOptions {
     pub providers: Option<std::collections::BTreeMap<String, Arc<dyn ModelProvider>>>,
     /// Colours (config `ui.color` and `NO_COLOR`).
     pub color: bool,
+    /// The config file (for `/config`, `/doctor`, `/login`).
+    pub config_path: PathBuf,
+    /// The `MANTHAN_CLI_*` variables the config was loaded with.
+    pub env: Vec<(String, String)>,
+    /// The `--set` values, as the variables they stand for.
+    pub sets: Vec<(String, String)>,
 }
 
 /// What the loop ended with.
@@ -92,6 +100,7 @@ pub async fn run(
     exit_after_first_frame: bool,
 ) -> Result<TuiExit, CliError> {
     let mut terminal = ratatui::try_init().map_err(CliError::Terminal)?;
+    REAL_TERMINAL.store(true, std::sync::atomic::Ordering::SeqCst);
     let _ = crossterm::execute!(std::io::stdout(), crossterm::event::EnableBracketedPaste);
     // ratatui's panic hook leaves raw mode and the alternate screen; bracketed paste and the
     // keyboard mode must go too, or the shell gets `^[[200~` around every paste after a panic.
@@ -136,7 +145,20 @@ pub async fn run(
     }
     let (tx, rx) = mpsc::unbounded_channel();
     std::thread::spawn(move || {
-        while let Ok(event) = crossterm::event::read() {
+        loop {
+            // While an editor runs (`/memory`) the keys are its own.
+            if INPUT_PAUSED.load(std::sync::atomic::Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(30));
+                continue;
+            }
+            match crossterm::event::poll(Duration::from_millis(50)) {
+                Ok(true) => {}
+                Ok(false) => continue,
+                Err(_) => break,
+            }
+            let Ok(event) = crossterm::event::read() else {
+                break;
+            };
             if tx.send(event).is_err() {
                 break;
             }
@@ -146,6 +168,13 @@ pub async fn run(
     restore();
     result
 }
+
+/// The TUI runs in the real terminal (not a test backend): `/copy` writes the escape
+/// sequence and `/memory` can hand the terminal to an editor.
+static REAL_TERMINAL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The input thread stops reading keys (an editor has the terminal).
+static INPUT_PAUSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// The keyboard mode was changed (and must be put back on exit).
 static KEYBOARD_MODE_PUSHED: std::sync::atomic::AtomicBool =
@@ -185,6 +214,14 @@ struct Session {
     shell_count: usize,
     /// Where finished `!` commands report.
     background: mpsc::UnboundedSender<Background>,
+    /// The config file.
+    config_path: PathBuf,
+    /// `MANTHAN_CLI_*` variables the config was loaded with.
+    env: Vec<(String, String)>,
+    /// `--set` values.
+    sets: Vec<(String, String)>,
+    /// A `/login` or `/logout` is running.
+    account_busy: Arc<std::sync::atomic::AtomicBool>,
 }
 
 /// Results of work done off the input loop.
@@ -196,6 +233,17 @@ pub enum Background {
     Models(Vec<Suggestion>),
     /// Recent sessions.
     Sessions(Vec<Suggestion>),
+    /// A panel to show (from `/cost`, `/doctor`).
+    Panel {
+        /// Heading.
+        title: String,
+        /// Lines.
+        lines: Vec<String>,
+    },
+    /// A line of output (from `/login`, `/logout`).
+    Notice(String),
+    /// A failure (from `/login`, `/logout`).
+    Error(String),
     /// A `!` command finished.
     Shell {
         /// Its id (the tool block).
@@ -339,6 +387,9 @@ pub async fn run_loop<B: Backend>(
     let ui: Arc<dyn ApprovalUi> = Arc::new(ui);
     let server = options.config.server.url.clone();
     let refresh = options.config.server.flags_refresh_secs;
+    let config_path = options.config_path.clone();
+    let config_env = options.env.clone();
+    let config_sets = options.sets.clone();
     let built = Runtime::build(RuntimeSpec {
         home: options.home,
         config: options.config,
@@ -387,6 +438,10 @@ pub async fn run_loop<B: Backend>(
                 shell_context: Vec::new(),
                 shell_count: 0,
                 background: background_tx.clone(),
+                config_path,
+                env: config_env,
+                sets: config_sets,
+                account_busy: Arc::default(),
             })
         }
         Err(e) => {
@@ -449,6 +504,9 @@ pub async fn run_loop<B: Backend>(
                     }
                 }
                 if quit { break; }
+                if let Some(path) = app.edit_file.take() {
+                    edit_in_terminal(terminal, app, &path);
+                }
             }
             done = background.recv() => {
                 if let Some(done) = done {
@@ -710,6 +768,419 @@ async fn command(s: &mut Session, app: &mut App, cmd: Slash) {
             }
             Err(_) => app.error(format!("{text} is not a thread id (thr_…)")),
         },
+        Slash::Status => status_panel(s, app),
+        Slash::Cost => cost_panel(s, app).await,
+        Slash::Doctor => doctor_panel(s, app),
+        Slash::Config(arg) => config_command(s, app, arg.as_deref()),
+        Slash::Export(name) => {
+            let text = panels::export_markdown(&app.blocks, app.thread, app.model.as_ref());
+            let name = name.unwrap_or_else(|| panels::export_name(app.thread));
+            match panels::export_to(&s.runtime.project.cwd, &name, &text) {
+                Ok(path) => app.notice(format!("conversation written to {}", path.display())),
+                Err(e) => app.error(e),
+            }
+        }
+        Slash::Copy(arg) => {
+            let text = match arg.as_deref() {
+                Some("all") => Some(panels::export_markdown(
+                    &app.blocks,
+                    app.thread,
+                    app.model.as_ref(),
+                )),
+                Some(other) => {
+                    return app.error(format!("/copy takes nothing or `all`, not {other}"));
+                }
+                None => panels::last_answer(&app.blocks).map(str::to_owned),
+            };
+            let Some(text) = text else {
+                return app.error("there is no answer to copy yet");
+            };
+            copy_text(app, text);
+        }
+        Slash::Diff => match panels::git_diff(&s.runtime.project.root) {
+            Ok((diff, untracked)) => {
+                if diff.trim().is_empty() && untracked.is_empty() {
+                    return app.notice("no uncommitted changes");
+                }
+                let mut footer = Vec::new();
+                if !untracked.is_empty() {
+                    footer.push(format!("untracked ({}):", untracked.len()));
+                    footer.extend(untracked.into_iter().map(|f| format!("  {f}")));
+                }
+                let files = diff.lines().filter(|l| l.starts_with("diff --git")).count();
+                app.blocks.push(app::Block::Diff {
+                    title: format!("Uncommitted changes ({files} files changed)"),
+                    diff,
+                    footer,
+                });
+                app.scroll = 0;
+            }
+            Err(e) => app.error(e),
+        },
+        Slash::Review(target) => match panels::review_prompt(target.as_deref()) {
+            Ok(prompt) => {
+                s.submit(
+                    app,
+                    Op::StartTurn {
+                        input: user_input(&prompt),
+                    },
+                )
+                .await;
+            }
+            Err(e) => app.error(e),
+        },
+        Slash::Memory => match panels::memory_file(&s.runtime.project.root) {
+            Ok(path) => app.edit_file = Some(path),
+            Err(e) => app.error(e),
+        },
+        Slash::Rename(None) => app.error("give the session a name: /rename <title>"),
+        Slash::Rename(Some(title)) => rename(s, app, title).await,
+        Slash::Login(url) => account(s, app, url, true),
+        Slash::Logout => account(s, app, None, false),
+        Slash::Version => app.notice(panels::version_line()),
+        Slash::ReleaseNotes => app.panel(
+            "Release notes",
+            panels::release_notes_lines(s.runtime.config.server.url.as_ref()),
+        ),
+        Slash::TerminalSetup => {
+            let env = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+            app.panel(
+                "Terminal setup",
+                panels::terminal_setup_lines(
+                    env("TERM_PROGRAM").as_deref(),
+                    env("TERM").as_deref(),
+                    env("WT_SESSION").is_some(),
+                    KEYBOARD_MODE_PUSHED.load(std::sync::atomic::Ordering::SeqCst),
+                ),
+            );
+        }
+        Slash::Bug => app.panel(
+            "Report a problem",
+            panels::bug_lines(app.thread, app.model.as_ref(), &log_file(&s.runtime.home)),
+        ),
+    }
+}
+
+/// Puts `text` on the clipboard through the terminal (OSC 52).
+fn copy_text(app: &mut App, text: String) {
+    let size = text.len();
+    if REAL_TERMINAL.load(std::sync::atomic::Ordering::SeqCst)
+        && let Err(e) = clipboard::copy(&text)
+    {
+        return app.error(format!("could not copy: {e}"));
+    }
+    let mut note = format!(
+        "copied {} lines to the clipboard (through the terminal; some terminals need this allowed)",
+        text.lines().count()
+    );
+    if size > clipboard::LARGE {
+        note.push_str("; it is large, and some terminals drop copies this big: try /export");
+    }
+    app.copied = Some(text);
+    app.notice(note);
+}
+
+fn status_panel(s: &Session, app: &mut App) {
+    let home = s.runtime.home.root();
+    let base = match crate::login::status(
+        home,
+        &s.config_path,
+        &s.runtime.config,
+        Some(&s.runtime.project),
+    ) {
+        Ok(lines) => lines,
+        Err(e) => return app.error(e.to_string()),
+    };
+    let state = panels::SessionState {
+        session: app.thread,
+        model: app.model.clone().or_else(|| s.runtime.model.clone()),
+        mode: app.mode,
+        cwd: s.runtime.project.cwd.clone(),
+        sources: panels::settings_sources(
+            home,
+            &s.runtime.project.root,
+            &s.config_path,
+            &s.env,
+            &s.sets,
+        ),
+    };
+    app.panel("Status", panels::status_lines(base, &state));
+}
+
+async fn cost_panel(s: &Session, app: &mut App) {
+    let mut usage = app.session_usage;
+    if let Some(id) = app.thread
+        && let Ok(Some(meta)) = manthan_store::SessionStore::get(&*s.runtime.sessions, id).await
+    {
+        // The stored total also covers turns before a resume.
+        if meta.usage.input_tokens + meta.usage.output_tokens
+            >= usage.input_tokens + usage.output_tokens
+        {
+            usage = meta.usage;
+        }
+    }
+    let home = s.runtime.home.root().to_path_buf();
+    let server = s.runtime.config.server.url.clone();
+    let tx = s.background.clone();
+    app.notice("reading your plan and today's use from the server…");
+    tokio::spawn(async move {
+        let account = panels::fetch_account(&home, server.as_ref()).await;
+        let _ = tx.send(Background::Panel {
+            title: "Usage".into(),
+            lines: panels::usage_lines(usage, account.as_ref()),
+        });
+    });
+}
+
+fn doctor_panel(s: &Session, app: &mut App) {
+    let model = app.model.clone().or_else(|| s.runtime.model.clone());
+    let mut env = s.env.clone();
+    env.extend(s.sets.iter().cloned());
+    let input = panels::DoctorInput {
+        home: s.runtime.home.root().to_path_buf(),
+        config_path: s.config_path.clone(),
+        env,
+        server: s.runtime.config.server.url.clone(),
+        provider_problem: model
+            .as_ref()
+            .and_then(|m| s.runtime.check_model(m).err())
+            .map(|e| e.to_string()),
+        model,
+        providers: s.runtime.providers.clone(),
+    };
+    let tx = s.background.clone();
+    app.notice("checking…");
+    tokio::spawn(async move {
+        let checks = panels::doctor(input).await;
+        let _ = tx.send(Background::Panel {
+            title: "Doctor".into(),
+            lines: panels::check_lines(&checks),
+        });
+    });
+}
+
+fn config_command(s: &Session, app: &mut App, arg: Option<&str>) {
+    let words: Vec<&str> = arg.unwrap_or_default().split_whitespace().collect();
+    match words.as_slice() {
+        ["set", key, value @ ..] if !value.is_empty() => {
+            let value = value.join(" ");
+            let parsed = match crate::config::parse_ui_value(key, &value) {
+                Ok(v) => v,
+                Err(e) => return app.error(e.to_string()),
+            };
+            if let Err(e) = crate::config::set_ui_value(&s.config_path, key, parsed.clone()) {
+                return app.error(e.to_string());
+            }
+            // Take it into this session too where it applies at once.
+            let mut ui = serde_json::to_value(&app.settings).unwrap_or_default();
+            if let (Some(map), Some(name)) = (ui.as_object_mut(), key.strip_prefix("ui.")) {
+                let json = serde_json::to_value(&parsed).unwrap_or_default();
+                map.insert(name.to_owned(), json);
+            }
+            if let Ok(settings) = serde_json::from_value(ui) {
+                app.settings = settings;
+            }
+            let name = crate::config::env_name(key);
+            let shadowed = s.env.iter().chain(&s.sets).any(|(k, _)| *k == name);
+            app.notice(format!(
+                "{key} = {value} saved to {}{}",
+                s.config_path.display(),
+                if shadowed {
+                    format!("; {name} or --set overrides it in this run")
+                } else {
+                    String::new()
+                }
+            ));
+        }
+        ["set", ..] => app.error("write it as /config set ui.<key> <value>"),
+        _ => {
+            let rows = crate::config::sources(&s.runtime.config, &s.config_path, &s.env, &s.sets);
+            app.panel(
+                "Settings",
+                panels::config_lines(&rows, words.first().copied()),
+            );
+        }
+    }
+}
+
+async fn rename(s: &Session, app: &mut App, title: String) {
+    let Some(id) = app.thread else {
+        return app.error("no session yet");
+    };
+    let store = &*s.runtime.sessions;
+    match manthan_store::SessionStore::get(store, id).await {
+        Ok(Some(meta)) if meta.title.is_none() => {
+            // The first message names a session that has no title yet.
+            return app.error("send a message first, then /rename the session");
+        }
+        Ok(Some(_)) => {}
+        Ok(None) => return app.error("this session is not saved yet; send a message first"),
+        Err(e) => return app.error(e.to_string()),
+    }
+    let title: String = title.chars().take(120).collect();
+    let patch = manthan_store::SessionPatch {
+        title: Some(title.clone()),
+        ..manthan_store::SessionPatch::default()
+    };
+    match manthan_store::SessionStore::update(store, id, patch).await {
+        Ok(_) => {
+            for item in &mut app.sessions {
+                if item.value == id.to_string() {
+                    item.detail.clone_from(&title);
+                }
+            }
+            app.notice(format!("session named \"{title}\""));
+        }
+        Err(e) => app.error(e.to_string()),
+    }
+}
+
+/// A writer that sends every line to the TUI as a notice.
+struct LineSender {
+    tx: mpsc::UnboundedSender<Background>,
+    buffer: String,
+}
+
+impl std::io::Write for LineSender {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.buffer.push_str(&String::from_utf8_lossy(buf));
+        while let Some(at) = self.buffer.find('\n') {
+            let line: String = self.buffer.drain(..=at).collect();
+            let _ = self.tx.send(Background::Notice(line.trim_end().to_owned()));
+        }
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// `/login [url]` and `/logout`: the same flows as `manthan login` and `manthan logout`, on
+/// their own thread so the TUI keeps drawing while the device code waits for approval.
+fn account(s: &Session, app: &mut App, url: Option<String>, login: bool) {
+    use std::sync::atomic::Ordering;
+    let server = match url {
+        Some(text) => match url::Url::parse(text.trim()) {
+            Ok(u) => u,
+            Err(e) => return app.error(format!("server URL {text}: {e}")),
+        },
+        None => match &s.runtime.config.server.url {
+            Some(u) => u.clone(),
+            None => {
+                return app.error(if login {
+                    "no server yet: /login <server-url> (the server's public_url)"
+                } else {
+                    "no server configured"
+                });
+            }
+        },
+    };
+    if s.account_busy.swap(true, Ordering::SeqCst) {
+        return app.error("a login is already running");
+    }
+    let busy = Arc::clone(&s.account_busy);
+    let tx = s.background.clone();
+    let home = s.runtime.home.root().to_path_buf();
+    let config = (*s.runtime.config).clone();
+    let config_path = s.config_path.clone();
+    let resume = app.thread;
+    std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build();
+        let mut out = LineSender {
+            tx: tx.clone(),
+            buffer: String::new(),
+        };
+        let result = match runtime {
+            Err(e) => Err(e.to_string()),
+            Ok(rt) if login => {
+                let options = crate::login::LoginOptions {
+                    server,
+                    client_id: crate::server::DEFAULT_CLIENT_ID.to_owned(),
+                    provider: "manthan".to_owned(),
+                    model: None,
+                    config_path,
+                    slow_down_step: Duration::from_secs(5),
+                    min_interval: Duration::from_secs(1),
+                };
+                // Without a terminal prompt: keep the model, or take the first; /model
+                // switches afterwards.
+                let mut choose = |models: &[String]| models.first().cloned();
+                rt.block_on(crate::login::login(&home, &options, &config, &mut out, &mut choose))
+                    .map(|_| {
+                        let _ = tx.send(Background::Notice(match resume {
+                            Some(id) => format!(
+                                "the agent picks up the new login when it starts: leave and run `manthan resume {id}`"
+                            ),
+                            None => "the agent picks up the new login when manthan starts again".into(),
+                        }));
+                    })
+                    .map_err(|e| e.to_string())
+            }
+            Ok(rt) => rt
+                .block_on(crate::login::logout(&home, &server, &mut out))
+                .map(|_| ())
+                .map_err(|e| e.to_string()),
+        };
+        if let Err(e) = result {
+            let _ = tx.send(Background::Error(e));
+        }
+        busy.store(false, Ordering::SeqCst);
+    });
+}
+
+/// `/memory`: hands the terminal to `$VISUAL` / `$EDITOR` on `path` and takes it back; with
+/// no editor (or no real terminal) it shows where the file is.
+fn edit_in_terminal<B: Backend>(terminal: &mut Terminal<B>, app: &mut App, path: &std::path::Path) {
+    use std::sync::atomic::Ordering;
+    let editor = panels::editor_command(std::env::var("VISUAL").ok(), std::env::var("EDITOR").ok());
+    let (Some(editor), true) = (editor, REAL_TERMINAL.load(Ordering::SeqCst)) else {
+        return app.panel(
+            "Project instructions",
+            vec![
+                path.display().to_string(),
+                String::new(),
+                "Set $EDITOR (or $VISUAL) to open it from here, or edit it yourself. The agent \
+                 loads it when a session starts."
+                    .into(),
+            ],
+        );
+    };
+    INPUT_PAUSED.store(true, Ordering::SeqCst);
+    // Let the input thread finish its last wait before the editor reads the keys.
+    std::thread::sleep(Duration::from_millis(120));
+    let keyboard = KEYBOARD_MODE_PUSHED.load(Ordering::SeqCst);
+    restore();
+    let status = std::process::Command::new(&editor[0])
+        .args(&editor[1..])
+        .arg(path)
+        .status();
+    let _ = crossterm::terminal::enable_raw_mode();
+    let _ = crossterm::execute!(
+        std::io::stdout(),
+        crossterm::terminal::EnterAlternateScreen,
+        crossterm::event::EnableBracketedPaste
+    );
+    if keyboard {
+        let pushed = crossterm::execute!(
+            std::io::stdout(),
+            crossterm::event::PushKeyboardEnhancementFlags(
+                crossterm::event::KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES
+            )
+        );
+        KEYBOARD_MODE_PUSHED.store(pushed.is_ok(), Ordering::SeqCst);
+    }
+    let _ = terminal.clear();
+    INPUT_PAUSED.store(false, Ordering::SeqCst);
+    match status {
+        Ok(st) if st.success() => app.notice(format!(
+            "{} saved; the agent loads it when a session starts",
+            path.display()
+        )),
+        Ok(st) => app.error(format!("{} exited with {st}", editor[0])),
+        Err(e) => app.error(format!("could not start {}: {e}", editor[0])),
     }
 }
 
@@ -748,6 +1219,9 @@ fn on_background(app: &mut App, session: Option<&mut Session>, done: Background)
         Background::Files(files) => app.add_files(files),
         Background::Models(models) => app.set_models(models),
         Background::Sessions(sessions) => app.set_sessions(sessions),
+        Background::Panel { title, lines } => app.panel(title, lines),
+        Background::Notice(text) => app.notice(text),
+        Background::Error(text) => app.error(text),
         Background::Shell {
             id,
             command,

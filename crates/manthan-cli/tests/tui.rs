@@ -421,6 +421,9 @@ impl Rig {
             resume: Resume::New,
             providers: Some(BTreeMap::from([("fake".to_owned(), provider)])),
             color: false,
+            config_path: self.home.0.join(".manthan/config.toml"),
+            env: Vec::new(),
+            sets: Vec::new(),
         }
     }
 
@@ -839,4 +842,185 @@ async fn menu_shell_mentions_and_context_in_the_loop() {
     assert!(text.contains("/compact"), "{text}");
     assert!(text.contains("summarise older turns now"), "{text}");
     assert!(text.contains("tab complete"), "{text}");
+}
+
+/// The session and project commands in the real loop: `/review` sends a review task,
+/// `/rename` names the session after its first message, `/copy` takes the last answer,
+/// `/export` writes the conversation (and will not overwrite it), `/diff` shows the git
+/// changes and untracked files, `/memory` creates `AGENTS.md`, and `/status`, `/version`,
+/// `/bug` and `/terminal-setup` show their panels.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn session_and_project_commands_in_the_loop() {
+    let rig = Rig::new();
+    std::fs::remove_dir_all(rig.repo.0.join(".git")).unwrap();
+    let git = |args: &[&str]| {
+        let out = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&rig.repo.0)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+    };
+    git(&["init", "-q"]);
+    git(&[
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@example.org",
+        "add",
+        ".",
+    ]);
+    git(&[
+        "-c",
+        "commit.gpgsign=false",
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@example.org",
+        "commit",
+        "-qm",
+        "start",
+    ]);
+    std::fs::write(rig.repo.0.join("greeting.txt"), "hello manthan\n").unwrap();
+    std::fs::write(rig.repo.0.join("new.txt"), "new\n").unwrap();
+    let options = rig.options(
+        vec![text("No problems found."), text("Second answer.")],
+        CliRules::default(),
+    );
+    let mut terminal = Terminal::new(TestBackend::new(110, 50)).unwrap();
+    let mut app = App::new("repo".into(), true, false);
+    let (tx, rx) = mpsc::unbounded_channel();
+    let driver = async move {
+        rig.wait_for("\"thread\"").await;
+        send_text(&tx, "/rename too early");
+        send_text(&tx, "/review");
+        rig.wait_for("No problems found.").await;
+        send_text(&tx, "/rename parser work");
+        send_text(&tx, "hello again");
+        rig.wait_for("Second answer.").await;
+        for command in [
+            "/copy",
+            "/export",
+            "/export",
+            "/diff",
+            "/memory",
+            "/status",
+            "/version",
+            "/bug",
+            "/terminal-setup",
+            "/usage",
+        ] {
+            send_text(&tx, command);
+        }
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        drop(tx);
+        rig
+    };
+    let (exit, rig) = tokio::join!(run_loop(&mut terminal, &mut app, options, rx), driver);
+    exit.unwrap();
+    let all = transcripts(&rig.home.0.join(".manthan/projects"));
+    assert!(all.contains("Review the uncommitted changes"), "{all}");
+    let errors: Vec<&String> = app
+        .blocks
+        .iter()
+        .filter_map(|b| match b {
+            Block::Error(e) => Some(e),
+            _ => None,
+        })
+        .collect();
+    assert!(errors[0].contains("send a message first"), "{errors:?}");
+    assert!(
+        errors[1].contains("exists"),
+        "the second export refuses: {errors:?}"
+    );
+    assert_eq!(errors.len(), 2, "{errors:?}");
+    assert_eq!(app.copied.as_deref(), Some("Second answer."));
+    assert!(
+        app.blocks
+            .iter()
+            .any(|b| matches!(b, Block::Notice(n) if n.contains("session named \"parser work\"")))
+    );
+    let id = app.thread.unwrap();
+    let export =
+        std::fs::read_to_string(rig.repo.0.join(format!("manthan-session-{id}.md"))).unwrap();
+    assert!(export.contains("## You\n\nhello again"), "{export}");
+    assert!(
+        export.contains("## Assistant\n\nSecond answer."),
+        "{export}"
+    );
+    let diff = app
+        .blocks
+        .iter()
+        .find_map(|b| match b {
+            Block::Diff { diff, footer, .. } => Some((diff.clone(), footer.clone())),
+            _ => None,
+        })
+        .expect("a diff block");
+    assert!(diff.0.contains("+hello manthan"), "{diff:?}");
+    assert!(diff.1.iter().any(|l| l.contains("new.txt")), "{diff:?}");
+    assert!(rig.repo.0.join("AGENTS.md").exists());
+    let titles: Vec<&str> = app
+        .blocks
+        .iter()
+        .filter_map(|b| match b {
+            Block::Panel { title, .. } => Some(title.as_str()),
+            _ => None,
+        })
+        .collect();
+    for want in [
+        "Project instructions",
+        "Status",
+        "Report a problem",
+        "Terminal setup",
+        "Usage",
+    ] {
+        assert!(titles.contains(&want), "{want}: {titles:?}");
+    }
+    let store =
+        manthan_store::SqliteSessionStore::open(&ManthanHome::new(rig.home.0.join(".manthan")))
+            .await
+            .unwrap();
+    let meta = manthan_store::SessionStore::get(&store, id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(meta.title.as_deref(), Some("parser work"));
+    store.close().await;
+}
+
+/// The `/` menu shows a bounded window of the commands and scrolls through all of them.
+#[test]
+fn the_command_menu_scrolls_through_every_command() {
+    use manthan_cli::tui::app::COMMANDS;
+    let mut app = App::new("/work/demo".into(), true, false);
+    app.starting = false;
+    app.on_key(KeyEvent::new(KeyCode::Char('/'), KeyModifiers::NONE));
+    let text = draw(&app, 100, 30);
+    assert!(text.contains("/clear"), "{text}");
+    assert!(
+        text.contains(&format!("1-8 of {}", COMMANDS.len())),
+        "{text}"
+    );
+    assert!(!text.contains("/bug"), "{text}");
+    let mut seen = std::collections::BTreeSet::new();
+    for _ in 0..COMMANDS.len() {
+        let text = draw(&app, 100, 30);
+        for c in COMMANDS {
+            if text.contains(&format!(" {} ", c.name)) || text.contains(&format!("› {}", c.name))
+            {
+                seen.insert(c.name);
+            }
+        }
+        app.on_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
+    }
+    assert_eq!(seen.len(), COMMANDS.len(), "{seen:?}");
+    let text = {
+        let mut app = app;
+        for _ in 0..COMMANDS.len() - 1 {
+            app.on_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
+        }
+        draw(&app, 100, 30)
+    };
+    assert!(text.contains("/bug"), "{text}");
 }

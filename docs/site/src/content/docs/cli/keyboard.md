@@ -21,7 +21,7 @@ contain it, then names that have its letters in order (`/pms` finds `/permission
 
 | Key | In the menu |
 |---|---|
-| Up / Down | choose (wraps around) |
+| Up / Down | choose; the menu shows eight rows at a time and scrolls through the rest (it wraps around) |
 | Tab | complete the highlighted entry (adds a space when the command takes an argument) |
 | Enter | pick it, and run it when nothing more is needed |
 | Esc | close the menu (it opens again when you type) |
@@ -34,22 +34,43 @@ After some commands the menu lists their argument:
 - `/resume ` lists this project's recent sessions with the title of each (its first prompt).
 
 Picking an argument with Enter runs the command, so `/mo`, Tab, `pl`, Enter switches to plan
-mode.
+mode. `/copy ` suggests `all`, and `/config ` suggests `set` and the setting groups.
+
+Aliases (`/usage`, `/reset`, `/settings`, `/?`, `/exit`) are suggested once you type them.
 
 ## Commands
 
+Every command, with what it shows and its arguments, is described on
+[Slash commands](../commands/). In short:
+
 | Command | What it does |
 |---|---|
-| `/help` | commands and keys |
-| `/clear` | forget the conversation (the transcript stays on disk) |
+| `/clear` (`/reset`) | forget the conversation (the transcript stays on disk) |
 | `/compact [instructions]` | summarise older turns now |
 | `/context` | context used against the model's window |
-| `/init` | have the agent write `AGENTS.md`, the project instructions |
-| `/mode [plan\|default\|accept-edits\|bypass]` | show or set the permission mode |
-| `/model [provider/model]` | list models or switch |
-| `/permissions` | the active rules and where each comes from |
+| `/cost` (`/usage`) | tokens this session, your plan's limits and today's use |
 | `/resume [session id]` | list this project's sessions or resume one |
+| `/rename <title>` | name this session |
+| `/export [file]` | write the conversation to a Markdown file |
+| `/copy [all]` | copy the last answer (or all) to the clipboard |
 | `/quit` (`/exit`) | leave (also Ctrl+D on an empty input) |
+| `/model [provider/model]` | list models or switch |
+| `/mode [plan\|default\|accept-edits\|bypass]` | show or set the permission mode |
+| `/permissions` | the active rules and where each comes from |
+| `/config` (`/settings`) `[prefix \| set <key> <value>]` | settings and where each comes from; set a `[ui]` key |
+| `/init` | have the agent write `AGENTS.md`, the project instructions |
+| `/memory` | edit `AGENTS.md` in your editor |
+| `/diff` | uncommitted changes and untracked files |
+| `/review [branch\|commit\|range]` | have the agent review changes (default: uncommitted) |
+| `/status` | server, login, model, mode, session, settings |
+| `/login [server-url]` | log in to Manthan Server |
+| `/logout` | log out of the server |
+| `/help` (`/?`) | commands and keys |
+| `/doctor` | check the server, login, model, config and git |
+| `/terminal-setup` | make Shift+Enter add a new line in your terminal |
+| `/version` | the CLI's version |
+| `/release-notes` | what is new and where the docs are |
+| `/bug` | how to report a problem |
 
 `/init` sends the agent a task: look at the project (layout, build and test commands,
 conventions) and write a short `AGENTS.md` at the project root, or improve the one that is
@@ -108,7 +129,7 @@ send; Esc puts back what you had.
 | Key | Effect |
 |---|---|
 | Enter | send |
-| Shift+Enter | new line, in terminals with the kitty keyboard protocol (kitty, WezTerm, Ghostty, foot and others); elsewhere it sends |
+| Shift+Enter | new line, in terminals with the kitty keyboard protocol (kitty, WezTerm, Ghostty, foot and others); elsewhere it sends unless you map it (`/terminal-setup` says how) |
 | `\` then Enter | new line, in every terminal (the backslash is removed) |
 | Alt+Enter, Ctrl+J | new line |
 
@@ -163,3 +184,14 @@ which wins.
 | `shell_mode` | `true` | `!` runs a shell command (off: a `!` line is an ordinary message) |
 | `init_command` | `true` | the `/init` command |
 | `context_command` | `true` | the `/context` command |
+| `status_command` | `true` | the `/status` command |
+| `cost_command` | `true` | the `/cost` (`/usage`) command |
+| `doctor_command` | `true` | the `/doctor` command |
+| `config_command` | `true` | the `/config` (`/settings`) command |
+| `export_command` | `true` | the `/export` command |
+| `copy_command` | `true` | the `/copy` command |
+| `diff_command` | `true` | the `/diff` command |
+| `review_command` | `true` | the `/review` command |
+| `memory_command` | `true` | the `/memory` command |
+| `rename_command` | `true` | the `/rename` command |
+| `login_command` | `true` | the `/login` and `/logout` commands |

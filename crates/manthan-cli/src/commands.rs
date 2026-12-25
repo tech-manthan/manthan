@@ -31,6 +31,10 @@ struct Context {
     config_path: PathBuf,
     config: manthan_agent_core::AgentConfig,
     global: Global,
+    /// The `MANTHAN_CLI_*` variables of the process.
+    env: Vec<(String, String)>,
+    /// `--set` values as the variables they stand for.
+    sets: Vec<(String, String)>,
 }
 
 impl Context {
@@ -44,14 +48,18 @@ impl Context {
                 .map(PathBuf::from),
             home.root(),
         );
-        let mut env = config::process_env();
-        env.extend(config::set_overrides(&global.set)?);
+        let process = config::process_env();
+        let sets = config::set_overrides(&global.set)?;
+        let mut env = process.clone();
+        env.extend(sets.iter().cloned());
         let config = config::load(&config_path, env)?;
         Ok(Self {
             home,
             config_path,
             config,
             global,
+            env: process,
+            sets,
         })
     }
 
@@ -214,6 +222,9 @@ async fn run_tui(ctx: Context, resume: tui::Resume, started: Instant) -> Result<
         project,
         resume,
         providers: None,
+        config_path: ctx.config_path,
+        env: ctx.env,
+        sets: ctx.sets,
     };
     let exit = tui::run(options, started, ctx.global.exit_after_first_frame).await?;
     if let Some(id) = exit.thread {

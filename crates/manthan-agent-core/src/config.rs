@@ -170,6 +170,28 @@ pub struct UiConfig {
     pub init_command: bool,
     /// The `/context` command (context used against the model's window).
     pub context_command: bool,
+    /// The `/status` command (server, login, model, mode, session, settings sources).
+    pub status_command: bool,
+    /// The `/cost` (`/usage`) command (this session's tokens, the plan's limits and today's use).
+    pub cost_command: bool,
+    /// The `/doctor` command (checks the server, the login, the model, the config and git).
+    pub doctor_command: bool,
+    /// The `/config` (`/settings`) command (effective settings; `/config set` writes `[ui]` keys).
+    pub config_command: bool,
+    /// The `/export` command (writes the conversation as Markdown).
+    pub export_command: bool,
+    /// The `/copy` command (copies the last answer to the clipboard through the terminal).
+    pub copy_command: bool,
+    /// The `/diff` command (the project's uncommitted changes).
+    pub diff_command: bool,
+    /// The `/review` command (asks the agent to review changes).
+    pub review_command: bool,
+    /// The `/memory` command (opens `AGENTS.md` in the editor).
+    pub memory_command: bool,
+    /// The `/rename` command (names the session).
+    pub rename_command: bool,
+    /// The `/login` and `/logout` commands.
+    pub login_command: bool,
 }
 
 impl Default for UiConfig {
@@ -188,6 +210,17 @@ impl Default for UiConfig {
             shell_mode: true,
             init_command: true,
             context_command: true,
+            status_command: true,
+            cost_command: true,
+            doctor_command: true,
+            config_command: true,
+            export_command: true,
+            copy_command: true,
+            diff_command: true,
+            review_command: true,
+            memory_command: true,
+            rename_command: true,
+            login_command: true,
         }
     }
 }

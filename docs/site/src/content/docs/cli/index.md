@@ -18,9 +18,14 @@ has no command yet.
 ## What it does
 
 - An interactive terminal interface (`manthan`) with streaming replies, a diff view for edits,
-  an approval prompt for each change, `Esc` to interrupt, and `/` commands (`/help`, `/clear`,
-  `/compact`, `/context`, `/init`, `/mode`, `/model`, `/permissions`, `/resume`) in a menu that
-  opens as you type `/`.
+  an approval prompt for each change, `Esc` to interrupt, and [slash commands](commands/) in a
+  scrollable menu that opens as you type `/`:
+  - session: `/clear` (`/reset`), `/compact`, `/context`, `/cost` (`/usage`), `/resume`,
+    `/rename`, `/export`, `/copy`, `/quit` (`/exit`);
+  - model and mode: `/model`, `/mode`, `/permissions`, `/config` (`/settings`);
+  - project: `/init`, `/memory`, `/diff`, `/review`;
+  - account: `/status`, `/login`, `/logout`;
+  - help: `/help` (`/?`), `/doctor`, `/terminal-setup`, `/version`, `/release-notes`, `/bug`.
 - `@` to mention a file (suggested as you type, its contents attached), `!` to run a shell
   command under the same permission rules, history kept per project with Ctrl+R search,
   multi-line input and Shift+Tab to change mode: [Keyboard and shortcuts](keyboard/).
@@ -34,6 +39,7 @@ has no command yet.
 
 - [Install](install/)
 - [Sign in and choose a provider](sign-in/)
+- [Slash commands](commands/)
 - [Keyboard and shortcuts](keyboard/)
 - [Modes](modes/)
 - [Permissions and rules](permissions/)
