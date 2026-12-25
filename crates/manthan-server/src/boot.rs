@@ -90,8 +90,9 @@ pub fn public_url(loaded: &Loaded) -> Result<Url, Error> {
 
 /// What every command needs: database, flags, audit, usage and auth. No sidecars, no router.
 pub struct Core {
-    /// The loaded configuration.
-    pub loaded: Loaded,
+    /// The loaded configuration (boxed: it is large, and every future that holds a `Core` would
+    /// carry it).
+    pub loaded: Box<Loaded>,
     /// The open database.
     pub db: Database,
     /// Its repositories.
@@ -247,7 +248,7 @@ impl Core {
             ));
         }
         Ok(Self {
-            loaded,
+            loaded: Box::new(loaded),
             db,
             repos,
             flags,
