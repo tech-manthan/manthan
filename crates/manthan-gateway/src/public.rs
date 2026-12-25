@@ -126,7 +126,7 @@ mod tests {
 
     use super::public_models;
 
-    fn model(id: &str, ext: Option<ModelExtension>) -> Model {
+    fn model(id: &str, ext: Option<&ModelExtension>) -> Model {
         serde_json::from_value(serde_json::json!({
             "id": id, "object": "model", "created": 1, "owned_by": "manthan",
             "manthan": ext,
@@ -149,8 +149,8 @@ mod tests {
         let list = ModelList {
             object: "list".into(),
             data: vec![
-                model("a", Some(ready)),
-                model("fast", Some(alias)),
+                model("a", Some(&ready)),
+                model("fast", Some(&alias)),
                 model("b", None),
             ],
         };
