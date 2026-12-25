@@ -175,7 +175,7 @@ For every registered model `<name>` there are these keys: `models.<name>.enabled
 | `models.<name>.allowed_plans` | list of plan names | model definition (`["*"]`) | global | no | no | Plans allowed to use the model. A caller may use it only if their plan is in this list **and** the model is in the plan's `allowed_models` |
 | `models.<name>.load_mode` | enum `always` \| `on_demand` | model definition | global | no | no | `always` loads at start and never idles out |
 | `models.<name>.idle_unload` | duration (`0s` = never) | model definition (`10m`) | global | no | no | Unload an `on_demand` model after this long without requests |
-| `models.<name>.max_context` | int | model definition | role, plan, user | no | no | Context cap for this model, further limited by the plan's `max_context` and the backend `ctx_size / parallel` |
+| `models.<name>.max_context` | int | model definition | role, plan, user | no | no | Context cap for this model, further limited by the plan's `max_context` and the backend `ctx_size` |
 
 ### `features.*`
 

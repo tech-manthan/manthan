@@ -184,7 +184,11 @@ async fn the_smallest_limit_applies() {
     };
     assert_eq!(limits(&wide), (4096, 2048), "the model");
     s.set("models.a.max_context", json!(50_000)).await;
-    assert_eq!(limits(&wide), (4096, 2048), "ctx_size / parallel");
+    assert_eq!(
+        limits(&wide),
+        (8192, 2048),
+        "ctx_size, the window of one request"
+    );
     s.set("models.a.max_context", json!(1000)).await;
     s.set("limits.max_output_tokens", json!(500)).await;
     assert_eq!(limits(&wide), (1000, 500), "the flags");

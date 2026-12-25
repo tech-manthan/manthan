@@ -59,8 +59,7 @@ impl From<&ModelConfig> for ModelFlagDefaults {
 }
 
 fn max_context(model: &ModelConfig) -> u32 {
-    let per_slot = model.ctx_size / model.parallel.max(1);
-    model.max_context.unwrap_or(per_slot).max(1)
+    model.max_context.unwrap_or(model.ctx_size).max(1)
 }
 
 /// The arguments of `ModelRepo::sync_config` for the configured models: the rows to upsert by
@@ -125,7 +124,7 @@ fn new_model(m: &ModelConfig, file_bytes: u64, now: UnixMillis) -> NewModel {
         idle_unload_ms: u64::try_from(m.idle_unload.as_millis()).unwrap_or(u64::MAX),
         memory_estimate_mb: m
             .memory_estimate_mb
-            .unwrap_or_else(|| estimate_memory_mb(file_bytes, m.ctx_size)),
+            .unwrap_or_else(|| estimate_memory_mb(file_bytes, kv_tokens(m.ctx_size, m.parallel))),
         allowed_plans: m.allowed_plans.clone(),
         enabled: m.enabled,
         owned_by: m.owned_by.clone(),
@@ -133,7 +132,14 @@ fn new_model(m: &ModelConfig, file_bytes: u64, now: UnixMillis) -> NewModel {
     }
 }
 
-/// File size × 1.2 plus the KV cache (config.md). 0 = unknown, when there is no local file.
+/// The tokens of KV cache a model needs: its per-request window for each of its slots.
+#[must_use]
+pub fn kv_tokens(ctx_size: u32, parallel: u32) -> u32 {
+    ctx_size.saturating_mul(parallel.max(1))
+}
+
+/// File size × 1.2 plus the KV cache for `ctx_size` tokens in all (config.md); pass
+/// [`kv_tokens`] for a model with several slots. 0 = unknown, when there is no local file.
 /// Also the catalog's `memory_estimate_mb` (api.md § Model catalog).
 pub fn estimate_memory_mb(file_bytes: u64, ctx_size: u32) -> u32 {
     if file_bytes == 0 {
@@ -179,8 +185,9 @@ mod tests {
         let a = &rows[0];
         assert_eq!(a.display_name, "a.b");
         assert_eq!(a.sha256, Some("ab".repeat(32)));
-        assert_eq!(a.max_context, 4096);
-        assert_eq!(a.memory_estimate_mb, 6 + 1024);
+        // Two slots by default, each with the whole 8192-token window.
+        assert_eq!(a.max_context, 8192);
+        assert_eq!(a.memory_estimate_mb, 6 + 2 * 1024);
         assert_eq!((rows[1].memory_estimate_mb, rows[1].max_context), (7, 5));
 
         let d = ModelFlagDefaults::from(&config.models[0]);

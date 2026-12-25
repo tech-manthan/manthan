@@ -118,7 +118,7 @@ pub fn check_access(
     }
 }
 
-/// The smallest of the model's cap, the plan's, and what one slot of a local backend holds.
+/// The smallest of the model's cap, the plan's, and the per-request window of a local backend.
 pub fn max_context(
     flags: &dyn Flags,
     model: &ModelRow,
@@ -127,9 +127,7 @@ pub fn max_context(
 ) -> u32 {
     let slot = match model.backend {
         BackendKind::OpenaiCompat => u32::MAX,
-        BackendKind::LlamaServer | BackendKind::Mock => {
-            model.ctx_size / model.settings.parallel.max(1)
-        }
+        BackendKind::LlamaServer | BackendKind::Mock => model.ctx_size,
     };
     let cap = flag(flags, model, "max_context", who).unwrap_or(model.max_context);
     cap.min(plan.max_context).min(slot)

@@ -38,7 +38,7 @@ parallel = 1
 
 Manthan starts this model's `llama-server` with `--reranking`. `rerank` cannot be combined with
 other capabilities, and `pooling` may only be `rank` (or left out). Each document is read
-together with the query, so one query plus one document must fit in `ctx_size / parallel`.
+together with the query, so one query plus one document must fit in `ctx_size`.
 
 Or, in the admin console, **Models** → **On this server** → **Add a model** with the capability
 `rerank`.

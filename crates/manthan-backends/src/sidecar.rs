@@ -258,6 +258,12 @@ fn whisper_args(model: &ModelRow, launch: &SidecarLaunch) -> Result<Vec<String>,
     Ok(args)
 }
 
+/// The tokens llama-server's KV cache holds so that each of `slots` requests can use the whole
+/// per-request window `ctx_size`.
+fn kv_cache_tokens(ctx_size: u32, slots: u32) -> u32 {
+    ctx_size.saturating_mul(slots.max(1))
+}
+
 /// vLLM and SGLang: loopback, the served name, the context and concurrency of the row, the LoRA
 /// adapters as their own names, and the tool parser when the row says which format it writes.
 fn gpu_args(
@@ -365,8 +371,14 @@ fn fixed_args(model: &ModelRow, launch: &SidecarLaunch) -> Result<Vec<String>, S
     add(&["--host", "127.0.0.1", "--port", &launch.port.to_string()]);
     add(&["-m", &path(&launch.model_file)?, "--alias", &model.name]);
     add(&["--no-webui", "--metrics", "--fit", "off"]);
-    add(&["--ctx-size", &model.ctx_size.to_string()]);
-    add(&["--parallel", &settings.parallel.max(1).to_string()]);
+    // llama-server splits `--ctx-size` evenly over the slots, and `ctx_size` is the window of one
+    // request, so the whole cache is `ctx_size × parallel`.
+    let slots = settings.parallel.max(1);
+    add(&[
+        "--ctx-size",
+        &kv_cache_tokens(model.ctx_size, slots).to_string(),
+    ]);
+    add(&["--parallel", &slots.to_string()]);
     add(&["--n-gpu-layers", &gpu_layers]);
     if has("rerank") {
         if model.capabilities.len() != 1 {
@@ -574,6 +586,25 @@ mod tests {
     }
 
     #[test]
+    fn every_slot_gets_the_whole_context_window() {
+        for (ctx, parallel, total) in [(8192, 1, 8192), (8192, 2, 16384), (4096, 4, 16384)] {
+            let mut model = row();
+            model.ctx_size = ctx;
+            model.settings.parallel = parallel;
+            let args = build(&model, launch()).unwrap().args;
+            let at = |flag: &str| {
+                let i = args.iter().position(|a| a == flag).unwrap();
+                args[i + 1].parse::<u32>().unwrap()
+            };
+            assert_eq!(at("--ctx-size"), total);
+            assert_eq!(at("--parallel"), parallel);
+            assert_eq!(at("--ctx-size") / at("--parallel"), ctx);
+        }
+        assert_eq!(kv_cache_tokens(u32::MAX, 2), u32::MAX);
+        assert_eq!(kv_cache_tokens(8192, 0), 8192);
+    }
+
+    #[test]
     fn sidecar_spawn_args_bind_loopback() {
         let mut model = row();
         model.settings.extra_args = vec!["--threads".into(), "4".into()];
@@ -583,7 +614,7 @@ mod tests {
         with.extra_args = vec!["--no-warmup".into()];
         let spec = build(&model, with).unwrap();
         let expected = "--host 127.0.0.1 --port 4242 -m /models/m.gguf --alias m --no-webui \
-                        --metrics --fit off --ctx-size 8192 --parallel 2 --n-gpu-layers all \
+                        --metrics --fit off --ctx-size 16384 --parallel 2 --n-gpu-layers all \
                         --jinja --mmproj /models/p.gguf --cache-type-k q8_0 --no-warmup --threads 4";
         assert_eq!(spec.args.join(" "), expected);
         assert_eq!(spec.args.iter().filter(|a| *a == "--host").count(), 1);

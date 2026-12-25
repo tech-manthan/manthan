@@ -658,7 +658,7 @@ impl Default for LlamaServerConfig {
 }
 
 /// One `[[models]]` entry. `None` means "use the documented default", which may depend on other
-/// fields (`max_context` = `ctx_size / parallel`, `display_name` = `name`, ...).
+/// fields (`max_context` = `ctx_size`, `display_name` = `name`, ...).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ModelConfig {

@@ -2436,7 +2436,7 @@ pub static MODEL_TEMPLATES: &[FlagDef] = &[
         scopes: &[FlagScope::Role, FlagScope::Plan, FlagScope::User],
         client_visible: false,
         restart_required: false,
-        description: "Context cap for this model, further limited by the plan's max_context and the backend ctx_size / parallel",
+        description: "Context cap for this model, further limited by the plan's max_context and the backend ctx_size",
     },
 ];
 

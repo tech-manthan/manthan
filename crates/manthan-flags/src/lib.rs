@@ -35,7 +35,7 @@ mod value;
 
 pub use catalogue::FlagsExt;
 pub use change_feed::{FeedError, FlagChange, FlagChangeFeed, LocalFlagChangeFeed};
-pub use models::{estimate_memory_mb, models_from_config};
+pub use models::{estimate_memory_mb, kv_tokens, models_from_config};
 pub use openfeature::OpenFeatureProvider;
 pub use service::{FlagService, FlagServiceOptions, FlagStartError};
 pub use source::FlagProblem;
