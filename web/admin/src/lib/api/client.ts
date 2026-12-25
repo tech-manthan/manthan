@@ -8,7 +8,12 @@
 // - At most one refresh runs at a time (test `spa_refresh_is_single_flight`): within a
 //   tab one shared promise, across tabs a Web Lock, so two tabs never present the same token.
 // - API URLs are same-origin absolute paths (`/auth/…`, `/v1/…`, `/admin/…`); no host is named.
-import type { ApiErrorBody, TokenResponse, User } from './types';
+import type { ApiErrorBody, MfaRequired, TokenResponse, User } from './types';
+
+/** True for the 202 answer of a sign-in route that needs a second step. */
+export function isMfaRequired(res: unknown): res is MfaRequired {
+  return typeof res === 'object' && res !== null && (res as { status?: unknown }).status === 'mfa_required';
+}
 
 /** An error answer from the API, in the ADR-0012 body. */
 export class ApiError extends Error {
@@ -268,14 +273,20 @@ export class ApiClient {
     }
   }
 
-  /** `POST /auth/login` in cookie mode. */
-  async login(email: string, password: string, captchaToken?: string): Promise<TokenResponse> {
-    const res = await this.request<TokenResponse>('POST', '/auth/login', {
-      auth: false,
-      body: { email, password, token_delivery: 'cookie', ...(captchaToken ? { captcha_token: captchaToken } : {}) },
-    });
+  /**
+   * A route that signs in, in cookie mode: keeps the tokens of a 200 and returns the 202
+   * `mfa_required` answer untouched, for the second step.
+   */
+  async signIn(path: string, body: Record<string, unknown>): Promise<TokenResponse | MfaRequired> {
+    const res = await this.request<TokenResponse | MfaRequired>('POST', path, { auth: false, body: { ...body, token_delivery: 'cookie' } });
+    if (isMfaRequired(res)) return res;
     this.acceptTokens(res);
     return res;
+  }
+
+  /** `POST /auth/login` in cookie mode. */
+  login(email: string, password: string, captchaToken?: string): Promise<TokenResponse | MfaRequired> {
+    return this.signIn('/auth/login', { email, password, ...(captchaToken ? { captcha_token: captchaToken } : {}) });
   }
 
   /** `POST /auth/logout` in cookie mode. Clears the local session whatever the answer, and throws when the server call failed. */

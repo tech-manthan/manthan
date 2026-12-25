@@ -1,6 +1,6 @@
-// /account: profile and security. Profile facts and email verification, password change, and
-// the invites you made. Two-factor, passkeys, connected accounts and the session list from the
-// design need server support first, so they are not shown.
+// /account: profile and security. Profile facts and email verification, password change,
+// two-step sign-in, passkeys, linked sign-ins and the invites you made. The session list from
+// the design needs server support first, so it is not shown.
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -18,6 +18,7 @@ import { Field, Input } from '../../components/ui/field';
 import { Notice } from '../../components/ui/notice';
 import { PageHead } from '../../app/shell/PageHead';
 import { StrengthMeter } from '../auth/Password';
+import { LinkedSignIns, Passkeys, TwoStep } from './Security';
 
 function Profile() {
   const { user } = useSession();
@@ -330,12 +331,17 @@ export function Account() {
         <nav aria-label="Account sections" className="side">
           <a href="#profile">Profile</a>
           <a href="#password">Password</a>
+          <a href="#two-step">Two-step sign-in</a>
+          <a href="#passkeys">Passkeys</a>
           <a href="#invites">Invites</a>
           <Link to="/keys">API keys</Link>
         </nav>
         <div className="main-col">
           <Profile />
           <PasswordSection />
+          <TwoStep enabled={null} />
+          <Passkeys />
+          <LinkedSignIns />
           <Invites />
         </div>
       </div>

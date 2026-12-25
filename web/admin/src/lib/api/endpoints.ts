@@ -7,7 +7,8 @@ import type {
   CreatedApiKey, CreatedInvite, CreateModelRequest, CreatePlanRequest, CreateUserRequest, ModelAlias, PlanFields,
   UsageBucket, UsageEvent, UsageGroupBy, CreateInviteRequest, DeviceLookup, FlagExplanation, FlagRule,
   FlagView, Invite, Json, ListPage, LoadMode, Plan, PublicInfo, Role, RuleRequest, TokenResponse, User, UserStatus,
-  WaitlistEntry,
+  WaitlistEntry, SignInMethods, TotpSetup, RecoveryCodes, PasskeyOptions, Passkey, EmailLoginStarted,
+  LinkedIdentity, IdentityProvider, CreateIdentityProvider, UpdateIdentityProvider,
 } from './types';
 
 /**
@@ -182,6 +183,39 @@ export function endpoints(c: ApiClient = api) {
       q: { actor?: string; action?: string; target_kind?: string; target_id?: string; from?: number; to?: number } & Page = {},
     ) => get<ListPage<AuditEntry>>('/admin/audit', q),
     stats: () => get<AdminStats>('/admin/stats'),
+
+    // Sign-in methods (93–114). Routes that sign in go through `c.signIn`, which keeps the
+    // tokens of a 200 and hands back the 202 `mfa_required` answer.
+    signInMethods: () => c.request<SignInMethods>('GET', '/auth/providers', { auth: false }),
+    mfaVerify: (body: { challenge_id: string; code?: string; recovery_code?: string }) => c.signIn('/auth/mfa/verify', body),
+    totpSetup: (challenge_id?: string) =>
+      c.request<TotpSetup>('POST', '/auth/totp/setup', { body: challenge_id ? { challenge_id } : {}, auth: !challenge_id }),
+    totpEnable: (code: string, challenge_id?: string) =>
+      c.request<RecoveryCodes>('POST', '/auth/totp/enable', { body: { code, ...(challenge_id ? { challenge_id } : {}) }, auth: !challenge_id }),
+    totpDisable: (body: { code?: string; current_password?: string }) => post<void>('/auth/totp/disable', body),
+    regenerateRecoveryCodes: (code: string) => post<RecoveryCodes>('/auth/recovery-codes/regenerate', { code }),
+    passkeyRegisterStart: () => post<PasskeyOptions>('/auth/passkeys/register/start', {}),
+    passkeyRegisterFinish: (body: { challenge_id: string; name?: string; credential: unknown }) =>
+      post<Passkey>('/auth/passkeys/register/finish', body),
+    passkeyLoginStart: (body: { mfa_challenge_id?: string } = {}) => pub<PasskeyOptions>('/auth/passkeys/login/start', body),
+    passkeyLoginFinish: (body: { challenge_id: string; credential: unknown }) => c.signIn('/auth/passkeys/login/finish', body),
+    passkeys: () => get<ListPage<Passkey>>('/v1/me/passkeys'),
+    renamePasskey: (id: string, name: string) => patch<Passkey>(`/v1/me/passkeys/${enc(id)}`, { name }),
+    deletePasskey: (id: string) => del(`/v1/me/passkeys/${enc(id)}`),
+    emailLoginStart: (body: { email: string; method: 'link' | 'code'; captcha_token?: string }) =>
+      pub<EmailLoginStarted>('/auth/email-login/start', body),
+    emailLoginFinish: (body: { token?: string; challenge_id?: string; code?: string }) => c.signIn('/auth/email-login/finish', body),
+    ldapLogin: (provider: string, username: string, password: string) =>
+      c.signIn(`/auth/ldap/${enc(provider)}/login`, { username, password }),
+    identities: () => get<ListPage<LinkedIdentity>>('/v1/me/identities'),
+    unlinkIdentity: (id: string) => del(`/v1/me/identities/${enc(id)}`),
+
+    // Admin: identity providers (115–119)
+    identityProviders: () => get<ListPage<IdentityProvider>>('/admin/identity-providers'),
+    createIdentityProvider: (body: CreateIdentityProvider) => post<IdentityProvider>('/admin/identity-providers', body),
+    updateIdentityProvider: (id: string, body: UpdateIdentityProvider) =>
+      patch<IdentityProvider>(`/admin/identity-providers/${enc(id)}`, body),
+    deleteIdentityProvider: (id: string) => del(`/admin/identity-providers/${enc(id)}`),
 
     // Admin: email (90–91)
     emailStatus: () => get<EmailStatus>('/admin/email/status'),

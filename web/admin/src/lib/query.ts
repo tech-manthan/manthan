@@ -25,6 +25,10 @@ export function makeQueryClient(): QueryClient {
 /** Query keys in one place, so mutations invalidate the right lists. */
 export const qk = {
   authConfig: ['auth-config'] as const,
+  signInMethods: ['auth', 'providers'] as const,
+  passkeys: ['me', 'passkeys'] as const,
+  identities: ['me', 'identities'] as const,
+  identityProviders: ['admin', 'identity-providers'] as const,
   publicInfo: ['public', 'info'] as const,
   health: ['healthz'] as const,
   ready: ['readyz'] as const,
