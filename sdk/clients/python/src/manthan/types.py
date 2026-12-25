@@ -390,8 +390,12 @@ class _ChatSettingsRequired(TypedDict):
 
 class ChatSettings(_ChatSettingsRequired, total=False):
     """`GET /v1/me/chat-settings`."""
+    #: Chat tools this person can turn on now (`web_search`, `fetch_page`): their flag is on and
+    available_tools: List[str]
     #: Model for new chats.
     default_model: Optional[str]
+    #: Chats not changed for this many seconds are deleted (`chat.retention`); 0 = kept until
+    retention_seconds: int
 
 
 class ChoiceLogprobs(TypedDict, total=False):
@@ -550,6 +554,7 @@ class Conversation(_ConversationRequired, total=False):
     current_leaf_id: Optional["Id_msg"]
     org_id: Optional["Id_org"]
     project_id: Optional["Id_prj"]
+    user_id: Optional["Id_usr"]
 
 
 class ConversationDetail(TypedDict):
@@ -588,6 +593,14 @@ class ConversationExport(TypedDict):
     #: Every message.
     messages: List["StoredMessage"]
     #: Always `conversation_export`.
+    object: str
+
+
+class ConversationsDeleted(TypedDict):
+    """`DELETE /v1/conversations`: how many personal chats were deleted."""
+    #: Personal chats deleted (chats made in an organisation belong to it and stay).
+    deleted: int
+    #: Always `conversations.deleted`.
     object: str
 
 
@@ -748,6 +761,8 @@ class _CreateShareRequired(TypedDict):
 
 class CreateShare(_CreateShareRequired, total=False):
     """`POST /v1/conversations/{conversation_id}/shares`."""
+    #: Show the sharer's display name on the shared page (default `false`).
+    show_name: Optional[bool]
     upto_message_id: Optional["Id_msg"]
 
 
@@ -2319,22 +2334,29 @@ class Share(_ShareRequired, total=False):
     org_id: Optional["Id_org"]
     #: Unix seconds.
     revoked_at: Optional[int]
+    #: The shared page shows the sharer's name.
+    show_name: bool
 
 
-class SharedConversation(TypedDict):
-    """`GET /public/shares/{token}`: a read-only copy. No ids of the owner, no files, no memory."""
+class _SharedConversationRequired(TypedDict):
     #: The path from the first message to `upto_message_id`, without system and tool messages.
     messages: List["StoredMessage"]
     #: Always `shared_conversation`.
     object: str
     #: Unix seconds.
     shared_at: int
-    #: Owner's display name.
+    #: Owner's display name, or empty when the sharer chose to hide it.
     shared_by: str
     #: Title.
     title: str
     #: Who can open it.
     visibility: "ShareVisibility"
+
+
+class SharedConversation(_SharedConversationRequired, total=False):
+    """`GET /public/shares/{token}`: a read-only copy. No ids of the owner, no files, no memory."""
+    #: Model of the last answer shown.
+    model: Optional[str]
 
 
 class SignInMethods(TypedDict):

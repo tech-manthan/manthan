@@ -59,6 +59,7 @@ The model routes take an API key or a sign-in token; the account routes are what
 <tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-v1-completions" href="#post-v1-completions">/v1/completions</a></th><td class="ref-muted"><code>key|jwt</code></td><td>Legacy completion</td><td><a href="#schema-completionrequest">CompletionRequest</a></td><td><span class="ref-status">200</span> <a href="#schema-textcompletion">TextCompletion</a><br><span class="ref-status">200</span> <a href="#schema-textcompletion">TextCompletion</a> <span class="ref-muted">(stream)</span></td></tr>
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-v1-conversations" href="#get-v1-conversations">/v1/conversations</a></th><td class="ref-muted"><code>jwt</code></td><td>Own conversations</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> object</td></tr>
 <tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-v1-conversations" href="#post-v1-conversations">/v1/conversations</a></th><td class="ref-muted"><code>jwt</code></td><td>Start a conversation</td><td><a href="#schema-createconversation">CreateConversation</a></td><td><span class="ref-status">201</span> <a href="#schema-conversation">Conversation</a></td></tr>
+<tr><td><span class="ref-method ref-method-delete">DELETE</span></td><th scope="row"><a class="ref-key" id="delete-v1-conversations" href="#delete-v1-conversations">/v1/conversations</a></th><td class="ref-muted"><code>jwt</code></td><td>Delete all own personal conversations</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-conversationsdeleted">ConversationsDeleted</a></td></tr>
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-v1-conversations-conversation_id" href="#get-v1-conversations-conversation_id">/v1/conversations/{conversation_id}</a></th><td class="ref-muted"><code>jwt</code></td><td>A conversation and its messages</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-conversationdetail">ConversationDetail</a></td></tr>
 <tr><td><span class="ref-method ref-method-patch">PATCH</span></td><th scope="row"><a class="ref-key" id="patch-v1-conversations-conversation_id" href="#patch-v1-conversations-conversation_id">/v1/conversations/{conversation_id}</a></th><td class="ref-muted"><code>jwt</code></td><td>Rename, pin, archive, move</td><td><a href="#schema-updateconversation">UpdateConversation</a></td><td><span class="ref-status">200</span> <a href="#schema-conversation">Conversation</a></td></tr>
 <tr><td><span class="ref-method ref-method-delete">DELETE</span></td><th scope="row"><a class="ref-key" id="delete-v1-conversations-conversation_id" href="#delete-v1-conversations-conversation_id">/v1/conversations/{conversation_id}</a></th><td class="ref-muted"><code>jwt</code></td><td>Delete a conversation</td><td><span class="ref-muted">—</span></td><td><span class="ref-muted">—</span></td></tr>
@@ -546,10 +547,12 @@ The request and response bodies named above, with their fields. Required fields 
 <p><code>GET /v1/me/chat-settings</code>.</p>
 
 <div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>available_tools</code></th><td class="ref-type">array of string</td><td>Chat tools this person can turn on now (<code>web_search</code>, <code>fetch_page</code>): their flag is on and the server is set up for them.</td></tr>
 <tr><th scope="row"><code>custom_instructions</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Added to every chat.</td></tr>
 <tr><th scope="row"><code>default_model</code></th><td class="ref-type">string | null</td><td>Model for new chats.</td></tr>
 <tr><th scope="row"><code>memory_enabled</code> <span class="ref-req">required</span></th><td class="ref-type">boolean</td><td>The person's own memory switch (also needs <code>chat.memory.enabled</code>). Default <code>false</code>.</td></tr>
 <tr><th scope="row"><code>object</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Always <code>chat_settings</code>.</td></tr>
+<tr><th scope="row"><code>retention_seconds</code></th><td class="ref-type">integer</td><td>Chats not changed for this many seconds are deleted (<code>chat.retention</code>); 0 = kept until deleted.</td></tr>
 </tbody></table></div>
 
 <h3 id="schema-choicelogprobs" class="ref-schema"><code>ChoiceLogprobs</code></h3>
@@ -675,6 +678,7 @@ The request and response bodies named above, with their fields. Required fields 
 <tr><th scope="row"><code>project_id</code></th><td class="ref-type">null | <a href="#schema-id_prj">Id_prj</a></td><td></td></tr>
 <tr><th scope="row"><code>title</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Title.</td></tr>
 <tr><th scope="row"><code>updated_at</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Unix seconds.</td></tr>
+<tr><th scope="row"><code>user_id</code></th><td class="ref-type">null | <a href="#schema-id_usr">Id_usr</a></td><td></td></tr>
 </tbody></table></div>
 
 <h3 id="schema-conversationdetail" class="ref-schema"><code>ConversationDetail</code></h3>
@@ -715,6 +719,15 @@ The request and response bodies named above, with their fields. Required fields 
 <tr><th scope="row"><code>conversation</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-conversation">Conversation</a></td><td>The conversation.</td></tr>
 <tr><th scope="row"><code>messages</code> <span class="ref-req">required</span></th><td class="ref-type">array of <a href="#schema-storedmessage">StoredMessage</a></td><td>Every message.</td></tr>
 <tr><th scope="row"><code>object</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Always <code>conversation_export</code>.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-conversationsdeleted" class="ref-schema"><code>ConversationsDeleted</code></h3>
+
+<p><code>DELETE /v1/conversations</code>: how many personal chats were deleted.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>deleted</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Personal chats deleted (chats made in an organisation belong to it and stay).</td></tr>
+<tr><th scope="row"><code>object</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Always <code>conversations.deleted</code>.</td></tr>
 </tbody></table></div>
 
 <h3 id="schema-createapikeyrequest" class="ref-schema"><code>CreateApiKeyRequest</code></h3>
@@ -842,6 +855,7 @@ The request and response bodies named above, with their fields. Required fields 
 <p><code>POST /v1/conversations/{conversation_id}/shares</code>.</p>
 
 <div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>show_name</code></th><td class="ref-type">boolean | null</td><td>Show the sharer's display name on the shared page (default <code>false</code>).</td></tr>
 <tr><th scope="row"><code>upto_message_id</code></th><td class="ref-type">null | <a href="#schema-id_msg">Id_msg</a></td><td></td></tr>
 <tr><th scope="row"><code>visibility</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-sharevisibility">ShareVisibility</a></td><td>Org or public; each has its flag.</td></tr>
 </tbody></table></div>
@@ -2451,6 +2465,7 @@ The request and response bodies named above, with their fields. Required fields 
 <tr><th scope="row"><code>object</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Always <code>share</code>.</td></tr>
 <tr><th scope="row"><code>org_id</code></th><td class="ref-type">null | <a href="#schema-id_org">Id_org</a></td><td></td></tr>
 <tr><th scope="row"><code>revoked_at</code></th><td class="ref-type">integer | null</td><td>Unix seconds.</td></tr>
+<tr><th scope="row"><code>show_name</code></th><td class="ref-type">boolean</td><td>The shared page shows the sharer's name.</td></tr>
 <tr><th scope="row"><code>upto_message_id</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-id_msg">Id_msg</a></td><td>Last message shown.</td></tr>
 <tr><th scope="row"><code>visibility</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-sharevisibility">ShareVisibility</a></td><td>Who can open it.</td></tr>
 </tbody></table></div>
@@ -2467,9 +2482,10 @@ The request and response bodies named above, with their fields. Required fields 
 
 <div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
 <tr><th scope="row"><code>messages</code> <span class="ref-req">required</span></th><td class="ref-type">array of <a href="#schema-storedmessage">StoredMessage</a></td><td>The path from the first message to <code>upto_message_id</code>, without system and tool messages.</td></tr>
+<tr><th scope="row"><code>model</code></th><td class="ref-type">string | null</td><td>Model of the last answer shown.</td></tr>
 <tr><th scope="row"><code>object</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Always <code>shared_conversation</code>.</td></tr>
 <tr><th scope="row"><code>shared_at</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Unix seconds.</td></tr>
-<tr><th scope="row"><code>shared_by</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Owner's display name.</td></tr>
+<tr><th scope="row"><code>shared_by</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Owner's display name, or empty when the sharer chose to hide it.</td></tr>
 <tr><th scope="row"><code>title</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Title.</td></tr>
 <tr><th scope="row"><code>visibility</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-sharevisibility">ShareVisibility</a></td><td>Who can open it.</td></tr>
 </tbody></table></div>
