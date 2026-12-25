@@ -18,10 +18,12 @@ any GGUF chat model.
 | **Embedding** | Qwen3-Embedding-0.6B | Q8_0 | 0.64 GB | Apache-2.0 | 1024 dims, ~1,700 tokens/s embedded |
 | **Tiny** (CI/integration) | Qwen3.5-0.8B | Q4_K_M | 0.53 GB | Apache-2.0 | 95 tok/s generation, 1,600 tok/s prompt, loads in <1.2 s |
 | Optional "smart" | Qwen3.5-9B | Q4_K_M | 5.68 GB | Apache-2.0 | 15–17 tok/s, 8/8 tool-call checks |
+| Optional **reranker** | Qwen3-Reranker-0.6B | Q8_0 | 0.64 GB | Apache-2.0 | `--reranking`: 4 documents scored in 1.3 s cold (includes load), right order |
+| Optional **speech** (whisper.cpp) | Whisper base.en | `ggml-base.en.bin` | 0.15 GB | MIT | `whisper-server` 1.9.4: 3.2 s of speech transcribed in 0.17–0.8 s (wav and mp3) |
 
 Default download (`scripts/download-models.sh`) is the first four rows,
-**4.6 GB**. `smart` and `alt-dense` are optional (`... smart alt-dense`, or
-`everything`, 12.8 GB).
+**4.6 GB**. `smart`, `alt-dense`, `rerank` and `whisper` are optional (`... smart alt-dense`,
+or `everything`, 13.6 GB).
 
 Main findings:
 
@@ -75,6 +77,8 @@ again with `--verify`.
 | `tiny` | [unsloth/Qwen3.5-0.8B-GGUF](https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF) @ `6ab461498e2023f6e3c1baea90a8f0fe38ab64d0` | `Qwen3.5-0.8B-Q4_K_M.gguf` | 532517120 | `bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517` |
 | `smart` (optional) | [unsloth/Qwen3.5-9B-GGUF](https://huggingface.co/unsloth/Qwen3.5-9B-GGUF) @ `3885219b6810b007914f3a7950a8d1b469d598a5` | `Qwen3.5-9B-Q4_K_M.gguf` | 5680522464 | `03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8` |
 | `alt-dense` (optional) | [unsloth/Qwen3-4B-Instruct-2507-GGUF](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF) @ `a06e946bb6b655725eafa393f4a9745d460374c9` | `Qwen3-4B-Instruct-2507-Q4_K_M.gguf` | 2497281120 | `3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597` |
+| `rerank` (optional) | [ggml-org/Qwen3-Reranker-0.6B-Q8_0-GGUF](https://huggingface.co/ggml-org/Qwen3-Reranker-0.6B-Q8_0-GGUF) @ `a02f48bb4f057028298c21fa033da2b30d7742d5` | `qwen3-reranker-0.6b-q8_0.gguf` | 639153184 | `22c9979ce4fbcdc5acdc310c6641c32797eff1aa980b8f7a2db8a8ea23429a48` |
+| `whisper` (optional) | [ggerganov/whisper.cpp](https://huggingface.co/ggerganov/whisper.cpp) @ `5359861c739e955e79d9a303bcbc70fb988958b1` | `ggml-base.en.bin` | 147964211 | `a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002` |
 
 Local file names are `<owner>__<repo>__<file>` (for example
 `models/unsloth__Qwen3.5-4B-GGUF__Qwen3.5-4B-Q4_K_M.gguf`), so files with the

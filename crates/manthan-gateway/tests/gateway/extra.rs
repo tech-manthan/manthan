@@ -334,6 +334,15 @@ async fn files_are_private_listed_downloaded_and_deleted() {
         image["created_at"].as_i64().unwrap() + 60
     );
 
+    let sdk = [
+        Part::Text("expires_after[anchor]", "created_at"),
+        Part::Text("expires_after[seconds]", "3600"),
+    ];
+    let sdk = json(upload(&app, MEMBER, "s.txt", b"from an sdk", &sdk).await).await;
+    assert_eq!(
+        sdk["expires_at"].as_i64().unwrap(),
+        sdk["created_at"].as_i64().unwrap() + 3600
+    );
     let list = json(send(&app.state, get("/v1/files?limit=1", Some(KEY))).await).await;
     assert_eq!(list["data"].as_array().unwrap().len(), 1);
     assert_eq!(list["has_more"], true);

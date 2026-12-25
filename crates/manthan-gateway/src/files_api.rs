@@ -182,7 +182,15 @@ async fn read_upload(
                         .message("`purpose` must be chat, project, vision, audio or user_data.")
                 })?);
             }
-            "expires_after_seconds" => {
+            // The OpenAI SDKs send `expires_after[anchor]=created_at` and `expires_after[seconds]`.
+            "expires_after[anchor]" => {
+                if upload::text(field, param).await?.trim() != "created_at" {
+                    return Err(ApiError::new(ErrorCode::InvalidBody)
+                        .param("expires_after[anchor]")
+                        .message("`expires_after[anchor]` must be created_at."));
+                }
+            }
+            "expires_after_seconds" | "expires_after[seconds]" => {
                 let value = upload::text(field, param).await?;
                 let seconds = value.trim().parse::<u64>().ok().filter(|s| *s > 0);
                 out.expires_after = Some(seconds.ok_or_else(|| {
