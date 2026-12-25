@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::auth::TokenDelivery;
-use crate::ids::{ChallengeId, IdentityId, IdpId, PasskeyId};
+use crate::ids::{ChallengeId, IdentityId, IdpId, OrgId, PasskeyId};
 
 wire_enum! {
     /// The protocol of an external sign-in provider.
@@ -367,6 +367,10 @@ pub struct IdentityProvider {
     pub preset: Option<ProviderPreset>,
     /// Button text.
     pub display_name: String,
+    /// Set for an organisation's own SSO: only that org's members sign in through it, and its
+    /// group mapping only gives roles in that org.
+    #[serde(default)]
+    pub org_id: Option<OrgId>,
     /// Offered on the sign-in page (also needs the method's flag).
     pub enabled: bool,
     /// `config` (read-only except `enabled`) or `admin`.
@@ -397,6 +401,9 @@ pub struct CreateIdentityProvider {
     pub preset: Option<ProviderPreset>,
     /// Button text.
     pub display_name: String,
+    /// An organisation's own SSO.
+    #[serde(default)]
+    pub org_id: Option<OrgId>,
     /// Protocol settings.
     #[serde(default)]
     pub settings: Value,
@@ -410,7 +417,7 @@ pub struct CreateIdentityProvider {
     #[serde(default)]
     pub jit_provisioning: bool,
 }
-redacted_debug!(CreateIdentityProvider { slug, kind, preset, display_name, settings, enabled, jit_provisioning } secret { secret });
+redacted_debug!(CreateIdentityProvider { slug, kind, preset, display_name, org_id, settings, enabled, jit_provisioning } secret { secret });
 
 /// `PATCH /admin/identity-providers/{idp_id}`: fields to change.
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]

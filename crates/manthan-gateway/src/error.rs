@@ -238,6 +238,7 @@ pub fn default_message(code: ErrorCode) -> &'static str {
         C::BackendTimeout => "The model took too long to answer.",
         C::BackendError => "The model backend failed.",
         C::InternalError => "Internal error.",
+        C::NotImplemented => "This feature is not available on this server yet.",
         _ => "The request failed.",
     }
 }

@@ -921,3 +921,13 @@ The code in the crates is the reference for these signatures.
 | `Router`, `RateLimitStore` | `QueueRouter`, `MemoryRateLimitStore` (1.E) | `AdmitAll`, the memory store |
 | `AuditSink`, `UsageSink` | DB-backed writers (1.G / 1.B) | `RecordingAuditSink`, `RecordingUsageSink` |
 | Repositories | sqlx, SQLite + Postgres (1.B) | `memory::*` (HashMap-backed, same semantics including the atomic methods) |
+
+## Additions of the Server v1 contract
+
+The traits added for Phase 3, with their fakes and owners, are listed in
+[server-v1.md § 11](server-v1.md#11-traits): `OrgRepo`, `IdentityRepo`, `ConversationRepo`,
+`ResponseRepo`, `FileRepo`, `FileStore`, `LeaderElection`, `WorkerRepo`, `ReportRepo`
+(`manthan-db`); `IdentityProvider`, `IdentityProviders`, `SecretSealer` and the organisation role
+table (`manthan-auth`); `FlagChangeFeed` (`manthan-flags`); `WebSearchProvider` (`manthan-tools`).
+`RateLimitStore` (`manthan-router`) gained `add_window`, `get_window`, `acquire_slot`,
+`release_slot` and `check`, all with default implementations, so existing stores compile unchanged.

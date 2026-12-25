@@ -287,7 +287,7 @@ pub struct CreateScimToken {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct CreatedScimToken {
-    /// `mk_scim_…`, shown only now.
+    /// `mks_…`, shown only now.
     pub token: String,
     /// The record.
     pub scim_token: ScimToken,
