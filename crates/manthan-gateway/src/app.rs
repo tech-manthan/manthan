@@ -10,11 +10,11 @@ use tower_http::cors::{AllowOrigin, CorsLayer};
 
 use crate::{
     AppState, admin, admin_catalog as catalog, admin_flags as flags, admin_models as models,
-    auth_routes as auth, docs, edge, health, me, openapi, planned, public, ui, v1,
+    auth_routes as auth, docs, edge, health, me, openapi, orgs, planned, public, scim, ui, v1,
 };
 
 /// Headers a browser may send cross-origin.
-const ALLOWED_HEADERS: [HeaderName; 7] = [
+const ALLOWED_HEADERS: [HeaderName; 9] = [
     header::AUTHORIZATION,
     // `GET /v1/flags` answers 304 to a matching `If-None-Match`.
     header::IF_NONE_MATCH,
@@ -22,6 +22,8 @@ const ALLOWED_HEADERS: [HeaderName; 7] = [
     HeaderName::from_static("x-csrf-token"),
     HeaderName::from_static("x-request-id"),
     HeaderName::from_static("x-manthan-priority"),
+    HeaderName::from_static("x-manthan-org"),
+    HeaderName::from_static("x-manthan-team"),
     header::ACCEPT,
 ];
 
@@ -359,4 +361,81 @@ fn admin_routes() -> Router<AppState> {
         .route("/admin/stats", get(admin::stats))
         .route("/admin/email/status", get(admin::email_status))
         .route("/admin/email/test", post(admin::email_test))
+        .merge(org_routes())
+}
+
+/// `/v1/orgs*`, `/admin/orgs` and `/scim/v2/*`.
+fn org_routes() -> Router<AppState> {
+    Router::new()
+        .route("/v1/orgs", get(orgs::list_mine).post(orgs::create_mine))
+        .route(
+            "/v1/orgs/{org_id}",
+            get(orgs::get_org)
+                .patch(orgs::update_org)
+                .delete(orgs::delete_org),
+        )
+        .route(
+            "/v1/orgs/{org_id}/members",
+            get(orgs::members).post(orgs::add_member),
+        )
+        .route(
+            "/v1/orgs/{org_id}/members/{user_id}",
+            patch(orgs::update_member).delete(orgs::remove_member),
+        )
+        .route(
+            "/v1/orgs/{org_id}/teams",
+            get(orgs::teams).post(orgs::create_team),
+        )
+        .route(
+            "/v1/orgs/{org_id}/teams/{team_id}",
+            patch(orgs::update_team).delete(orgs::delete_team),
+        )
+        .route(
+            "/v1/orgs/{org_id}/teams/{team_id}/members",
+            get(orgs::team_members).post(orgs::add_team_member),
+        )
+        .route(
+            "/v1/orgs/{org_id}/teams/{team_id}/members/{user_id}",
+            delete(orgs::remove_team_member),
+        )
+        .route("/v1/orgs/{org_id}/usage", get(orgs::usage))
+        .route(
+            "/v1/orgs/{org_id}/scim-tokens",
+            get(orgs::scim_tokens).post(orgs::create_scim_token),
+        )
+        .route(
+            "/v1/orgs/{org_id}/scim-tokens/{token_id}",
+            delete(orgs::revoke_scim_token),
+        )
+        .route(
+            "/admin/orgs",
+            get(orgs::admin_list).post(orgs::admin_create),
+        )
+        .route(
+            "/scim/v2/ServiceProviderConfig",
+            get(scim::service_provider_config),
+        )
+        .route("/scim/v2/ResourceTypes", get(scim::resource_types))
+        .route("/scim/v2/Schemas", get(scim::schemas))
+        .route(
+            "/scim/v2/Users",
+            get(scim::list_users).post(scim::create_user),
+        )
+        .route(
+            "/scim/v2/Users/{scim_id}",
+            get(scim::get_user)
+                .put(scim::replace_user)
+                .patch(scim::patch_user)
+                .delete(scim::delete_user),
+        )
+        .route(
+            "/scim/v2/Groups",
+            get(scim::list_groups).post(scim::create_group),
+        )
+        .route(
+            "/scim/v2/Groups/{scim_id}",
+            get(scim::get_group)
+                .patch(scim::patch_group)
+                .delete(scim::delete_group),
+        )
 }

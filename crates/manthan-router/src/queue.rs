@@ -188,6 +188,8 @@ async fn seed_daily(deps: &RouterDeps) -> Result<(), RepoError> {
     let now = deps.clock.now();
     let from = UnixMillis(now.0 - now.0.rem_euclid(day_ms()));
     let today = UsageQuery {
+        org_id: None,
+        team_id: None,
         from,
         to: from.saturating_add(DAY),
         group_by: UsageGroupBy::User,
@@ -714,6 +716,7 @@ mod context_tests {
             api_key_id: None,
             role: Role::Admin,
             plan: Arc::new(PlanLimits {
+                tokens_per_month: 0,
                 plan_id: uuid::Uuid::nil(),
                 name: "free".to_owned(),
                 rpm: 1,

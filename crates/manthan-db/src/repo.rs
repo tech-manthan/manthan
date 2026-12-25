@@ -464,6 +464,8 @@ pub struct Repos {
     pub health: Arc<dyn HealthRepo>,
     /// Catalog jobs.
     pub downloads: Arc<dyn DownloadRepo>,
+    /// Organisations, memberships, teams and SCIM tokens.
+    pub orgs: Arc<dyn crate::tenancy::OrgRepo>,
     /// Units of work: admin writes with their audit rows.
     pub atomic: Arc<dyn AtomicRepo>,
 }

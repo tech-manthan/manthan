@@ -74,6 +74,8 @@ pub struct NewOrganization {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct OrganizationPatch {
+    /// `Conflict("slug")` when another live org has it.
+    pub slug: Option<String>,
     pub display_name: Option<String>,
     pub plan_id: Option<Option<Uuid>>,
     pub require_mfa: Option<bool>,
@@ -90,6 +92,8 @@ pub struct MembershipRow {
     pub user_id: Uuid,
     pub role: OrgRole,
     pub source: MembershipSource,
+    /// The directory's id of the person (SCIM `externalId`), when provisioned.
+    pub external_id: Option<String>,
     pub created_at: UnixMillis,
     pub updated_at: UnixMillis,
 }
@@ -130,6 +134,8 @@ pub struct NewTeam {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TeamPatch {
+    /// `Conflict("slug")` within the org.
+    pub slug: Option<String>,
     pub display_name: Option<String>,
     pub description: Option<String>,
     pub external_id: Option<Option<String>>,
@@ -209,9 +215,30 @@ pub trait OrgRepo: Send + Sync + 'static {
         role: OrgRole,
         now: UnixMillis,
     ) -> Result<MembershipRow, RepoError>;
-    /// Also removes the user from the org's teams. `Conflict("last_owner")`.
-    async fn remove_member(&self, org_id: Uuid, user_id: Uuid) -> Result<(), RepoError>;
+    /// Also removes the user from the org's teams and revokes their API keys that act in the
+    /// org, in the same transaction. `Conflict("last_owner")`.
+    async fn remove_member(
+        &self,
+        org_id: Uuid,
+        user_id: Uuid,
+        now: UnixMillis,
+    ) -> Result<(), RepoError>;
+    /// Sets or clears the directory id of a membership (SCIM `externalId`).
+    async fn set_member_external_id(
+        &self,
+        org_id: Uuid,
+        user_id: Uuid,
+        external_id: Option<String>,
+        now: UnixMillis,
+    ) -> Result<MembershipRow, RepoError>;
+    /// The membership with this directory id inside `org_id`.
+    async fn member_by_external_id(
+        &self,
+        org_id: Uuid,
+        external_id: &str,
+    ) -> Result<MembershipRow, RepoError>;
     async fn count_owners(&self, org_id: Uuid) -> Result<u64, RepoError>;
+    async fn count_members(&self, org_id: Uuid) -> Result<u64, RepoError>;
 
     /// `Conflict("slug")` within the org.
     async fn create_team(&self, new: NewTeam) -> Result<TeamRow, RepoError>;
@@ -250,6 +277,8 @@ pub trait OrgRepo: Send + Sync + 'static {
     async fn create_scim_token(&self, new: NewScimToken) -> Result<ScimTokenRow, RepoError>;
     /// Unrevoked token of a live org, by its lookup prefix.
     async fn scim_token_by_prefix(&self, prefix: &str) -> Result<ScimTokenRow, RepoError>;
+    /// Records a successful use of the token.
+    async fn scim_token_used(&self, token_id: Uuid, now: UnixMillis) -> Result<(), RepoError>;
     async fn scim_tokens(&self, org_id: Uuid) -> Result<Vec<ScimTokenRow>, RepoError>;
     async fn revoke_scim_token(
         &self,

@@ -244,6 +244,7 @@ mod tests {
             api_key_id: None,
             role: Role::Member,
             plan: Arc::new(PlanLimits {
+                tokens_per_month: 0,
                 plan_id: PLAN_MEMBER,
                 name: "member".to_owned(),
                 rpm: 1,

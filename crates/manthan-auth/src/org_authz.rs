@@ -27,17 +27,22 @@ pub enum OrgAction {
     ManageSso,
     /// Delete the org.
     Delete,
+    /// Open and export the chats, projects and files made in the org, including those of
+    /// people who left it. Every such read is written to the audit log.
+    ReadOrgContent,
 }
 
-/// The role table. Viewers read; members use; admins manage people and settings; owners also
-/// manage owners and may delete the org.
+/// The role table. Viewers read; members use; admins manage people and settings and may read
+/// what members made in the org; owners also manage owners and may delete the org.
 #[must_use]
 pub const fn org_allows(role: OrgRole, action: OrgAction) -> bool {
     use OrgAction as A;
     let needed = match action {
         A::Read => OrgRole::Viewer,
         A::UseModels | A::CreateKeys => OrgRole::Member,
-        A::ViewUsage | A::Manage | A::ManageMembers | A::ManageSso => OrgRole::Admin,
+        A::ViewUsage | A::Manage | A::ManageMembers | A::ManageSso | A::ReadOrgContent => {
+            OrgRole::Admin
+        }
         A::ManageOwners | A::Delete => OrgRole::Owner,
     };
     role.at_least(needed)
@@ -73,6 +78,7 @@ mod tests {
             A::ManageOwners,
             A::ManageSso,
             A::Delete,
+            A::ReadOrgContent,
         ];
         let count = |role| all.iter().filter(|a| org_allows(role, **a)).count();
         assert_eq!(
@@ -82,12 +88,14 @@ mod tests {
                 count(R::Admin),
                 count(R::Owner)
             ],
-            [1, 3, 7, 9]
+            [1, 3, 8, 10]
         );
         assert!(may_assign(R::Admin, Some(R::Member), R::Admin));
         assert!(!may_assign(R::Admin, Some(R::Owner), R::Member));
         assert!(!may_assign(R::Admin, None, R::Owner));
         assert!(may_assign(R::Owner, Some(R::Admin), R::Owner));
         assert!(!may_assign(R::Member, None, R::Viewer));
+        assert!(!org_allows(R::Member, A::ReadOrgContent));
+        assert!(org_allows(R::Admin, A::ReadOrgContent));
     }
 }

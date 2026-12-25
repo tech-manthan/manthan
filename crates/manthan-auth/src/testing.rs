@@ -64,6 +64,7 @@ pub fn user(role: Role) -> UserAuth {
         email_verified: true,
         prompt_logging: false,
         plan: Arc::new(PlanLimits {
+            tokens_per_month: 0,
             plan_id,
             name: name.to_owned(),
             rpm: 30,
@@ -93,6 +94,7 @@ pub fn session(user: UserAuth, auth_time: UnixMillis) -> Principal {
 /// `user` with an unexpired API key.
 pub fn api_key(user: UserAuth, scopes: Vec<ApiKeyScope>) -> Principal {
     let key = ApiKeyAuth {
+        org_id: None,
         id: Uuid::now_v7(),
         user_id: user.id,
         prefix: "testprefix00".to_owned(),
@@ -162,6 +164,7 @@ fn wire_user(u: &UserAuth) -> User {
         status: u.status,
         email_verified: u.email_verified,
         plan: Plan {
+            tokens_per_month: 0,
             id: PlanId::from_uuid(u.plan.plan_id),
             name: u.plan.name.clone(),
             display_name: u.plan.name.clone(),
@@ -424,6 +427,7 @@ impl Accounts for StaticAuth {
         ];
         self.outcome(CreatedApiKey {
             api_key: ApiKey {
+                org_id: req.org_id,
                 id: ApiKeyId::new_v7(),
                 object: "api_key".to_owned(),
                 name: req.name,

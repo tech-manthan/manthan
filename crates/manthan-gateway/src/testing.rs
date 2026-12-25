@@ -87,6 +87,10 @@ impl TestApp {
             accounts: auth.clone(),
             attempts: Arc::new(NoLimit),
             router: router.clone(),
+            quotas: Arc::new(manthan_router::PeriodQuotas::new(
+                Arc::new(manthan_router::MemoryRateLimitStore::new(clock.clone())),
+                clock.clone(),
+            )),
             models,
             audit: audit.clone(),
             usage: usage.clone(),

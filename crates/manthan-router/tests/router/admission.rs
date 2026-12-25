@@ -251,6 +251,8 @@ async fn todays_usage_survives_a_restart() {
     };
     bench.repos.users.create(new, None, None).await.unwrap();
     let event = |at: UnixMillis, prompt_tokens, completion_tokens| NewUsageEvent {
+        org_id: None,
+        team_id: None,
         id: Uuid::now_v7(),
         request_id: RequestId::new_v7(),
         user_id: id,

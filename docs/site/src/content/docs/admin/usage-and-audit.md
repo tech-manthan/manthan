@@ -16,7 +16,18 @@ model and by person with each person's daily limit. People at their limit are na
 link to **Plans**. Below is the list of single requests (person, model, status, tokens, time to
 first token, duration) with **Load more**, and **Download CSV**.
 
-The same data is at `GET /admin/usage` (grouped, up to 366 days) and `GET /admin/usage/events`.
+### By organisation and team
+
+With the flag `features.usage_dashboards` on, **Usage** also shows a table by
+organisation (personal use, outside any organisation, is its own row) with each organisation's
+monthly budget, and an **Organisation** choice under **Choose dates, a model or a person**.
+Choosing one narrows every table to that organisation and adds a table by team. Teams show by id
+for now; requests that named no team are a row of their own.
+
+Organisation admins see their own organisation's use, by team, with
+`GET /v1/orgs/{org_id}/usage` (this UTC month unless `from` and `to` are given).
+
+The same data is at `GET /admin/usage` (grouped by `day`, `user`, `model`, `api_key`, `org` or `team`, filtered by `user`, `model`, `org` or `team`, up to 366 days) and `GET /admin/usage/events`.
 Usage records are kept for `privacy.usage_retention_days` (default 90) days.
 
 Usage records hold counts and timings, never prompt or reply text.

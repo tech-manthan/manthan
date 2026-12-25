@@ -295,13 +295,20 @@ impl Server {
             )
             .await?,
         );
+        let store: Arc<dyn manthan_router::RateLimitStore> =
+            Arc::new(MemoryRateLimitStore::new(core.clock.clone()));
+        let quotas = Arc::new(manthan_router::PeriodQuotas::new(
+            store.clone(),
+            core.clock.clone(),
+        ));
+        quotas.seed(&*core.repos.usage).await?;
         let router = Arc::new(
             QueueRouter::start(RouterDeps {
                 models: core.repos.models.clone(),
                 usage: core.repos.usage.clone(),
                 flags: core.flags.clone(),
                 manager: sidecars.clone(),
-                store: Arc::new(MemoryRateLimitStore::new(core.clock.clone())),
+                store,
                 clock: core.clock.clone(),
             })
             .await?,
@@ -326,6 +333,7 @@ impl Server {
             accounts: core.auth.clone(),
             attempts: core.attempts.clone(),
             router: router.clone(),
+            quotas,
             models: sidecars.clone(),
             audit: core.audit.clone(),
             usage: core.usage.clone(),
