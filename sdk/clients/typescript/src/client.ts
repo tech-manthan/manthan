@@ -35,7 +35,7 @@ export const VERSION = '0.0.0';
 
 /** Options of {@link Manthan}. */
 export interface ClientOptions {
-  /** The server's address (its `public_url`), e.g. `https://manthan.example.ts.net`. A trailing `/v1` is dropped. */
+  /** The server's address (its `public_url`), e.g. `https://your-server.example`. A trailing `/v1` is dropped. */
   baseURL?: string | null;
   /** An API key (`mk_live_…`) or an access token. */
   apiKey?: string | null;
