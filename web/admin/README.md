@@ -91,6 +91,32 @@ From the repository root, `just web` builds the UI.
   motion respected. `src/test/a11y.ts` (`expectAccessible`) checks names of controls, image
   alt text, duplicate ids and table captions in the page tests.
 
+## Phone layout
+
+Designed at 390 px. If anything on a page is wider than the screen, mobile Chrome zooms the whole
+page out and the content takes only the left part of the screen. Rules that keep pages narrow:
+
+- Wide tables go in `.table-scroll`, which scrolls sideways inside the page. It is
+  `position: relative`, so absolutely positioned children (`.sr-only` labels in a header cell)
+  are clipped by it instead of widening the page.
+- Every `overflow-x: auto` box is also positioned (`relative`), for the same reason.
+- `.sr-only` is pinned to the top left of its containing block and clipped to nothing.
+- Dialogs are at most `100vw - 32px` wide; `code` and dialog text break long keys and URLs.
+
+`src/test/layout.test.ts` checks these CSS rules. Before merging a layout change, also check by
+hand: in Chrome DevTools device mode at 390 × 844 (and 412 × 915), sign in as an admin of a test
+server, open every page (sign-in, sign-up, front page, Overview, Account, Keys and its create
+and new-key dialogs, Models, Catalog, Usage, People and its dialogs, Invites and waitlist,
+Plans, every Settings tab, a flag, Audit) with some rows in each table, and run in the console:
+
+```js
+[document.documentElement.scrollWidth, innerWidth,
+ [...document.querySelectorAll('body *')].filter((e) => e.getBoundingClientRect().right > innerWidth + 0.5)]
+```
+
+The first two numbers must equal the device width. The list names elements past the right edge;
+those inside a scroll box that fits are fine, any other is the cause.
+
 ## Status
 
 Milestone 1: shell and navigation, theme, sign in, sign up, forgot/reset password, verify email,
