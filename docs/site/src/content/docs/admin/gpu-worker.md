@@ -156,7 +156,7 @@ On the machine that runs Manthan Server:
    display_name = "Qwen3 on the GPU PC"
    backend = "openai_compat"
    url = "http://gpu-pc:8000/v1"
-   api_key_env = "MANTHAN_GPU_WORKER_KEY"
+   api_key_env = "GPU_WORKER_KEY"
    capabilities = ["chat", "completions", "tools"]
    max_context = 4096
    max_output_tokens = 2048
@@ -167,10 +167,11 @@ On the machine that runs Manthan Server:
    example in the service file or before starting it:
 
    ```sh
-   export MANTHAN_GPU_WORKER_KEY='<the key>'
+   export GPU_WORKER_KEY='<the key>'
    ```
 
-   Never put the key itself in `manthan.toml`.
+   Never put the key itself in `manthan.toml`. Do not start the variable's name with `MANTHAN_`:
+   the server reads every `MANTHAN_*` variable as a setting and refuses to start on an unknown one.
 4. Restart Manthan Server. The model appears on the console's **Models** page. Choose which
    plans may use it there (see [Models](/docs/admin/models/#who-may-use-a-model)).
 5. Try it with any API key:
@@ -234,9 +235,14 @@ Prices change often; check the provider's own pricing page. Billing usually runs
 3. **Install vLLM** in the pod (it already has Python and the NVIDIA driver):
 
    ```sh
-   pip install vllm
+   python3 -m venv /root/vllm
+   /root/vllm/bin/pip install vllm
+   source /root/vllm/bin/activate
    nvidia-smi
    ```
+
+   A plain `pip install vllm` fails on recent templates with "externally-managed-environment";
+   the virtual environment avoids that.
 
 4. **Join Tailscale.** A pod is a container without a full system, so Tailscale runs in
    "userspace" mode. Connections from your network then reach programs listening on
@@ -276,7 +282,7 @@ internet, protected only by its key. Use it only for a short test, with `--host 
 - **`nvidia-smi` not found in WSL:** update the Windows NVIDIA driver and run `wsl --update`.
 - **`CUDA out of memory`:** smaller model, lower `--max-model-len`, or `--gpu-memory-utilization 0.80`.
 - **Manthan says the model is unavailable:** check Step 5.1 from the server machine, that the
-  key in `MANTHAN_GPU_WORKER_KEY` matches `VLLM_API_KEY`, and that `--served-model-name` equals
+  key in `GPU_WORKER_KEY` matches `VLLM_API_KEY`, and that `--served-model-name` equals
   the model's `name`.
 - **Tools are not called:** start vLLM with the tool-call flags from Step 4 and list `tools` in
   the model's `capabilities`.

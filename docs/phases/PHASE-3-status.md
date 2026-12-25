@@ -111,3 +111,4 @@ The Phase 1 and Phase 2 rules apply (see `PHASE-1-status.md`, `PHASE-2-status.md
 |---|---|
 | Checklist | approved 2026-12-25 |
 | 3.0 | started 2026-12-25 |
+| GPU early run | 2026-12-25: RTX 4090 on RunPod, vLLM, Qwen3-8B through Manthan Server: 50 concurrent, 100 % success, 50 streams 100 % ([evidence](reports/PHASE-3-evidence/gpu-load-test-2026-12-25.md)). Repeat after the GPU-engine work merges |
