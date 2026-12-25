@@ -41,4 +41,5 @@ pub use files_local::LocalFileStore;
 pub use identity::*;
 pub use reports::*;
 pub use tenancy::*;
+pub use sql::SqlLeader;
 pub use usage_writer::{UsageWriter, UsageWriterOptions};

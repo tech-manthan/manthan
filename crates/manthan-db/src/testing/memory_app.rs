@@ -2144,7 +2144,7 @@ impl FileStore for MemoryFileStore {
 /// A lease table in memory, shared by several [`MemoryLeader`]s to play several replicas.
 #[derive(Default)]
 pub struct MemoryLeases {
-    leases: Mutex<HashMap<String, (String, UnixMillis)>>,
+    leases: Mutex<HashMap<String, (String, UnixMillis, u64)>>,
 }
 
 impl std::fmt::Debug for MemoryLeases {
@@ -2187,16 +2187,21 @@ impl MemoryLeader {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         let current = leases.get(job).cloned();
-        let ours = current.as_ref().is_some_and(|(h, _)| *h == self.holder);
-        let free = current.as_ref().is_none_or(|(_, until)| *until <= now);
-        if ours && current.as_ref().is_some_and(|(_, until)| *until > now) || (!renew_only && free)
+        let ours = current.as_ref().is_some_and(|(h, ..)| *h == self.holder);
+        let free = current.as_ref().is_none_or(|(_, until, _)| *until <= now);
+        if ours && current.as_ref().is_some_and(|(_, until, _)| *until > now)
+            || (!renew_only && (free || ours))
         {
             let until = now.saturating_add(ttl);
-            leases.insert(job.to_owned(), (self.holder.clone(), until));
-            Leadership::Leader { until }
+            let last = current.as_ref().map_or(0, |(.., term)| *term);
+            let term = if ours { last.max(1) } else { last + 1 };
+            leases.insert(job.to_owned(), (self.holder.clone(), until, term));
+            Leadership::Leader { until, term }
         } else {
             Leadership::Follower {
-                holder: current.filter(|(_, until)| *until > now).map(|(h, _)| h),
+                holder: current
+                    .filter(|(_, until, _)| *until > now)
+                    .map(|(h, ..)| h),
             }
         }
     }
@@ -2222,8 +2227,9 @@ impl LeaderElection for MemoryLeader {
             .leases
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        if leases.get(job).is_some_and(|(h, _)| *h == self.holder) {
-            leases.remove(job);
+        if let Some(lease) = leases.get_mut(job).filter(|(h, ..)| *h == self.holder) {
+            // The row stays, like in the table, so the next holder gets a higher term.
+            lease.1 = UnixMillis(0);
         }
         Ok(())
     }

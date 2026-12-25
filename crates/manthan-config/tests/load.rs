@@ -603,7 +603,13 @@ fn models_are_validated_field_by_field() {
     ] {
         Setup::new(&format!("{llama}{extra}\n")).load().unwrap();
     }
-    Setup::new("[files]\nstore = \"s3\"\n").rejects("files.store");
+    Setup::new("[files]\nstore = \"s3\"\n").rejects("files.s3.bucket");
+    let s3 = "[files]\nstore = \"s3\"\n[files.s3]\nbucket = \"uploads\"\n";
+    Setup::new(s3).load().unwrap();
+    Setup::new(&format!("{s3}endpoint = \"http://files.example\"\n")).rejects("files.s3.endpoint");
+    Setup::new(&format!("{s3}endpoint = \"https://s3.example/sub\"\n")).rejects("files.s3.endpoint");
+    Setup::new(&format!("{s3}endpoint = \"http://127.0.0.1:9000\"\n")).load().unwrap();
+    Setup::new(&format!("{s3}secret_access_key = \"x\"\n")).rejects("files.s3.secret_access_key");
     let files = Setup::new("[files]\ndir = \"uploads\"\n").load().unwrap();
     assert_eq!(files.config.files.dir, std::path::PathBuf::from("uploads"));
     Setup::new("[images]\nfetch_timeout = \"0s\"\n").rejects("images.fetch_timeout");
@@ -873,4 +879,35 @@ settings = { url = "ldaps://ldap.example.test", bind_dn = "cn=svc" }
         .rejects("auth.identity_providers.corp.kind");
     Setup::new("[auth.identity_providers.Corp]\nkind = \"oidc\"\n")
         .rejects("auth.identity_providers.Corp");
+}
+
+#[test]
+fn cluster_mode_needs_postgres_valkey_and_a_shared_signing_key() {
+    let cluster = "[cluster]\nmode = \"cluster\"\n";
+    let s = Setup::new(cluster);
+    let errors = s.load().unwrap_err().to_string();
+    for key in ["cluster.valkey_url", "database.url", "auth.jwt.key_file"] {
+        assert!(errors.contains(key), "{key}: {errors}");
+    }
+    Setup::new("[cluster]\nvalkey_url = \"redis://127.0.0.1:6379\"\n").rejects("cluster.valkey_url");
+    let s = Setup::new(cluster);
+    let key = s.file("jwt.pem", "not checked here\n");
+    let url = s.file("valkey", "redis://127.0.0.1:6379/0\n");
+    let loaded = s
+        .env("MANTHAN_CLUSTER__VALKEY_URL_FILE", &url)
+        .env("MANTHAN_DATABASE__URL", "postgres://m@127.0.0.1:5432/m")
+        .env("MANTHAN_AUTH__JWT__KEY_FILE", &key)
+        .load()
+        .unwrap();
+    let c = &loaded.config.cluster;
+    assert!(c.is_cluster());
+    assert_eq!(c.valkey_url.as_ref().unwrap().expose(), "redis://127.0.0.1:6379/0");
+    assert!(loaded.warnings.iter().any(|w| w.key == "files.store"));
+    let shown = loaded.show();
+    let url = shown.iter().find(|e| e.key == "cluster.valkey_url").unwrap();
+    assert_eq!(url.value, "<redacted>");
+    let s = Setup::new("[cluster]\nkey_prefix = \"a b\"\nleader_lease = \"1s\"\n");
+    s.rejects("cluster.key_prefix");
+    Setup::new("[cluster]\nleader_lease = \"1s\"\n").rejects("cluster.leader_lease");
+    Setup::new("[database]\nmin_connections = 9\n").rejects("database.min_connections");
 }

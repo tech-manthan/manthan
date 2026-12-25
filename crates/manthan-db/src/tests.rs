@@ -9,6 +9,7 @@ use crate::{Database, Repos};
 mod app_fakes;
 mod concurrency;
 mod files;
+mod leases;
 mod orgs;
 mod schema;
 pub mod suite;
@@ -146,6 +147,7 @@ suite!(
     suite::refused_rows_are_told_apart,
     suite::password_rehash_is_a_compare_and_set,
     suite::session_create_checks_the_user_and_the_verified_hash,
+    suite::a_family_is_found_by_its_first_row,
     suite::rotate_refuses_an_inactive_user,
     suite::api_key_guard_is_checked_with_the_insert,
     suite::the_last_active_admin_stays,

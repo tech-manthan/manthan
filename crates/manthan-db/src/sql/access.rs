@@ -10,7 +10,8 @@ use super::{FromRow, Result, Row, SqlRepos, Tx, args, json, limit, page, text};
 use crate::repo::{ApiKeyRepo, DeviceCodeRepo, EmailTokenRepo, RepoError, SessionRepo};
 use crate::rows::{
     ApiKeyGuard, ApiKeyRow, DeviceCodeRow, DeviceStatus, EmailTokenPurpose, EmailTokenRow,
-    NewApiKey, NewDeviceCode, NewEmailToken, NewSession, Page, PageReq, RevokeReason, SessionRow,
+    ClientKind, NewApiKey, NewDeviceCode, NewEmailToken, NewSession, Page, PageReq, RevokeReason,
+    SessionRow,
 };
 
 impl FromRow for SessionRow {
@@ -213,6 +214,17 @@ impl SessionRepo for SqlRepos {
             "SELECT DISTINCT family_id FROM sessions WHERE revoked_at >= $1 ORDER BY family_id";
         let rows = self.rows(sql, args![since]).await?;
         rows.iter().map(|r| r.get("family_id")).collect()
+    }
+
+    async fn family(&self, family_id: Uuid) -> Result<(ClientKind, bool)> {
+        // The family's first row has the family's id; a revocation marks every row.
+        let sql = "SELECT s.client_kind, s.revoked_at FROM sessions s
+            JOIN users u ON u.id = s.user_id
+            WHERE s.id = $1 AND u.status = 'active' AND u.deleted_at IS NULL";
+        let rows = self.rows(sql, args![family_id]).await?;
+        let row = rows.first().ok_or(RepoError::NotFound)?;
+        let revoked: Option<UnixMillis> = row.get("revoked_at")?;
+        Ok((row.parse("client_kind")?, revoked.is_some()))
     }
 }
 

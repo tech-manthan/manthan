@@ -30,6 +30,7 @@ async fn migrations_are_pending_once_and_the_check_writes_nothing() {
         "0005_usage_events_endpoints",
         "0007_org_membership_external_id",
         "0008_files_expiry_index",
+        "0010_leader_lease_terms",
     ];
     assert_eq!(db.pending_migrations().await.unwrap(), all);
     assert_eq!(db.pending_migrations().await.unwrap(), all);
