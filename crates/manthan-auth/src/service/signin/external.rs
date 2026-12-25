@@ -355,8 +355,8 @@ impl Inner {
         let cx = EvalContext::default();
         let not_linked = || {
             AuthError::new(ErrorCode::SignupClosed).message(
-                "No account here is linked to this sign-in. Sign in another way and link it from \
-                 your account page, or ask an administrator.",
+                "No account here is linked to this sign-in. Sign in another way, or ask an \
+                 administrator.",
             )
         };
         let email = Email::parse(&external.email).ok();

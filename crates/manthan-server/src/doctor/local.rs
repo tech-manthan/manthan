@@ -324,6 +324,15 @@ pub fn config(report: &mut Report, loaded: &Loaded) {
             "set exposure.public_url to the tunnel's https URL",
         );
     }
+    let sealing = config.secrets.sealing_key.is_some() || config.secrets.sealing_key_file.is_some();
+    if !sealing && !config.auth.identity_providers.is_empty() {
+        report.warn(
+            "config",
+            "auth.identity_providers is set but secrets.sealing_key is not: provider sign-in \
+             cannot start",
+            "make a key with `openssl rand -base64 32` and set secrets.sealing_key_file",
+        );
+    }
     if tunnel && matches!(config.email.mailer, MailerKind::Log) {
         report.warn(
             "config",
@@ -444,6 +453,12 @@ pub fn files(report: &mut Report, config: &Config, env: &BTreeMap<String, String
         return;
     }
     let mut private: Vec<PathBuf> = vec![config.jwt_key_file(), dir.join("mail.log")];
+    // Keys and secrets read from files: the sealing key and the providers' secrets.
+    private.extend(config.secrets.sealing_key_file.iter().cloned());
+    for p in config.auth.identity_providers.values() {
+        private.extend(p.client_secret_file.iter().cloned());
+        private.extend(p.bind_password_file.iter().cloned());
+    }
     if let Ok(entries) = std::fs::read_dir(dir) {
         private.extend(entries.flatten().map(|e| e.path()).filter(|p| {
             p.file_name()
