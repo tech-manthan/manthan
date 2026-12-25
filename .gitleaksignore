@@ -1,0 +1,5 @@
+# False positives: the hex digit list in the migrations' CHECK (ltrim(x, '...')) rules, not keys.
+354b22d3fbae0a949be71543e27bb08b19cdcb6c:crates/manthan-db/migrations/0004_orgs_identity_chat.sql:generic-api-key:115
+354b22d3fbae0a949be71543e27bb08b19cdcb6c:crates/manthan-db/migrations/0004_orgs_identity_chat.sql:generic-api-key:271
+354b22d3fbae0a949be71543e27bb08b19cdcb6c:crates/manthan-db/migrations/0004_orgs_identity_chat.sql:generic-api-key:427
+354b22d3fbae0a949be71543e27bb08b19cdcb6c:crates/manthan-db/migrations/0004_orgs_identity_chat.sql:generic-api-key:517
