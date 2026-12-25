@@ -2191,6 +2191,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "manthan-client"
+version = "0.0.0"
+dependencies = [
+ "axum",
+ "bytes",
+ "futures",
+ "manthan-config",
+ "manthan-gateway",
+ "manthan-protocol",
+ "pretty_assertions",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "url",
+]
+
+[[package]]
 name = "manthan-config"
 version = "0.0.0"
 dependencies = [
