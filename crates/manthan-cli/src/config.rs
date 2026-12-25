@@ -6,6 +6,7 @@
 //! `MANTHAN_CLI_MODEL=<provider>/<model>` sets `model`. A few names are not config keys and
 //! are skipped ([`RESERVED_ENV`]).
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use figment::Figment;
@@ -37,6 +38,46 @@ pub fn parse_model_ref(text: &str) -> Result<ModelRef, CliError> {
         _ => Err(CliError::Config(format!(
             "model {text:?} must be written <provider>/<model>, e.g. manthan/<model id>"
         ))),
+    }
+}
+
+/// The model id `manthan login --model` selects on the login's `provider`. The flag is
+/// `<provider>/<model>` as everywhere else; a bare model id is accepted too. A different
+/// provider is an error, since login only writes `provider`.
+pub fn login_model(text: &str, provider: &str) -> Result<String, CliError> {
+    let text = text.trim();
+    if !text.contains('/') {
+        return if text.is_empty() {
+            Err(CliError::Config("--model is empty".into()))
+        } else {
+            Ok(text.to_owned())
+        };
+    }
+    let model = parse_model_ref(text)?;
+    if model.provider == provider {
+        return Ok(model.model);
+    }
+    Err(CliError::Config(format!(
+        "--model {text} names provider {:?}, but login sets up provider {provider:?}: pass \
+         --model {provider}/{} or --provider {}",
+        model.provider, model.model, model.provider
+    )))
+}
+
+/// Drops a repeated provider name from `model.model` (`manthan/manthan/m` → `manthan/m`)
+/// when the provider is a Manthan Server, whose model names never contain `/`. Returns
+/// whether it changed anything. Other providers are left alone: their ids may contain `/`.
+pub fn normalize_model(model: &mut ModelRef, providers: &BTreeMap<String, ProviderConfig>) -> bool {
+    let manthan = providers
+        .get(&model.provider)
+        .is_some_and(|p| p.kind == ProviderKind::ManthanServer);
+    let prefix = format!("{}/", model.provider);
+    match model.model.strip_prefix(&prefix) {
+        Some(rest) if manthan && !rest.is_empty() => {
+            model.model = rest.to_owned();
+            true
+        }
+        _ => false,
     }
 }
 
@@ -80,6 +121,9 @@ pub fn load(
     })?;
     if model.is_some() {
         config.model = model;
+    }
+    if let Some(m) = config.model.as_mut() {
+        normalize_model(m, &config.providers);
     }
     if config.server.flags_refresh_secs == 0 {
         config.server.flags_refresh_secs = DEFAULT_FLAGS_REFRESH_SECS;
@@ -169,6 +213,15 @@ pub fn apply_login(path: &Path, update: &LoginUpdate) -> Result<(), CliError> {
         toml::Value::String(format!("{server}/v1")),
     );
 
+    // An earlier login may have written `<provider>/<model>` as the model id.
+    if let Some(toml::Value::Table(m)) = table.get_mut("model")
+        && m.get("provider").and_then(toml::Value::as_str) == Some(update.provider.as_str())
+        && let Some(toml::Value::String(id)) = m.get_mut("model")
+        && let Some(rest) = id.strip_prefix(&format!("{}/", update.provider))
+        && !rest.is_empty()
+    {
+        *id = rest.to_owned();
+    }
     if let Some(model) = &update.model
         && (update.replace_model || !table.contains_key("model"))
     {
@@ -377,6 +430,83 @@ base_url = "http://127.0.0.1:9/v1"
         )
         .unwrap();
         assert_eq!(load(&path, env(&[])).unwrap().model.unwrap().model, "other");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// `manthan login --model manthan/m` selects model `m` on provider `manthan`, as the
+    /// documented `<provider>/<model>` form says; a bare id is the model itself.
+    #[test]
+    fn login_model_splits_the_provider_off() {
+        assert_eq!(
+            login_model("manthan/qwen3-4b", "manthan").unwrap(),
+            "qwen3-4b"
+        );
+        assert_eq!(login_model("qwen3-4b", "manthan").unwrap(), "qwen3-4b");
+        let err = login_model("other/qwen3-4b", "manthan")
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("--model manthan/qwen3-4b"), "{err}");
+        assert!(err.contains("--provider other"), "{err}");
+        assert!(login_model("manthan/", "manthan").is_err());
+        assert!(login_model("", "manthan").is_err());
+    }
+
+    /// A config written by the old login (`model = "manthan/m"` on provider `manthan`)
+    /// resolves to `manthan/m`, not `manthan/manthan/m`. Ids of other provider kinds may
+    /// contain `/` and are kept.
+    #[test]
+    fn a_doubled_provider_prefix_is_dropped_for_manthan_servers() {
+        let dir = temp("doubled");
+        let path = dir.join("config.toml");
+        std::fs::write(
+            &path,
+            r#"
+model = { provider = "manthan", model = "manthan/qwen3-4b" }
+[providers.manthan]
+kind = "manthan-server"
+base_url = "http://127.0.0.1:9/v1"
+[providers.router]
+kind = "openai-compatible"
+base_url = "http://127.0.0.1:9/v1"
+"#,
+        )
+        .unwrap();
+        let config = load(&path, env(&[])).unwrap();
+        assert_eq!(
+            model_label(config.model.as_ref().unwrap()),
+            "manthan/qwen3-4b"
+        );
+        let config = load(&path, env(&[("MANTHAN_CLI_MODEL", "router/router/auto")])).unwrap();
+        assert_eq!(
+            model_label(config.model.as_ref().unwrap()),
+            "router/router/auto"
+        );
+        let mut m = parse_model_ref("manthan/manthan/m").unwrap();
+        assert!(normalize_model(&mut m, &config.providers));
+        assert_eq!(m.model, "m");
+        assert!(!normalize_model(&mut m, &config.providers));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The next login repairs a model id that an earlier login wrote with the prefix.
+    #[test]
+    fn login_repairs_a_doubled_model_id() {
+        let dir = temp("login-repair");
+        let path = dir.join("config.toml");
+        std::fs::write(
+            &path,
+            "model = { provider = \"manthan\", model = \"manthan/qwen3-4b\" }\n",
+        )
+        .unwrap();
+        let update = LoginUpdate {
+            server: Url::parse("http://127.0.0.1:9/").unwrap(),
+            provider: "manthan".into(),
+            model: None,
+            replace_model: false,
+        };
+        apply_login(&path, &update).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("model = \"qwen3-4b\""), "{text}");
         let _ = std::fs::remove_dir_all(dir);
     }
 }

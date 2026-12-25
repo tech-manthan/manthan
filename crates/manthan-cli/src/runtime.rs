@@ -18,7 +18,7 @@ use manthan_store::{JsonlTranscriptStore, ManthanHome, SqliteSessionStore};
 
 use crate::CliError;
 use crate::approval::LocalAlways;
-use crate::config::{model_label, parse_model_ref, server_of};
+use crate::config::{model_label, normalize_model, parse_model_ref, server_of};
 use crate::credentials::StoredLogin;
 use crate::flags::FlagsCache;
 use crate::project::Project;
@@ -92,12 +92,21 @@ impl Runtime {
         let policy = flags.policy();
         let bypass_allowed = allow_bypass && policy.bypass_mode_allowed != Some(false);
 
-        let model = match model {
+        let mut model = match model {
             Some(m) => Some(m),
             None => settings_model(&home, &project, trust_project)?.or(config.model.clone()),
         };
 
         let mut warnings = Vec::new();
+        if let Some(m) = model.as_mut() {
+            let given = model_label(m);
+            if normalize_model(m, &config.providers) {
+                warnings.push(format!(
+                    "model {given} names the provider twice; using {}",
+                    model_label(m)
+                ));
+            }
+        }
         let mut provider_errors = BTreeMap::new();
         let providers = if let Some(p) = providers {
             p
