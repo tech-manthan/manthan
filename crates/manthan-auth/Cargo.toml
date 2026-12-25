@@ -48,6 +48,8 @@ manthan-flags = { workspace = true, features = ["test-util"] }
 pretty_assertions = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
 tempfile = { workspace = true }
+# An in-process OpenID Connect and GitHub provider for the protocol tests.
+axum = { workspace = true }
 
 [lints]
 workspace = true

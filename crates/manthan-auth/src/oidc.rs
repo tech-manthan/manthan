@@ -663,7 +663,10 @@ impl IdentityProvider for OidcProvider {
             }
             if let (Value::Object(c), Value::Object(i)) = (&mut claims, info) {
                 for (k, v) in i {
-                    c.entry(k).or_insert(v);
+                    let slot = c.entry(k).or_insert(Value::Null);
+                    if slot.is_null() {
+                        *slot = v;
+                    }
                 }
             }
         }
