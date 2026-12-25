@@ -18,6 +18,17 @@ code from a login you started yourself. Its tokens are stored in `~/.manthan/cre
 connection; `manthan logout` removes it. At sign-in, and every `server.flags_refresh_secs`
 seconds, it reads the server's client-visible flags.
 
+To pick the model at the same time, pass it as `<provider>/<model>`, the form every `--model`
+takes (a bare model name works too):
+
+```bash
+manthan login https://your-server.example --model manthan/<model name>
+```
+
+This writes `model = { provider = "manthan", model = "<model name>" }`. Without `--model`, the
+CLI keeps the model you have, or offers the server's models to choose from. If a prompt fails
+with "unknown model", the message names the provider and lists the models the server offers.
+
 The server side is already available: see [The manthan CLI](../../connect/manthan-cli/) under
 Connect.
 
