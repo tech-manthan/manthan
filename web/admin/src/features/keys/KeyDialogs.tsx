@@ -17,7 +17,7 @@ import { Field, Input, Select } from '../../components/ui/field';
 import { Lamp } from '../../components/ui/lamp';
 import { Notice } from '../../components/ui/notice';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/tabs';
-import { EXPIRY_CHOICES, SCOPES, quickstart, type Snippet } from './keyText';
+import { EXPIRY_CHOICES, SCOPES, SNIPPETS, defaultSnippet, quickstart, type Snippet } from './keyText';
 
 export interface NewKey {
   name: string;
@@ -155,7 +155,7 @@ export function CreateKeyDialog({ open, onClose, onCreated }: { open: boolean; o
 /** The new key, shown once. Done stays off until the person says they saved it. */
 export function RevealKeyDialog({ created, model, onDone }: { created: CreatedApiKey | null; model: string | null; onDone: () => void }) {
   const [saved, setSaved] = useState(false);
-  const [tab, setTab] = useState<Snippet>('curl');
+  const [tab, setTab] = useState<Snippet>(() => defaultSnippet(navigator.userAgent));
   const origin = window.location.origin;
   const done = (): void => {
     setSaved(false);
@@ -180,17 +180,29 @@ export function RevealKeyDialog({ created, model, onDone }: { created: CreatedAp
           </div>
           <Tabs value={tab} onValueChange={(v) => setTab(v as Snippet)}>
             <TabsList label="Quickstart">
-              <TabsTrigger value="curl">curl</TabsTrigger>
-              <TabsTrigger value="python">Python</TabsTrigger>
-              <TabsTrigger value="cli">
-                <span className="mono">manthan</span> CLI
-              </TabsTrigger>
+              {SNIPPETS.map(({ kind, label }) => (
+                <TabsTrigger key={kind} value={kind}>
+                  {kind === 'cli' ? (
+                    <>
+                      <span className="mono">manthan</span> CLI
+                    </>
+                  ) : (
+                    label
+                  )}
+                </TabsTrigger>
+              ))}
             </TabsList>
-            {(['curl', 'python', 'cli'] as const).map((k) => (
-              <TabsContent key={k} value={k}>
-                <pre className="mono snippet">{quickstart(k, origin, created.key, model)}</pre>
-              </TabsContent>
-            ))}
+            {SNIPPETS.map(({ kind, label }) => {
+              const text = quickstart(kind, origin, created.key, model);
+              return (
+                <TabsContent key={kind} value={kind}>
+                  <pre className="mono snippet">{text}</pre>
+                  <div className="snippet-copy">
+                    <CopyButton value={text} label={`Copy ${label}`} />
+                  </div>
+                </TabsContent>
+              );
+            })}
           </Tabs>
           <p className="hint">
             <LearnMore to={DOCS.newKey}>More ways to send a first request</LearnMore>
