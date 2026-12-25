@@ -35,6 +35,7 @@ fn register_body(name: &str, url: &str) -> Value {
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)]
 async fn workers_register_beat_show_up_and_can_be_removed() {
     let mut app = app();
     with_workers(&mut app);
@@ -175,7 +176,7 @@ fn events(body: &str) -> Vec<(String, Value)> {
             let mut data = String::new();
             for line in frame.lines() {
                 if let Some(n) = line.strip_prefix("event: ") {
-                    name = n.to_owned();
+                    n.clone_into(&mut name);
                 } else if let Some(d) = line.strip_prefix("data: ") {
                     data.push_str(d);
                 }
@@ -454,8 +455,7 @@ async fn responses_store_continue_and_belong_to_their_owner() {
 
     // Expired after `api.responses.store_ttl`.
     let kept = second["id"].as_str().unwrap();
-    app.clock
-        .advance(std::time::Duration::from_secs(31 * 24 * 3600));
+    app.clock.advance(std::time::Duration::from_hours(31 * 24));
     let expired = send(&app.state, get(&format!("/v1/responses/{kept}"), Some(KEY))).await;
     assert_eq!(expired.status(), StatusCode::NOT_FOUND);
 }

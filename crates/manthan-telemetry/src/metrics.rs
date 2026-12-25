@@ -85,7 +85,7 @@ const HISTOGRAMS: [(&str, &[f64], &str); 7] = [
         "Time a model took to load.",
     ),
 ];
-const COUNTERS: [(&str, &str); 15] = [
+const COUNTERS: [(&str, &str); 12] = [
     (
         "manthan_http_requests_total",
         "HTTP requests by route and status.",
@@ -122,32 +122,12 @@ const COUNTERS: [(&str, &str); 15] = [
         "manthan_mail_failed_total",
         "Mails given up on, by reason (connect, timeout, tls, auth, temporary, rejected, invalid).",
     ),
-    (
-        "manthan_route_decisions_total",
-        "Worker routing decisions, by model and reason (only, affinity, least_load, no_worker, no_kv_room).",
-    ),
-    (
-        "manthan_fallbacks_total",
-        "Requests sent on to the next worker or fallback model, by model and kind.",
-    ),
-    (
-        "manthan_tool_calls_normalised_total",
-        "Answers whose tool calls were read from the text, by mode (whole, stream).",
-    ),
 ];
-const GAUGES: [(&str, &str); 6] = [
+const GAUGES: [(&str, &str); 4] = [
     ("manthan_active_streams", "Streams open now."),
     ("manthan_queue_depth", "Requests waiting for a slot."),
     ("manthan_backend_up", "1 if the model is ready."),
     ("manthan_backend_state", "1 for the state the model is in."),
-    (
-        "manthan_worker_up",
-        "1 if the registered worker gets requests.",
-    ),
-    (
-        "manthan_worker_kv_usage",
-        "KV cache in use on the worker, 0 to 1.",
-    ),
 ];
 
 const STATES: [(ModelState, &str); 6] = [
