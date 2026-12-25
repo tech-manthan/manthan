@@ -23,6 +23,7 @@ manthan-backends = { workspace = true }
 manthan-router = { workspace = true }
 manthan-gateway = { workspace = true }
 manthan-catalog = { workspace = true }
+manthan-cluster = { workspace = true }
 serde_json = { workspace = true }
 async-trait = { workspace = true }
 uuid = { workspace = true }

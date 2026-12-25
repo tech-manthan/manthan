@@ -185,7 +185,7 @@ async fn sessions_survive_a_restart() {
         w.who(&tokens).await;
         // A family the other process revoked is refused at once, without waiting for a sync.
         first
-            .logout(kept.refresh_token.clone(), &meta())
+            .logout(kept.refresh_token.clone(), meta())
             .await
             .unwrap();
         let access = w.bearer(kept.access_token.expose()).await;

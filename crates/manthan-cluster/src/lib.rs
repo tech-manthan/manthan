@@ -33,7 +33,7 @@ pub use bus::{
     AuthBus, AuthEvent, AuthTargets, SharedAttemptLimiter, SharedCredentialCache,
     ValkeyFlagChangeFeed, listen_auth,
 };
-pub use nodes::{NodeInfo, fingerprint};
+pub use nodes::NodeInfo;
 pub use rate_limit::ValkeyRateLimitStore;
 pub use s3::{S3FileStore, S3Settings};
 pub use valkey::{Reply, Subscription, Valkey, ValkeyError};

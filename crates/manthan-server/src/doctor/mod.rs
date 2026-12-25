@@ -6,11 +6,13 @@
 //! (public URL, SSE, SMTP) have timeouts, and are skipped with a reason under `--offline` or when
 //! they do not apply. The SSE check sends one small chat completion with an API key read from an
 //! environment variable or a file; the key is never printed. The SMTP check connects,
-//! negotiates TLS and authenticates, but sends no mail.
+//! negotiates TLS and authenticates, but sends no mail. With `files.store = "s3"` the bucket
+//! check writes, reads back and deletes one small probe object.
 //!
 //! Every check yields one or more [`Finding`]s: ok, warn, fail or skip, a one-line detail and,
 //! when something is wrong, a one-line fix hint. Any fail makes the command exit non-zero.
 
+mod cluster;
 mod local;
 mod mail;
 mod remote;
@@ -37,6 +39,9 @@ pub const CHECKS: &[&str] = &[
     "memory",
     "disk",
     "listener",
+    "cluster",
+    "valkey",
+    "bucket",
     "exposure",
     "public-url",
     "sse",
@@ -322,6 +327,15 @@ pub async fn run(
     step!(
         "listener",
         local::listener(&mut report, loaded, options).await
+    );
+    step!("cluster", cluster::settings(&mut report, loaded));
+    step!(
+        "valkey",
+        cluster::valkey(&mut report, loaded, options).await
+    );
+    step!(
+        "bucket",
+        cluster::bucket(&mut report, loaded, env, options).await
     );
     step!(
         "exposure",

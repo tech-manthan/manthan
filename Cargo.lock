@@ -2623,6 +2623,7 @@ dependencies = [
  "manthan-auth",
  "manthan-backends",
  "manthan-catalog",
+ "manthan-cluster",
  "manthan-config",
  "manthan-db",
  "manthan-flags",

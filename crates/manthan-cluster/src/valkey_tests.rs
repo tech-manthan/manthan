@@ -233,8 +233,8 @@ async fn revocations_throttles_and_flag_changes_reach_the_other_replica() {
     a.announce(crate::NodeInfo {
         node_id: a.node_id.clone(),
         version: "1".into(),
-        jwt_key: "j".into(),
-        sealing_key: "s".into(),
+        jwt_kid: "j".into(),
+        sealing_key_id: "s".into(),
         started_at: 1,
     });
     let mut nodes = Vec::new();

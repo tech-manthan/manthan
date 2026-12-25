@@ -4,7 +4,6 @@
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use sha2::{Digest as _, Sha256};
 
 use crate::Cluster;
 use crate::valkey::{Reply, ValkeyError};
@@ -14,31 +13,19 @@ const TTL: Duration = Duration::from_secs(30);
 /// How often it is refreshed.
 const EVERY: Duration = Duration::from_secs(10);
 
-/// What a replica announces. Keys are given as fingerprints only.
+/// What a replica announces. Keys are given by their public ids only.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NodeInfo {
     /// `cluster.node_id` (or the random id).
     pub node_id: String,
     /// The server version.
     pub version: String,
-    /// [`fingerprint`] of the public JWT key.
-    pub jwt_key: String,
-    /// [`fingerprint`] of the sealing keys; empty without a sealing key.
-    pub sealing_key: String,
+    /// The `kid` of the JWT signing key (published in the JWKS anyway).
+    pub jwt_kid: String,
+    /// The id of the sealing key that seals (8 hex digits of its SHA-256); empty without one.
+    pub sealing_key_id: String,
     /// When it started (Unix milliseconds).
     pub started_at: i64,
-}
-
-/// A short, one-way fingerprint of key material: the first 16 hex digits of
-/// SHA-256(`label` ‖ 0 ‖ bytes). Equal keys give equal fingerprints; it tells nothing else.
-#[must_use]
-pub fn fingerprint(label: &str, bytes: &[u8]) -> String {
-    let mut hash = Sha256::new();
-    hash.update(label.as_bytes());
-    hash.update([0]);
-    hash.update(bytes);
-    let digest = hash.finalize();
-    crate::s3::hex(&digest[..8])
 }
 
 impl Cluster {
@@ -114,19 +101,5 @@ impl Cluster {
         }
         nodes.sort_by(|a, b| a.node_id.cmp(&b.node_id));
         Ok(nodes)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn fingerprints_are_short_stable_and_labelled() {
-        let a = fingerprint("sealing", b"key");
-        assert_eq!(a.len(), 16);
-        assert_eq!(a, fingerprint("sealing", b"key"));
-        assert_ne!(a, fingerprint("jwt", b"key"));
-        assert_ne!(a, fingerprint("sealing", b"other"));
     }
 }
