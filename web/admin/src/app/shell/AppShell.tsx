@@ -7,6 +7,7 @@ import { Brand } from '../../components/Mark';
 import { useSession, signOut } from '../../lib/session';
 import { SignOutNotice } from './SignOutNotice';
 import { DocsHeaderLink } from '../../components/DocsLink';
+import { useHeightVar, useScrolledFlag } from '../../lib/sticky';
 
 interface NavItem {
   to: string;
@@ -35,6 +36,8 @@ export function AppShell() {
   const isAdmin = user?.role === 'admin';
   const items = isAdmin ? ADMIN_NAV : MEMBER_NAV;
   const who = user?.display_name || user?.email || '';
+  const headerRef = useHeightVar<HTMLElement>('hd-h');
+  useScrolledFlag();
 
   async function logout(): Promise<void> {
     await signOut();
@@ -43,7 +46,7 @@ export function AppShell() {
 
   return (
     <div className="app">
-      <header className="hd">
+      <header className="hd" ref={headerRef}>
         <Link to="/" className="brand">
           <Brand />
         </Link>

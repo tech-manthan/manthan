@@ -80,10 +80,10 @@ Columns: **CV** = client-visible (returned by `GET /v1/flags`). **RR** = restart
 | `auth.signup.mode` | enum `open` \| `approval` \| `invite_only` \| `closed` | `invite_only` | global | yes | no | How people without an invite can join. `open`: create an account. `approval`: join the waitlist and an admin approves. `invite_only`: invite required. `closed`: no sign-up, not even with an invite |
 | `auth.signup.email_domains_allow` | list | `[]` | global | no | no | If non-empty, only these email domains may sign up (invites included). Exact domain match, lowercase |
 | `auth.signup.email_domains_deny` | list | `[]` | global | no | no | Email domains refused at sign-up and waitlist. Checked after the allow list |
-| `auth.signup.captcha` | enum `off` \| `turnstile` \| `hcaptcha` | `off` | global | yes | no | CAPTCHA on sign-up and waitlist. Phase 1 implements `turnstile`; `hcaptcha` is reserved and rejected with `invalid_flag_value` until implemented. Needs config `auth.turnstile.site_key` + secret |
+| `auth.signup.captcha` | enum `off` \| `turnstile` \| `hcaptcha` | `off` | global | yes | no | CAPTCHA on sign-up and waitlist. `turnstile` is supported; `hcaptcha` is reserved and rejected with `invalid_flag_value` for now. Needs config `auth.turnstile.site_key` + secret |
 | `auth.signup.per_ip_limit` | int (0–10000) | `5` | global | no | no | Sign-up + waitlist attempts per client IP per window. 0 = unlimited |
 | `auth.signup.per_ip_window` | duration | `1h` | global | no | no | Window for `per_ip_limit` |
-| `auth.signup.hide_existing_accounts` | bool | `true` | global | no | no | Sign-up answers 202 `check_email` for every address, so it never tells whether one has an account. An existing owner gets a notice mail instead (rate-limited per address); self sign-ups get no session and cannot log in until they verify their email. Off: 201 with a session, and 409 `email_taken` for a taken address (request 10, T-AUTH-05) |
+| `auth.signup.hide_existing_accounts` | bool | `true` | global | no | no | Sign-up answers 202 `check_email` for every address, so it never tells whether one has an account. An existing owner gets a notice mail instead (rate-limited per address); self sign-ups get no session and cannot log in until they verify their email. Off: 201 with a session, and 409 `email_taken` for a taken address |
 | `auth.waitlist.enabled` | bool | `true` | global | yes | no | Allow `POST /auth/waitlist` while mode is `invite_only` or `closed`. In `approval` mode sign-up always uses the waitlist |
 | `auth.invites.enabled` | bool | `true` | global | yes | no | Invite links can be created and redeemed. Off: redemption fails with `invites_disabled` (except in `open` mode, where the invite is ignored and normal sign-up applies) |
 | `auth.invites.who_can_invite` | enum `admins` \| `members` | `admins` | global | yes | no | Who may create invites. `members` enables `/v1/me/invites` for members (member invites always grant role `member` and plan `plans.invited`) |
@@ -93,25 +93,25 @@ Columns: **CV** = client-visible (returned by `GET /v1/flags`). **RR** = restart
 | `auth.invites.max_expiry` | duration | `30d` | global | no | no | Longest expiry a creator may set |
 | `auth.email_verification.required` | bool | `true` | global | yes | no | Unverified users can log in but get `email_not_verified` on model calls and key creation |
 | `auth.email_verification.token_ttl` | duration | `24h` | global | no | no | Verification link lifetime |
-| `auth.password.min_length` | int (8–128) | `8` | global | yes | no | Minimum password length (ADR-0008, NIST 800-63B) |
+| `auth.password.min_length` | int (8–128) | `8` | global | yes | no | Minimum password length (NIST 800-63B) |
 | `auth.password.max_length` | int (64–1024) | `128` | global | yes | no | Maximum length; bounds hashing work |
-| `auth.password.breached_check` | bool | `true` | global | no | no | Refuse new passwords that are in the bundled list of common breached passwords (R4-4) |
+| `auth.password.breached_check` | bool | `true` | global | no | no | Refuse new passwords that are in the bundled list of common breached passwords |
 | `auth.password.reset_token_ttl` | duration | `1h` | global | no | no | Password reset link lifetime |
-| `auth.session.access_ttl` | duration (1m–15m) | `15m` | global | no | no | Access JWT lifetime; capped at 15 min (ADR-0007) |
-| `auth.session.refresh_idle_ttl` | duration (1h–90d) | `30d` | global | no | no | Refresh token expires if unused this long (ADR-0007) |
-| `auth.session.refresh_max_lifetime` | duration (1h–365d) | `90d` | global | no | no | Absolute lifetime of a refresh family (ADR-0007) |
-| `auth.session.reauth_window` | duration (`0s`–1h) | `5m` | global | no | no | How recent `auth_time` must be to create an API key without `current_password` (R4-1). `0s` = always ask |
-| `auth.session.refresh_replay_window` | duration (`0s`–30s) | `10s` | global | no | no | The same client may repeat a refresh this long and get the same successor (R4-6). `0s` = off |
+| `auth.session.access_ttl` | duration (1m–15m) | `15m` | global | no | no | Access JWT lifetime; capped at 15 min |
+| `auth.session.refresh_idle_ttl` | duration (1h–90d) | `30d` | global | no | no | Refresh token expires if unused this long |
+| `auth.session.refresh_max_lifetime` | duration (1h–365d) | `90d` | global | no | no | Absolute lifetime of a refresh family |
+| `auth.session.reauth_window` | duration (`0s`–1h) | `5m` | global | no | no | How recent `auth_time` must be to create an API key without `current_password`. `0s` = always ask |
+| `auth.session.refresh_replay_window` | duration (`0s`–30s) | `10s` | global | no | no | The same client may repeat a refresh this long and get the same successor. `0s` = off |
 | `auth.login.max_failures_per_account` | int (1–100) | `5` | global | no | no | Failed logins for one account before backoff starts |
-| `auth.login.max_failures_per_account_global` | int (1–100000) | `50` | global | no | no | Failed logins for one account from **all** IPs per 24 h before every login to it needs a CAPTCHA (R4-4). Never a lockout |
+| `auth.login.max_failures_per_account_global` | int (1–100000) | `50` | global | no | no | Failed logins for one account from **all** IPs per 24 h before every login to it needs a CAPTCHA. Never a lockout |
 | `auth.login.lockout_base` | duration | `30s` | global | no | no | First backoff; doubles each further failure |
 | `auth.login.lockout_max` | duration | `15m` | global | no | no | Backoff ceiling |
 | `auth.login.max_failures_per_ip` | int (1–10000) | `20` | global | no | no | Failed logins per IP per `ip_window` before `too_many_attempts` |
 | `auth.login.ip_window` | duration | `15m` | global | no | no | Window for the per-IP counter |
-| `auth.login.backoff_scope` | enum `account_ip` \| `account` | `account_ip` | global | no | no | Key of the per-account backoff counter. `account_ip` (default) backs off only the IPs that failed for that account, so an attacker cannot lock the real user out (T-AUTH-02). `account` backs off the account for everyone |
+| `auth.login.backoff_scope` | enum `account_ip` \| `account` | `account_ip` | global | no | no | Key of the per-account backoff counter. `account_ip` (default) backs off only the IPs that failed for that account, so an attacker cannot lock the real user out. `account` backs off the account for everyone |
 | `auth.providers.password.enabled` | bool | `true` | global | yes | no | Password login and sign-up. Off: `/auth/login`, `/auth/signup`, `/auth/password/*` return `feature_disabled` |
 | `auth.device_flow.enabled` | bool | `true` | global | yes | no | RFC 8628 device login for the CLI |
-| `auth.device_flow.allow_admin` | bool | `false` | global | no | no | Let device-flow sessions use `/admin/*` (R4-2) |
+| `auth.device_flow.allow_admin` | bool | `false` | global | no | no | Let device-flow sessions use `/admin/*` |
 | `auth.device_flow.code_ttl` | duration (1m–30m) | `10m` | global | no | no | Device/user code lifetime |
 | `auth.device_flow.poll_interval` | duration (1s–60s) | `5s` | global | no | no | Minimum polling interval given to clients |
 | `auth.device_flow.per_ip_limit` | int (1–10000) | `10` | global | no | no | `POST /auth/device/code` calls per client IP per hour |
@@ -140,18 +140,18 @@ Columns: **CV** = client-visible (returned by `GET /v1/flags`). **RR** = restart
 | Key | Type | Default | Scopes | CV | RR | Description |
 |---|---|---|---|---|---|---|
 | `limits.max_request_bytes` | int (1 KiB–8 MiB) | `2097152` | role, plan, user | yes | no | Max request body for `/v1/*` (other routes: fixed 64 KiB). Over → 413 |
-| `limits.max_concurrent_parses` | int (1–256) | `4` | global | no | no | Model request bodies parsed at the same time; others wait (bounded by `server.body_read_timeout`). Bounds peak parse memory (R1-1) |
+| `limits.max_concurrent_parses` | int (1–256) | `4` | global | no | no | Model request bodies parsed at the same time; others wait (bounded by `server.body_read_timeout`). Bounds peak parse memory |
 | `limits.max_output_tokens` | int (1–1000000) | `8192` | role, plan, user | yes | no | Hard cap on `max_tokens` whatever the plan says |
 | `limits.max_concurrent_per_key` | int (0–1000) | `4` | role, plan, user | no | no | In-flight requests per API key (plan limit is per user). 0 = no per-key limit |
 | `limits.request_timeout` | duration (1s–1h) | `10m` | role, plan, user | no | no | Total time a model request may take after leaving the queue |
 | `limits.upstream_idle_timeout` | duration (1s–30m) | `120s` | global | no | no | Abort if the backend sends nothing for this long |
 | `limits.max_messages` | int (1–10000) | `1000` | global | no | no | Max `messages` entries per chat request |
 | `limits.max_tools` | int (0–1000) | `128` | global | no | no | Max `tools` entries per request |
-| `limits.max_schema_bytes` | int (1 KiB–4 MiB) | `65536` | global | no | no | Total serialized size of `response_format.json_schema.schema` plus all tool `parameters`. Over → 400 `invalid_response_format` / `invalid_tools` (GAP-12) |
+| `limits.max_schema_bytes` | int (1 KiB–4 MiB) | `65536` | global | no | no | Total serialized size of `response_format.json_schema.schema` plus all tool `parameters`. Over → 400 `invalid_response_format` / `invalid_tools` |
 | `limits.max_schema_depth` | int (1–256) | `32` | global | no | no | Max nesting depth of any of those schemas. Only local `$ref` (`#/…`) is allowed |
-| `limits.max_images` | int (0–64) | `4` | role, plan, user | no | no | Image parts per request (GAP-13) |
+| `limits.max_images` | int (0–64) | `4` | role, plan, user | no | no | Image parts per request |
 | `limits.max_image_bytes` | int (1 KiB–32 MiB) | `5242880` | global | no | no | Decoded size of one image. Over → 400 `unsupported_content_part` |
-| `limits.stream_write_stall_timeout` | duration (1s–10m) | `30s` | global | no | no | If a streaming client accepts no bytes for this long, the stream is aborted and the slot freed (usage `cancelled`; GAP-04) |
+| `limits.stream_write_stall_timeout` | duration (1s–10m) | `30s` | global | no | no | If a streaming client accepts no bytes for this long, the stream is aborted and the slot freed (usage `cancelled`) |
 
 ### `models.*`
 
@@ -159,7 +159,7 @@ Columns: **CV** = client-visible (returned by `GET /v1/flags`). **RR** = restart
 |---|---|---|---|---|---|---|
 | `models.memory_budget_mb` | int (256–1048576) | `9216` | global | no | no | Total estimated memory loaded models may use (9 GiB fits the 16 GB Mac, §9.4). Loading beyond it evicts the least recently used `on_demand` model, or fails with `model_unavailable` |
 | `models.list_aliases` | bool | `true` | global | no | no | `GET /v1/models` also lists aliases as entries |
-| `models.min_resident` | duration (`0s`–1h) | `60s` | global | no | no | A model loaded less than this long ago is never evicted to make room for another. If nothing can be evicted, the new request gets 503 `model_unavailable` + `Retry-After` (stops load thrashing, GAP-20) |
+| `models.min_resident` | duration (`0s`–1h) | `60s` | global | no | no | A model loaded less than this long ago is never evicted to make room for another. If nothing can be evicted, the new request gets 503 `model_unavailable` + `Retry-After` (stops load thrashing) |
 | `models.catalog.enabled` | bool | `false` | global | no | no | Model catalog routes `/admin/catalog/{curated,search,repos,downloads}` (api.md § Model catalog). Off → 403 `feature_disabled`. Default off: the catalog makes outbound requests to `catalog.hf.base_url` |
 | `models.catalog.max_download_bytes` | int (1048576–1099511627776) | `21474836480` | global | no | no | Most bytes one catalog download may fetch (all its files). Over → 422 `download_too_large` |
 | `models.catalog.min_free_disk_mb` | int (0–1048576) | `5120` | global | no | no | Free space that must remain in `backends.models_dir` after a download or import. Less → 507 `insufficient_storage` (checked at start and before each file) |
@@ -187,8 +187,8 @@ For every registered model `<name>` there are these keys: `models.<name>.enabled
 | `features.embeddings` | bool | `true` | role, plan, user | yes | no | `POST /v1/embeddings` |
 | `features.legacy_completions` | bool | `true` | role, plan, user | yes | no | `POST /v1/completions` |
 | `features.reasoning_content` | bool | `true` | role, plan, user | yes | no | Pass the backend's `reasoning_content` (thinking text) through to clients; off = strip it |
-| `features.logprobs` | bool | `false` | role, plan, user | yes | no | Accept `logprobs`/`top_logprobs`. Off: requests asking for them get `feature_disabled` (R5-3) |
-| `features.admin_ui` | bool | `true` | global | no | yes | Serve the embedded SPA (ADR-0013). The JSON API is unaffected |
+| `features.logprobs` | bool | `false` | role, plan, user | yes | no | Accept `logprobs`/`top_logprobs`. Off: requests asking for them get `feature_disabled` |
+| `features.admin_ui` | bool | `true` | global | no | yes | Serve the embedded SPA. The JSON API is unaffected |
 | `features.docs` | bool | `true` | global | yes | no | Serve the embedded documentation site at /docs (public, no sign-in). Off: /docs answers 404 and the web console hides its Docs and Learn more links |
 | `features.front_page` | bool | `true` | global | no | no | GET / serves the public front page (name, description, how to get access, models, base URL, status) to visitors who are not signed in; signed-in users go on to the console. Off: / redirects to the console as before and GET /public/info answers 404 |
 
@@ -196,7 +196,7 @@ For every registered model `<name>` there are these keys: `models.<name>.enabled
 
 | Key | Type | Default | Scopes | CV | RR | Description |
 |---|---|---|---|---|---|---|
-| `api.extra_params_allowlist` | list | `["top_k", "min_p", "repeat_penalty"]` | global | no | no | Non-OpenAI top-level request fields forwarded to the backend. May only contain names from `FORWARDABLE_PARAMS` (`top_k`, `min_p`, `typical_p`, `repeat_penalty`, `repeat_last_n`); anything else, such as `n_predict` or `grammar`, → `invalid_flag_value` (R1-2). Other unknown fields are accepted and dropped (see [api.md § Unknown fields](api.md#unknown-fields)) |
+| `api.extra_params_allowlist` | list | `["top_k", "min_p", "repeat_penalty"]` | global | no | no | Non-OpenAI top-level request fields forwarded to the backend. May only contain names from `FORWARDABLE_PARAMS` (`top_k`, `min_p`, `typical_p`, `repeat_penalty`, `repeat_last_n`); anything else, such as `n_predict` or `grammar`, → `invalid_flag_value`. Other unknown fields are accepted and dropped (see [api.md § Unknown fields](api.md#unknown-fields)) |
 | `api.openapi.public` | bool | `false` | global | no | no | Serve `/openapi.json` without authentication. Off: it needs a logged-in user |
 
 ### `streaming.*`
@@ -216,15 +216,15 @@ For every registered model `<name>` there are these keys: `models.<name>.enabled
 | `ops.queue.max_wait` | duration (1s–1h) | `120s` | global | no | no | Longest time in a queue before `queue_timeout` |
 | `ops.queue.fair_share` | bool | `true` | global | no | no | Round robin across users inside a priority class, every user with weight 1; a lower class is served after 8 grants in a row to higher ones (interfaces.md § Router). Off = FIFO |
 | `ops.queue.reject_priority_overreach` | bool | `false` | global | no | no | `x-manthan-priority` above the plan's `priority_max`: true = 403 `priority_not_allowed`, false = clamp |
-| `ops.log_level` | string (tracing filter) | `"info"` | global | no | no | `tracing` env-filter directive, e.g. `info,manthan_router=debug`. Applied live via a reload handle. The dependency targets `hyper`, `h2`, `reqwest`, `rustls`, `sqlx` and `tower_http` are **clamped to `info`** whatever the directive says, because their debug output can contain headers and bodies (GAP-15) |
+| `ops.log_level` | string (tracing filter) | `"info"` | global | no | no | `tracing` env-filter directive, e.g. `info,manthan_router=debug`. Applied live via a reload handle. The dependency targets `hyper`, `h2`, `reqwest`, `rustls`, `sqlx` and `tower_http` are **clamped to `info`** whatever the directive says, because their debug output can contain headers and bodies |
 | `ops.metrics.enabled` | bool | `true` | global | no | yes | Serve Prometheus metrics on the metrics listener ([config.md](config.md) `telemetry.metrics.bind`) |
 
 ### `privacy.*`
 
 | Key | Type | Default | Scopes | CV | RR | Description |
 |---|---|---|---|---|---|---|
-| `privacy.log_prompts` | bool | `false` | user | no | no | Log prompt and completion text at debug level. Off: never logged anywhere (ADR-0016). Enabling it is audited, and the user can see it (`prompt_logging` in `GET /v1/me`) |
-| `privacy.expose_cached_tokens` | bool | `false` | global | no | no | Report `usage.prompt_tokens_details.cached_tokens` to clients. Off: always reported as 0, so prefix-cache hits do not reveal other users' prompts (GAP-14). Usage events always store the real value |
+| `privacy.log_prompts` | bool | `false` | user | no | no | Log prompt and completion text at debug level. Off: never logged anywhere. Enabling it is audited, and the user can see it (`prompt_logging` in `GET /v1/me`) |
+| `privacy.expose_cached_tokens` | bool | `false` | global | no | no | Report `usage.prompt_tokens_details.cached_tokens` to clients. Off: always reported as 0, so prefix-cache hits do not reveal other users' prompts. Usage events always store the real value |
 | `privacy.usage_retention_days` | int (1–3650) | `90` | global | no | no | Delete `usage_events` older than this |
 | `privacy.audit_retention_days` | int (30–3650) | `365` | global | no | no | Delete `audit_log` entries older than this |
 

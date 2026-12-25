@@ -64,7 +64,7 @@ pub static FIXED: &[FlagDef] = &[
         scopes: &[FlagScope::Global],
         client_visible: true,
         restart_required: false,
-        description: "CAPTCHA on sign-up and waitlist. Phase 1 implements turnstile; hcaptcha is reserved and rejected with invalid_flag_value until implemented. Needs config auth.turnstile.site_key + secret",
+        description: "CAPTCHA on sign-up and waitlist. turnstile is supported; hcaptcha is reserved and rejected with invalid_flag_value for now. Needs config auth.turnstile.site_key + secret",
     },
     FlagDef {
         key: "auth.signup.per_ip_limit",
@@ -100,7 +100,7 @@ pub static FIXED: &[FlagDef] = &[
         scopes: &[FlagScope::Global],
         client_visible: false,
         restart_required: false,
-        description: "Sign-up answers 202 check_email for every address, so it never tells whether one has an account. An existing owner gets a notice mail instead (rate-limited per address); self sign-ups get no session and cannot log in until they verify their email. Off: 201 with a session, and 409 email_taken for a taken address (request 10, T-AUTH-05)",
+        description: "Sign-up answers 202 check_email for every address, so it never tells whether one has an account. An existing owner gets a notice mail instead (rate-limited per address); self sign-ups get no session and cannot log in until they verify their email. Off: 201 with a session, and 409 email_taken for a taken address",
     },
     FlagDef {
         key: "auth.waitlist.enabled",
@@ -220,7 +220,7 @@ pub static FIXED: &[FlagDef] = &[
         scopes: &[FlagScope::Global],
         client_visible: true,
         restart_required: false,
-        description: "Minimum password length (ADR-0008, NIST 800-63B)",
+        description: "Minimum password length (NIST 800-63B)",
     },
     FlagDef {
         key: "auth.password.max_length",
@@ -244,7 +244,7 @@ pub static FIXED: &[FlagDef] = &[
         scopes: &[FlagScope::Global],
         client_visible: false,
         restart_required: false,
-        description: "Refuse new passwords that are in the bundled list of common breached passwords (R4-4)",
+        description: "Refuse new passwords that are in the bundled list of common breached passwords",
     },
     FlagDef {
         key: "auth.password.reset_token_ttl",
@@ -268,7 +268,7 @@ pub static FIXED: &[FlagDef] = &[
         scopes: &[FlagScope::Global],
         client_visible: false,
         restart_required: false,
-        description: "Access JWT lifetime; capped at 15 min (ADR-0007)",
+        description: "Access JWT lifetime; capped at 15 min",
     },
     FlagDef {
         key: "auth.session.refresh_idle_ttl",
@@ -280,7 +280,7 @@ pub static FIXED: &[FlagDef] = &[
         scopes: &[FlagScope::Global],
         client_visible: false,
         restart_required: false,
-        description: "Refresh token expires if unused this long (ADR-0007)",
+        description: "Refresh token expires if unused this long",
     },
     FlagDef {
         key: "auth.session.refresh_max_lifetime",
@@ -292,7 +292,7 @@ pub static FIXED: &[FlagDef] = &[
         scopes: &[FlagScope::Global],
         client_visible: false,
         restart_required: false,
-        description: "Absolute lifetime of a refresh family (ADR-0007)",
+        description: "Absolute lifetime of a refresh family",
     },
     FlagDef {
         key: "auth.session.reauth_window",
@@ -304,7 +304,7 @@ pub static FIXED: &[FlagDef] = &[
         scopes: &[FlagScope::Global],
         client_visible: false,
         restart_required: false,
-        description: "How recent auth_time must be to create an API key without current_password (R4-1). 0s = always ask",
+        description: "How recent auth_time must be to create an API key without current_password. 0s = always ask",
     },
     FlagDef {
         key: "auth.session.refresh_replay_window",
@@ -316,7 +316,7 @@ pub static FIXED: &[FlagDef] = &[
         scopes: &[FlagScope::Global],
         client_visible: false,
         restart_required: false,
-        description: "The same client may repeat a refresh this long and get the same successor (R4-6). 0s = off",
+        description: "The same client may repeat a refresh this long and get the same successor. 0s = off",
     },
     FlagDef {
         key: "auth.login.max_failures_per_account",
@@ -340,7 +340,7 @@ pub static FIXED: &[FlagDef] = &[
         scopes: &[FlagScope::Global],
         client_visible: false,
         restart_required: false,
-        description: "Failed logins for one account from **all** IPs per 24 h before every login to it needs a CAPTCHA (R4-4). Never a lockout",
+        description: "Failed logins for one account from **all** IPs per 24 h before every login to it needs a CAPTCHA. Never a lockout",
     },
     FlagDef {
         key: "auth.login.lockout_base",
@@ -400,7 +400,7 @@ pub static FIXED: &[FlagDef] = &[
         scopes: &[FlagScope::Global],
         client_visible: false,
         restart_required: false,
-        description: "Key of the per-account backoff counter. account_ip (default) backs off only the IPs that failed for that account, so an attacker cannot lock the real user out (T-AUTH-02). account backs off the account for everyone",
+        description: "Key of the per-account backoff counter. account_ip (default) backs off only the IPs that failed for that account, so an attacker cannot lock the real user out. account backs off the account for everyone",
     },
     FlagDef {
         key: "auth.providers.password.enabled",
@@ -436,7 +436,7 @@ pub static FIXED: &[FlagDef] = &[
         scopes: &[FlagScope::Global],
         client_visible: false,
         restart_required: false,
-        description: "Let device-flow sessions use /admin/* (R4-2)",
+        description: "Let device-flow sessions use /admin/*",
     },
     FlagDef {
         key: "auth.device_flow.code_ttl",
@@ -604,7 +604,7 @@ pub static FIXED: &[FlagDef] = &[
         scopes: &[FlagScope::Global],
         client_visible: false,
         restart_required: false,
-        description: "Model request bodies parsed at the same time; others wait (bounded by server.body_read_timeout). Bounds peak parse memory (R1-1)",
+        description: "Model request bodies parsed at the same time; others wait (bounded by server.body_read_timeout). Bounds peak parse memory",
     },
     FlagDef {
         key: "limits.max_output_tokens",
@@ -688,7 +688,7 @@ pub static FIXED: &[FlagDef] = &[
         scopes: &[FlagScope::Global],
         client_visible: false,
         restart_required: false,
-        description: "Total serialized size of response_format.json_schema.schema plus all tool parameters. Over → 400 invalid_response_format / invalid_tools (GAP-12)",
+        description: "Total serialized size of response_format.json_schema.schema plus all tool parameters. Over → 400 invalid_response_format / invalid_tools",
     },
     FlagDef {
         key: "limits.max_schema_depth",
@@ -712,7 +712,7 @@ pub static FIXED: &[FlagDef] = &[
         scopes: &[FlagScope::Role, FlagScope::Plan, FlagScope::User],
         client_visible: false,
         restart_required: false,
-        description: "Image parts per request (GAP-13)",
+        description: "Image parts per request",
     },
     FlagDef {
         key: "limits.max_image_bytes",
@@ -736,7 +736,7 @@ pub static FIXED: &[FlagDef] = &[
         scopes: &[FlagScope::Global],
         client_visible: false,
         restart_required: false,
-        description: "If a streaming client accepts no bytes for this long, the stream is aborted and the slot freed (usage cancelled; GAP-04)",
+        description: "If a streaming client accepts no bytes for this long, the stream is aborted and the slot freed (usage cancelled)",
     },
     FlagDef {
         key: "models.memory_budget_mb",
@@ -772,7 +772,7 @@ pub static FIXED: &[FlagDef] = &[
         scopes: &[FlagScope::Global],
         client_visible: false,
         restart_required: false,
-        description: "A model loaded less than this long ago is never evicted to make room for another. If nothing can be evicted, the new request gets 503 model_unavailable + Retry-After (stops load thrashing, GAP-20)",
+        description: "A model loaded less than this long ago is never evicted to make room for another. If nothing can be evicted, the new request gets 503 model_unavailable + Retry-After (stops load thrashing)",
     },
     FlagDef {
         key: "models.catalog.enabled",
@@ -919,7 +919,7 @@ pub static FIXED: &[FlagDef] = &[
         scopes: &[FlagScope::Role, FlagScope::Plan, FlagScope::User],
         client_visible: true,
         restart_required: false,
-        description: "Accept logprobs/top_logprobs. Off: requests asking for them get feature_disabled (R5-3)",
+        description: "Accept logprobs/top_logprobs. Off: requests asking for them get feature_disabled",
     },
     FlagDef {
         key: "features.admin_ui",
@@ -931,7 +931,7 @@ pub static FIXED: &[FlagDef] = &[
         scopes: &[FlagScope::Global],
         client_visible: false,
         restart_required: true,
-        description: "Serve the embedded SPA (ADR-0013). The JSON API is unaffected",
+        description: "Serve the embedded SPA. The JSON API is unaffected",
     },
     FlagDef {
         key: "features.docs",
@@ -967,7 +967,7 @@ pub static FIXED: &[FlagDef] = &[
         scopes: &[FlagScope::Global],
         client_visible: false,
         restart_required: false,
-        description: "Non-OpenAI top-level request fields forwarded to the backend. May only contain names from FORWARDABLE_PARAMS (top_k, min_p, typical_p, repeat_penalty, repeat_last_n); anything else, such as n_predict or grammar, → invalid_flag_value (R1-2). Other unknown fields are accepted and dropped (see api.md § Unknown fields)",
+        description: "Non-OpenAI top-level request fields forwarded to the backend. May only contain names from FORWARDABLE_PARAMS (top_k, min_p, typical_p, repeat_penalty, repeat_last_n); anything else, such as n_predict or grammar, → invalid_flag_value. Other unknown fields are accepted and dropped (see api.md § Unknown fields)",
     },
     FlagDef {
         key: "api.openapi.public",
@@ -1087,7 +1087,7 @@ pub static FIXED: &[FlagDef] = &[
         scopes: &[FlagScope::Global],
         client_visible: false,
         restart_required: false,
-        description: "tracing env-filter directive, e.g. info,manthan_router=debug. Applied live via a reload handle. The dependency targets hyper, h2, reqwest, rustls, sqlx and tower_http are **clamped to info** whatever the directive says, because their debug output can contain headers and bodies (GAP-15)",
+        description: "tracing env-filter directive, e.g. info,manthan_router=debug. Applied live via a reload handle. The dependency targets hyper, h2, reqwest, rustls, sqlx and tower_http are **clamped to info** whatever the directive says, because their debug output can contain headers and bodies",
     },
     FlagDef {
         key: "ops.metrics.enabled",
@@ -1111,7 +1111,7 @@ pub static FIXED: &[FlagDef] = &[
         scopes: &[FlagScope::User],
         client_visible: false,
         restart_required: false,
-        description: "Log prompt and completion text at debug level. Off: never logged anywhere (ADR-0016). Enabling it is audited, and the user can see it (prompt_logging in GET /v1/me)",
+        description: "Log prompt and completion text at debug level. Off: never logged anywhere. Enabling it is audited, and the user can see it (prompt_logging in GET /v1/me)",
     },
     FlagDef {
         key: "privacy.expose_cached_tokens",
@@ -1123,7 +1123,7 @@ pub static FIXED: &[FlagDef] = &[
         scopes: &[FlagScope::Global],
         client_visible: false,
         restart_required: false,
-        description: "Report usage.prompt_tokens_details.cached_tokens to clients. Off: always reported as 0, so prefix-cache hits do not reveal other users' prompts (GAP-14). Usage events always store the real value",
+        description: "Report usage.prompt_tokens_details.cached_tokens to clients. Off: always reported as 0, so prefix-cache hits do not reveal other users' prompts. Usage events always store the real value",
     },
     FlagDef {
         key: "privacy.usage_retention_days",
