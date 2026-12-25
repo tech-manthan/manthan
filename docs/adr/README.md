@@ -27,8 +27,8 @@ specific than [`ARCHITECTURE-PLAN.md`](../../ARCHITECTURE-PLAN.md), the ADR wins
 | [0017](0017-os-portability.md) | OS portability through one glue crate, `manthan-os` | Accepted |
 | [0018](0018-agent-architecture.md) | Agent architecture: headless core behind traits, Codex-shaped protocol | Accepted |
 | [0019](0019-web-ui-react.md) | Web UI: React + Vite SPA, TanStack Router/Query/Table, shadcn/ui on Radix, runtime theme | Accepted |
-| [0020](0020-organisations-tenancy.md) | Organisations as an optional tenant layer over personal accounts, isolated in the repositories | Proposed |
-| [0021](0021-identity-providers.md) | One identity-provider trait for OIDC, social OAuth, SAML and LDAP; Manthan stays the session issuer | Proposed |
+| [0020](0020-organisations-tenancy.md) | Organisations as an optional tenant layer over personal accounts, isolated in the repositories | Accepted |
+| [0021](0021-identity-providers.md) | One identity-provider trait for OIDC, social OAuth, SAML and LDAP; Manthan stays the session issuer | Accepted |
 
 Statuses: **Proposed** (under discussion) · **Accepted** (in force) · **Superseded by ADR-NNNN** ·
 **Deprecated** (no longer relevant, nothing replaces it).

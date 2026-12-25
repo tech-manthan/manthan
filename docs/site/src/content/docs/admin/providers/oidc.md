@@ -51,7 +51,7 @@ client_secret_file = "/etc/manthan/keycloak-client-secret"
 [auth.identity_providers.keycloak.settings]
 issuer = "https://sso.example.com/realms/staff"
 client_id = "manthan"
-group_roles = [{ group = "engineering", org = "org_01…", role = "member" }]
+group_roles = [{ group = "engineering", org = "acme", role = "member" }]
 ```
 
 ## Zitadel

@@ -523,7 +523,7 @@ impl Inner {
                     orgs.set_role(org.id, user, role, now).await.map(drop)
                 }
                 (Some(m), None) if m.source == MembershipSource::Sso => {
-                    orgs.remove_member(org.id, user).await
+                    orgs.remove_member(org.id, user, now).await
                 }
                 _ => Ok(()),
             };

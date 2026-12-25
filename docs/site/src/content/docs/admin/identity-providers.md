@@ -51,7 +51,7 @@ example:
   "trust_email": false,
   "scopes": "openid email profile",
   "claims": { "email": "email", "name": "name", "groups": "groups" },
-  "group_roles": [{ "group": "manthan-admins", "org": "<org id>", "role": "admin" }]
+  "group_roles": [{ "group": "manthan-admins", "org": "<org slug>", "role": "admin" }]
 }
 ```
 
@@ -99,12 +99,12 @@ they have to sign in.
 
 ## Groups to organisation roles
 
-`group_roles` maps the groups the provider sends to roles in [organisations](../organisations/):
+`group_roles` maps the groups the provider sends to roles in [organisations](../organisations/), named by their slug:
 
 ```json
 "group_roles": [
-  { "group": "engineering", "org": "org_01…", "role": "member" },
-  { "group": "eng-leads", "org": "org_01…", "role": "admin" }
+  { "group": "engineering", "org": "acme", "role": "member" },
+  { "group": "eng-leads", "org": "acme", "role": "admin" }
 ]
 ```
 

@@ -18,7 +18,8 @@ use tokio_util::sync::CancellationToken;
 use url::Url;
 
 use crate::log::SidecarLog;
-use crate::{Backend, BackendHealth, LlamaServerBackend, SidecarSpec};
+use crate::sidecar::Engine;
+use crate::{Backend, BackendHealth, LlamaServerBackend, SidecarSpec, WhisperBackend};
 
 /// Between `/health` polls while a model loads.
 const START_POLL: Duration = Duration::from_millis(100);
@@ -30,13 +31,13 @@ const STOP_GRACE: Duration = Duration::from_secs(2);
 pub(crate) enum StartError {
     #[error("no free port for the sidecar")]
     NoPort,
-    #[error("llama-server could not be started: {0}")]
+    #[error("the sidecar could not be started: {0}")]
     Spawn(std::io::ErrorKind),
     #[error("the sidecar log could not be created: {0}")]
     Log(std::io::ErrorKind),
-    #[error("llama-server exited while loading ({0}); see the sidecar log")]
+    #[error("the sidecar exited while loading ({0}); see the sidecar log")]
     Exited(String),
-    #[error("llama-server was not ready within the startup timeout")]
+    #[error("the sidecar was not ready within the startup timeout")]
     Timeout,
     #[error("llama-server answers without an API key; refusing to use it")]
     KeyNotEnforced,
@@ -99,7 +100,7 @@ pub(crate) fn create_private_dir(dir: &Path) -> std::io::Result<()> {
 /// A ready process. Dropping it kills the process.
 pub(crate) struct Sidecar {
     pub child: Child,
-    pub backend: LlamaServerBackend,
+    pub backend: Arc<dyn Backend>,
     /// Windows: the Job Object that kills the process if the server dies.
     containment: Option<Containment>,
     _record: PidRecord,
@@ -150,14 +151,25 @@ pub(crate) async fn start(
     let Ok(url) = url.parse::<Url>() else {
         return Err(StartError::NoPort);
     };
-    let backend = LlamaServerBackend::new(url.clone(), spec.api_key.clone(), http.clone())
-        .with_model(&model.name, model.settings.parallel.max(1))
-        .with_max_output_tokens(model.max_output_tokens)
-        .with_flags(flags);
+    let backend: Arc<dyn Backend> = match spec.engine {
+        Engine::LlamaServer => Arc::new(
+            LlamaServerBackend::new(url.clone(), spec.api_key.clone(), http.clone())
+                .with_model(&model.name, model.settings.parallel.max(1))
+                .with_max_output_tokens(model.max_output_tokens)
+                .with_flags(flags),
+        ),
+        Engine::Whisper => {
+            Arc::new(WhisperBackend::new(url.clone(), http.clone()).with_model(&model.name))
+        }
+    };
 
     let ready = async {
         while backend.health().await != BackendHealth::Ready {
             tokio::time::sleep(START_POLL).await;
+        }
+        if spec.engine == Engine::Whisper {
+            // whisper-server has no key to check (config.md § Whisper sidecar).
+            return Ok(());
         }
         // `/health` needs no key, so it proves nothing.
         let probe = http.get(format!("{url}props")).send().await;

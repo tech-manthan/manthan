@@ -1,0 +1,6 @@
+# Build output and local environments of the client libraries.
+typescript/dist/
+python/.venv/
+python/dist/
+python/build/
+*.egg-info/

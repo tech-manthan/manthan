@@ -52,6 +52,7 @@ export const qk = {
   flag: (key: string) => ['admin', 'flags', key] as const,
   audit: ['admin', 'audit'] as const,
   usage: ['admin', 'usage'] as const,
+  orgs: ['admin', 'orgs'] as const,
   catalog: ['admin', 'catalog'] as const,
   downloads: ['admin', 'catalog', 'downloads'] as const,
 };

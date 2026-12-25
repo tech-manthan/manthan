@@ -41,6 +41,8 @@ impl FromRow for UsageEventRow {
             ttft_ms: r.get("ttft_ms")?,
             duration_ms: r.get("duration_ms")?,
             created_at: r.get("created_at")?,
+            org_id: r.get("org_id")?,
+            team_id: r.get("team_id")?,
         })
     }
 }
@@ -59,12 +61,13 @@ impl FromRow for UsageBucket {
     }
 }
 
-/// `$1..$5` of every [`UsageQuery`].
+/// `$1..$7` of every [`UsageQuery`].
 macro_rules! matching {
     () => {
         " FROM usage_events WHERE created_at >= $1 AND created_at < $2
             AND ($3 IS NULL OR user_id = $3) AND ($4 IS NULL OR model_name = $4)
-            AND ($5 IS NULL OR status = $5) "
+            AND ($5 IS NULL OR status = $5) AND ($6 IS NULL OR org_id = $6)
+            AND ($7 IS NULL OR team_id = $7) "
     };
 }
 
@@ -91,7 +94,9 @@ fn query_args(q: &UsageQuery, from: UnixMillis, to: UnixMillis) -> Vec<Arg> {
         to,
         q.user_id,
         q.model_name.as_deref(),
-        q.status.as_ref().map(text)
+        q.status.as_ref().map(text),
+        q.org_id,
+        q.team_id
     ]
 }
 
@@ -125,9 +130,10 @@ impl UsageRepo for SqlRepos {
             tx.execute(
                 "INSERT INTO usage_events (id, request_id, user_id, api_key_id, model_id, model_name,
                     requested_model, endpoint, stream, priority, status, error_code, prompt_tokens,
-                    completion_tokens, cached_tokens, queue_ms, ttft_ms, duration_ms, created_at)
+                    completion_tokens, cached_tokens, queue_ms, ttft_ms, duration_ms, created_at,
+                    org_id, team_id)
                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,
-                    $18, $19)",
+                    $18, $19, $20, $21)",
                 args![
                     e.id,
                     e.request_id.to_string(),
@@ -148,6 +154,8 @@ impl UsageRepo for SqlRepos {
                     e.ttft_ms,
                     e.duration_ms,
                     e.created_at,
+                    e.org_id,
+                    e.team_id,
                 ],
             )
             .await?;
@@ -177,6 +185,8 @@ impl UsageRepo for SqlRepos {
             UsageGroupBy::ApiKey => {
                 concat!(buckets!("COALESCE(api_key_id, '')"), "GROUP BY api_key_id")
             }
+            UsageGroupBy::Org => concat!(buckets!("COALESCE(org_id, '')"), "GROUP BY org_id"),
+            UsageGroupBy::Team => concat!(buckets!("COALESCE(team_id, '')"), "GROUP BY team_id"),
         };
         let mut rows: Vec<UsageBucket> = self.all(sql, query_args(&q, q.from, q.to)).await?;
         rows.sort_by(|a, b| a.bucket.cmp(&b.bucket)); // text order differs between the engines
@@ -187,7 +197,7 @@ impl UsageRepo for SqlRepos {
         const SQL: &str = concat!(
             "SELECT *",
             matching!(),
-            "AND ($6 IS NULL OR id < $6) ORDER BY id DESC LIMIT $7"
+            "AND ($8 IS NULL OR id < $8) ORDER BY id DESC LIMIT $9"
         );
         let mut args = query_args(&q, q.from, q.to);
         args.extend(args![req.after, limit(req)]);

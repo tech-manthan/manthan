@@ -40,13 +40,15 @@ pub const FLAG_CATALOG: &str = "models.catalog.enabled";
 /// The flag of the Ollama routes.
 pub const FLAG_OLLAMA: &str = "models.ollama.import_enabled";
 
-const CAPABILITIES: [&str; 6] = [
+const CAPABILITIES: [&str; 8] = [
     "chat",
     "completions",
     "embeddings",
     "tools",
     "json_schema",
     "vision",
+    "rerank",
+    "transcription",
 ];
 const DEFAULT_CTX: u32 = 8192;
 const MIB: u64 = 1 << 20;

@@ -106,6 +106,7 @@ pub fn new_session(user_id: Uuid, n: u32) -> NewSession {
 
 pub fn new_key(user_id: Uuid, n: u32) -> NewApiKey {
     NewApiKey {
+        org_id: None,
         id: Uuid::now_v7(),
         user_id,
         name: "k".to_owned(),
@@ -161,6 +162,8 @@ pub fn new_device(n: u32) -> NewDeviceCode {
 
 pub fn new_usage(user_id: Uuid, at: UnixMillis) -> NewUsageEvent {
     NewUsageEvent {
+        org_id: None,
+        team_id: None,
         id: Uuid::now_v7(),
         request_id: manthan_protocol::ids::RequestId::new_v7(),
         user_id,
@@ -524,6 +527,7 @@ pub async fn plans_are_seeded_and_protected(r: Repos) {
     let builtin = r.plans.soft_delete(PLAN_FREE, T0).await;
     assert_eq!(builtin, conflict("builtin"));
     let new = NewPlan {
+        tokens_per_month: 0,
         id: Uuid::now_v7(),
         name: "pro".to_owned(),
         display_name: "Pro".to_owned(),
@@ -592,6 +596,8 @@ pub async fn usage_aggregates_by_utc_day(r: Repos) {
     ];
     r.usage.insert_batch(events).await.unwrap();
     let q = UsageQuery {
+        org_id: None,
+        team_id: None,
         from: UnixMillis(0),
         to: UnixMillis(i64::MAX),
         group_by: UsageGroupBy::Day,
@@ -864,6 +870,8 @@ pub async fn usage_batch_accepts_u32_max(r: Repos) {
 
 fn all_usage() -> UsageQuery {
     UsageQuery {
+        org_id: None,
+        team_id: None,
         from: UnixMillis(0),
         to: UnixMillis(i64::MAX),
         group_by: UsageGroupBy::Model,
@@ -1899,6 +1907,7 @@ pub async fn unit_of_work_commits_writes_with_their_audit_rows(r: Repos) {
     work.delete_model(model.id, T0).await.unwrap();
     let plan = work
         .create_plan(NewPlan {
+            tokens_per_month: 0,
             id: Uuid::now_v7(),
             name: "p".to_owned(),
             display_name: "P".to_owned(),

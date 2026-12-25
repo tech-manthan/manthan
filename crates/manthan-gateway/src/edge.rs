@@ -137,13 +137,17 @@ fn refuse(state: &AppState, req: &mut Request) -> Option<ApiError> {
         return Some(ApiError::new(ErrorCode::ShuttingDown));
     }
     let writes = [Method::POST, Method::PUT, Method::PATCH];
+    if req.method() == Method::POST && crate::upload::MULTIPART_ROUTES.contains(&path) {
+        if !crate::upload::is_multipart(req.headers()) {
+            return Some(ApiError::new(ErrorCode::UnsupportedMediaType));
+        }
+        return None;
+    }
     // A provider's form post (`response_mode=form_post`) comes back as a form.
     let callback = path.starts_with("/auth/callback/");
-    if writes.contains(req.method())
-        && !FORM_ROUTES.contains(&path)
-        && !callback
-        && !body::is_json(req.headers())
-    {
+    let json = body::is_json(req.headers())
+        || (path.starts_with("/scim/v2/") && body::is_scim_json(req.headers()));
+    if writes.contains(req.method()) && !FORM_ROUTES.contains(&path) && !callback && !json {
         return Some(ApiError::new(ErrorCode::UnsupportedMediaType));
     }
     None

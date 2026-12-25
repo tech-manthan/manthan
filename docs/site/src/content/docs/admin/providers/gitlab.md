@@ -27,7 +27,7 @@ Read [Identity providers](../../identity-providers/) first.
    full paths such as `acme/platform`. Map them in **Extra settings**:
 
    ```json
-   { "group_roles": [{ "group": "acme/platform", "org": "<org id>", "role": "member" }] }
+   { "group_roles": [{ "group": "acme/platform", "org": "<org slug>", "role": "member" }] }
    ```
 
 Config file:

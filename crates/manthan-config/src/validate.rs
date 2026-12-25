@@ -47,13 +47,15 @@ const RESERVED_PATHS: [&str; 8] = [
     "/metrics",
     "/openapi.json",
 ];
-const CAPABILITIES: [&str; 6] = [
+const CAPABILITIES: [&str; 8] = [
     "chat",
     "completions",
     "embeddings",
     "tools",
     "vision",
     "json_schema",
+    "rerank",
+    "transcription",
 ];
 /// OWASP minimum for Argon2id with two iterations (ADR-0008).
 const ARGON2_MIN_KIB: u32 = 19_456;
@@ -101,6 +103,11 @@ fn check_ranges(c: &Config, f: &mut Findings) {
             "backends.llama_server.restart_backoff_max",
             llama.restart_backoff_max,
         ),
+        (
+            "backends.whisper.startup_timeout",
+            c.backends.whisper.startup_timeout,
+        ),
+        ("images.fetch_timeout", c.images.fetch_timeout),
     ] {
         f.require(value > Duration::ZERO, key, "must be longer than 0s");
     }
@@ -443,6 +450,11 @@ fn check_telemetry(c: &Config, f: &mut Findings) {
 }
 
 fn check_backends(c: &Config, f: &mut Findings) {
+    f.require(
+        c.files.store == crate::schema::FileStoreKind::Local,
+        "files.store",
+        "only `local` is available so far",
+    );
     let llama = &c.backends.llama_server;
     f.require(
         llama.host.is_loopback(),
@@ -660,6 +672,24 @@ fn check_capabilities(m: &ModelConfig, key: &impl Fn(&str) -> String, f: &mut Fi
         &key("capabilities"),
         "`embeddings` cannot be combined with `chat` or `completions`",
     );
+    f.require(
+        !has("rerank") || m.capabilities.len() == 1,
+        &key("capabilities"),
+        "`rerank` cannot be combined with another capability",
+    );
+    f.require(
+        !has("transcription") || m.capabilities.len() == 1,
+        &key("capabilities"),
+        "`transcription` cannot be combined with another capability",
+    );
+    if has("rerank") {
+        f.require(
+            matches!(m.pooling, None | Some(crate::schema::Pooling::Rank)),
+            &key("pooling"),
+            "must be `rank` or unset for a rerank model",
+        );
+        return;
+    }
     if embeds {
         f.require(
             m.pooling.is_some() || m.backend != BackendKind::LlamaServer,

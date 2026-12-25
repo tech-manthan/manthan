@@ -202,7 +202,7 @@ function ProviderForm({ choice, editing, onDone }: { choice: Choice; editing: Id
       <Field
         label="Extra settings (JSON)"
         id="idp-extra"
-        hint='For example {"allowed_email_domains": ["example.com"], "group_roles": [{"group": "staff", "org": "<org id>", "role": "member"}]}'
+        hint='For example {"allowed_email_domains": ["example.com"], "group_roles": [{"group": "staff", "org": "<org slug>", "role": "member"}]}'
       >
         {(ids) => <Textarea {...ids} className="mono" rows={4} disabled={readOnly} value={extra} onChange={(e) => setExtra(e.target.value)} />}
       </Field>

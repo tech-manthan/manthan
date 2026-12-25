@@ -88,6 +88,10 @@ impl TestApp {
             signin: auth.clone(),
             attempts: Arc::new(NoLimit),
             router: router.clone(),
+            quotas: Arc::new(manthan_router::PeriodQuotas::new(
+                Arc::new(manthan_router::MemoryRateLimitStore::new(clock.clone())),
+                clock.clone(),
+            )),
             models,
             audit: audit.clone(),
             usage: usage.clone(),
@@ -102,6 +106,7 @@ impl TestApp {
             parses: Arc::new(tokio::sync::Semaphore::new(4)),
             ready: Arc::default(),
             catalog,
+            files: Arc::new(manthan_db::testing::MemoryFileStore::default()),
         };
         registrar.bind(state.clone());
         Self {

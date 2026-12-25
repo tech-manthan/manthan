@@ -293,6 +293,14 @@ fn mailer(config: &Config) -> Result<Arc<dyn Mailer>, Error> {
     })
 }
 
+/// `files.store`: the local directory (S3 is refused by the config check until it exists).
+fn file_store(config: &Config) -> Result<Arc<dyn manthan_db::FileStore>, Error> {
+    let dir = config.files.local_dir(&config.data.dir);
+    let store =
+        manthan_db::LocalFileStore::open(&dir).map_err(|e| fail(format!("files.dir: {e}")))?;
+    Ok(Arc::new(store))
+}
+
 /// A running server's services: [`Core`] plus sidecars, router and the [`AppState`].
 pub struct Server {
     /// Database, flags, sinks, auth.
@@ -323,13 +331,20 @@ impl Server {
             )
             .await?,
         );
+        let store: Arc<dyn manthan_router::RateLimitStore> =
+            Arc::new(MemoryRateLimitStore::new(core.clock.clone()));
+        let quotas = Arc::new(manthan_router::PeriodQuotas::new(
+            store.clone(),
+            core.clock.clone(),
+        ));
+        quotas.seed(&*core.repos.usage).await?;
         let router = Arc::new(
             QueueRouter::start(RouterDeps {
                 models: core.repos.models.clone(),
                 usage: core.repos.usage.clone(),
                 flags: core.flags.clone(),
                 manager: sidecars.clone(),
-                store: Arc::new(MemoryRateLimitStore::new(core.clock.clone())),
+                store,
                 clock: core.clock.clone(),
             })
             .await?,
@@ -355,6 +370,7 @@ impl Server {
             signin: core.auth.clone(),
             attempts: core.attempts.clone(),
             router: router.clone(),
+            quotas,
             models: sidecars.clone(),
             audit: core.audit.clone(),
             usage: core.usage.clone(),
@@ -368,6 +384,7 @@ impl Server {
                 usize::try_from(parses).unwrap_or(1),
             )),
             ready: Arc::default(),
+            files: file_store(&config)?,
             config,
         };
         manthan_gateway::body::watch_parse_limit(&state);

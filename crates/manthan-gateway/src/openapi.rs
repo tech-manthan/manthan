@@ -1031,6 +1031,18 @@ impl Bodies {
         self
     }
 
+    /// A response that is not JSON: text (`text/*`) or bytes (anything else).
+    fn text(mut self, status: &'static str, media: &'static str) -> Self {
+        let mut schema = ObjectBuilder::new().schema_type(Type::String);
+        if !media.starts_with("text/") {
+            schema = schema.format(Some(utoipa::openapi::SchemaFormat::KnownFormat(
+                utoipa::openapi::KnownFormat::Binary,
+            )));
+        }
+        self.responses.push((status, media, schema.into()));
+        self
+    }
+
     fn stream(mut self, schema: RefOr<Schema>) -> Self {
         self.responses.push(("200", "text/event-stream", schema));
         self
@@ -1063,15 +1075,33 @@ fn bodies(verb: &str, path: &str, s: &mut Schemas) -> Bodies {
         Plan, User,
     };
     use manthan_protocol::manthan::public::PublicInfo;
+    use manthan_protocol::openai::audio::{Transcription, TranscriptionUpload};
     use manthan_protocol::openai::chat::{
         ChatCompletion, ChatCompletionChunk, ChatCompletionRequest,
     };
     use manthan_protocol::openai::completions::{CompletionRequest, TextCompletion};
     use manthan_protocol::openai::embeddings::{EmbeddingRequest, EmbeddingResponse};
+    use manthan_protocol::openai::files::{FileDeleted, FileObject, FileUpload};
     use manthan_protocol::openai::models::{Model, ModelList};
+    use manthan_protocol::openai::rerank::{RerankRequest, RerankResponse};
 
     let b = Bodies::default();
     match (verb, path) {
+        ("POST", "/v1/rerank") => b
+            .request(s.of::<RerankRequest>())
+            .json("200", s.of::<RerankResponse>()),
+        ("POST", "/v1/audio/transcriptions") => b
+            .form(s.of::<TranscriptionUpload>())
+            .json("200", s.of::<Transcription>())
+            .text("200", "text/plain")
+            .text("200", "text/vtt"),
+        ("POST", "/v1/files") => b
+            .form(s.of::<FileUpload>())
+            .json("200", s.of::<FileObject>()),
+        ("GET", "/v1/files") => b.json("200", s.page::<FileObject>()),
+        ("GET", "/v1/files/{file_id}") => b.json("200", s.of::<FileObject>()),
+        ("DELETE", "/v1/files/{file_id}") => b.json("200", s.of::<FileDeleted>()),
+        ("GET", "/v1/files/{file_id}/content") => b.text("200", "application/octet-stream"),
         ("GET", "/healthz" | "/readyz") => b.json("200", s.of::<HealthStatus>()),
         ("POST", "/v1/chat/completions") => b
             .request(s.of::<ChatCompletionRequest>())
@@ -1214,9 +1244,6 @@ fn planned_bodies(verb: &str, path: &str, s: &mut Schemas, b: Bodies) -> Bodies 
         RecoveryCodes, RenamePasskey, SignInMethods, TotpCodeRequest, TotpDisableRequest,
         TotpSetup, TotpSetupRequest, UpdateIdentityProvider,
     };
-    use manthan_protocol::openai::audio::{Transcription, TranscriptionUpload};
-    use manthan_protocol::openai::files::{FileDeleted, FileObject, FileUpload};
-    use manthan_protocol::openai::rerank::{RerankRequest, RerankResponse};
     use manthan_protocol::openai::responses::{
         CreateResponse, ResponseDeleted, ResponseObject, ResponseStreamEvent,
     };
@@ -1367,18 +1394,6 @@ fn planned_bodies(verb: &str, path: &str, s: &mut Schemas, b: Bodies) -> Bodies 
         ("PATCH", "/v1/me/chat-settings") => b
             .request(s.of::<UpdateChatSettings>())
             .json("200", s.of::<ChatSettings>()),
-        ("POST", "/v1/rerank") => b
-            .request(s.of::<RerankRequest>())
-            .json("200", s.of::<RerankResponse>()),
-        ("POST", "/v1/audio/transcriptions") => b
-            .form(s.of::<TranscriptionUpload>())
-            .json("200", s.of::<Transcription>()),
-        ("POST", "/v1/files") => b
-            .form(s.of::<FileUpload>())
-            .json("200", s.of::<FileObject>()),
-        ("GET", "/v1/files") => b.json("200", s.page::<FileObject>()),
-        ("GET", "/v1/files/{file_id}") => b.json("200", s.of::<FileObject>()),
-        ("DELETE", "/v1/files/{file_id}") => b.json("200", s.of::<FileDeleted>()),
         ("POST", "/v1/responses") => b
             .request(s.of::<CreateResponse>())
             .json("200", s.of::<ResponseObject>())

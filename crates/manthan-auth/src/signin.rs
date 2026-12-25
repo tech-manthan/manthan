@@ -158,7 +158,7 @@ impl std::fmt::Debug for SignInDeps {
 }
 
 impl SignInDeps {
-    /// No sealing key, no orgs, the standard providers.
+    /// No sealing key, the standard providers; organisations from `Repos` once built.
     pub fn new(clock: Arc<dyn Clock>) -> Self {
         Self {
             sealer: Arc::new(NoSealer),

@@ -13,7 +13,12 @@ use crate::error::ApiError;
 pub const SMALL_BODY: usize = 64 * 1024;
 
 /// The model routes, whose limit is the flag `limits.max_request_bytes`.
-pub const MODEL_ROUTES: [&str; 3] = ["/v1/chat/completions", "/v1/completions", "/v1/embeddings"];
+pub const MODEL_ROUTES: [&str; 4] = [
+    "/v1/chat/completions",
+    "/v1/completions",
+    "/v1/embeddings",
+    "/v1/rerank",
+];
 
 /// The body limit for a path, for the caller when known (`limits.max_request_bytes` can be
 /// targeted by user, role and plan).
@@ -125,6 +130,15 @@ pub(crate) fn is_json(headers: &http::HeaderMap) -> bool {
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.split(';').next())
         .is_some_and(|m| m.trim().eq_ignore_ascii_case("application/json"))
+}
+
+/// `Content-Type: application/scim+json`, which SCIM clients send (RFC 7644 §3.1).
+pub(crate) fn is_scim_json(headers: &http::HeaderMap) -> bool {
+    headers
+        .get(http::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.split(';').next())
+        .is_some_and(|m| m.trim().eq_ignore_ascii_case("application/scim+json"))
 }
 
 /// A query string of type `T`; a malformed one answers in the API's error format (400

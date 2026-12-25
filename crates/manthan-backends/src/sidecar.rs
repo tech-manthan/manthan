@@ -1,12 +1,12 @@
 use std::path::PathBuf;
 use std::process::Stdio;
 
-use base64::Engine;
+use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use manthan_config::{GpuLayers, GpuLayersNamed, Pooling, Secret};
 use manthan_db::ModelRow;
 
-use crate::args::{validate_env_passthrough, validate_extra_args};
+use crate::args::{validate_env_passthrough, validate_extra_args, validate_whisper_args};
 
 /// Variables the child gets when they are set here. The Windows ones: the profile and temp
 /// directories, and `SystemRoot`, without which Winsock and the GPU runtimes fail to load.
@@ -23,9 +23,42 @@ const INHERITED_ENV: &[&str] = &[
     "WINDIR",
 ];
 
-/// Everything needed to spawn one llama-server, as in `docs/specs/config.md` § Sidecar hardening.
+/// Which program a sidecar runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Engine {
+    /// llama.cpp's `llama-server`: chat, completions, embeddings, rerank.
+    LlamaServer,
+    /// whisper.cpp's `whisper-server`: models with the `transcription` capability.
+    Whisper,
+}
+
+impl Engine {
+    /// The engine of a local model.
+    #[must_use]
+    pub fn of(model: &ModelRow) -> Self {
+        if model.capabilities.iter().any(|c| c == "transcription") {
+            Self::Whisper
+        } else {
+            Self::LlamaServer
+        }
+    }
+
+    /// For messages.
+    #[must_use]
+    pub const fn program(self) -> &'static str {
+        match self {
+            Self::LlamaServer => "llama-server",
+            Self::Whisper => "whisper-server",
+        }
+    }
+}
+
+/// Everything needed to spawn one sidecar, as in `docs/specs/config.md` § Sidecar hardening and
+/// § Whisper sidecar.
 #[derive(Clone, Debug)]
 pub struct SidecarSpec {
+    /// The program.
+    pub engine: Engine,
     /// The model to serve.
     pub model: ModelRow,
     /// Absolute, resolved before the spawn: `PATH` is not passed to the child.
@@ -33,7 +66,7 @@ pub struct SidecarSpec {
     /// Port on 127.0.0.1.
     pub port: u16,
     /// 32 fresh random bytes per spawn. Passed only in the environment variable `LLAMA_API_KEY`,
-    /// never on argv or in a file.
+    /// never on argv or in a file. whisper-server has no key, so it does not get one.
     pub api_key: Secret<String>,
     /// The fixed arguments, then the validated `extra_args`.
     pub args: Vec<String>,
@@ -56,6 +89,13 @@ pub struct SidecarLaunch {
     pub extra_args: Vec<String>,
     /// `backends.llama_server.env_passthrough`.
     pub env_passthrough: Vec<String>,
+    /// whisper-server only: a private directory for its (empty) public folder and temporary
+    /// files.
+    pub work_dir: PathBuf,
+    /// whisper-server only: `--threads`, 0 = its default.
+    pub threads: u32,
+    /// whisper-server only: the resolved ffmpeg when `backends.whisper.convert` is on.
+    pub ffmpeg: Option<PathBuf>,
 }
 
 /// Why a model cannot be launched as configured.
@@ -79,10 +119,18 @@ impl SidecarSpec {
         launch: SidecarLaunch,
         env: impl Fn(&str) -> Option<String>,
     ) -> Result<Self, SidecarSpecError> {
-        validate_extra_args(&launch.extra_args).map_err(SidecarSpecError::ReservedArgs)?;
-        validate_extra_args(&model.settings.extra_args).map_err(SidecarSpecError::ReservedArgs)?;
+        let engine = Engine::of(model);
+        let check = match engine {
+            Engine::LlamaServer => validate_extra_args,
+            Engine::Whisper => validate_whisper_args,
+        };
+        check(&launch.extra_args).map_err(SidecarSpecError::ReservedArgs)?;
+        check(&model.settings.extra_args).map_err(SidecarSpecError::ReservedArgs)?;
         validate_env_passthrough(&launch.env_passthrough).map_err(SidecarSpecError::ReservedEnv)?;
-        let mut args = fixed_args(model, &launch)?;
+        let mut args = match engine {
+            Engine::LlamaServer => fixed_args(model, &launch)?,
+            Engine::Whisper => whisper_args(model, &launch)?,
+        };
         args.extend(launch.extra_args);
         args.extend(model.settings.extra_args.iter().cloned());
 
@@ -92,8 +140,18 @@ impl SidecarSpec {
         let mut env: Vec<_> = names
             .filter_map(|name| env(&name).map(|value| (name, Secret::new(value))))
             .collect();
-        env.push(("LLAMA_API_KEY".to_owned(), api_key.clone()));
+        match engine {
+            Engine::LlamaServer => env.push(("LLAMA_API_KEY".to_owned(), api_key.clone())),
+            Engine::Whisper => {
+                // `--convert` runs `ffmpeg` by name: only its own directory is searched.
+                let dir = launch.ffmpeg.as_deref().and_then(std::path::Path::parent);
+                if let Some(dir) = dir.and_then(std::path::Path::to_str) {
+                    env.push(("PATH".to_owned(), Secret::new(dir.to_owned())));
+                }
+            }
+        }
         Ok(Self {
+            engine,
             model: model.clone(),
             binary: launch.binary,
             port: launch.port,
@@ -119,6 +177,46 @@ impl SidecarSpec {
         manthan_os::process::isolate(&mut command);
         command
     }
+}
+
+fn utf8(p: &std::path::Path) -> Result<String, SidecarSpecError> {
+    p.to_str()
+        .map(str::to_owned)
+        .ok_or(SidecarSpecError::InvalidModel("model path is not UTF-8"))
+}
+
+/// The fixed whisper-server arguments (`docs/specs/config.md` § Whisper sidecar).
+fn whisper_args(model: &ModelRow, launch: &SidecarLaunch) -> Result<Vec<String>, SidecarSpecError> {
+    if model.capabilities.len() != 1 {
+        return Err(SidecarSpecError::InvalidModel(
+            "transcription cannot be combined with another capability",
+        ));
+    }
+    let public = launch.work_dir.join("public");
+    let mut args: Vec<String> = [
+        "--host",
+        "127.0.0.1",
+        "--port",
+        &launch.port.to_string(),
+        "-m",
+        &utf8(&launch.model_file)?,
+        "-l",
+        "auto",
+        "--inference-path",
+        "/v1/audio/transcriptions",
+        "--public",
+        &utf8(&public)?,
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    if launch.threads > 0 {
+        args.extend(["--threads".to_owned(), launch.threads.to_string()]);
+    }
+    if launch.ffmpeg.is_some() {
+        let tmp = launch.work_dir.join("tmp");
+        args.extend(["--convert".to_owned(), "--tmp-dir".to_owned(), utf8(&tmp)?]);
+    }
+    Ok(args)
 }
 
 fn fixed_args(model: &ModelRow, launch: &SidecarLaunch) -> Result<Vec<String>, SidecarSpecError> {
@@ -148,6 +246,20 @@ fn fixed_args(model: &ModelRow, launch: &SidecarLaunch) -> Result<Vec<String>, S
     add(&["--ctx-size", &model.ctx_size.to_string()]);
     add(&["--parallel", &settings.parallel.max(1).to_string()]);
     add(&["--n-gpu-layers", &gpu_layers]);
+    if has("rerank") {
+        if model.capabilities.len() != 1 {
+            return Err(SidecarSpecError::InvalidModel(
+                "rerank cannot be combined with another capability",
+            ));
+        }
+        if !matches!(settings.pooling, None | Some(Pooling::Rank)) {
+            return Err(SidecarSpecError::InvalidModel(
+                "a rerank model takes only rank pooling",
+            ));
+        }
+        add(&["--reranking"]);
+        return Ok(args);
+    }
     if embeds {
         let pooling = match settings.pooling {
             Some(Pooling::None) => "none",
@@ -237,7 +349,50 @@ mod tests {
             mmproj_file: None,
             extra_args: vec![],
             env_passthrough: vec![],
+            work_dir: "/data/sidecars/m".into(),
+            threads: 0,
+            ffmpeg: None,
         }
+    }
+
+    #[test]
+    fn rerank_and_whisper_models_get_their_own_arguments() {
+        let mut model = row();
+        model.capabilities = vec!["rerank".into()];
+        let spec = build(&model, launch()).unwrap();
+        assert_eq!(spec.engine, Engine::LlamaServer);
+        assert!(
+            spec.args
+                .join(" ")
+                .ends_with("--n-gpu-layers all --reranking")
+        );
+        model.settings.pooling = Some(Pooling::Last);
+        assert!(build(&model, launch()).is_err());
+
+        let mut whisper = row();
+        whisper.capabilities = vec!["transcription".into()];
+        let mut with = launch();
+        with.threads = 3;
+        with.ffmpeg = Some("/opt/bin/ffmpeg".into());
+        with.extra_args = vec!["-bs".into(), "5".into()];
+        let spec = build(&whisper, with).unwrap();
+        assert_eq!(spec.engine, Engine::Whisper);
+        let expected = "--host 127.0.0.1 --port 4242 -m /models/m.gguf -l auto \
+                        --inference-path /v1/audio/transcriptions --public /data/sidecars/m/public \
+                        --threads 3 --convert --tmp-dir /data/sidecars/m/tmp -bs 5";
+        assert_eq!(spec.args.join(" "), expected);
+        assert!(!spec.env.iter().any(|(name, _)| name == "LLAMA_API_KEY"));
+        let path = spec.env.iter().find(|(name, _)| name == "PATH");
+        assert_eq!(path.map(|(_, v)| v.expose().as_str()), Some("/opt/bin"));
+
+        let mut bad = launch();
+        bad.extra_args = vec!["--public".into(), "/".into()];
+        assert!(matches!(
+            build(&whisper, bad),
+            Err(SidecarSpecError::ReservedArgs(_))
+        ));
+        whisper.capabilities.push("chat".into());
+        assert!(build(&whisper, launch()).is_err());
     }
 
     fn build(model: &ModelRow, launch: SidecarLaunch) -> Result<SidecarSpec, SidecarSpecError> {

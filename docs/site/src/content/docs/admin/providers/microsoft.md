@@ -43,7 +43,7 @@ Read [Identity providers](../../identity-providers/) first.
    ```json
    {
      "group_roles": [
-       { "group": "<group object id>", "org": "<org id>", "role": "member" }
+       { "group": "<group object id>", "org": "<org slug>", "role": "member" }
      ]
    }
    ```

@@ -1,6 +1,6 @@
 # ADR-0021: One identity-provider trait for OIDC, social OAuth, SAML and LDAP; Manthan stays the session issuer
 
-- **Status:** Proposed (contract step; accepted when the coordinator merges it and the user approves)
+- **Status:** Accepted (approved by the user on 2026-12-25)
 - **Date:** 2026-12-25
 - **Deciders:** project owner (Phase 3 plan), contract step
 - **Contract:** [server-v1.md](../specs/server-v1.md) § Sign-in methods

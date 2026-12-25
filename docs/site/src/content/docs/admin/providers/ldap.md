@@ -61,7 +61,7 @@ url = "ldaps://dc1.corp.example.com:636"
 bind_dn = "CN=manthan,OU=Service Accounts,DC=corp,DC=example,DC=com"
 search_base = "OU=Staff,DC=corp,DC=example,DC=com"
 user_filter = "(&(objectClass=user)(sAMAccountName={username}))"
-group_roles = [{ group = "Manthan Admins", org = "org_01…", role = "admin" }]
+group_roles = [{ group = "Manthan Admins", org = "acme", role = "admin" }]
 ```
 
 Give the service account read access to the search base only. On Active Directory, LDAPS

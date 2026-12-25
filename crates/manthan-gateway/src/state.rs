@@ -3,10 +3,10 @@ use std::sync::Arc;
 use manthan_auth::{Accounts, AttemptLimiter, Auth, SignIn};
 use manthan_backends::ModelManager;
 use manthan_config::Config;
-use manthan_db::Repos;
+use manthan_db::{FileStore, Repos};
 use manthan_flags::FlagAdmin;
 use manthan_protocol::time::{Clock, UnixMillis};
-use manthan_router::Router;
+use manthan_router::{PeriodQuotas, Router};
 use manthan_telemetry::{AuditSink, Metrics, UsageSink};
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
@@ -38,6 +38,8 @@ pub struct AppState {
     pub attempts: Arc<dyn AttemptLimiter>,
     /// Model resolution, limits and queueing.
     pub router: Arc<dyn Router>,
+    /// Tokens per month and organisation budgets, in the router's counter store.
+    pub quotas: Arc<PeriodQuotas>,
     /// Model lifecycle, for the admin API and readiness.
     pub models: Arc<dyn ModelManager>,
     /// Audit log.
@@ -62,4 +64,6 @@ pub struct AppState {
     pub ready: Arc<ReadyCache>,
     /// The model catalog.
     pub catalog: Arc<manthan_catalog::Catalog>,
+    /// The bytes of uploaded files (`files.store`).
+    pub files: Arc<dyn FileStore>,
 }

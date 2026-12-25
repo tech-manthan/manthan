@@ -32,8 +32,10 @@ use crate::rows::{Page, PageReq};
 mod access;
 mod admin;
 mod downloads;
+mod files;
 mod identity;
 mod models;
+mod tenancy;
 mod usage;
 mod users;
 mod work;
@@ -64,6 +66,8 @@ impl Database {
             health: db.clone(),
             downloads: db.clone(),
             identity: db.clone(),
+            orgs: db.clone(),
+            files: db.clone(),
             atomic: db,
         }
     }
@@ -489,6 +493,7 @@ const CONFLICTS: &[(&str, &str, &str)] = &[
     ("api_keys_hash_uq", "api_keys.key_hash", "key_hash"),
     ("invites_code_hash_uq", "invites.code_hash", "code_hash"),
     ("plans_name_uq", "plans.name", "name"),
+    ("files_storage_key_uq", "files.storage_key", "storage_key"),
     ("models_name_uq", "models.name", "name"),
     ("model_aliases_alias_uq", "model_aliases.alias", "alias"),
     (
@@ -526,6 +531,20 @@ const CONFLICTS: &[(&str, &str, &str)] = &[
         "identity_providers.slug",
         "slug",
     ),
+    ("organizations_slug_uq", "organizations.slug", "slug"),
+    (
+        "org_memberships_org_id_user_id_key",
+        "org_memberships.org_id, org_memberships.user_id",
+        "member",
+    ),
+    (
+        "org_memberships_external_uq",
+        "org_memberships.org_id, org_memberships.external_id",
+        "external_id",
+    ),
+    ("teams_slug_uq", "teams.org_id, teams.slug", "slug"),
+    ("scim_tokens_prefix_uq", "scim_tokens.prefix", "token"),
+    ("scim_tokens_hash_uq", "scim_tokens.token_hash", "token"),
 ];
 
 #[allow(clippy::needless_pass_by_value)] // for `map_err`

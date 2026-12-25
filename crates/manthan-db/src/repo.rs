@@ -466,6 +466,10 @@ pub struct Repos {
     pub downloads: Arc<dyn DownloadRepo>,
     /// Sign-in methods beyond the password (`identity`).
     pub identity: Arc<dyn crate::identity::IdentityRepo>,
+    /// Organisations, memberships, teams and SCIM tokens.
+    pub orgs: Arc<dyn crate::tenancy::OrgRepo>,
+    /// Uploaded files (metadata only; the bytes are in a `FileStore`).
+    pub files: Arc<dyn crate::files::FileRepo>,
     /// Units of work: admin writes with their audit rows.
     pub atomic: Arc<dyn AtomicRepo>,
 }

@@ -149,6 +149,7 @@ impl Inner {
             priority: row.priority,
             expires_at: row.expires_at,
             revoked_at: row.revoked_at,
+            org_id: row.org_id,
         });
         self.cache.put_api_key(prefix, Arc::clone(&key));
         // Something was revoked while we read: what we stored may be older than that.

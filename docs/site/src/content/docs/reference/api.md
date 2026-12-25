@@ -54,7 +54,7 @@ Liveness and readiness, metrics, this document, and the pages the server serves.
 The model routes take an API key or a sign-in token; the account routes are what the console's Your account page uses.
 
 <div class="ref-scroll"><table class="ref-table" data-ref="api"><thead><tr><th scope="col">Method</th><th scope="col">Path</th><th scope="col">Auth</th><th scope="col">What it does</th><th scope="col">Request body</th><th scope="col">Responses</th></tr></thead><tbody>
-<tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-v1-audio-transcriptions" href="#post-v1-audio-transcriptions">/v1/audio/transcriptions</a></th><td class="ref-muted"><code>key|jwt</code></td><td>Transcribe audio</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-transcription">Transcription</a></td></tr>
+<tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-v1-audio-transcriptions" href="#post-v1-audio-transcriptions">/v1/audio/transcriptions</a></th><td class="ref-muted"><code>key|jwt</code></td><td>Transcribe audio</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-transcription">Transcription</a><br><span class="ref-status">200</span> string<br><span class="ref-status">200</span> string</td></tr>
 <tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-v1-chat-completions" href="#post-v1-chat-completions">/v1/chat/completions</a></th><td class="ref-muted"><code>key|jwt</code></td><td>Chat completion</td><td><a href="#schema-chatcompletionrequest">ChatCompletionRequest</a></td><td><span class="ref-status">200</span> <a href="#schema-chatcompletion">ChatCompletion</a><br><span class="ref-status">200</span> <a href="#schema-chatcompletionchunk">ChatCompletionChunk</a> <span class="ref-muted">(stream)</span></td></tr>
 <tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-v1-completions" href="#post-v1-completions">/v1/completions</a></th><td class="ref-muted"><code>key|jwt</code></td><td>Legacy completion</td><td><a href="#schema-completionrequest">CompletionRequest</a></td><td><span class="ref-status">200</span> <a href="#schema-textcompletion">TextCompletion</a><br><span class="ref-status">200</span> <a href="#schema-textcompletion">TextCompletion</a> <span class="ref-muted">(stream)</span></td></tr>
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-v1-conversations" href="#get-v1-conversations">/v1/conversations</a></th><td class="ref-muted"><code>jwt</code></td><td>Own conversations</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> object</td></tr>
@@ -74,7 +74,7 @@ The model routes take an API key or a sign-in token; the account routes are what
 <tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-v1-files" href="#post-v1-files">/v1/files</a></th><td class="ref-muted"><code>key|jwt</code></td><td>Upload a file</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-fileobject">FileObject</a></td></tr>
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-v1-files-file_id" href="#get-v1-files-file_id">/v1/files/{file_id}</a></th><td class="ref-muted"><code>key|jwt</code></td><td>One file</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-fileobject">FileObject</a></td></tr>
 <tr><td><span class="ref-method ref-method-delete">DELETE</span></td><th scope="row"><a class="ref-key" id="delete-v1-files-file_id" href="#delete-v1-files-file_id">/v1/files/{file_id}</a></th><td class="ref-muted"><code>key|jwt</code></td><td>Delete a file</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-filedeleted">FileDeleted</a></td></tr>
-<tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-v1-files-file_id-content" href="#get-v1-files-file_id-content">/v1/files/{file_id}/content</a></th><td class="ref-muted"><code>key|jwt</code></td><td>Download a file</td><td><span class="ref-muted">—</span></td><td><span class="ref-muted">—</span></td></tr>
+<tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-v1-files-file_id-content" href="#get-v1-files-file_id-content">/v1/files/{file_id}/content</a></th><td class="ref-muted"><code>key|jwt</code></td><td>Download a file</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> string</td></tr>
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-v1-flags" href="#get-v1-flags">/v1/flags</a></th><td class="ref-muted"><code>key|jwt</code></td><td>Client-visible flags</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-clientflags">ClientFlags</a></td></tr>
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-v1-me" href="#get-v1-me">/v1/me</a></th><td class="ref-muted"><code>key|jwt</code></td><td>The caller</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-user">User</a></td></tr>
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-v1-me-api-keys" href="#get-v1-me-api-keys">/v1/me/api-keys</a></th><td class="ref-muted"><code>jwt</code></td><td>Own API keys</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> object</td></tr>
@@ -336,6 +336,7 @@ The request and response bodies named above, with their fields. Required fields 
 <tr><th scope="row"><code>last_used_at</code></th><td class="ref-type">integer | null</td><td>Unix seconds.</td></tr>
 <tr><th scope="row"><code>name</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Name given by the user.</td></tr>
 <tr><th scope="row"><code>object</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td><code>api_key</code>.</td></tr>
+<tr><th scope="row"><code>org_id</code></th><td class="ref-type">null | <a href="#schema-id_org">Id_org</a></td><td></td></tr>
 <tr><th scope="row"><code>prefix</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Display prefix, <code>mk_live_</code> + 12 chars.</td></tr>
 <tr><th scope="row"><code>priority</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-priority">Priority</a></td><td>Default priority class.</td></tr>
 <tr><th scope="row"><code>revoked_at</code></th><td class="ref-type">integer | null</td><td>Unix seconds.</td></tr>
@@ -724,6 +725,7 @@ The request and response bodies named above, with their fields. Required fields 
 <tr><th scope="row"><code>current_password</code></th><td class="ref-type">string | null</td><td>Needed when the session's <code>auth_time</code> is more than 5 minutes ago.</td></tr>
 <tr><th scope="row"><code>expires_in_days</code></th><td class="ref-type">integer | null</td><td>Days until expiry; <code>0</code> = never.</td></tr>
 <tr><th scope="row"><code>name</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Name.</td></tr>
+<tr><th scope="row"><code>org_id</code></th><td class="ref-type">null | <a href="#schema-id_org">Id_org</a></td><td></td></tr>
 <tr><th scope="row"><code>priority</code></th><td class="ref-type">null | <a href="#schema-priority">Priority</a></td><td></td></tr>
 <tr><th scope="row"><code>scopes</code></th><td class="ref-type">array of <a href="#schema-apikeyscope">ApiKeyScope</a> | null</td><td>Scopes (default: all).</td></tr>
 </tbody></table></div>
@@ -1491,7 +1493,7 @@ The request and response bodies named above, with their fields. Required fields 
 
 <div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
 <tr><th scope="row"><code>detail</code></th><td class="ref-type">string | null</td><td><code>auto</code> | <code>low</code> | <code>high</code>.</td></tr>
-<tr><th scope="row"><code>url</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td><code>data:</code> URL (or http(s), which Manthan rejects).</td></tr>
+<tr><th scope="row"><code>url</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td><code>data:</code> URL, or http(s) when the server fetches image URLs (<code>features.vision_remote_urls</code>).</td></tr>
 </tbody></table></div>
 
 <h3 id="schema-inputmessage" class="ref-schema"><code>InputMessage</code></h3>
@@ -1957,6 +1959,7 @@ The request and response bodies named above, with their fields. Required fields 
 <tr><th scope="row"><code>priority_max</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-priority">Priority</a></td><td>Highest priority class.</td></tr>
 <tr><th scope="row"><code>rpm</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Requests per minute.</td></tr>
 <tr><th scope="row"><code>tokens_per_day</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Tokens per UTC day.</td></tr>
+<tr><th scope="row"><code>tokens_per_month</code></th><td class="ref-type">integer</td><td>Tokens per UTC month; 0 = no monthly cap. Enforced while <code>plans.monthly_quota.enabled</code>.</td></tr>
 <tr><th scope="row"><code>updated_at</code></th><td class="ref-type">integer | null</td><td>Admin only: Unix seconds.</td></tr>
 <tr><th scope="row"><code>users_count</code></th><td class="ref-type">integer | null</td><td>Admin only: users on this plan.</td></tr>
 </tbody></table></div>

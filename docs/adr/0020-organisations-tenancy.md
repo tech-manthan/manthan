@@ -1,6 +1,6 @@
 # ADR-0020: Organisations as an optional tenant layer over personal accounts, isolated in the repositories
 
-- **Status:** Proposed (contract step; accepted when the coordinator merges it and the user approves)
+- **Status:** Accepted (approved by the user on 2026-12-25)
 - **Date:** 2026-12-25
 - **Deciders:** project owner (Phase 3 plan), contract step
 - **Contract:** [server-v1.md](../specs/server-v1.md) § Organisations and tenancy
@@ -42,10 +42,13 @@ isolation must be hard to get wrong.
 
 - Personal accounts are unchanged; organisations can be switched off entirely (`orgs.enabled`).
 - Every new repository method needs an owner or org argument; reviews check it.
-- A person who leaves an org keeps the chats they made in it, but cannot continue them in the
-  org. Purging a deleted org removes everything that acted in it (cascading foreign keys); usage
-  history stays with the org cleared. Org-owned chats (visible to all admins) are not supported;
-  if wanted later they need a new decision.
+- Chats, projects and files made in an org belong to the org (decided by the user on
+  2026-12-25). When a person leaves or is removed, everything they made in the org stays there,
+  and they lose all access to it at once: they cannot open, continue, share, export or delete
+  any of it, and their API keys scoped to the org stop working. Org owners and admins can keep,
+  read and export those chats, and every such read is written to the audit log. Purging a
+  deleted org removes everything that acted in it (cascading foreign keys); usage history stays
+  with the org cleared.
 - Without row-level security, a raw SQL query in a handler could bypass isolation. Handlers never
   run SQL; only `manthan-db` does.
 

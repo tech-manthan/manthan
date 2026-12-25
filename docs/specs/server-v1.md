@@ -71,6 +71,7 @@ erDiagram
 | Read the org, its members and teams | yes | yes | yes | yes |
 | Use the org's models and plan; create keys that act in the org | | yes | yes | yes |
 | See org usage; change name, plan budget, MFA rule; manage members (up to admin), teams, SSO and SCIM | | | yes | yes |
+| Open and export the chats, projects and files made in the org, also those of people who left (`ReadOrgContent`; each read audited) | | | yes | yes |
 | Make or remove owners; delete the org | | | | yes |
 
 - Nobody gives a role above their own (`may_assign`). The last owner cannot leave, be removed or
@@ -79,10 +80,16 @@ erDiagram
   file and response method takes the owner's `user_id`. A row of another org or person is
   `NotFound`, and so 404 on the wire, never 403, so ids cannot be probed. The isolation test of the
   checklist ("two orgs fully isolated, tests over every route") runs every org route as a member of
-  another org and expects 404.
+  another org and expects 404. A member whose role is too low gets 403 `org_role_required`; the
+  last-owner rule is 409 `last_owner`.
 - **Acting in an org.** An API key with `org_id` always acts in that org. A JWT acts in the
   personal context unless the request names an org: the `X-Manthan-Org: org_…` header on model
-  routes, or `org_id` in chat bodies. The caller must be a member, otherwise 404.
+  routes, or `org_id` in chat bodies. The caller must be a member whose role may use models,
+  otherwise 404 (or 403 `org_role_required` for a viewer). The header is checked on every
+  request, so a key of someone who left stops at once even before its revocation reaches a
+  credential cache. With `orgs.enabled` off the headers are ignored and a key bound to an org is
+  refused (403 `feature_disabled`). `POST /v1/me/api-keys` takes `org_id`: the caller must be a
+  member who may create keys there.
 - **Plans and quotas.** An org may have its own `plan_id`. Requests acting in the org use the org
   plan when one is set, otherwise the member's own plan. Plans gain `tokens_per_month` (0 = no
   monthly cap), enforced when `plans.monthly_quota.enabled` is on. Monthly counters use
@@ -90,19 +97,29 @@ erDiagram
   (`month:<yyyy-mm>:user:<id>`), so a new month starts at zero.
 - **Budgets.** `organizations.budget_tokens_per_month` (0 = none), `budget_alert_percent`
   (default 80) and `budget_alerted_at`. With `orgs.budgets.enabled`, a request that would pass the
-  budget gets 429 `tokens_per_day_exceeded`. Owners get one email per month at the alert
-  percentage; the leader replica sends it (§ 8).
-- **Usage.** `usage_events` gains `org_id` and `team_id` (migration 0005). Both stay NULL until
-  the org workstream writes them; `NewUsageEvent` is unchanged so far. A request names its team
-  with `X-Manthan-Team: team_…` (must be a team of the acting org that the caller is in).
+  budget gets 429 `tokens_per_day_exceeded` with `param: budget_tokens_per_month` and
+  `Retry-After` until the next UTC month (`param: tokens_per_month` for the monthly plan cap).
+  The first time in a month the org's total passes the alert percentage, the server sets
+  `budget_alerted_at`, writes the audit row `org.budget.alert` (actor `system`, visible in the
+  admin console's audit log) and logs a warning. No email is sent yet; email to owners, sent by the
+  leader replica (§ 8), comes later. Changing the budget or the percentage clears
+  `budget_alerted_at`.
+- **Usage.** `usage_events` has `org_id` and `team_id` (migration 0005, index in 0007), written
+  from `NewUsageEvent` for every request that acts in an org. A request names its team with
+  `X-Manthan-Team: team_…` (must be a team of the acting org that the caller is in, otherwise 404;
+  without an org, 400). `GET /v1/orgs/{org_id}/usage` (admins) sums the org's use by team, this
+  UTC month by default; `GET /admin/usage` takes `group_by=org|team` and `org=`/`team=` filters.
 - **Deleting an org** soft-deletes it (`deleted_at`): it disappears from every route at once.
   When a later job purges the row, the database removes everything bound to it (ON DELETE
   CASCADE): memberships, teams, SCIM tokens, org API keys, its own identity providers, and the
   projects, conversations, files, share links and stored responses that acted in it. Usage events
   stay, with `org_id` and `team_id` cleared (ON DELETE SET NULL), so totals remain correct.
-- **Leaving an org** removes the membership and team memberships only. Conversations the person
-  made in the org stay theirs but can no longer act in the org (no new answers in it until they
-  are moved to the personal context).
+- **Leaving an org** (or being removed, or deprovisioned by SCIM) removes the membership and team
+  memberships and revokes the person's API keys bound to the org, in one transaction
+  (`OrgRepo::remove_member`). Everything they made in the org stays with the org (ADR-0020): they
+  lose all access to it at once (cannot open, continue, share, export or delete it), while owners
+  and admins keep, read and export it with `ReadOrgContent`, each read audited. The account and
+  personal use are untouched.
 
 ## 3. Sign-in methods
 
@@ -222,6 +239,14 @@ token decides the org; there is no org in the path.
 - `filter` supports `userName eq`, `externalId eq` and `displayName eq`; anything else is 400 with
   `scimType: invalidFilter`. Errors on these routes use the SCIM error body
   (`manthan_protocol::manthan::scim::ScimError`), not the usual one.
+- Both `application/scim+json` and `application/json` bodies are accepted; answers are
+  `application/scim+json`. `PATCH /Users` reads `active` (also the strings `"True"`/`"False"`
+  Entra sends) and `externalId`; the account's own name and email are not changed by an org's
+  directory. `active: true` for someone deprovisioned earlier adds them back. `POST /Groups` with
+  a name already used in the org is 409 `uniqueness`; the team's slug comes from the name.
+- Off unless `orgs.enabled` and `orgs.scim.enabled` are on (403 in the SCIM error body). Each
+  change is audited as `org.scim.*` with the token's id; `last_used_at` is updated at most once a
+  minute.
 
 ## 5. Web chat
 
@@ -362,7 +387,8 @@ Recorded for the coordinator and the user; none blocks the workstreams.
    repositories. Proposal: each writes its own module's SQL in `manthan-db` under 3.D's review.
 3. `usage_events.org_id` and `team_id` exist but nothing writes them yet; 3.B extends
    `NewUsageEvent`.
-4. Whether an org should be able to keep (or export) the chats of a member who leaves, instead of
-   them staying with the person, is a product decision for the user; the schema allows both.
+4. Decided by the user on 2026-12-25: chats, projects and files made in an org stay with the org
+   when a member leaves or is removed. The person loses all access to them at once; org owners
+   and admins can keep, read and export them, each read audited (ADR-0020).
 5. A Valkey `RateLimitStore` can fail; the trait stays infallible and the store fails closed. If
    3.D wants errors in the signature, that is a change request against this contract.

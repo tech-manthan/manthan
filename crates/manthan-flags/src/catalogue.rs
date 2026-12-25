@@ -1882,6 +1882,18 @@ pub static FIXED: &[FlagDef] = &[
         description: "Files API: upload with POST /v1/files and refer to the file by id",
     },
     FlagDef {
+        key: "features.vision_remote_urls",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Role, FlagScope::Plan, FlagScope::User],
+        client_visible: true,
+        restart_required: false,
+        description: "Accept http(s) image URLs in chat: the server fetches each image once, refusing private and local addresses. Off: images must be data: URLs",
+    },
+    FlagDef {
         key: "features.responses_api",
         flag_type: FlagType::Bool,
         default_json: "false",
@@ -3034,6 +3046,11 @@ pub trait FlagsExt: Flags {
     /// `features.files`
     fn features_files(&self, ctx: &EvalContext) -> bool {
         truth(self, "features.files", ctx)
+    }
+
+    /// `features.vision_remote_urls`
+    fn features_vision_remote_urls(&self, ctx: &EvalContext) -> bool {
+        truth(self, "features.vision_remote_urls", ctx)
     }
 
     /// `features.responses_api`

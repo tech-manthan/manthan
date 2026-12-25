@@ -83,7 +83,7 @@ The gateway calls the sidecar's `/health`, `/props`, `/slots`, `/metrics`, `/tok
 
 ## Endpoint index
 
-**202 endpoints** in total: 92 served since Phase 1 (8 health/meta/UI/docs/public + 5 OpenAI + 1 flags + 7 me + 15 auth + 56 admin), and rows 93–202, the Server v1 contract ([server-v1.md](server-v1.md)). Until its feature lands, each of rows 93–202 checks the caller as its auth column says and then answers 403 `feature_disabled` (`param` = its first flag) while all its flags are off and 501 `not_implemented` once one is on; rows without a flag answer 501. New auth kinds: `scim token` (an organisation's SCIM bearer token), `worker token` (an inference worker's bearer token, config `cluster.workers`), and `none, or jwt for org shares`.
+**202 endpoints** in total: 92 served since Phase 1 (8 health/meta/UI/docs/public + 5 OpenAI + 1 flags + 7 me + 15 auth + 56 admin), and rows 93–202, the Server v1 contract ([server-v1.md](server-v1.md)). Rows 120–155 (organisations and SCIM) are served behind their flags. Until its feature lands, each other row of 93–202 checks the caller as its auth column says and then answers 403 `feature_disabled` (`param` = its first flag) while all its flags are off and 501 `not_implemented` once one is on; rows without a flag answer 501. Also served now, behind their flags: rows 183–189 (§ Rerank, § Audio transcriptions, § Files). New auth kinds: `scim token` (an organisation's SCIM bearer token), `worker token` (an inference worker's bearer token, config `cluster.workers`), and `none, or jwt for org shares`.
 
 | # | Method | Path | Auth | Notes |
 |---|---|---|---|---|
@@ -277,6 +277,8 @@ These follow the OpenAI API reference (checked 2026-12-19), so the official SDKs
 ### Priority
 Optional request header `x-manthan-priority: interactive | agent | batch`. The default is the API key's `priority` (JWT callers: `interactive`). A value above the plan's `priority_max` is clamped, or rejected with `priority_not_allowed` if the flag `ops.queue.reject_priority_overreach` is on.
 
+Optional request headers `x-manthan-org: org_…` and `x-manthan-team: team_…` (while `orgs.enabled` is on; ignored otherwise): the request acts in that organisation, under the org's plan when it has one, its monthly budget (`orgs.budgets.enabled`) and with `org_id`/`team_id` in its usage event. The caller must be a member whose role may use models (else 404, or 403 `org_role_required` for a viewer); the team must be one of the org's teams the caller is in (else 404); a team without an org is 400 `invalid_body`. An API key bound to an org always acts in it; naming another org is 404, and with `orgs.enabled` off such a key gets 403 `feature_disabled`. `GET /v1/models` lists what the acting org's plan allows. Over a monthly cap: 429 `tokens_per_day_exceeded` with `param` `tokens_per_month` (plan, `plans.monthly_quota.enabled`) or `budget_tokens_per_month` (org budget) and `Retry-After` until the next UTC month.
+
 ### Rate-limit headers
 Model routes return the OpenAI header names, computed from the caller's plan:
 `x-ratelimit-limit-requests`, `x-ratelimit-remaining-requests`, `x-ratelimit-reset-requests` (e.g. `"12s"`), `x-ratelimit-limit-tokens`, `x-ratelimit-remaining-tokens`, `x-ratelimit-reset-tokens` (the token values are per UTC day). Every 429 carries `retry-after` (seconds).
@@ -298,7 +300,7 @@ Request (supported fields; everything else follows "unknown fields" above):
 |---|---|---|
 | `model` | string | required |
 | `messages` | array | required, 1 to `limits.max_messages` entries. Roles: `system`, `developer` (treated like system), `user`, `assistant`, `tool`. `function` (deprecated) and any other role → 400 `invalid_body` with `param: "messages[N].role"` and a message naming the role |
-| `messages[].content` | string \| array of parts \| null | Parts: `{"type":"text","text"}`, `{"type":"image_url","image_url":{"url","detail"}}` (needs the model's `vision` capability and flag `features.vision`; `url` must be a `data:` URL with MIME type `image/png`, `image/jpeg`, `image/webp` or `image/gif` and valid base64; at most `limits.max_images` images per request and `limits.max_image_bytes` decoded bytes each (GAP-13); **remote http(s) URLs are rejected**, which prevents SSRF). `input_audio` and `file` → 400 `unsupported_content_part`. `content` may be null on assistant messages with `tool_calls` |
+| `messages[].content` | string \| array of parts \| null | Parts: `{"type":"text","text"}`, `{"type":"image_url","image_url":{"url","detail"}}` (needs the model's `vision` capability and flag `features.vision`; `url` must be a `data:` URL with MIME type `image/png`, `image/jpeg`, `image/webp` or `image/gif` and valid base64; at most `limits.max_images` images per request and `limits.max_image_bytes` decoded bytes each (GAP-13); **http(s) URLs are rejected** unless the flag `features.vision_remote_urls` is on, and then the server fetches the image itself with the address checks of § Image URLs; every other scheme is rejected). `input_audio` and `file` → 400 `unsupported_content_part`. `content` may be null on assistant messages with `tool_calls` |
 | `messages[].name` | string | optional |
 | `messages[].tool_calls` | array | assistant only: `[{"id","type":"function","function":{"name","arguments"}}]` |
 | `messages[].tool_call_id` | string | tool messages, required there |
@@ -382,6 +384,30 @@ Response `200`:
 ```
 With `encoding_format: "base64"`, `embedding` is a base64 string of little-endian f32 values.
 
+### Image URLs (`features.vision_remote_urls`)
+With the flag on, an `image_url` part may be an `http://` or `https://` URL. After admission the server fetches it once and hands the model a `data:` URL; the engine never fetches anything. Checks, in order (config `[images]`, config.md):
+- no credentials in the URL; the host is resolved and **every** address must be public: loopback, private (RFC 1918, ULA), link-local, carrier-grade NAT, multicast, documentation, benchmark, broadcast, reserved and unspecified addresses are refused (IPv4 written as IPv6 is checked as IPv4) unless in `images.fetch_allowed_networks`;
+- the connection goes to the checked address only (no second DNS lookup), with no proxy and no cookies; at most `images.fetch_max_redirects` redirects, each checked the same way; the whole fetch within `images.fetch_timeout`;
+- the answer must be 200 with `Content-Type` PNG, JPEG, WebP or GIF, at most `limits.max_image_bytes`, and its first bytes must match that type.
+Any failure → 400 `unsupported_content_part`, `param` = the part's `…image_url.url`, with a message that says why but carries no upstream text.
+
+### `POST /v1/rerank`
+Flag `features.rerank`; scope `inference`; a model with the `rerank` capability (llama-server `--reranking`, or an `openai_compat` engine with a `/rerank` route such as vLLM). Body limit `limits.max_request_bytes`.
+Request: `{"model", "query", "documents": [string, 1–1000], "top_n"?: ≥1, "return_documents"?: bool}`. Empty `query`, no or too many `documents`, `top_n: 0` → 400 `invalid_body` with `param`. A model without `rerank` → 400 `unsupported_parameter`, `param` `model`.
+Response: `{"id": "rerank-…", "model": <public name>, "results": [{"index", "relevance_score", "document"?: {"text"}}], "usage": {"total_tokens"}}`, best first (ties by position), cut to `top_n`. The engine is always asked for every score; `document` is filled from the request, never from the engine. Usage endpoint `rerank`; `total_tokens` counts as prompt tokens for quotas.
+
+### `POST /v1/audio/transcriptions`
+Flag `features.audio_transcriptions`; scope `inference`; `multipart/form-data` (any other content type → 415). Fields: `file` (required; at most `files.max_bytes`, else 413 `request_too_large` with `param` `files.max_bytes`), `model` (required; a model with the `transcription` capability, served by a whisper.cpp sidecar or an `openai_compat` engine's `/audio/transcriptions`), `language` (ISO 639-1; default: detected), `prompt`, `response_format` (`json` default, `text`, `verbose_json`, `srt`, `vtt`), `temperature` (0–1). `timestamp_granularities[]` and `include[]` are accepted and ignored; `stream=true` → 400 `unsupported_parameter`; any other field → 400 `invalid_body` with its name as `param`. The audio type comes from its first bytes: flac, mp3, mp4/m4a, ogg, wav, webm; anything else → 400 `invalid_body`, `param` `file`. Which of these the engine reads depends on it: whisper-server reads wav and mp3 directly (checked with whisper.cpp 1.9.4); for the others turn on `backends.whisper.convert` (ffmpeg).
+Response: `json` → `{"text"}`; `verbose_json` → `{"text", "language", "duration", "segments": [{"id","start","end","text"}]}`; `text` → `text/plain`; `srt` → SubRip, `vtt` → `text/vtt`, one cue per segment. Usage endpoint `transcriptions`: seconds of audio (rounded up) as prompt tokens, so quotas apply.
+
+### Files (`/v1/files`)
+Flag `features.files`; scope `inference`. Metadata in `files`, bytes in the file store (config `[files]`) under a random key, never the file name; the SHA-256 is computed while the upload streams.
+- `POST /v1/files` (multipart): `file` (required), `purpose` (required: `chat`, `project`, `vision`, `audio`, `user_data`), `expires_after_seconds` (optional, ≥1; the OpenAI SDKs' `expires_after[anchor]=created_at` with `expires_after[seconds]` means the same). With `files.default_ttl` above `0s` every file expires after at most that long; asking for longer gets the cap. Over `files.max_bytes` → 413 `request_too_large`, `param` `files.max_bytes`; over what is left of `files.storage_per_user_mb` (0 = no uploads) → 413 with `param` `files.storage_per_user_mb`. A refused upload keeps nothing. The file name is cut to its last path segment, without control characters, at most 255 chars. `content_type` is sniffed from the first bytes for known types (images, audio, PDF), else the declared type when it is a plain `type/subtype`, else `application/octet-stream`. 200 with the file object `{"id":"file_…","object":"file","bytes","created_at","expires_at","filename","purpose","status","content_type"}`.
+- `GET /v1/files?limit=&after=&purpose=`: own files, newest first, the usual page.
+- `GET /v1/files/{file_id}`, `DELETE /v1/files/{file_id}` (→ `{"id","object":"file","deleted":true}`): another person's file, a malformed id and an expired file all answer 404 `not_found`.
+- `GET /v1/files/{file_id}/content`: the bytes, with `Content-Type` as stored, `Content-Disposition: attachment; filename="…"; filename*=UTF-8''…`, `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-store`.
+Expired files are deleted (bytes, then row) by a sweep every 5 minutes.
+
 ### `GET /v1/models`
 Lists the models the caller may use, plus aliases when the flag `models.list_aliases` is on.
 ```json
@@ -458,7 +484,7 @@ Auth `jwt`, paginated. Items (the secret is never included):
 
 ### `POST /v1/me/api-keys`
 Auth `jwt` (API keys get 403 `api_key_not_allowed`, so a leaked key cannot mint more keys; device sessions get 403 `device_session_not_allowed`). Email must be verified if required. **Needs a recent login** (R4-1): `auth_time` within `auth.session.reauth_window` (default 5 min), or a correct `current_password` in the body. Otherwise 403 `reauthentication_required`; a wrong password → 401 `invalid_credentials` and counts toward the login throttles. The user gets an email for every new key (name, prefix, time and IP; never the key).
-Request: `{"name": "laptop", "scopes": ["inference"], "expires_in_days": 90, "priority": "agent", "current_password": "…"}`. All fields except `name` are optional. `scopes` defaults to all three. `expires_in_days` defaults to the flag `auth.api_keys.default_expiry`, and `0` means never (allowed only if `auth.api_keys.max_expiry` is `0s`). `priority` defaults to `interactive` and may not exceed the plan's `priority_max`.
+Request: `{"name": "laptop", "scopes": ["inference"], "expires_in_days": 90, "priority": "agent", "current_password": "…"}`. All fields except `name` are optional. `scopes` defaults to all three. `expires_in_days` defaults to the flag `auth.api_keys.default_expiry`, and `0` means never (allowed only if `auth.api_keys.max_expiry` is `0s`). `priority` defaults to `interactive` and may not exceed the plan's `priority_max`. `org_id` (optional, with `orgs.enabled`) binds the key to an organisation: the caller must be a member who may create keys there (404 `not_found` with `param: org_id` otherwise, 403 `org_role_required` for a viewer). Such a key always acts in that org, and it is revoked when the person leaves or is removed. The API key object carries `org_id` when set.
 Response `201`: the API key object plus `"key": "mk_live_…"` (**the only time it is shown**). Errors: 400 `invalid_body`; 401 `invalid_credentials`; 403 `reauthentication_required`, `device_session_not_allowed`, `email_not_verified`, `api_key_limit_reached`, `feature_disabled`. Audited `api_key.create`.
 
 ### `DELETE /v1/me/api-keys/{key_id}`
@@ -656,7 +682,7 @@ Shared objects:
 | 72 | PATCH | `/admin/flags/{key}/rules/{rule_id}` | any Rule field | Rule | `{rule_id}` is parsed as `RuleRef` first: a file rule (`rul_file_<n>`) → 409 `read_only_resource` (even if `n` is out of range); a malformed id → 404 `not_found`; audited `flag.rule.update` |
 | 73 | DELETE | `/admin/flags/{key}/rules/{rule_id}` | | 204 | file rules (`rul_file_<n>`) → 409 `read_only_resource`, as for PATCH; audited `flag.rule.delete` |
 | 74 | GET | `/admin/flags/{key}/history` | pagination | list of audit entries for this flag | |
-| 75 | GET | `/admin/usage` | query `from`, `to` (Unix s; default the last 7 days), `group_by` = `day\|user\|model\|api_key` (default `day`), `user`, `model` | `{"object":"list","data":[{"bucket","requests","prompt_tokens","completion_tokens","errors","cancelled","rejected"}]}` | max range 366 days |
+| 75 | GET | `/admin/usage` | query `from`, `to` (Unix s; default the last 7 days), `group_by` = `day\|user\|model\|api_key\|org\|team` (default `day`), `user`, `model`, `org`, `team` | `{"object":"list","data":[{"bucket","requests","prompt_tokens","completion_tokens","errors","cancelled","rejected"}]}` | max range 366 days |
 | 76 | GET | `/admin/usage/events` | query `user`, `model`, `status`, `from`, `to`, pagination (`after` = a `use_…` id) | list of `{id ("use_…"), request_id, user_id, api_key_id, model, requested_model, endpoint, stream, priority, status, error_code, prompt_tokens, completion_tokens, cached_tokens, queue_ms, ttft_ms, duration_ms, created_at}` | |
 | 77 | GET | `/admin/audit` | query `actor`, `action` (prefix match), `target_kind`, `target_id`, `from`, `to`, pagination | list of `{id "aud_…", occurred_at, actor_kind, actor_user_id, actor_api_key_id, action, target_kind, target_id, outcome, ip, user_agent, request_id, details}` | |
 | 78 | GET | `/admin/stats` | | `{"models":{"ready":1,"loading":0,"total":2},"active_streams":3,"queued":1,"tokens_today":120345,"requests_today":402,"users":{"total":12,"active_today":4},"checks":{"database":"ok","models":"ok"},"version":"0.1.0","uptime_s":3600}` | dashboard |

@@ -5,7 +5,7 @@ import type {
   AdminModel, AdminStats, EmailStatus, EmailTestResult, CatalogModel, CatalogRepo, CuratedModel, Download, DownloadRequest, DownloadStatus,
   OllamaImportRequest, OllamaListing, AdminUser, ApiKey, AuditEntry, AuthConfig, CreateApiKeyRequest,
   CreatedApiKey, CreatedInvite, CreateModelRequest, CreatePlanRequest, CreateUserRequest, ModelAlias, PlanFields,
-  UsageBucket, UsageEvent, UsageGroupBy, CreateInviteRequest, DeviceLookup, FlagExplanation, FlagRule,
+  UsageBucket, UsageEvent, UsageGroupBy, Organization, CreateInviteRequest, DeviceLookup, FlagExplanation, FlagRule,
   FlagView, Invite, Json, ListPage, LoadMode, Plan, PublicInfo, Role, RuleRequest, TokenResponse, User, UserStatus,
   WaitlistEntry, SignInMethods, TotpSetup, RecoveryCodes, PasskeyOptions, Passkey, EmailLoginStarted,
   LinkedIdentity, IdentityProvider, CreateIdentityProvider, UpdateIdentityProvider,
@@ -53,7 +53,7 @@ export type Page = {
   after?: string | null;
 };
 
-export type UsageQuery = { from?: number; to?: number; group_by?: UsageGroupBy; user?: string; model?: string };
+export type UsageQuery = { from?: number; to?: number; group_by?: UsageGroupBy; user?: string; model?: string; org?: string; team?: string };
 
 export type UserFilter = { q?: string; role?: string; status?: string; plan?: string; include_deleted?: boolean };
 
@@ -164,6 +164,8 @@ export function endpoints(c: ApiClient = api) {
     usage: (q: UsageQuery) => get<ListPage<UsageBucket>>('/admin/usage', q),
     usageEvents: (q: Omit<UsageQuery, 'group_by'> & { status?: string } & Page) =>
       get<ListPage<UsageEvent>>('/admin/usage/events', q),
+    // Admin: organisations
+    orgs: (q: Page = {}) => get<ListPage<Organization>>('/admin/orgs', q),
 
     // Admin: flags (66–74)
     flags: (prefix?: string) => get<ListPage<FlagView>>('/admin/flags', { prefix }),

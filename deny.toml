@@ -139,6 +139,8 @@ allow-build-scripts = [
     "mime_guess",
     "mockall",
     "mockall_derive",
+    # axum multipart forms (uploads, transcriptions): build.rs only checks for a nightly rustc.
+    "multer",
     "nix",
     "num-traits",
     # Generates the OID table from assets/oid_db.txt into OUT_DIR (x509-parser, via ldap3 TLS).

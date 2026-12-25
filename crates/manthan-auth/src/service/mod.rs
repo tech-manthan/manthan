@@ -219,7 +219,11 @@ impl AuthService {
     }
 
     /// Wires the service up with what the sign-in methods need. Does no work yet.
-    pub fn with_sign_in(deps: AuthDeps, signin: crate::SignInDeps) -> Self {
+    pub fn with_sign_in(deps: AuthDeps, mut signin: crate::SignInDeps) -> Self {
+        // Organisations that require two-step sign-in come from the same database by default.
+        signin
+            .orgs
+            .get_or_insert_with(|| Arc::clone(&deps.repos.orgs));
         Self(Arc::new(Inner {
             signin: signin::SignInState::new(signin),
             outbox: Outbox::new(
@@ -346,6 +350,7 @@ impl Account {
             email_verified: self.row.email_verified_at.is_some(),
             prompt_logging: flags.privacy_log_prompts(&self.context()),
             plan: Arc::new(PlanLimits {
+                tokens_per_month: self.plan.tokens_per_month,
                 plan_id: self.plan.id,
                 name: self.plan.name.clone(),
                 rpm: self.plan.rpm,
@@ -468,6 +473,7 @@ impl Inner {
             status: row.status,
             email_verified: row.email_verified_at.is_some(),
             plan: Plan {
+                tokens_per_month: plan.tokens_per_month,
                 id: PlanId::from_uuid(plan.id),
                 name: plan.name.clone(),
                 display_name: plan.display_name.clone(),

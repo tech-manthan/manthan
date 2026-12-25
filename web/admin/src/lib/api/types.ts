@@ -406,7 +406,27 @@ export interface ModelAlias {
   created_at: Unix;
 }
 
-export type UsageGroupBy = 'day' | 'user' | 'model' | 'api_key';
+export type UsageGroupBy = 'day' | 'user' | 'model' | 'api_key' | 'org' | 'team';
+
+export type OrgRole = 'owner' | 'admin' | 'member' | 'viewer';
+
+/** `GET /admin/orgs`, `GET /v1/orgs/{org_id}`. */
+export interface Organization {
+  id: string;
+  object: 'organization';
+  slug: string;
+  name: string;
+  plan_id: string | null;
+  require_mfa: boolean;
+  /** 0 = no budget. */
+  budget_tokens_per_month: number;
+  budget_alert_percent: number;
+  /** The caller's role; absent in the admin list. */
+  role?: OrgRole | null;
+  members_count: number;
+  created_at: Unix;
+  updated_at: Unix;
+}
 
 export interface UsageBucket {
   bucket: string;

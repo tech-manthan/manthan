@@ -10,7 +10,8 @@
 #
 # Names: main, vision-mmproj, embed, tiny     "all" = these four (~4.6 GB)
 #        smart, alt-dense                     optional alternates (5.7 GB, 2.5 GB)
-#        everything                           all six (~12.8 GB)
+#        rerank, whisper                      optional reranker and speech model (0.6 GB, 0.15 GB)
+#        everything                           all eight (~13.6 GB)
 #
 # Environment:
 #   MANTHAN_MODELS_DIR  target directory (default: <repo root>/models; git-ignored)
@@ -44,6 +45,10 @@ MODELS=(
   "smart|unsloth/Qwen3.5-9B-GGUF|3885219b6810b007914f3a7950a8d1b469d598a5|Qwen3.5-9B-Q4_K_M.gguf|5680522464|03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8"
   # Optional: dense-attention alternate (different chat template family; comparison).
   "alt-dense|unsloth/Qwen3-4B-Instruct-2507-GGUF|a06e946bb6b655725eafa393f4a9745d460374c9|Qwen3-4B-Instruct-2507-Q4_K_M.gguf|2497281120|3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597"
+  # Optional: reranker for POST /v1/rerank (Apache-2.0; llama-server --reranking).
+  "rerank|ggml-org/Qwen3-Reranker-0.6B-Q8_0-GGUF|a02f48bb4f057028298c21fa033da2b30d7742d5|qwen3-reranker-0.6b-q8_0.gguf|639153184|22c9979ce4fbcdc5acdc310c6641c32797eff1aa980b8f7a2db8a8ea23429a48"
+  # Optional: English speech model for POST /v1/audio/transcriptions (MIT; whisper.cpp format, not GGUF).
+  "whisper|ggerganov/whisper.cpp|5359861c739e955e79d9a303bcbc70fb988958b1|ggml-base.en.bin|147964211|a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002"
 )
 DEFAULT_SET=(main vision-mmproj embed tiny)
 
