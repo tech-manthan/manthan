@@ -293,7 +293,7 @@ mod tests {
         assert_eq!(counting.max.load(Ordering::SeqCst), 2);
     }
 
-    /// T-AUTH-03, GAP-27.
+    /// T-AUTH-03: a full hash queue answers 429 after `auth.password.hash_queue_timeout`.
     #[tokio::test]
     async fn a_full_hash_queue_answers_429() {
         let bounded = Bounded::new(Arc::<Counting>::default(), 1, Duration::from_millis(10));

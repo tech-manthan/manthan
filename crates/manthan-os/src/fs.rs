@@ -2,7 +2,7 @@
 //!
 //! "Private" means: on Unix, mode 0700 for a directory and 0600 for a file (no group or other
 //! bits); on Windows, a protected DACL that grants access only to the current user, SYSTEM and
-//! Administrators (config.md GAP-17). A private directory's entries are inherited by what is
+//! Administrators (config.md). A private directory's entries are inherited by what is
 //! created in it on Windows, as the mode is checked by the kernel on Unix.
 
 use std::fs::{File, OpenOptions};

@@ -75,7 +75,7 @@ export function suggestName(file: string): string {
   return out.replace(/[-._]+$/, '') || 'model';
 }
 
-/** The `ollama_name` of row 88: the namespace only when it is not `library`. */
+/** The `ollama_name` of an Ollama import: the namespace only when it is not `library`. */
 export function ollamaName(m: { namespace: string; ollama_name: string }): string {
   return m.namespace && m.namespace !== 'library' ? `${m.namespace}/${m.ollama_name}` : m.ollama_name;
 }

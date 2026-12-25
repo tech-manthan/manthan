@@ -92,7 +92,7 @@ impl Inner {
         }
     }
 
-    /// Creating a key needs a password check that is recent, or one now (R4-1).
+    /// Creating a key needs a password check that is recent, or one now.
     async fn recent_login(
         &self,
         id: Uuid,

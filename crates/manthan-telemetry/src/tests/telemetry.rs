@@ -164,7 +164,7 @@ fn prompts_are_logged_only_when_the_flag_is_on() {
 }
 
 /// T-AUTH-07, at the subscriber: what an HTTP layer logs about these requests. The same must be
-/// checked against the real server once 1.F has routes.
+/// checked against the real server (the gateway's log tests do).
 #[test]
 fn logs_redact_query_tokens_on_ui_routes() {
     let targets = [
@@ -492,7 +492,7 @@ fn otlp_is_off_without_an_endpoint() {
     ));
 }
 
-/// Request 60: an `https://` collector is accepted over both protocols (rustls with aws-lc and the
+/// An `https://` collector is accepted over both protocols (rustls with aws-lc and the
 /// system's roots for gRPC). The channel connects lazily, so no collector is needed here.
 #[tokio::test]
 async fn otlp_accepts_https_endpoints() {

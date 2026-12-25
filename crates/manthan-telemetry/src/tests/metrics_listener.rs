@@ -51,7 +51,7 @@ impl Server {
     }
 }
 
-/// T-EXPO-01, GAP-24.
+/// T-EXPO-01: with a token set, the metrics listener refuses a missing or wrong one.
 #[tokio::test]
 async fn metrics_listener_requires_token_when_set() {
     let server = start(Some("SENTINEL-metrics-token")).await;

@@ -1,7 +1,7 @@
 //! The embedded admin SPA at `{ui.base_path}` (ADR-0013), and `/`: the public front page (flag
 //! `features.front_page`, part of the same SPA) or a redirect to the console.
 //!
-//! The files come from `web/admin/dist`, built by `just web` (1.H). When that folder is missing or
+//! The files come from `web/admin/dist`, built by `just web`. When that folder is missing or
 //! has no `index.html`, a placeholder page is served, so the server builds without Node.
 //! The SPA CSP is set by the edge layer for every path under the base (`edge::SPA_CSP`).
 
@@ -87,7 +87,7 @@ pub async fn bare(State(state): State<AppState>) -> Result<Response, ApiError> {
 }
 
 fn redirect(state: &AppState) -> Result<Response, ApiError> {
-    // 302 as api.md says (request 75); axum's `Redirect::to` would be 303.
+    // 302 as api.md says; axum's `Redirect::to` would be 303.
     let target = format!("{}/", base(state));
     let location = HeaderValue::from_str(&target).map_err(|_| ApiError::internal("ui base"))?;
     Ok((StatusCode::FOUND, [(header::LOCATION, location)]).into_response())
@@ -193,7 +193,7 @@ pub fn prepare_index(html: &str, base: &str) -> String {
             None => format!("{meta}{html}"),
         },
     };
-    // Request 70 (b): every `"./assets/`, whatever attribute it is in.
+    // Every `"./assets/`, whatever attribute it is in.
     for quote in ['"', '\''] {
         out = out.replace(
             &format!("{quote}./assets/"),
@@ -241,7 +241,7 @@ mod tests {
         assert!(out.contains("href=\"/ui/assets/a.css\""));
     }
 
-    /// Request 70 (a, b): the exact tag the 1.H build emits, and preload links.
+    /// The exact tag the admin UI build emits, and preload links.
     #[test]
     fn the_built_index_is_rewritten_for_the_base() {
         let html = "<head>\n    <meta name=\"manthan-base\" content=\"\" />\n    \
@@ -258,7 +258,7 @@ mod tests {
         assert!(!out.contains("<base"));
     }
 
-    /// Request 70 (c).
+    /// Hashed assets are cached as immutable; everything else is revalidated.
     #[test]
     fn hashed_assets_are_immutable_and_the_rest_revalidated() {
         assert_eq!(

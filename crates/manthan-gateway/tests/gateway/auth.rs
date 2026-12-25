@@ -26,7 +26,7 @@ fn set_cookies(response: &http::Response<Body>) -> Vec<String> {
         .collect()
 }
 
-/// T-SESS-01, T-CSRF-01 (ADR-0007, R4-8).
+/// T-SESS-01, T-CSRF-01 (ADR-0007).
 #[tokio::test]
 async fn refresh_cookie_attributes() {
     let mut app = app();
@@ -63,7 +63,7 @@ async fn refresh_cookie_attributes() {
     let cookies = set_cookies(&send(&app.state, request).await);
     assert!(cookies.iter().all(|c| !c.contains("Secure")), "{cookies:?}");
     assert!(cookies.iter().any(|c| c.starts_with("manthan_csrf=")));
-    // Startup refusing `http://example.test` is the config loader's (1.A) check, run by `serve`.
+    // Startup refusing `http://example.test` is the config loader's check, run by `serve`.
 }
 
 #[tokio::test]

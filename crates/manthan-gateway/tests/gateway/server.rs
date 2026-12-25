@@ -1,4 +1,4 @@
-//! The real listener (`manthan_gateway::server`) over TCP and a Unix socket (GAP-04, R4-5).
+//! The real listener (`manthan_gateway::server`) over TCP and a Unix socket.
 
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;

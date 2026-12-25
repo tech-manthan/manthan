@@ -1,4 +1,4 @@
-//! The headless agent engine (workstream 2.E): the loop of ARCHITECTURE-PLAN §2.2, context
+//! The headless agent engine: the loop of ARCHITECTURE-PLAN §2.2, context
 //! assembly with a stable prefix, the token meter, basic compaction, and session state.
 //!
 //! Clients (the CLI now; the app-server, ACP and the editor later) only see [`Agent`] and

@@ -21,7 +21,7 @@ const ENV_PREFIX: &str = "MANTHAN_";
 const FLAG_PREFIX: &str = "MANTHAN_FLAG_";
 /// Names the config file; not a key.
 const PATH_VAR: &str = "MANTHAN_CONFIG";
-/// Prefixes reserved for tools such as `doctor` (request 87); never config.
+/// Prefixes reserved for tools such as `doctor`; never config.
 const TOOL_PREFIXES: [&str; 2] = ["MANTHAN_DOCTOR_", "MANTHAN_CLI_"];
 const DEFAULT_PATH: &str = "manthan.toml";
 

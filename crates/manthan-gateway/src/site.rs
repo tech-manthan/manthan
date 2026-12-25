@@ -1,4 +1,4 @@
-//! What the listener derives from `exposure.public_url`: allowed hosts (GAP-05), CORS origins,
+//! What the listener derives from `exposure.public_url`: allowed hosts, CORS origins,
 //! cookie attributes and HSTS. Nothing here reads the request's `Host` to build a URL.
 
 use manthan_config::Config;

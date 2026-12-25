@@ -1,4 +1,4 @@
-//! Hard ceilings enforced **while parsing** request bodies (red-team finding R1-1, T-DOS-01).
+//! Hard ceilings enforced **while parsing** request bodies (T-DOS-01).
 //!
 //! A JSON body can need far more memory once parsed than it has bytes (`0,` becomes a 32-byte
 //! value). The body-size flag alone therefore does not bound memory. These constants do; the

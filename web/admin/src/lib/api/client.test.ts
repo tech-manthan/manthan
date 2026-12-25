@@ -42,7 +42,7 @@ function server() {
 }
 
 describe('ApiClient', () => {
-  // Threat model T-CSRF-03 / GAP-29.
+  // Threat model T-CSRF-03.
   it('spa_refresh_is_single_flight', async () => {
     const s = server();
     const c = new ApiClient(s.fetchFn, () => '', undefined);

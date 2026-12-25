@@ -174,7 +174,7 @@ const adminChildren = [
   admin('settings/flags', lazy.flags),
   flagRoute,
   admin('settings/audit', lazy.audit),
-  // Paths of the Phase 1 UI (docs/specs/api.md § Browser pages).
+  // Paths of the admin UI (docs/specs/api.md § Browser pages).
   moved('users', '/admin/people'),
   moved('invites', '/admin/people/invites'),
   moved('waitlist', '/admin/people/invites'),

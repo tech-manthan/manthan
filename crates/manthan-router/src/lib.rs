@@ -1,7 +1,7 @@
 //! Model registry, aliases, request queues, scheduling and routing to backends.
 //!
-//! The traits are the contract of `docs/specs/interfaces.md` § Router and admission. Workstream
-//! 1.E implements them: [`QueueRouter`] over a [`RateLimitStore`], for one server
+//! The traits are the contract of `docs/specs/interfaces.md` § Router and admission. This crate
+//! implements them: [`QueueRouter`] over a [`RateLimitStore`], for one server
 //! [`MemoryRateLimitStore`]. Fakes are in `testing` (feature `test-util`).
 
 mod admission;

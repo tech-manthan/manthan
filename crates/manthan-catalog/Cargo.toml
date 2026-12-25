@@ -1,6 +1,6 @@
 [package]
 name = "manthan-catalog"
-description = "Model catalog: Hugging Face GGUF search and downloads, Ollama store import (1.K)"
+description = "Model catalog: Hugging Face GGUF search and downloads, Ollama store import"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

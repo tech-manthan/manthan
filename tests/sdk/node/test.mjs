@@ -1,4 +1,4 @@
-// OpenAI Node SDK compatibility against a running Manthan Server (1.J).
+// OpenAI Node SDK compatibility against a running Manthan Server.
 //
 // Run by tests/sdk/run.py, which starts a scratch server with a real model and exports
 // MANTHAN_SDK_BASE_URL (".../v1"), MANTHAN_SDK_API_KEY, MANTHAN_SDK_MODEL and, when an embedding

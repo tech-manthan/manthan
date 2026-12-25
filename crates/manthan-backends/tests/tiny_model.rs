@@ -220,7 +220,7 @@ async fn sidecar_rejects_request_without_api_key() {
     let args = ps(live.pid, "command=");
     let words: Vec<&str> = args.split(' ').collect();
     let port = words[words.iter().position(|w| *w == "--port").unwrap() + 1];
-    // The same user can read the environment, so the test can get the key (config.md, R5-6).
+    // The same user can read the environment, so the test can get the key (config.md).
     let with_env = Command::new("/bin/ps")
         .args(["eww", "-p", &live.pid.to_string()])
         .output();
@@ -321,7 +321,7 @@ async fn client_disconnect_frees_slot_within_1s() {
     live.stop().await;
 }
 
-/// R5-1: two clients tried to hold both slots until the context was full.
+/// Two clients tried to hold both slots until the context was full.
 #[tokio::test]
 async fn runaway_generation_stops_at_wall_clock() {
     let Some(live) = Live::start().await else {

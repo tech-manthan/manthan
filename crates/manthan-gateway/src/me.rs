@@ -143,7 +143,7 @@ pub async fn revoke_key(
 }
 
 /// Members only when invites are on and `who_can_invite = members`; admins always. Verified
-/// email always (R4-3).
+/// email always.
 fn may_invite(state: &AppState, caller: &Caller) -> Result<(), ApiError> {
     caller.jwt()?;
     let who = caller.who();
@@ -230,7 +230,7 @@ pub async fn revoke_invite(
 }
 
 /// `GET /v1/flags`: client-visible flags for the caller. The ETag hashes the body, so it covers
-/// the caller's context and not only the flags version (row 35 a).
+/// the caller's context and not only the flags version.
 ///
 /// # Errors
 /// 401; 403 `insufficient_scope`.

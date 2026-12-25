@@ -98,7 +98,7 @@ impl AuditSink for DbAuditSink {
 }
 
 /// The `audit_log` row of `event` at `now`: what [`DbAuditSink`] writes, and what a caller
-/// writes in its own transaction ([`manthan_db::UnitOfWork::audit`], request 83). Cleans the
+/// writes in its own transaction ([`manthan_db::UnitOfWork::audit`]). Cleans the
 /// target and user agent and redacts `details`.
 #[must_use]
 pub fn audit_row(event: AuditEvent, now: UnixMillis) -> NewAuditRow {

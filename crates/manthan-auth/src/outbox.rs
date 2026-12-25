@@ -1,4 +1,4 @@
-//! Runs mail work off the request path (GAP-10), and delivers mail with retries (`[email.retry]`).
+//! Runs mail work off the request path, and delivers mail with retries (`[email.retry]`).
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;

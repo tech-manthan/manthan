@@ -1,6 +1,6 @@
 //! The Backend trait, the llama-server sidecar manager and a mock backend for tests.
 //!
-//! The traits are the contract of `docs/specs/interfaces.md` § Backends. Workstream 1.D implements
+//! The traits are the contract of `docs/specs/interfaces.md` § Backends. This crate implements
 //! the llama-server and OpenAI-compatible backends and the manager. [`MockBackend`] is complete: it
 //! also serves models configured with `backend = "mock"`.
 

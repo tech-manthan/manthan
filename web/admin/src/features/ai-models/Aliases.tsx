@@ -1,4 +1,4 @@
-// Aliases (rows 58–60): other model names apps may ask for, each mapped to a model here.
+// Aliases: other model names apps may ask for, each mapped to a model here.
 // Aliases from the config file are read-only.
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';

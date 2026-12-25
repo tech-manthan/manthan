@@ -430,8 +430,7 @@ fn service_user(report: &mut Report, _config: &Config, env: &BTreeMap<String, St
     report.ok("files", format!("running as {name}"));
 }
 
-/// `data.dir` 0700; the database, JWT key and `mail.log` 0600, or owner-only ACLs on Windows
-/// (GAP-17).
+/// `data.dir` 0700; the database, JWT key and `mail.log` 0600, or owner-only ACLs on Windows.
 pub fn files(report: &mut Report, config: &Config, env: &BTreeMap<String, String>) {
     service_user(report, config, env);
     let dir = &config.data.dir;

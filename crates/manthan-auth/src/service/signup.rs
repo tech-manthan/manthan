@@ -25,7 +25,7 @@ use crate::text::{Email, free_text};
 use crate::{AuthError, RequestMeta, SignupOutcome};
 
 const MAX_WAITLIST_MESSAGE: usize = 1000;
-/// "Someone tried to sign up with this address" mails per address per day (request 10).
+/// "Someone tried to sign up with this address" mails per address per day.
 const NOTICES_PER_EMAIL: u32 = 3;
 
 /// What a new account gets. Never taken from the request body (T-SIGN-04).
@@ -188,7 +188,7 @@ impl Inner {
         if existing.is_some() && !hide {
             return Err(taken()); // Saves a hash; the unique index decides.
         }
-        // Hashed for a taken address too, so that the answer takes as long (request 10).
+        // Hashed for a taken address too, so that the answer takes as long.
         let phc = self.hasher.hash(Secret::new(req.password)).await?;
         if let Some(owner) = existing {
             return self.signup_taken(owner, &grant, meta).await;
@@ -237,7 +237,7 @@ impl Inner {
         let required = self
             .flags
             .auth_email_verification_required(&EvalContext::default());
-        // Admins need a verified address whatever the flag says (R4-3). With hidden accounts
+        // Admins need a verified address whatever the flag says. With hidden accounts
         // everybody does: the mail is the only way in.
         if (required || hide || row.role == Role::Admin)
             && let Err(error) = self.mail_verification(&row).await

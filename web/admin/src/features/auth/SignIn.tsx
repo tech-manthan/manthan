@@ -1,5 +1,5 @@
 // /login: email + password in cookie mode, then the safe `next` target (T-UI-03). A CAPTCHA is
-// asked for only after the server answers 400 captcha_failed (R4-4); tokens are single-use, so
+// asked for only after the server answers 400 captcha_failed; tokens are single-use, so
 // each attempt gets a fresh widget.
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useRouter, useSearch } from '@tanstack/react-router';

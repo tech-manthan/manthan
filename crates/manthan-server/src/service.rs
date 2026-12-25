@@ -1,4 +1,4 @@
-//! `manthan-server service run`: `serve` under the Windows Service Control Manager (request 78).
+//! `manthan-server service run`: `serve` under the Windows Service Control Manager.
 //!
 //! The SCM starts the process, which hands its main thread to the service dispatcher. The
 //! dispatcher calls [`service_main`] on another thread; that registers a control handler,

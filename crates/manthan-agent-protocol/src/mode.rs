@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 /// How much the agent may do without asking. The user switches with Shift+Tab or `/mode`.
 ///
-/// `auto` needs the OS sandbox and arrives in Phase 4.
+/// `auto` needs the OS sandbox and is not available yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum PermissionMode {

@@ -96,7 +96,7 @@ fn query_args(q: &UsageQuery, from: UnixMillis, to: UnixMillis) -> Vec<Arg> {
 }
 
 impl SqlRepos {
-    /// One query per day that has events, because time arithmetic does not belong in SQL (R2-11).
+    /// One query per day that has events, because time arithmetic does not belong in SQL.
     async fn by_day(&self, q: &UsageQuery) -> Result<Vec<UsageBucket>> {
         const NEXT: &str = concat!("SELECT MIN(created_at) AS first", matching!());
         let mut buckets = Vec::new();

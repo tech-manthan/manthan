@@ -35,7 +35,7 @@ impl Caller {
 }
 
 /// Account operations that generate secrets, write the audit log or send mail. The gateway and the
-/// CLI share this one implementation (workstream 1.C). Rules and error codes are those of the
+/// CLI share this one implementation. Rules and error codes are those of the
 /// matching endpoints in `docs/specs/api.md`.
 #[async_trait]
 pub trait Accounts: Send + Sync + 'static {

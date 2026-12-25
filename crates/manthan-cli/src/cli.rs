@@ -40,8 +40,8 @@ pub struct Global {
     /// Deny rule (repeatable).
     #[arg(long = "deny", global = true, value_name = "RULE")]
     pub deny: Vec<String>,
-    /// Honour this project's own `.manthan/settings*.json` without asking (provisional,
-    /// request 106).
+    /// Honour this project's own `.manthan/settings*.json` without asking
+    /// (provisional).
     #[arg(long, global = true)]
     pub trust_project: bool,
     /// Draw the first frame of the TUI, print the time it took, and exit (startup

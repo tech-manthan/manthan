@@ -826,7 +826,7 @@ async fn cancel_stops_the_job_and_deletes_the_partial_file() {
     );
 }
 
-/// Review M2: once registration starts the job cannot be cancelled, so a registered model never
+/// Once registration starts the job cannot be cancelled, so a registered model never
 /// belongs to a job that reads `cancelled`.
 #[tokio::test]
 async fn cancel_is_refused_once_registration_started() {
@@ -853,7 +853,7 @@ async fn cancel_is_refused_once_registration_started() {
     assert!(w.models().join("hf/o/r/m.gguf").exists());
 }
 
-/// Review M3: a job belongs to one runner. A second process (here a second `Catalog` on the
+/// A job belongs to one runner. A second process (here a second `Catalog` on the
 /// same database, as `serve` next to a `models` CLI) neither resumes it nor writes its file,
 /// and a cancel from the other process stops the runner through its heartbeat.
 #[tokio::test]
@@ -899,7 +899,7 @@ async fn a_job_has_one_runner_at_a_time() {
     assert_eq!(w.registrar.calls.lock().unwrap().len(), 0);
 }
 
-/// Review M3: an expired lease (the runner died) is taken over at start.
+/// An expired lease (the runner died) is taken over at start.
 #[tokio::test]
 async fn an_expired_lease_is_taken_over() {
     let w = World::new().await;
@@ -1299,7 +1299,7 @@ async fn ollama_import_verifies_digest_and_never_writes_store() {
         q.license.as_deref().map(|l| l.starts_with("Apache")),
         Some(true)
     );
-    // Copied by default (review M4): the model never shares an inode with the store.
+    // Copied by default: the model never shares an inode with the store.
     let row = c
         .start_ollama_import(import("qwen3:0.6b"), None)
         .await

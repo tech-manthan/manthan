@@ -1,4 +1,4 @@
-//! `manthan`: the coding agent's command-line client (workstream 2.F). The work happens in
+//! `manthan`: the coding agent's command-line client. The work happens in
 //! the `manthan_cli` library; this only parses arguments and starts the runtime.
 
 use std::time::Instant;

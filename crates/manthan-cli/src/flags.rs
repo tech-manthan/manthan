@@ -2,7 +2,7 @@
 //! login and again when the cache is older than `server.flags_refresh_secs`, cached in
 //! `<home>/flags.json`, and turned into org policy ([`OrgPolicy`]) and config overrides.
 //!
-//! The `agent.*` flags do not exist on the server yet (request 92); when a flag is absent the
+//! The `agent.*` flags do not exist on the server yet; when a flag is absent the
 //! local settings apply.
 
 use std::collections::BTreeMap;

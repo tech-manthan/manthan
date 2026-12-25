@@ -1,4 +1,4 @@
-//! `/admin/flags*` (`docs/specs/api.md` rows 66–74): views, overrides, rules, explain, history.
+//! `/admin/flags*` (`docs/specs/api.md` § Admin API): views, overrides, rules, explain, history.
 //! Every write validates first, writes through `FlagRepo`, then refreshes the evaluator.
 
 use axum::Json;

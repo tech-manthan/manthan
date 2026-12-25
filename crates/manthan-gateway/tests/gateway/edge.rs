@@ -12,7 +12,7 @@ use serde_json::json;
 
 use crate::common::*;
 
-/// T-NET-04 (GAP-05).
+/// T-NET-04.
 #[tokio::test]
 async fn gateway_rejects_unknown_host_header() {
     let app = app();
@@ -172,7 +172,7 @@ impl HealthRepo for CountingHealth {
     }
 }
 
-/// T-DOS-08 (GAP-21).
+/// T-DOS-08.
 #[tokio::test]
 async fn readyz_result_cached() {
     let mut app = app();

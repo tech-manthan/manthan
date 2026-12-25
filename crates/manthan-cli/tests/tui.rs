@@ -624,7 +624,7 @@ async fn untrusted_project_settings_only_tighten() {
     );
 }
 
-/// F7 and F6 in the prompt: Enter shows which key answers, and in a folder that is not
+/// The approval prompt: Enter shows which key answers, and in a folder that is not
 /// trusted the prompt says that "always" lasts for this session only.
 #[test]
 fn approval_prompt_shows_the_enter_hint_and_the_untrusted_warning() {
@@ -655,7 +655,7 @@ fn approval_prompt_shows_the_enter_hint_and_the_untrusted_warning() {
     );
 }
 
-/// F7: Ctrl+C at "trust this folder?" is "don't trust", never yes.
+/// Ctrl+C at "trust this folder?" is "don't trust", never yes.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn ctrl_c_at_the_trust_prompt_does_not_trust() {
     let rig = Rig::new();
@@ -688,7 +688,7 @@ async fn ctrl_c_at_the_trust_prompt_does_not_trust() {
     assert_eq!(app.mode, PermissionMode::Default);
 }
 
-/// F6: [a] in a folder the user did not trust allows the command for this session, says so,
+/// [a] in a folder the user did not trust allows the command for this session, says so,
 /// and writes nothing to `.manthan/settings.local.json`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn always_in_an_untrusted_project_lasts_for_this_session_only() {

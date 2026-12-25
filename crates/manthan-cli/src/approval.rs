@@ -2,14 +2,13 @@
 //! `manthan exec` (never asks), and [`LocalAlways`], which sends "always allow in this
 //! project" to the git-ignored `.manthan/settings.local.json`.
 //!
-//! Request 93 (open, the user's decision): the contract and `manthan-permissions` write
-//! "always" rules to the shared `<project>/.manthan/settings.json`; the coordinator
-//! recommends the local file so one person's approval is not committed for the team. The CLI
+//! Open decision: the contract and `manthan-permissions` write "always" rules to the
+//! shared `<project>/.manthan/settings.json`; the recommendation is the local file so one person's approval is not committed for the team. The CLI
 //! follows the recommendation (**provisional**): it writes the rule to the local file itself
 //! and records it with the engine as a session approval, so it applies at once.
 //!
 //! The local file is project settings too, so it is loaded next time only if the folder is
-//! trusted (request 106). Hence (finding F6):
+//! trusted. Hence:
 //! - in a folder whose settings are **not trusted**, "always" is recorded as a session
 //!   approval and nothing is written (the prompt says so), because a written rule would
 //!   never be loaded again, and writing it would make the next start ask "trust this folder?";
@@ -27,7 +26,7 @@ use manthan_permissions::{
 };
 use tokio::sync::{mpsc, oneshot};
 
-/// Where "always allow" rules go (request 93, provisional).
+/// Where "always allow" rules go (provisional).
 pub const ALWAYS_ALLOW_TARGET: SettingsLayer = SettingsLayer::Local;
 
 /// A question waiting for the user.
@@ -272,7 +271,7 @@ mod tests {
         }
     }
 
-    /// F6: in a folder whose settings are not trusted the local file would be ignored next
+    /// In a folder whose settings are not trusted the local file would be ignored next
     /// time, so "always" is a session approval and nothing is written.
     #[test]
     fn always_in_an_untrusted_folder_is_session_only_and_writes_nothing() {
@@ -306,7 +305,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(base);
     }
 
-    /// F6: writing the first settings file of a folder that had none must not make the next
+    /// Writing the first settings file of a folder that had none must not make the next
     /// start ask "trust this folder?" about the user's own rule: the answer is stored as yes.
     #[test]
     fn the_first_always_rule_does_not_cause_a_trust_prompt_next_time() {

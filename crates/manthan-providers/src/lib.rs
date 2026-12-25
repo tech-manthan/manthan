@@ -1,5 +1,5 @@
 //! Model providers: one trait, [`ModelProvider`], and adapters for Manthan Server, Anthropic
-//! Messages, OpenAI, and any OpenAI-compatible endpoint (workstream 2.A).
+//! Messages, OpenAI, and any OpenAI-compatible endpoint.
 //!
 //! Adapters normalise tool calls, stop reasons, usage and errors into the types here, so the
 //! agent core never sees a provider's wire format. Base URLs and model ids always come from

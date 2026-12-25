@@ -34,7 +34,7 @@ pub trait Chunk: serde::Serialize + Send + 'static {
     fn fix(&mut self, fixed: &Fixed) -> bool;
     /// The usage carried by a usage chunk.
     fn usage(&self) -> Option<&Usage>;
-    /// Hides the cached-token count (GAP-14).
+    /// Hides the cached-token count.
     fn hide_cached(&mut self);
     /// Output text in this chunk, for counting and prompt logging.
     fn text(&self) -> String;
@@ -203,7 +203,7 @@ pub fn respond<C: Chunk>(
     extra_headers: http::HeaderMap,
 ) -> Response {
     let (tx, rx) = mpsc::channel::<Bytes>(BUFFER);
-    // The task keeps the request id (5xx messages, logs) and the request span (M2).
+    // The task keeps the request id (5xx messages, logs) and the request span.
     let pump =
         pump(ticket, open, fixed, settings, recorder, tx).instrument(tracing::Span::current());
     match crate::error::current_request_id() {

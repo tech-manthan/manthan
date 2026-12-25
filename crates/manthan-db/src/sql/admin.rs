@@ -159,7 +159,7 @@ impl InviteRepo for SqlRepos {
     }
 
     async fn spend(&self, id: Uuid, now: UnixMillis) -> Result<()> {
-        // One conditional statement, like the redemption in `UserRepo::create` (R2-4).
+        // One conditional statement, like the redemption in `UserRepo::create`.
         let sql = "UPDATE invites SET uses_count = uses_count + 1
             WHERE id = $1 AND revoked_at IS NULL AND expires_at > $2 AND uses_count < max_uses";
         match self.execute(sql, args![id, now]).await? {

@@ -1,5 +1,5 @@
 //! Credentials other than passwords: `sessions`, `api_keys`, `email_tokens`, `device_codes`. Every
-//! lookup that accepts one requires an active, non-deleted user (R2-9).
+//! lookup that accepts one requires an active, non-deleted user.
 
 use async_trait::async_trait;
 use manthan_protocol::time::UnixMillis;

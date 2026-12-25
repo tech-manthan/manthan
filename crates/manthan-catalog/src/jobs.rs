@@ -127,7 +127,7 @@ fn content_range(value: Option<&str>) -> Option<(u64, u64)> {
 }
 
 /// Opens a partial file for writing under an exclusive lock, so two runners can never write
-/// the same file (review M3). Truncates only after the lock is held.
+/// the same file. Truncates only after the lock is held.
 fn open_locked(path: &Path, append: bool) -> Result<tokio::fs::File, Fail> {
     // `read`: Windows locks (`LockFileEx`) need read or full write access, which an append-only
     // handle lacks.
@@ -595,7 +595,7 @@ impl Catalog {
             return Ok(());
         }
         // Opened without following links and checked on the open handle, so the file copied
-        // is the one checked (review M4: no gap between the check and the use).
+        // is the one checked (no gap between the check and the use).
         let src = open_regular_nofollow(&blob).ok_or_else(|| {
             Fail(
                 "io_error",
@@ -687,7 +687,7 @@ fn register_body(row: &DownloadRow) -> RegisterModel {
 mod tests {
     use super::*;
 
-    /// Review M3: a second writer cannot open a partial file another one holds, and does not
+    /// A second writer cannot open a partial file another one holds, and does not
     /// truncate it while trying.
     #[test]
     fn partial_files_have_one_writer() {
@@ -708,7 +708,7 @@ mod tests {
         });
     }
 
-    /// Review M4: the copy path opens the blob without following a symlink and checks the
+    /// The copy path opens the blob without following a symlink and checks the
     /// open handle; a checked link is one inode, and anything else is undone.
     #[cfg(unix)]
     #[test]

@@ -198,7 +198,7 @@ fn check_ui(c: &Config, f: &mut Findings) {
     f.require(!reserved, "ui.base_path", "is a path of the API");
     check_url(&c.ui.dev_proxy, "ui.dev_proxy", f);
     if !c.ui.dev_proxy.is_empty() {
-        // Deferred (request 73): the Vite dev server proxies the API instead.
+        // Deferred: the Vite dev server proxies the API instead.
         f.warn(
             "ui.dev_proxy",
             "is not implemented yet and is ignored; run `npm run dev` in web/admin with \
@@ -653,7 +653,7 @@ fn check_capabilities(m: &ModelConfig, key: &impl Fn(&str) -> String, f: &mut Fi
     }
 }
 
-/// Control characters and bidi controls (GAP-22).
+/// Control characters and bidi controls.
 fn is_unprintable(c: char) -> bool {
     c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }

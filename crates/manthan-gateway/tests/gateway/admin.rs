@@ -1,4 +1,4 @@
-//! `/admin/*`: admin gate, model registry safety (GAP-02, SSRF, T-SIDE-05) and flag writes.
+//! `/admin/*`: admin gate, model registry safety (SSRF, T-SIDE-05) and flag writes.
 
 use http::StatusCode;
 use serde_json::{Value, json};
@@ -38,7 +38,7 @@ async fn admin_routes_need_an_admin() {
     assert_eq!(response.status(), StatusCode::OK);
 }
 
-/// GAP-02.
+/// Reserved `llama-server` flags in `extra_args` are refused.
 #[tokio::test]
 async fn admin_model_extra_args_rejected() {
     let app = app();
@@ -293,7 +293,7 @@ async fn admin_model_sizes_and_hashes_are_checked_on_patch_and_create() {
     assert_eq!(response.status(), StatusCode::OK);
 }
 
-/// Request 128: email status and test mail are admin routes; the status never names a password.
+/// Email status and test mail are admin routes; the status never names a password.
 #[tokio::test]
 async fn email_status_and_test_are_admin_only() {
     let app = app();

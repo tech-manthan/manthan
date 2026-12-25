@@ -1,7 +1,7 @@
-// "Invite people" (row 45): one single-use invite locked to each address, or one link for anyone
+// "Invite people": one single-use invite locked to each address, or one link for anyone
 // when no address is given. The links are shown once, here: the server keeps only a hint.
-// An admin invite always needs an address and one use (R4-3).
-// Sending the link by email from here needs the server to mail invites (request 128).
+// An admin invite always needs an address and one use.
+// Sending the link by email from here needs the server to mail invites.
 import { useEffect, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ep } from '../../lib/api/endpoints';

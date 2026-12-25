@@ -29,7 +29,7 @@ pub struct Running {
     metrics: Option<JoinHandle<()>>,
 }
 
-/// Starts the server: services (row 61 a order: telemetry is already up), the global metrics
+/// Starts the server: services (telemetry is already up), the global metrics
 /// recorder, the log-level watcher, the main listener and the metrics listener.
 ///
 /// # Errors
@@ -51,7 +51,7 @@ pub async fn start(
         },
     )
     .await?;
-    // Before the router and backends, which emit through the global recorder (row 61 a).
+    // Before the router and backends, which emit through the global recorder.
     core.metrics.install();
     if let Some(telemetry) = telemetry {
         watch_log_level(&core, telemetry);
@@ -109,7 +109,7 @@ pub async fn start(
     })
 }
 
-/// `ops.log_level` is a flag: apply it now and whenever the flags change (row 61 b).
+/// `ops.log_level` is a flag: apply it now and whenever the flags change.
 fn watch_log_level(core: &Core, telemetry: Arc<Telemetry>) {
     let flags = core.flags.clone();
     let mut changes = flags.subscribe();
@@ -134,7 +134,7 @@ fn watch_log_level(core: &Core, telemetry: Arc<Telemetry>) {
 impl Running {
     /// Graceful shutdown: readiness fails and new requests get 503 `shutting_down`; the listener
     /// stops accepting; streams get `server.shutdown_grace`; then sidecars stop, usage and mail
-    /// are flushed and the database is closed, which together get another `shutdown_grace` (M4):
+    /// are flushed and the database is closed, which together get another `shutdown_grace`:
     /// nothing waits longer, also not a hanging mail server.
     pub async fn shutdown(self) {
         tracing::info!("shutting down");
@@ -250,7 +250,7 @@ pub async fn serve_until(
         args.log_format.map(crate::cli::LogFormatArg::as_str),
     );
     let (loaded, env) = crate::load(path, cli)?;
-    // First of all (row 61 a); the level becomes the flag `ops.log_level` once flags load.
+    // First of all; the level becomes the flag `ops.log_level` once flags load.
     let telemetry = Arc::new(match log {
         LogTo::Stderr => Telemetry::init(&loaded.config.telemetry, "info")?,
         LogTo::File(file) => {

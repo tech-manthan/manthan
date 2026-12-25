@@ -1,4 +1,4 @@
-//! `/healthz`, `/readyz` (cached, GAP-21) and `/metrics` on the main listener.
+//! `/healthz`, `/readyz` (cached) and `/metrics` on the main listener.
 
 use std::time::Duration;
 

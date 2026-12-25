@@ -176,7 +176,7 @@ pub enum ModelState {
 pub enum BackendKind {
     /// Managed `llama-server` sidecar.
     LlamaServer,
-    /// Remote OpenAI-compatible URL (config only in Phase 1).
+    /// Remote OpenAI-compatible URL (config only for now).
     OpenaiCompat,
     /// Deterministic test backend.
     Mock,

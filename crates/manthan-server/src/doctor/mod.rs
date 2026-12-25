@@ -1,4 +1,4 @@
-//! `manthan-server doctor` (PHASE-1 § 1.I): checks the setup and says how to fix what is wrong.
+//! `manthan-server doctor`: checks the setup and says how to fix what is wrong.
 //!
 //! Read-only by design: the database is opened with SQLite `mode=ro` (or a plain read on
 //! Postgres), no migration runs, nothing is created, started or stopped. The only programs run
@@ -44,7 +44,7 @@ pub const CHECKS: &[&str] = &[
 ];
 
 /// Default environment variable for the SSE check's API key. `MANTHAN_DOCTOR_*` is reserved for
-/// tools, so the config loader ignores it (request 87).
+/// tools, so the config loader ignores it.
 pub const API_KEY_ENV: &str = "MANTHAN_DOCTOR_API_KEY";
 
 /// How a check came out.

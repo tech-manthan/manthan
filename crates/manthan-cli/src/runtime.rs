@@ -35,7 +35,7 @@ pub struct RuntimeSpec {
     pub cli_rules: CliRules,
     /// `--model`.
     pub model: Option<ModelRef>,
-    /// Honour what the project's settings files loosen (request 106).
+    /// Honour what the project's settings files loosen.
     pub trust_project: bool,
     /// `MANTHAN_CLI_ALLOW_BYPASS=1`.
     pub allow_bypass: bool,

@@ -56,7 +56,7 @@ fn login_failure(email: Option<&str>, reason: &str) -> AuditEvent {
 }
 
 /// T-AUTH-01, the writing half: failures are stored as given. That the login flow passes `null`
-/// for unknown addresses is up to `manthan-auth` (1.C).
+/// for unknown addresses is up to `manthan-auth`.
 #[tokio::test]
 async fn auth_login_failures_are_audited() {
     let repos = sqlite().await;
@@ -206,7 +206,7 @@ fn actions_match_the_spec() {
     assert_eq!(names, AUDIT_ACTIONS);
 }
 
-/// Erasure (`POST /admin/users/{user_id}/anonymise`) has its own action (request 82).
+/// Erasure (`POST /admin/users/{user_id}/anonymise`) has its own action.
 #[test]
 fn anonymise_is_in_the_catalogue_after_delete() {
     let at = |name: &str| AUDIT_ACTIONS.iter().position(|a| *a == name);

@@ -1,4 +1,4 @@
-//! Helpers for the workspace end-to-end tests (1.J).
+//! Helpers for the workspace end-to-end tests.
 //!
 //! Each test starts the real server (`manthan_server::serve::start`, the code path of
 //! `manthan-server serve`) with a `mock` model, a temporary `data.dir` and a SQLite database, on a

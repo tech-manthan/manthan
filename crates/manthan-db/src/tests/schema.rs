@@ -8,7 +8,8 @@ use crate::pool::Pool;
 use crate::testing::execute_sql as raw;
 use crate::{Database, FlagRulePatch, NewFlagRule, NewUsageEvent, RepoError};
 
-/// R2-1, R2-2, R2-6, R2-10.
+/// CHECK constraints refuse out-of-range values: negative counters, text in number and
+/// bool columns, expiry before creation and the other gaps the schema closes.
 pub async fn schema_rejects_out_of_range_values(db: &Database) {
     let r = db.repos();
     let id = user(&r, "a@x").await;
@@ -39,7 +40,8 @@ pub async fn schema_rejects_out_of_range_values(db: &Database) {
     assert_eq!(raw(db, valid).await.unwrap(), 1);
 }
 
-/// R2-3.
+/// Usage and invite history are kept: a user with usage cannot be hard-deleted (erasure
+/// anonymises instead).
 pub async fn user_with_usage_cannot_be_hard_deleted(db: &Database) {
     let r = db.repos();
     let id = user(&r, "a@x").await;

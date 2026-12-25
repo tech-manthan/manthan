@@ -1,4 +1,4 @@
-//! No secrets or prompts in the logs or the database (exit criterion 8).
+//! No secrets or prompts in the logs or the database.
 //!
 //! Its own test binary: it installs a process-wide JSON log subscriber at `debug`, so the events
 //! of every task and thread of the in-process server are captured.

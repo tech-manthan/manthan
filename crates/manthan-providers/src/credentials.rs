@@ -37,7 +37,7 @@ impl fmt::Display for Secret {
 }
 
 /// Supplies a bearer token that can expire, such as the access token of `manthan login`. The
-/// CLI (2.F) implements it over `~/.manthan/credentials.json` and the server's refresh endpoint.
+/// CLI implements it over `~/.manthan/credentials.json` and the server's refresh endpoint.
 #[async_trait]
 pub trait TokenSource: Send + Sync + 'static {
     /// The current access token.

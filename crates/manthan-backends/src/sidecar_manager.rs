@@ -186,7 +186,7 @@ fn unavailable(message: impl Into<String>) -> BackendError {
     BackendError::unavailable(message)
 }
 
-/// `model_unavailable` that may succeed after `retry_after` (row 51).
+/// `model_unavailable` that may succeed after `retry_after`.
 fn unavailable_for(message: impl Into<String>, retry_after: Option<Duration>) -> BackendError {
     BackendError::Unavailable {
         message: message.into(),
@@ -542,7 +542,7 @@ impl Inner {
             .check_file(path, row.sha256.as_deref(), always_check, cancel)
             .await?;
         // A split model is loaded through its first shard; llama-server opens the rest
-        // itself, so each of them is checked here too (request 85).
+        // itself, so each of them is checked here too.
         for shard in other_shards(row) {
             self.check_file(&shard.path, Some(&shard.sha256), always_check, cancel)
                 .await?;

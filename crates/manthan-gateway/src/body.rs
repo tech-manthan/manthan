@@ -1,4 +1,4 @@
-//! JSON bodies: size limits, the parse semaphore (R1-1) and the error codes of a bad body.
+//! JSON bodies: size limits, the parse semaphore and the error codes of a bad body.
 
 use axum::body::Body;
 use axum::extract::{FromRequest, Request};

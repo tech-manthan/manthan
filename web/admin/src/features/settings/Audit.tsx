@@ -1,4 +1,4 @@
-// /admin/settings/audit: who changed what (row 77). Filters (who, what, when) apply when submitted;
+// /admin/settings/audit: who changed what. Filters (who, what, when) apply when submitted;
 // "Load more" pages through the submitted filter. Each event opens in a drawer with its recorded
 // details as text.
 import { useMemo, useState, type FormEvent } from 'react';

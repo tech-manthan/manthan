@@ -841,7 +841,7 @@ pub async fn audit_rows_round_trip_and_filter(r: Repos) {
     ));
 }
 
-/// R2-1.
+/// Token and duration counters up to `u32::MAX` fit the columns on both engines.
 pub async fn usage_batch_accepts_u32_max(r: Repos) {
     let id = user(&r, "a@x").await;
     let max = NewUsageEvent {
@@ -954,7 +954,7 @@ pub async fn usage_events_round_trip_filter_and_group(r: Repos) {
     assert_eq!(r.usage.totals_since(at(2)).await, Ok((2, 22)));
 }
 
-/// R2-8.
+/// Soft-deleting a model removes its aliases, so no alias points to a deleted model.
 pub async fn model_soft_delete_removes_aliases(r: Repos) {
     let model = r.models.create(new_model("m")).await.unwrap().id;
     let other = r.models.create(new_model("o")).await.unwrap().id;
@@ -1041,7 +1041,7 @@ pub async fn model_and_plan_patches_change_only_what_they_name(r: Repos) {
     assert_eq!(none, Err(RepoError::NotFound));
 }
 
-/// R2-7: Rust normalizes; the database only compares bytes.
+/// Rust normalizes; the database only compares bytes.
 pub async fn email_normalization_is_engine_independent(r: Repos) {
     let new = NewUser {
         email: "ÅSA@x".to_owned(),
@@ -1697,7 +1697,7 @@ pub async fn device_consume_refuses_a_revoked_approval(r: Repos) {
     assert_eq!(row.status, DeviceStatus::Approved);
 }
 
-/// `model_downloads` (1.K): progress, status moves, `unfinished`, and no move after the end.
+/// `model_downloads`: progress, status moves, `unfinished`, and no move after the end.
 #[allow(clippy::too_many_lines)] // One state machine, checked end to end.
 pub async fn downloads_move_once_to_a_finished_state(r: Repos) {
     let by = user(&r, "dl@example.com").await;
@@ -1781,7 +1781,7 @@ pub async fn downloads_move_once_to_a_finished_state(r: Repos) {
     );
     r.downloads.create(new("a")).await.unwrap();
 
-    // Leases (M3): one runner at a time; another takes over only after expiry.
+    // Leases: one runner at a time; another takes over only after expiry.
     assert!(
         r.downloads
             .claim(b.id, "server", at(100), at(10))
@@ -1815,7 +1815,7 @@ pub async fn downloads_move_once_to_a_finished_state(r: Repos) {
         (Some("cli"), Some(at(400)))
     );
 
-    // Cancel is refused once registration started (M2), and after the end.
+    // Cancel is refused once registration started, and after the end.
     r.downloads
         .set_status(b.id, DownloadStatus::Registering, None, None, at(11))
         .await
@@ -1841,7 +1841,7 @@ pub async fn downloads_move_once_to_a_finished_state(r: Repos) {
     );
 }
 
-/// Request 83: the writes of a unit of work and its audit rows are stored together on commit.
+/// The writes of a unit of work and its audit rows are stored together on commit.
 pub async fn unit_of_work_commits_writes_with_their_audit_rows(r: Repos) {
     let mut work = r.atomic.begin().await.unwrap();
     assert_eq!(
@@ -1927,7 +1927,7 @@ pub async fn unit_of_work_commits_writes_with_their_audit_rows(r: Repos) {
     assert_eq!(r.plans.get(plan.id).await.unwrap().deleted_at, Some(T0));
 }
 
-/// Request 83: a unit that is dropped, or fails half-way, leaves no write and no audit row.
+/// A unit that is dropped, or fails half-way, leaves no write and no audit row.
 pub async fn unit_of_work_without_commit_changes_nothing(r: Repos) {
     r.models.create(new_model("taken")).await.unwrap();
     let mut work = r.atomic.begin().await.unwrap();
@@ -1969,7 +1969,7 @@ pub async fn unit_of_work_without_commit_changes_nothing(r: Repos) {
     assert_eq!(r.users.get(id).await.unwrap().email, "a@x");
 }
 
-/// Request 43 (b): `revoke_all_for_user` counts sessions (families); a rotated session counts once.
+/// `revoke_all_for_user` counts sessions (families); a rotated session counts once.
 pub async fn revoke_all_counts_sessions_not_rotated_tokens(r: Repos) {
     let id = user(&r, "a@x").await;
     let first = r.sessions.create(new_session(id, 1), None).await.unwrap();

@@ -1,5 +1,5 @@
 //! The contract fakes of every agent crate plug into `AgentDeps`, and the scripted thread
-//! delivers events to subscribers. Workstreams start from this wiring.
+//! delivers events to subscribers. New agent crates start from this wiring.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;

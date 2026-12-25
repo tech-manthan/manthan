@@ -35,7 +35,7 @@ use crate::body::{ApiJson, ApiPath, ApiQuery};
 use crate::error::ApiError;
 use crate::me::{Paging, acting, list};
 
-/// A caller that passed `require_admin` (R4-2, R4-3, GAP-06).
+/// A caller that passed `require_admin`.
 pub struct Admin(pub Caller);
 
 impl FromRequestParts<AppState> for Admin {
@@ -180,7 +180,7 @@ pub async fn delete_user(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// `POST /admin/users/{user_id}/anonymise`: erasure (request 76). An active user is soft-deleted
+/// `POST /admin/users/{user_id}/anonymise`: erasure. An active user is soft-deleted
 /// first (sessions and keys revoked, audited `user.delete`), then personal data is removed;
 /// usage and redemptions stay. Audited `user.anonymise`.
 ///
@@ -206,7 +206,7 @@ pub async fn anonymise_user(
             .await?;
     }
     // The soft delete above is the accounts service's own write with its own entry; the
-    // erasure and its entry are one unit (request 83).
+    // erasure and its entry are one unit.
     let mut work = begin(&state).await?;
     match work.anonymise_user(uuid, state.clock.now()).await {
         Err(RepoError::Conflict("last_admin")) => {
@@ -559,7 +559,7 @@ const fn interactive() -> Priority {
     Priority::Interactive
 }
 
-/// Free text (GAP-22): trimmed, no control or bidi characters, at most `max` chars.
+/// Free text: trimmed, no control or bidi characters, at most `max` chars.
 pub(crate) fn free_text(value: &str, max: usize, param: &str) -> Result<String, ApiError> {
     let value = value.trim();
     let bidi = |c: char| matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}');
@@ -599,7 +599,7 @@ fn event(
     }
 }
 
-/// A unit of work for admin writes and their audit rows (request 83): validate first, then
+/// A unit of work for admin writes and their audit rows: validate first, then
 /// begin, write, add [`entry`] and commit. A failure before the commit changes nothing.
 ///
 /// # Errors
@@ -622,7 +622,7 @@ pub(crate) fn entry(
 }
 
 /// The audit entry of an action whose effect is not a write of the repositories, so it cannot
-/// share a transaction with it (request 83): model load and unload (the model manager acts),
+/// share a transaction with it: model load and unload (the model manager acts),
 /// and catalog downloads and their cancellation (the catalog's job runner writes the job).
 /// The action comes first and the entry after it. Once the action is done, failing the
 /// request would make the client repeat it: retry the entry once, then keep it in the error

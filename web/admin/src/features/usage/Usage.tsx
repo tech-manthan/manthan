@@ -1,7 +1,7 @@
 // /admin/usage: requests and tokens for a period (today, 7, 14, 30 days or a custom range), by day,
-// by model and by person, and the list of requests (rows 75–76). A person's use today is shown
+// by model and by person, and the list of requests. A person's use today is shown
 // against their plan's daily limit (from the users list).
-// Not in the API yet (request 128): requests per hour, tokens a second per model.
+// Not in the API yet: requests per hour, tokens a second per model.
 import { useMemo, useState, type FormEvent } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';

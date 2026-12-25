@@ -1,4 +1,4 @@
-"""A scratch Manthan Server for the SDK suite and the load test (1.J). Standard library only.
+"""A scratch Manthan Server for the SDK suite and the load test. Standard library only.
 
 It writes its own manthan.toml and data dir under a work directory, listens on the given loopback
 port, and never touches the repository's manthan.toml or data/. Model files are referenced by

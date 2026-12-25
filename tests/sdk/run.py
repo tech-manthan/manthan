@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""OpenAI SDK compatibility suite (1.J): Python `openai` and Node `openai` against a scratch
+"""OpenAI SDK compatibility suite: Python `openai` and Node `openai` against a scratch
 Manthan Server running a real model through llama-server.
 
     just sdk-setup                 # once: venv + pip install, npm ci (project-local, git-ignored)

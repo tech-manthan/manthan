@@ -6,7 +6,7 @@
 //! summary). While a turn runs, the agent core emits **events** (item started, item delta, item
 //! completed, ...) and clients send **operations** ([`Op`]: start a turn, steer, interrupt, ...).
 //!
-//! The model follows the Codex app-server thread/turn/item protocol, so the Phase 4 JSON-RPC
+//! The model follows the Codex app-server thread/turn/item protocol, so the planned JSON-RPC
 //! app-server is a thin mapping (`docs/specs/agent-interfaces.md` § Codex mapping).
 //!
 //! This crate holds **types only**. Every type round-trips through JSON (see

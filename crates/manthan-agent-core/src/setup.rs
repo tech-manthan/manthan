@@ -12,7 +12,7 @@ use manthan_tools::{Tool, ToolsConfig};
 use crate::{AgentConfig, prompts};
 
 /// Something that keeps state per thread and must release it when the thread ends (the
-/// `bash` tool's shell). The `Tool` trait has no such hook yet (request 104), so the core is
+/// `bash` tool's shell). The `Tool` trait has no such hook yet, so the core is
 /// given these next to the tools ([`crate::CoreAgent::with_thread_resources`]).
 #[async_trait]
 pub trait ThreadResource: Send + Sync + 'static {

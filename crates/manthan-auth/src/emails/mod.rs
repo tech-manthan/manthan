@@ -1,4 +1,4 @@
-//! The content of every mail. Links carry their secret in the URL fragment (GAP-08).
+//! The content of every mail. Links carry their secret in the URL fragment.
 //!
 //! Each template is a [`Letter`]: a subject, a heading and blocks of text, links and facts. The
 //! plain-text part is the source of truth; the HTML part (flag `email.html`) renders the same

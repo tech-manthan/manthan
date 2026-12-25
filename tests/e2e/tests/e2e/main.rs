@@ -1,4 +1,4 @@
-//! End-to-end suite (1.J): the real server with MockBackend, over HTTP.
+//! End-to-end suite: the real server with MockBackend, over HTTP.
 //!
 //! Threat-model tests here carry `Threat: T-…` in their doc comment
 //! (`docs/specs/threat-model.md`).

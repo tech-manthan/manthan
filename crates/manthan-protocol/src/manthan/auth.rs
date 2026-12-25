@@ -69,7 +69,7 @@ pub struct LoginRequest {
     pub email: String,
     /// Password.
     pub password: String,
-    /// CAPTCHA token, needed once the account passed its global failure limit (R4-4).
+    /// CAPTCHA token, needed once the account passed its global failure limit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub captcha_token: Option<String>,
     /// Token delivery.
@@ -233,7 +233,7 @@ pub struct ChangePasswordRequest {
     pub current_password: String,
     /// New password.
     pub new_password: String,
-    /// Also revoke every API key (default true, R4-1).
+    /// Also revoke every API key (default true).
     #[serde(default = "default_true")]
     pub revoke_api_keys: bool,
 }
@@ -286,7 +286,7 @@ impl std::fmt::Debug for WaitlistRequest {
 pub struct DeviceCodeRequest {
     /// Public client id, e.g. `manthan-cli`.
     pub client_id: String,
-    /// Space-separated scopes (ignored in Phase 1).
+    /// Space-separated scopes (ignored for now).
     #[serde(default)]
     pub scope: Option<String>,
 }
@@ -301,7 +301,7 @@ pub struct DeviceCodeResponse {
     pub user_code: String,
     /// Page where the user approves.
     pub verification_uri: String,
-    /// Same with the code filled in. Admins must still type the code (R4-2).
+    /// Same with the code filled in. Admins must still type the code.
     pub verification_uri_complete: String,
     /// Seconds until the codes expire.
     pub expires_in: u64,

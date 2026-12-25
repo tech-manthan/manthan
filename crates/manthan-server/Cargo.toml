@@ -31,16 +31,16 @@ tokio = { workspace = true }
 tokio-util = { workspace = true }
 clap = { workspace = true }
 url = { workspace = true }
-# doctor (1.I): TLS and SSE through the public URL, model checksums.
+# doctor: TLS and SSE through the public URL, model checksums.
 reqwest = { workspace = true }
 sha2 = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
-# doctor (1.I): the running uid, without unsafe.
+# doctor: the running uid, without unsafe.
 rustix = { workspace = true, features = ["process"] }
 
 [target.'cfg(windows)'.dependencies]
-# `manthan-server service run` (request 78).
+# `manthan-server service run`.
 windows-service = { workspace = true }
 
 [dev-dependencies]

@@ -1,5 +1,5 @@
 //! Building the real services from a loaded configuration: database, models, flags, telemetry
-//! sinks, auth, sidecars and router, in the order the specs require (requests rows 40, 53, 61).
+//! sinks, auth, sidecars and router, in the order the specs require.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -35,8 +35,8 @@ pub fn fail(message: impl Into<String>) -> Error {
     message.into().into()
 }
 
-/// Creates `data.dir` private (mode 0700, or an owner-only ACL on Windows) when it is missing
-/// (GAP-17). An existing directory is left as it is; `doctor` reports a wrong mode.
+/// Creates `data.dir` private (mode 0700, or an owner-only ACL on Windows) when it is missing.
+/// An existing directory is left as it is; `doctor` reports a wrong mode.
 ///
 /// # Errors
 /// The directory cannot be created.
@@ -140,7 +140,7 @@ pub fn route_labels(config: &Config) -> Vec<&'static str> {
 
 impl Core {
     /// Opens everything a command needs, in order: database (and migrations), the `[[models]]`
-    /// sync, flags, metrics, sinks, auth (one shared `SessionRegistry`, row 40).
+    /// sync, flags, metrics, sinks, auth (one shared `SessionRegistry`).
     ///
     /// # Errors
     /// Anything that stops startup; the message names the part.
@@ -222,7 +222,7 @@ impl Core {
     }
 
     /// Flushes usage rows, then waits for queued mail, each at most `budget`, then closes the
-    /// database (row 40 b). Usage goes first: a hanging mail server must not lose it (M4).
+    /// database. Usage goes first: a hanging mail server must not lose it.
     pub async fn finish_within(&self, budget: Duration) {
         self.usage.shutdown(budget).await;
         if tokio::time::timeout(budget, self.auth.drain())
@@ -257,7 +257,7 @@ fn captcha(config: &Config) -> Result<Arc<dyn CaptchaVerifier>, Error> {
 }
 
 /// `email.mailer`. `SmtpMailer::new` refuses `tls = "none"` for a non-loopback host, so that is a
-/// startup error (row 40 e).
+/// startup error.
 fn mailer(config: &Config) -> Result<Arc<dyn Mailer>, Error> {
     Ok(match config.email.mailer {
         MailerKind::Log => Arc::new(LogMailer::new(config.data.dir.join("mail.log"))),
@@ -279,7 +279,7 @@ pub struct Server {
 
 impl Server {
     /// Starts the sidecar manager, then the router: after the model sync, and after the usage of
-    /// the previous run was flushed at its shutdown (row 53).
+    /// the previous run was flushed at its shutdown.
     ///
     /// # Errors
     /// Bad `[backends]` config, or the database cannot be read.

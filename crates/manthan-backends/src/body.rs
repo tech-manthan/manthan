@@ -1,5 +1,5 @@
 //! Upstream request bodies, built from typed fields (`docs/specs/config.md` § Backend request
-//! body, R1-2, R5-1). The client's JSON is never forwarded.
+//! body). The client's JSON is never forwarded.
 
 use manthan_protocol::ExtraFields;
 use manthan_protocol::openai::{
@@ -101,7 +101,7 @@ mod tests {
         }
     }
 
-    /// The red-team attack body (R5-1 to R5-3).
+    /// The red-team attack body.
     fn attack(extra: &Value) -> Value {
         let mut body = json!({
             "model": "x", "prompt": "p", "n_predict": -1, "ignore_eos": true, "n_keep": 1 << 30,

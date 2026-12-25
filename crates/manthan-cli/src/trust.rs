@@ -1,4 +1,4 @@
-//! "Trust the settings in this folder?" (request 106, **provisional** until the user decides).
+//! "Trust the settings in this folder?" (**provisional** until the user decides).
 //!
 //! A cloned repository can bring `.manthan/settings.json` and `.manthan/settings.local.json`
 //! that loosen permissions (allow rules, `additionalDirectories`, `defaultMode`, `env`). The

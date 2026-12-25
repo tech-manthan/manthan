@@ -5,7 +5,7 @@
 // - The refresh token is the HttpOnly cookie `manthan_refresh` (Path=/auth); only
 //   `/auth/refresh` and `/auth/logout` read it, and they need the `x-csrf-token` header equal to
 //   the CSRF cookie, which is readable (`__Host-manthan_csrf`, or `manthan_csrf` on loopback http).
-// - At most one refresh runs at a time (GAP-29, test `spa_refresh_is_single_flight`): within a
+// - At most one refresh runs at a time (test `spa_refresh_is_single_flight`): within a
 //   tab one shared promise, across tabs a Web Lock, so two tabs never present the same token.
 // - API URLs are same-origin absolute paths (`/auth/…`, `/v1/…`, `/admin/…`); no host is named.
 import type { ApiErrorBody, TokenResponse, User } from './types';

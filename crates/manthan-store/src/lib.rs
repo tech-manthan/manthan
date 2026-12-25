@@ -1,4 +1,4 @@
-//! Agent persistence (workstream 2.D): sessions in SQLite with FTS5 search, one JSONL
+//! Agent persistence: sessions in SQLite with FTS5 search, one JSONL
 //! transcript per session, memory files (`AGENTS.md`, `CLAUDE.md`, `@path` imports), and the
 //! `~/.manthan` directory layout.
 //!

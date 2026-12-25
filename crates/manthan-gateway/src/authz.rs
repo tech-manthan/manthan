@@ -165,7 +165,7 @@ impl Caller {
         )
     }
 
-    /// `jwt` from a session that is not a device-flow session (R4-2).
+    /// `jwt` from a session that is not a device-flow session.
     ///
     /// # Errors
     /// `api_key_not_allowed` or `device_session_not_allowed`.
@@ -177,8 +177,8 @@ impl Caller {
         Ok(())
     }
 
-    /// `admin`: a JWT whose user is an admin with a verified email (R4-3), not from the device
-    /// flow unless `auth.device_flow.allow_admin` (R4-2). The role is the DB's (GAP-06).
+    /// `admin`: a JWT whose user is an admin with a verified email, not from the device
+    /// flow unless `auth.device_flow.allow_admin`. The role is the DB's.
     ///
     /// # Errors
     /// `api_key_not_allowed`, `admin_required`, `email_not_verified`, `device_session_not_allowed`.

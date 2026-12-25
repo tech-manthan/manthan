@@ -40,7 +40,7 @@ pub struct ServerConfig {
     /// Secret the proxy sends as `x-manthan-proxy-secret`.
     pub proxy_secret_file: Option<PathBuf>,
     /// Believe forwarding headers from a loopback peer in `trusted_proxies` without the proxy
-    /// secret, for tunnel clients that cannot send it (request 77). Any local process can then
+    /// secret, for tunnel clients that cannot send it. Any local process can then
     /// set its client IP; a Unix-socket bind is the safer choice.
     pub trust_loopback_proxy: bool,
     #[serde(with = "crate::duration")]
@@ -117,7 +117,7 @@ pub enum ClientIpHeader {
     CfConnectingIp,
 }
 
-/// `public_url` and `extra_origins` stay text here: an empty string is allowed and 1.A reports
+/// `public_url` and `extra_origins` stay text here: an empty string is allowed and the loader reports
 /// every URL problem together.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -417,7 +417,7 @@ pub enum VerifyChecksums {
 #[serde(default, deny_unknown_fields)]
 pub struct LlamaServerConfig {
     pub binary: PathBuf,
-    /// Must be loopback (validated by 1.A, enforced again by 1.D).
+    /// Must be loopback (validated by the config loader, enforced again by the backends).
     pub host: IpAddr,
     /// `"lo-hi"`; empty = ask the OS for a free port per sidecar.
     pub port_range: String,
@@ -645,7 +645,7 @@ mod tests {
 /// Model names that the fixed flags `models.catalog.*` and `models.ollama.*` would shadow.
 pub const RESERVED_MODEL_NAMES: [&str; 2] = ["catalog", "ollama"];
 
-/// `[catalog]`: the model catalog (1.K).
+/// `[catalog]`: the model catalog.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct CatalogConfig {

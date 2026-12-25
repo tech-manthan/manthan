@@ -56,7 +56,7 @@ impl<K: IdKind> PublicId<K> {
     }
 }
 
-/// A string `<prefix>_<26 base32 characters>` (request 72).
+/// A string `<prefix>_<26 base32 characters>`.
 #[cfg(feature = "openapi")]
 impl<K: IdKind> utoipa::PartialSchema for PublicId<K> {
     fn schema() -> utoipa::openapi::RefOr<utoipa::openapi::schema::Schema> {
