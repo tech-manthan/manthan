@@ -52,7 +52,21 @@ export const EXPIRY_CHOICES: { days: number | null; label: string }[] = [
   { days: 0, label: 'Never (if the server allows it)' },
 ];
 
-export type Snippet = 'curl' | 'python' | 'cli';
+export type Snippet = 'curl' | 'cmd' | 'powershell' | 'python' | 'cli';
+
+/** Quickstart tabs in display order, with the label each tab shows. */
+export const SNIPPETS: readonly { kind: Snippet; label: string }[] = [
+  { kind: 'curl', label: 'macOS / Linux' },
+  { kind: 'cmd', label: 'Windows CMD' },
+  { kind: 'powershell', label: 'PowerShell' },
+  { kind: 'python', label: 'Python' },
+  { kind: 'cli', label: 'manthan CLI' },
+];
+
+/** The tab to open first: Windows gets PowerShell, everyone else the shell one. */
+export function defaultSnippet(userAgent: string): Snippet {
+  return /Windows/i.test(userAgent) ? 'powershell' : 'curl';
+}
 
 /** A first request with the new key, against this page's own origin. */
 export function quickstart(kind: Snippet, origin: string, key: string, model: string | null): string {
@@ -69,6 +83,14 @@ print(reply.choices[0].message.content)`;
   if (kind === 'cli')
     return `# The coding agent signs in with a device code instead of a key:
 manthan login ${origin}`;
+  if (kind === 'cmd')
+    // Command Prompt has no single quotes, so the body is double-quoted with \" inside.
+    return `curl "${origin}/v1/chat/completions" -H "Authorization: Bearer ${key}" -H "Content-Type: application/json" -d "{\\"model\\": \\"${m}\\", \\"messages\\": [{\\"role\\": \\"user\\", \\"content\\": \\"Hi\\"}]}"`;
+  if (kind === 'powershell')
+    return `$headers = @{ Authorization = "Bearer ${key}" }
+$body = @{ model = "${m}"; messages = @(@{ role = "user"; content = "Hi" }) } | ConvertTo-Json -Depth 5
+$reply = Invoke-RestMethod "${origin}/v1/chat/completions" -Method Post -Headers $headers -ContentType "application/json" -Body $body
+$reply.choices[0].message.content`;
   return `curl ${origin}/v1/chat/completions \\
   -H "Authorization: Bearer ${key}" \\
   -H "Content-Type: application/json" \\

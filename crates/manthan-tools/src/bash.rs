@@ -319,8 +319,13 @@ impl Shell {
             "zsh" => " PROMPT=''; RPROMPT=''; unsetopt PROMPT_SP PROMPT_CR ZLE;",
             _ => "",
         };
+        // `set +m`: no job control. The shell is interactive (its stdin is a terminal), so it
+        // would put every command in its own process group, and under load bash then races
+        // the child over `setpgid` and prints "child setpgid ... Operation not permitted"
+        // into the command's output. Commands get no terminal input anyway, and the kill on
+        // timeout finds processes by terminal, not by process group.
         let init = format!(
-            " stty -echo 2>/dev/null; PS1=''; PS2='';{specific} \
+            " stty -echo 2>/dev/null; set +m 2>/dev/null; PS1=''; PS2='';{specific} \
              printf '__MANTHAN_%s_READY__\\n' {id}\n"
         );
         shell.send(&init)?;

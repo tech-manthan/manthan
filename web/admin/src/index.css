@@ -102,6 +102,17 @@ kbd {
   font-variant-numeric: tabular-nums;
 }
 
+/* Long tokens, keys and URLs break rather than push the page wider than a phone screen. */
+code {
+  overflow-wrap: anywhere;
+}
+
+pre {
+  position: relative;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
 .num {
   font-variant-numeric: tabular-nums;
 }
@@ -110,14 +121,20 @@ kbd {
   color: var(--muted);
 }
 
+/* Visually hidden. `position: absolute` takes it out of any overflow clipping whose box is not
+   its containing block, so it is pinned to the top left of its cell and clipped to nothing: a
+   hidden label at the right end of a wide table must not widen the page on a phone. */
 .sr-only {
   position: absolute;
+  top: 0;
+  left: 0;
   width: 1px;
   height: 1px;
   padding: 0;
   margin: -1px;
   overflow: hidden;
   clip: rect(0 0 0 0);
+  clip-path: inset(50%);
   white-space: nowrap;
   border: 0;
 }
@@ -538,7 +555,13 @@ select.input {
 
 /* ---------- Tables ---------- */
 
+/* A wide table scrolls inside this box, never the page. `position: relative` makes the box the
+   containing block of absolutely positioned descendants (such as `.sr-only` labels), which the
+   overflow would otherwise not clip; `min-width: 0` lets it shrink inside flex and grid parents. */
 .table-scroll {
+  position: relative;
+  max-width: 100%;
+  min-width: 0;
   overflow-x: auto;
 }
 
@@ -586,7 +609,9 @@ select.input {
 
 dialog.dlg {
   width: min(580px, calc(100% - 32px));
+  max-width: calc(100vw - 32px);
   max-height: calc(100% - 64px);
+  overflow-wrap: anywhere;
   margin: 88px auto auto;
   padding: 28px;
   border: 1px solid var(--line);
@@ -636,6 +661,7 @@ dialog.dlg > .dlg-body {
 /* ---------- Tabs ---------- */
 
 .tabs {
+  position: relative;
   display: flex;
   gap: 4px;
   border-bottom: 1px solid var(--line);
@@ -1678,6 +1704,14 @@ pre.snippet {
   overflow-wrap: anywhere;
 }
 
+.snippet-copy {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 6px;
+}
+
 /* ---------- Responsive ---------- */
 
 @media (max-width: 1180px) {
@@ -1704,7 +1738,8 @@ pre.snippet {
     grid-template-columns: minmax(0, 1fr);
   }
   .side {
-    position: static;
+    position: relative;
+    top: auto;
     flex-direction: row;
     overflow-x: auto;
   }
@@ -1734,6 +1769,7 @@ pre.snippet {
     gap: 8px 16px;
   }
   .nav {
+    position: relative;
     order: 3;
     width: 100%;
     overflow-x: auto;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ApiKey } from '../../lib/api/types';
-import { EXPIRY_CHOICES, ago, expiryText, keyState, quickstart, scopeLabel } from './keyText';
+import { EXPIRY_CHOICES, SNIPPETS, ago, defaultSnippet, expiryText, keyState, quickstart, scopeLabel } from './keyText';
 
 const NOW = 1_800_000_000;
 const DAY = 86_400;
@@ -58,5 +58,26 @@ describe('key display helpers', () => {
     expect(s).toContain('"model": "m1"');
     expect(quickstart('python', 'https://box.example', 'k', null)).toContain('model="your-model"');
     expect(quickstart('cli', 'https://box.example', 'k', null)).toContain('manthan login https://box.example');
+  });
+
+  it('gives Command Prompt a body with escaped double quotes and no single quotes', () => {
+    const s = quickstart('cmd', 'https://box.example', 'mk_live_SECRET', 'm1');
+    expect(s).not.toContain("'");
+    expect(s).not.toContain('\n');
+    expect(s).toContain('-d "{\\"model\\": \\"m1\\"');
+    expect(s).toContain('Bearer mk_live_SECRET');
+  });
+
+  it('gives PowerShell an Invoke-RestMethod request built from objects', () => {
+    const s = quickstart('powershell', 'https://box.example', 'k', 'm1');
+    expect(s).toContain('Invoke-RestMethod "https://box.example/v1/chat/completions" -Method Post');
+    expect(s).toContain('model = "m1"');
+    expect(s).toContain('ConvertTo-Json -Depth 5');
+  });
+
+  it('opens PowerShell first on Windows and the shell snippet elsewhere', () => {
+    expect(defaultSnippet('Mozilla/5.0 (Windows NT 10.0; Win64; x64)')).toBe('powershell');
+    expect(defaultSnippet('Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)')).toBe('curl');
+    expect(SNIPPETS.map((x) => x.kind)).toEqual(['curl', 'cmd', 'powershell', 'python', 'cli']);
   });
 });

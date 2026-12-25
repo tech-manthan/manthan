@@ -47,6 +47,16 @@ curl -s "$BASE/v1/chat/completions" \
     --data-binary "@-"
 ```
 
+In **Command Prompt** (`cmd.exe`) single quotes are not quotes, so a body in `'...'` is split at
+every space and the server answers `invalid_json`. Put the body in double quotes and write each
+quote inside it as `\"`, or save the body in a file and send it with `-d @body.json`:
+
+```bat title="Windows (Command Prompt)"
+set BASE=https://your-server.example
+set KEY=mk_live_...
+curl -s "%BASE%/v1/chat/completions" -H "Authorization: Bearer %KEY%" -H "Content-Type: application/json" -d "{\"model\": \"my-model\", \"messages\": [{\"role\": \"user\", \"content\": \"Hello\"}]}"
+```
+
 Every `POST` needs `Content-Type: application/json`; without it the answer is
 `415 unsupported_media_type`.
 
