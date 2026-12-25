@@ -29,7 +29,7 @@ The Phase 1 rules apply (see `PHASE-1-status.md`), plus:
 | 2.E | done, merged 87ebda4 after review |
 | 2.F | done, merged 241a016 after review; approval and trust prompt fixes F6/F7 merged f2c0d1b (request 119) |
 | 2.G | done, merged 7dff12c; `just eval` 07e7d2b (request 112); baseline 2ed0f8d: 12/22 for qwen3-4b |
-| Report | `reports/PHASE-2-report.md` written 2026-12-25 on `ws/p2-report` with demos against the live server: criteria 1, 2, 3 (fork engine-only), 4 and 6 met, 5 skipped (no key). **Waiting for the user (criterion 7)** |
+| Report | `reports/PHASE-2-report.md` written 2026-12-25 on `ws/p2-report` with demos against the live server: criteria 1, 2, 3 (fork engine-only), 4 and 6 met, 5 skipped (no key). Criterion 7: **approved by the user 2026-12-25** |
 
 Also merged while Phase 2 ran (user requests, not in the plan): React web UI milestones 1 and 2, sign-up that hides existing accounts (request 10), the documentation site, production email, the product website, the server front page, the logo files.
 

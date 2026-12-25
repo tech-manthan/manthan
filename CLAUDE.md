@@ -7,8 +7,8 @@ Self-hosted LLM platform + Claude Code-class coding agent, built in Rust.
 
 ## Current state (2026-12-25)
 - **Phase 0** (foundation) approved 2026-12-19. **Phase 1** (Manthan Server MVP) approved 2026-12-24; the server runs live on this Mac from `main`, behind Tailscale Funnel.
-- **Phase 2** (agent + CLI MVP): all workstreams merged; report `docs/phases/reports/PHASE-2-report.md` is **waiting for the user to try the CLI and approve** (exit criterion 7). Also merged: React web UI (ADR-0019), docs site at `/docs`, production email, product website (`web/site`), server front page.
-- Next: Phase 4 needs Phase 2 approved; Phase 3 (incl. 3.H client libraries) can start when the user asks. Open decisions are listed in the Phase 2 report.
+- **Phase 2** (agent + CLI MVP) approved 2026-12-25 (report `docs/phases/reports/PHASE-2-report.md`). Also merged: React web UI (ADR-0019), docs site at `/docs`, production email, product website (`web/site`), server front page.
+- **Phase 3** (Server v1) started 2026-12-25 at the user's request: the task checklist in `docs/phases/PHASE-3-status.md` waits for the user's approval before building. Phase 4 starts when the user asks.
 
 ## Read before working
 1. `docs/phases/README.md`: phase order and the **multi-agent working rules** (contracts first, path ownership, worktrees, definition of done). Follow them.

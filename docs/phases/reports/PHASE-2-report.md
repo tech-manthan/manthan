@@ -1,6 +1,6 @@
 # Phase 2 report: Manthan Agent + CLI MVP
 
-**Status:** all workstreams merged to `main`. **Waiting for the user to try the CLI and approve** (exit criterion 7).
+**Status:** **approved by the user on 2026-12-25** ("yeah cli working you can test also", then "if phase 2 done, start the phase 3"). All workstreams merged to `main`.
 **Date:** 2026-12-25. Demos were run against the live Manthan Server on this Mac (`qwen3-4b`, from `main` at `84a93d9`), with a debug build of `manthan` from the same commit. Evidence files are in [`PHASE-2-evidence/`](PHASE-2-evidence/). They contain no keys, host names or local paths: the sample repository is shown as `<repo>`.
 
 ## Summary
@@ -19,7 +19,7 @@ The weak point is the model, not the agent. On the same task with `exec`, `qwen3
 | 4 | `manthan exec --output stream-json` works in a script | ✅ | [`c4-stream-json.sh`](PHASE-2-evidence/c4-stream-json.sh) runs `exec` with `--allow 'Edit(stats.py)' --allow 'Bash(python3 -m unittest:*)'` on a fresh copy of the buggy repo. It parses the events with `jq`: each tool call and result, counts by type, the final status and the answer. Output: [`c4-stream-json-output.txt`](PHASE-2-evidence/c4-stream-json-output.txt). Exit 0, turn `completed`, tests pass afterwards. 2,093 `item_delta`, 61 `item_completed`, 20 `token_usage` and 2 `compacted` events. |
 | 5 | Same task with the Anthropic/OpenAI provider | ⏭️ skipped | No Anthropic or OpenAI key was supplied. The providers are tested against recorded responses (`manthan-providers/tests/adapters.rs`). |
 | 6 | Eval baseline recorded | ✅ | [`evals/baselines/2026-12-24-qwen3-4b.md`](../../../evals/baselines/2026-12-24-qwen3-4b.md): **12/22 (54.5 %)**, 312 model calls, 116 tool-call errors out of 300 tool calls, 3 timeouts at 600 s. |
-| 7 | The user has tried it and approved | ⏳ waiting for the user | See "What to try" below. |
+| 7 | The user has tried it and approved | ✅ 2026-12-25 | The user tried the CLI against the live server and wrote "yeah cli working you can test also", then "if phase 2 done, start the phase 3". The coordinator then ran `manthan status` and `manthan exec --mode accept-edits` on a sample project with the release build: it fixed the seeded bug in 19 s. |
 
 ## What to try (criterion 7)
 
@@ -68,10 +68,10 @@ These were asked for by the user and were not in the Phase 2 plan:
 
 ## Decisions for the user
 
-1. **Try the CLI and approve Phase 2**, or say what to change (criterion 7).
-2. **Where "always allow in this project" saves the rule** (requests 93, 115). Today it goes to your own git-ignored file (`.manthan/settings.local.json`), so one person's approval is not shared with everyone who clones the project. Recommendation: keep that.
-3. **Trusting a cloned project's settings** (requests 106, 116). A repository can ship settings that loosen the rules, for example "run any command without asking". Today the CLI asks "Trust this folder?" once. Until you say yes, those settings can only make things stricter. Recommendation: keep that.
-4. **The "Runs on Manthan" footer** (request 136): may a company turn it off? This depends on the licence, which is not decided yet.
+1. ~~Try the CLI and approve Phase 2~~: approved 2026-12-25.
+2. **Where "always allow in this project" saves the rule** (requests 93, 115). Kept as recommended unless the user says otherwise. Today it goes to your own git-ignored file (`.manthan/settings.local.json`), so one person's approval is not shared with everyone who clones the project. Recommendation: keep that.
+3. **Trusting a cloned project's settings** (requests 106, 116). Kept as recommended unless the user says otherwise. A repository can ship settings that loosen the rules, for example "run any command without asking". Today the CLI asks "Trust this folder?" once. Until you say yes, those settings can only make things stricter. Recommendation: keep that.
+4. ~~The "Runs on Manthan" footer~~ (request 136): decided 2026-12-25. Admins may turn it off; the licence is FSL-1.1-ALv2.
 5. **Anthropic/OpenAI check** (criterion 5): supply a key if you want this tested, or leave it skipped.
 
 Other open request rows need no decision from you. They are notes and follow-ups for the coordinator or later phases:
@@ -84,4 +84,4 @@ Other open request rows need no decision from you. They are notes and follow-ups
 
 ## Next phase
 
-Phase 4 (Agent v1: OS sandbox and auto mode, MCP, hooks, skills, subagents, full context management, the app-server protocol) needs Phase 2 to be approved. Phase 3 (Server v1: login methods, organisations, GPU engines, cluster, web chat, client libraries) can start at any time, because it depends only on Phase 1. Both start when the user asks.
+Phase 4 (Agent v1: OS sandbox and auto mode, MCP, hooks, skills, subagents, full context management, the app-server protocol) needs Phase 2 to be approved. Phase 3 (Server v1: login methods, organisations, GPU engines, cluster, web chat, client libraries) can start at any time, because it depends only on Phase 1. Phase 2 was approved on 2026-12-25 and the user asked for Phase 3 to start. Phase 4 starts when the user asks.

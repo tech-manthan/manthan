@@ -1,0 +1,112 @@
+# Phase 3 coordination status
+
+Working notes of the Phase 3 coordinator, so any session can resume. Updated at each merge.
+
+## Start
+Phase 2 was approved on 2026-12-25 and the user asked for Phase 3 to start ("if phase 2 done, start the phase 3"). The plan in `PHASE-3-server-v1.md` says the coordinator expands each workstream into a task checklist and gets the user's approval first. This file is that checklist. **Status: waiting for the user's approval of this checklist.**
+
+## Rules for every Phase 3 agent
+The Phase 1 and Phase 2 rules apply (see `PHASE-1-status.md`, `PHASE-2-status.md`, `CLAUDE.md`), plus:
+- Never edit an applied migration file. Add a new numbered migration and its line in `crates/migrations.sha256`. Every new table gets a SQLite and a Postgres migration.
+- Every new behaviour sits behind a flag in `crates/manthan-flags/src/catalogue.rs`, off by default unless the checklist says otherwise. Every flag is listed in `docs/flags.md` and the docs site.
+- Every feature a user or admin sees gets a page in `docs/site` in the same branch.
+- No plan labels (3.A, request 141, …) in code, comments or user-facing strings.
+- The Postgres 18 service on port 5432 is not ours: never touch it. Postgres tests use a throwaway Postgres 16 cluster on a free port, started and stopped by the test script.
+- No real third-party traffic in tests: identity providers, web search, GPU engines and registries are faked or run locally.
+- Disk is small (about 33 GB free): own target dir per worktree, `CARGO_PROFILE_DEV_DEBUG=0`, `CARGO_BUILD_JOBS=8`; delete it at merge.
+- Nothing outward-facing without the user: no pushing images or packages, no OAuth app registration, no real email, no publishing the legal pages.
+
+## Plan (at most 4 agents at once)
+1. **3.0 contract** → `main` (one agent, then coordinator review).
+2. **Wave 1:** 3.B orgs and quotas, 3.A login methods, 3.G extra APIs, 3.H client libraries.
+3. **Wave 2:** 3.F web chat (after the user approves the canvas design, section 18), 3.D cluster mode, 3.C GPU engines (code and fakes; the real GPU run comes later).
+4. **Wave 3:** 3.E packaging, 3.L launch readiness.
+5. Reviewer on each merge; verifier for 3.V; stop at `reports/PHASE-3-report.md` for approval.
+
+## Checklists
+
+### 3.0 Contract
+- [ ] Schema for organisations, teams, memberships, roles, plan quotas, identity links (user ↔ provider subject), passkeys, TOTP secrets and recovery codes, conversations, messages, projects, files, share links. SQLite and Postgres migrations, checksums added.
+- [ ] Traits in code with in-memory fakes: `IdentityProvider` (OIDC, SAML, LDAP, social), `OrgRepo`, `ConversationRepo`, `FileStore`, `RateLimitStore` and `FlagChangeFeed` (local and Valkey), `LeaderElection`, `WebSearchProvider`.
+- [ ] Protocol types and OpenAPI entries for every new route, so 3.H can generate from them.
+- [ ] Flags for every item below, all off by default, in the catalogue.
+- [ ] Spec `docs/specs/server-v1.md` and an ADR for orgs/tenancy and for the identity-provider design.
+
+### 3.A Login methods (`crates/manthan-auth`)
+- [ ] TOTP two-factor with recovery codes; admins can require it per org.
+- [ ] Passkeys (WebAuthn): register, sign in, remove; re-register flow after a `public_url` change.
+- [ ] Magic link and email one-time code.
+- [ ] Social sign-in: Google, GitHub, Microsoft, Apple, GitLab. Each needs its own client id and secret, entered by the admin; tested against a fake provider.
+- [ ] Any OIDC provider (Keycloak, Zitadel, Authentik, Entra), tested against a local fake.
+- [ ] SAML 2.0 and LDAP/AD, with just-in-time accounts and group → role mapping.
+- [ ] Account linking by verified email; each method on/off by flag; admin screens and sign-in page buttons.
+- [ ] Docs page for each method, with the provider set-up steps.
+
+### 3.B Orgs, roles, plans, quotas (`manthan-auth` authz, `manthan-router` quotas)
+- [ ] Organisations, teams, memberships; roles owner, admin, member, viewer; scopes per API key.
+- [ ] Plan quotas: allowed models, requests per minute, tokens per day and month, max context, concurrent streams; org budgets and alerts.
+- [ ] Two orgs fully isolated (tests over every route).
+- [ ] SCIM 2.0 users and groups.
+- [ ] Usage dashboards per user, team and model in the admin UI.
+
+### 3.C GPU engines and routing (`manthan-backends`, `manthan-router`)
+- [ ] vLLM and SGLang backends (sidecar or remote), worker registration and heartbeats.
+- [ ] Tool-call normalisation for Hermes, Qwen, Llama and Mistral formats; JSON-schema constrained output.
+- [ ] Prefix-cache-aware routing, admission by free KV blocks, LoRA adapters, aliases and fallback chains.
+- [ ] `/v1/responses` and `/v1/messages` (Anthropic-compatible).
+- [ ] Tests against recorded engine responses. The 50-stream load test needs a rented GPU (decision below).
+
+### 3.D Cluster mode (`manthan-db`, rate-limit and flag change-feed backends)
+- [ ] Postgres as the main database for every repo (the whole db suite runs on both).
+- [ ] Valkey for rate limits, the session cache and flag change pub/sub.
+- [ ] Stateless gateway: two replicas behind one URL pass the same tests; leader election for background jobs.
+- [ ] Backup and restore runbook, tried once.
+
+### 3.E Packaging (`deploy/`)
+- [ ] Multi-arch Docker images (CPU, and CUDA/ROCm worker variants), SBOM, cosign signing set up.
+- [ ] `docker compose` stack: server, vLLM, Postgres, Valkey, Caddy. Tried on this Mac with the CPU image and llama.cpp in place of vLLM.
+- [ ] Helm chart: gateway with autoscaling, GPU workers, KEDA, CloudNativePG, cert-manager, external-dns, dashboards; checked with `helm lint` and a local kind cluster.
+- [ ] Cloudflare Tunnel option.
+- [ ] Publishing images to a registry waits for the user.
+
+### 3.F Web chat (`web/chat`), after design approval
+- [ ] React + Vite + TanStack app, embedded in the binary, behind `features.web_chat_ui`, themed like the console.
+- [ ] Conversations in the database, model picker (allowed models only), streaming, markdown and code, history, settings.
+- [ ] Projects, search, pin/rename/archive/delete/export, edit and regenerate with branches, stop.
+- [ ] Custom instructions, artifacts panel, slash commands, quota meter.
+- [ ] Tools: web search (SearXNG by default, off until an admin turns it on), fetch page, run code in a sandbox, MCP connectors.
+- [ ] Memory (off by default), voice input (server or browser), share links (org and public, separate flags).
+- [ ] Admin: per-plan chat features, `chat.retention`, prompt-logging notice.
+- [ ] Phone and desktop layouts; docs pages.
+
+### 3.G Extra APIs (`manthan-gateway`, `manthan-backends`)
+- [ ] Rerank endpoint (embeddings exist already).
+- [ ] Image input on chat, for vision models.
+- [ ] Audio transcription with a whisper.cpp sidecar.
+- [ ] Files API: upload once, use by id.
+
+### 3.H Client libraries (`sdk/clients/`)
+- [ ] Python and TypeScript, generated from the OpenAPI description plus a thin hand-written layer; then Rust.
+- [ ] OpenAI-shaped chat, completions, embeddings and models; Manthan parts: keys, usage, admin, flags, catalog.
+- [ ] Streaming, retries, typed errors, timeouts, no telemetry.
+- [ ] Suites against a real server with the tiny model; drift check in CI.
+- [ ] Docs section with examples. Check package-name availability; publishing waits for the user.
+
+### 3.L Launch readiness (coordinator and user)
+- [ ] Terms, privacy policy and acceptable-use policy, drafted for the user's review (not published).
+- [ ] Abuse controls: CAPTCHA, sign-up rate limits, per-plan caps, report and ban tools, optional moderation hook.
+- [ ] Status page, uptime alerts, incident runbook.
+- [ ] Model licence review for every model served.
+- [ ] Security review against the threat model.
+
+## Decisions for the user
+1. Approve this checklist and order.
+2. Approve the chat design (canvas section 18) before 3.F starts.
+3. GPU test (exit criterion 3): rent a cloud GPU for a few hours when 3.C is ready (it costs money; you would set up the account), or leave it until a real deployment.
+4. Install Valkey on this Mac with Homebrew, for 3.D tests.
+5. Social sign-in apps (Google, GitHub, …) need client ids you register yourself, later, when you have a domain. Until then they are built and tested against a fake provider.
+
+## Progress
+| Step | State |
+|---|---|
+| Checklist | written 2026-12-25, waiting for the user's approval |
