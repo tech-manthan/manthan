@@ -21,11 +21,12 @@ Every endpoint of Manthan Server, generated from the OpenAPI 3.1 document of thi
 Liveness and readiness, metrics, this document, and the pages the server serves.
 
 <div class="ref-scroll"><table class="ref-table" data-ref="api"><thead><tr><th scope="col">Method</th><th scope="col">Path</th><th scope="col">Auth</th><th scope="col">What it does</th><th scope="col">Request body</th><th scope="col">Responses</th></tr></thead><tbody>
-<tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-root" href="#get-root">/</a></th><td class="ref-muted"><code>none</code></td><td>Redirect to the admin UI</td><td><span class="ref-muted">—</span></td><td><span class="ref-muted">—</span></td></tr>
+<tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-root" href="#get-root">/</a></th><td class="ref-muted"><code>none</code></td><td>Front page, or redirect to the admin UI</td><td><span class="ref-muted">—</span></td><td><span class="ref-muted">—</span></td></tr>
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-docs-path" href="#get-docs-path">/docs/{path}</a></th><td class="ref-muted"><code>none</code></td><td>Embedded documentation site</td><td><span class="ref-muted">—</span></td><td><span class="ref-muted">—</span></td></tr>
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-healthz" href="#get-healthz">/healthz</a></th><td class="ref-muted"><code>none</code></td><td>Liveness</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-healthstatus">HealthStatus</a></td></tr>
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-metrics" href="#get-metrics">/metrics</a></th><td class="ref-muted"><code>admin</code></td><td>Prometheus metrics</td><td><span class="ref-muted">—</span></td><td><span class="ref-muted">—</span></td></tr>
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-openapi-json" href="#get-openapi-json">/openapi.json</a></th><td class="ref-muted"><code>jwt (none if api.openapi.public)</code></td><td>The OpenAPI document</td><td><span class="ref-muted">—</span></td><td><span class="ref-muted">—</span></td></tr>
+<tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-public-info" href="#get-public-info">/public/info</a></th><td class="ref-muted"><code>none</code></td><td>Front page data</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-publicinfo">PublicInfo</a></td></tr>
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-readyz" href="#get-readyz">/readyz</a></th><td class="ref-muted"><code>none</code></td><td>Readiness</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-healthstatus">HealthStatus</a></td></tr>
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-ui-base_path-path" href="#get-ui-base_path-path">{ui.base_path}/{path}</a></th><td class="ref-muted"><code>none</code></td><td>Embedded admin UI</td><td><span class="ref-muted">—</span></td><td><span class="ref-muted">—</span></td></tr>
 </tbody></table></div>
@@ -1123,6 +1124,31 @@ The request and response bodies named above, with their fields. Required fields 
 <div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
 <tr><th scope="row"><code>audio_tokens</code></th><td class="ref-type">integer | null</td><td>Audio input tokens.</td></tr>
 <tr><th scope="row"><code>cached_tokens</code></th><td class="ref-type">integer | null</td><td>Prompt tokens served from the prefix cache.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-publicinfo" class="ref-schema"><code>PublicInfo</code></h3>
+
+<p><code>GET /public/info</code>.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>base_url</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td><code>{public_url}/v1</code>: what OpenAI clients use as their base URL.</td></tr>
+<tr><th scope="row"><code>description</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Flag <code>ui.brand.description</code>: one line of plain text, may be empty.</td></tr>
+<tr><th scope="row"><code>docs_enabled</code> <span class="ref-req">required</span></th><td class="ref-type">boolean</td><td>Flag <code>features.docs</code>: the documentation site at <code>/docs</code> is served.</td></tr>
+<tr><th scope="row"><code>models</code></th><td class="ref-type">array of <a href="#schema-publicmodel">PublicModel</a> | null</td><td>The models a new account gets, by name. Absent while <code>ui.front_page.show_models</code> is off.</td></tr>
+<tr><th scope="row"><code>object</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Always <code>public_info</code>.</td></tr>
+<tr><th scope="row"><code>show_powered_by</code> <span class="ref-req">required</span></th><td class="ref-type">boolean</td><td>Flag <code>ui.front_page.show_powered_by</code>: show the &quot;Runs on Manthan&quot; line.</td></tr>
+<tr><th scope="row"><code>signup_mode</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-signupmode">SignupMode</a></td><td>Flag <code>auth.signup.mode</code>.</td></tr>
+<tr><th scope="row"><code>waitlist_enabled</code> <span class="ref-req">required</span></th><td class="ref-type">boolean</td><td>Whether <code>POST /auth/waitlist</code> is open (the same value as <code>GET /auth/config</code>).</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-publicmodel" class="ref-schema"><code>PublicModel</code></h3>
+
+<p>One entry of [<code>PublicInfo::models</code>]: a model, never an alias.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>capabilities</code></th><td class="ref-type">array of string</td><td><code>chat</code>, <code>completions</code>, <code>embeddings</code>, <code>tools</code>, <code>vision</code>, <code>json_schema</code>.</td></tr>
+<tr><th scope="row"><code>id</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Model name, as <code>model</code> in requests.</td></tr>
+<tr><th scope="row"><code>state</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td><code>ready</code> | <code>loading</code> | <code>unloaded</code> | <code>error</code>. <code>unloaded</code> models start on the first request.</td></tr>
 </tbody></table></div>
 
 <h3 id="schema-refreshrequest" class="ref-schema"><code>RefreshRequest</code></h3>
