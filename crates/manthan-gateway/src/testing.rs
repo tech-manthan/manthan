@@ -107,6 +107,12 @@ impl TestApp {
             ready: Arc::default(),
             catalog,
             files: Arc::new(manthan_db::testing::MemoryFileStore::default()),
+            workers: Arc::new(manthan_backends::WorkerDirectory::new(
+                reqwest::Client::new(),
+                None,
+                flags.clone(),
+                clock.clone(),
+            )),
         };
         registrar.bind(state.clone());
         Self {

@@ -59,6 +59,8 @@ pub struct ClusterConfig {
     pub job_interval: Duration,
     #[serde(with = "crate::duration")]
     pub flags_poll_interval: Duration,
+    /// `[cluster.workers]`: inference workers that register themselves.
+    pub workers: WorkersConfig,
 }
 
 impl Default for ClusterConfig {
@@ -74,6 +76,7 @@ impl Default for ClusterConfig {
             leader_lease: Duration::from_secs(30),
             job_interval: Duration::from_mins(5),
             flags_poll_interval: Duration::from_secs(2),
+            workers: WorkersConfig::default(),
         }
     }
 }
@@ -104,6 +107,39 @@ pub enum FailMode {
     Closed,
     /// Let requests through while the shared store is down.
     Open,
+}
+
+/// `[cluster.workers]`: who may register as an inference worker, and where the server may reach
+/// one.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct WorkersConfig {
+    /// Worker tokens, separated by commas or spaces; one per worker. Secret.
+    pub tokens: Option<Secret<String>>,
+    /// A file holding `tokens`.
+    pub tokens_file: Option<PathBuf>,
+    /// The bearer key the server sends to worker engines (vLLM `--api-key`, SGLang `--api-key`).
+    /// Secret. Unset = no key.
+    pub engine_key: Option<Secret<String>>,
+    /// A file holding `engine_key`.
+    pub engine_key_file: Option<PathBuf>,
+    /// Base URLs a worker may announce: `scheme://host:port` with an optional path prefix; the
+    /// host may start with `*.` for any name under a domain. Empty = no worker may register.
+    pub allowed_base_urls: Vec<String>,
+}
+
+impl WorkersConfig {
+    /// The configured tokens, in order, without empty entries.
+    #[must_use]
+    pub fn token_list(&self) -> Vec<String> {
+        self.tokens.as_ref().map_or_else(Vec::new, |t| {
+            t.expose()
+                .split(|c: char| c == ',' || c.is_whitespace())
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .collect()
+        })
+    }
 }
 
 /// `[secrets]`: keys that protect stored secrets.
@@ -509,6 +545,8 @@ pub struct BackendsConfig {
     pub models_dir: PathBuf,
     pub llama_server: LlamaServerConfig,
     pub whisper: WhisperConfig,
+    pub vllm: Box<GpuEngineConfig>,
+    pub sglang: Box<GpuEngineConfig>,
     pub verify_checksums: VerifyChecksums,
 }
 
@@ -518,8 +556,54 @@ impl Default for BackendsConfig {
             models_dir: PathBuf::from("models"),
             llama_server: LlamaServerConfig::default(),
             whisper: WhisperConfig::default(),
+            vllm: Box::new(GpuEngineConfig::vllm()),
+            sglang: Box::new(GpuEngineConfig::sglang()),
             verify_checksums: VerifyChecksums::Load,
         }
+    }
+}
+
+/// `[backends.vllm]` and `[backends.sglang]`: a GPU engine started on this machine for models
+/// with `backend = "openai_compat"`, `engine = "vllm"` or `"sglang"`, a `path` and no `url`.
+/// Host, port range, health interval and restart backoff are those of `llama_server`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct GpuEngineConfig {
+    /// The program, found on `PATH` when it is a bare name.
+    pub binary: PathBuf,
+    /// Arguments before the server's own (`serve` for vLLM, `-m sglang.launch_server`).
+    pub launcher_args: Vec<String>,
+    /// Loading weights onto a GPU can take minutes.
+    #[serde(with = "crate::duration")]
+    pub startup_timeout: Duration,
+    pub extra_args: Vec<String>,
+    /// Variables passed to the engine (`CUDA_VISIBLE_DEVICES`, `HF_HOME`, ...).
+    pub env_passthrough: Vec<String>,
+}
+
+impl GpuEngineConfig {
+    fn vllm() -> Self {
+        Self {
+            binary: PathBuf::from("vllm"),
+            launcher_args: vec!["serve".to_owned()],
+            startup_timeout: Duration::from_mins(15),
+            extra_args: Vec::new(),
+            env_passthrough: Vec::new(),
+        }
+    }
+
+    fn sglang() -> Self {
+        Self {
+            binary: PathBuf::from("python3"),
+            launcher_args: vec!["-m".to_owned(), "sglang.launch_server".to_owned()],
+            ..Self::vllm()
+        }
+    }
+}
+
+impl Default for GpuEngineConfig {
+    fn default() -> Self {
+        Self::vllm()
     }
 }
 
@@ -685,7 +769,7 @@ impl Default for LlamaServerConfig {
 }
 
 /// One `[[models]]` entry. `None` means "use the documented default", which may depend on other
-/// fields (`max_context` = `ctx_size / parallel`, `display_name` = `name`, ...).
+/// fields (`max_context` = `ctx_size`, `display_name` = `name`, ...).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ModelConfig {
@@ -741,6 +825,64 @@ pub struct ModelConfig {
     pub enabled: bool,
     #[serde(default = "default_owned_by")]
     pub owned_by: String,
+    /// The engine behind an `openai_compat` model: what it supports (constrained output, LoRA,
+    /// load reports) and, without `url`, how it is reached (`path` set: started here; else
+    /// registered workers).
+    #[serde(default)]
+    pub engine: Option<ModelEngine>,
+    /// How the model writes tool calls as text, for `api.tool_call_normalisation`.
+    #[serde(default)]
+    pub tool_call_format: Option<ToolCallFormat>,
+    /// Models or aliases tried in order when this one cannot serve (`routing.fallbacks.enabled`).
+    #[serde(default)]
+    pub fallbacks: Vec<String>,
+    /// LoRA adapters the engine serves on top of this model, each a model name of its own
+    /// (`routing.lora_adapters`).
+    #[serde(default)]
+    pub lora_adapters: Vec<String>,
+}
+
+/// The engine behind a model (`models[].engine`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ModelEngine {
+    /// llama.cpp `llama-server` (JSON-schema grammars).
+    LlamaServer,
+    /// vLLM (guided decoding, LoRA, `/metrics`).
+    Vllm,
+    /// SGLang (constrained decoding, LoRA).
+    Sglang,
+    /// Any other OpenAI-compatible server: nothing beyond the OpenAI API is assumed.
+    Openai,
+}
+
+impl ModelEngine {
+    /// The config spelling.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::LlamaServer => "llama_server",
+            Self::Vllm => "vllm",
+            Self::Sglang => "sglang",
+            Self::Openai => "openai",
+        }
+    }
+}
+
+/// How a model writes tool calls when its server does not parse them (`models[].tool_call_format`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ToolCallFormat {
+    /// Try every format below.
+    Auto,
+    /// `<tool_call>{"name": …, "arguments": …}</tool_call>` (Hermes, Qwen 2.5, Qwen 3).
+    Hermes,
+    /// Hermes, or Qwen3-Coder's `<function=name><parameter=p>…</parameter></function>`.
+    Qwen,
+    /// Llama 3.1–3.3: `<|python_tag|>` or a bare `{"name": …, "parameters": …}`.
+    Llama3,
+    /// `[TOOL_CALLS][{"name": …, "arguments": …}]` or `[TOOL_CALLS]name[ARGS]{…}`.
+    Mistral,
 }
 
 fn default_capabilities() -> Vec<String> {

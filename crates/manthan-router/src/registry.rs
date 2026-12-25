@@ -14,6 +14,8 @@ pub struct Registry {
     pub models: BTreeMap<String, ModelRow>,
     /// Alias → model name.
     pub aliases: BTreeMap<String, String>,
+    /// LoRA adapter → base model name.
+    pub adapters: BTreeMap<String, String>,
 }
 
 impl Registry {
@@ -29,18 +31,57 @@ impl Registry {
             let model = rows.iter().find(|m| m.id == a.model_id)?;
             Some((a.alias, model.name.clone()))
         });
+        let adapters = rows.iter().flat_map(|m| {
+            let base = m.name.clone();
+            m.settings
+                .lora_adapters
+                .iter()
+                .map(move |a| (a.clone(), base.clone()))
+        });
+        let adapters = adapters.collect();
         Self {
             aliases: aliases.collect(),
+            adapters,
             models: rows.into_iter().map(|m| (m.name.clone(), m)).collect(),
         }
     }
 
-    /// The model with this name or alias.
-    pub fn find(&self, requested: &str) -> Option<&ModelRow> {
+    /// The model with this name or alias, or, with `adapters`, the base of this LoRA adapter.
+    pub fn find(&self, requested: &str, adapters: bool) -> Option<&ModelRow> {
         self.models
             .get(requested)
             .or_else(|| self.models.get(self.aliases.get(requested)?))
+            .or_else(|| {
+                adapters
+                    .then(|| self.models.get(self.adapters.get(requested)?))
+                    .flatten()
+            })
     }
+
+    /// The name of a model or alias.
+    pub fn name_of(&self, requested: &str) -> Option<&str> {
+        self.find(requested, false).map(|m| m.name.as_str())
+    }
+}
+
+/// The capabilities of a model, with `json_schema` added for engines that constrain output to a
+/// schema (llama.cpp grammars, vLLM and SGLang guided decoding, the mock). An `openai_compat`
+/// model of an unknown engine has it only when its row says so.
+pub fn capabilities(model: &ModelRow) -> Vec<String> {
+    use manthan_config::ModelEngine;
+    let mut caps = model.capabilities.clone();
+    let constrained = match model.backend {
+        BackendKind::LlamaServer | BackendKind::Mock => true,
+        BackendKind::OpenaiCompat => matches!(
+            model.settings.engine,
+            Some(ModelEngine::LlamaServer | ModelEngine::Vllm | ModelEngine::Sglang)
+        ),
+    };
+    let chat = caps.iter().any(|c| c == "chat");
+    if constrained && chat && !caps.iter().any(|c| c == "json_schema") {
+        caps.push("json_schema".to_owned());
+    }
+    caps
 }
 
 /// `models.<name>.<leaf>`, or the value of the row while the flags do not know the model yet.
@@ -77,7 +118,7 @@ pub fn check_access(
     }
 }
 
-/// The smallest of the model's cap, the plan's, and what one slot of a local backend holds.
+/// The smallest of the model's cap, the plan's, and the per-request window of a local backend.
 pub fn max_context(
     flags: &dyn Flags,
     model: &ModelRow,
@@ -86,9 +127,7 @@ pub fn max_context(
 ) -> u32 {
     let slot = match model.backend {
         BackendKind::OpenaiCompat => u32::MAX,
-        BackendKind::LlamaServer | BackendKind::Mock => {
-            model.ctx_size / model.settings.parallel.max(1)
-        }
+        BackendKind::LlamaServer | BackendKind::Mock => model.ctx_size,
     };
     let cap = flag(flags, model, "max_context", who).unwrap_or(model.max_context);
     cap.min(plan.max_context).min(slot)

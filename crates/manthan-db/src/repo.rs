@@ -478,6 +478,10 @@ pub struct Repos {
     pub orgs: Arc<dyn crate::tenancy::OrgRepo>,
     /// Uploaded files (metadata only; the bytes are in a `FileStore`).
     pub files: Arc<dyn crate::files::FileRepo>,
+    /// Registered inference workers.
+    pub workers: Arc<dyn crate::cluster::WorkerRepo>,
+    /// Stored `/v1/responses` objects.
+    pub responses: Arc<dyn crate::chat::ResponseRepo>,
     /// Units of work: admin writes with their audit rows.
     pub atomic: Arc<dyn AtomicRepo>,
 }

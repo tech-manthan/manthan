@@ -66,4 +66,6 @@ pub struct AppState {
     pub catalog: Arc<manthan_catalog::Catalog>,
     /// The bytes of uploaded files (`files.store`).
     pub files: Arc<dyn FileStore>,
+    /// Registered inference workers, shared with the model manager.
+    pub workers: Arc<manthan_backends::WorkerDirectory>,
 }

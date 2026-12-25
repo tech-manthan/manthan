@@ -19,7 +19,9 @@ use url::Url;
 
 use crate::log::SidecarLog;
 use crate::sidecar::Engine;
-use crate::{Backend, BackendHealth, LlamaServerBackend, SidecarSpec, WhisperBackend};
+use crate::{
+    Backend, BackendHealth, LlamaServerBackend, OpenAiCompatBackend, SidecarSpec, WhisperBackend,
+};
 
 /// Between `/health` polls while a model loads.
 const START_POLL: Duration = Duration::from_millis(100);
@@ -127,6 +129,11 @@ pub(crate) async fn start(
     let model = &spec.model;
     let log = SidecarLog::create(dir, &model.name, spec.api_key.clone(), flags.clone())
         .map_err(|e| StartError::Log(e.kind()))?;
+    for (file, contents) in &spec.files {
+        let _ = std::fs::remove_file(file);
+        manthan_os::fs::write_new_private(file, contents.expose().as_bytes())
+            .map_err(|e| StartError::Log(e.kind()))?;
+    }
     let mut child = spec
         .command()
         .spawn()
@@ -161,6 +168,17 @@ pub(crate) async fn start(
         Engine::Whisper => {
             Arc::new(WhisperBackend::new(url.clone(), http.clone()).with_model(&model.name))
         }
+        Engine::Vllm | Engine::Sglang => {
+            let Ok(v1) = url.join("v1/") else {
+                return Err(StartError::NoPort);
+            };
+            Arc::new(
+                OpenAiCompatBackend::new(v1, Some(spec.api_key.clone()), http.clone())
+                    .with_model(&model.name, model.settings.parallel.max(1))
+                    .with_max_output_tokens(model.max_output_tokens)
+                    .with_flags(flags),
+            )
+        }
     };
 
     let ready = async {
@@ -172,7 +190,12 @@ pub(crate) async fn start(
             return Ok(());
         }
         // `/health` needs no key, so it proves nothing.
-        let probe = http.get(format!("{url}props")).send().await;
+        let guarded = if spec.engine.is_gpu() {
+            "v1/models"
+        } else {
+            "props"
+        };
+        let probe = http.get(format!("{url}{guarded}")).send().await;
         match probe {
             Ok(response) if response.status().as_u16() == 401 => Ok(()),
             _ => Err(StartError::KeyNotEnforced),

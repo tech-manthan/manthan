@@ -7,7 +7,7 @@
 
 #![allow(missing_docs)]
 
-use manthan_config::{GpuLayers, Pooling};
+use manthan_config::{GpuLayers, ModelEngine, Pooling, ToolCallFormat};
 use manthan_protocol::error::ErrorCode;
 use manthan_protocol::ids::RequestId;
 use manthan_protocol::manthan::admin::{BackendKind, LoadMode, WaitlistStatus};
@@ -482,6 +482,18 @@ pub struct ModelSettings {
     /// `sha256` of the model name the first shard only. Empty for single-file models.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub shards: Vec<ModelShard>,
+    /// The engine of an `openai_compat` model (config `models[].engine`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub engine: Option<ModelEngine>,
+    /// For `api.tool_call_normalisation`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tool_call_format: Option<ToolCallFormat>,
+    /// Models or aliases tried in order when this one cannot serve.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub fallbacks: Vec<String>,
+    /// LoRA adapters served on this model, each a model name of its own.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub lora_adapters: Vec<String>,
 }
 
 /// One file of a split model (`ModelSettings::shards`).
@@ -507,6 +519,10 @@ impl Default for ModelSettings {
             api_key_env: None,
             origin: None,
             shards: Vec::new(),
+            engine: None,
+            tool_call_format: None,
+            fallbacks: Vec::new(),
+            lora_adapters: Vec::new(),
         }
     }
 }

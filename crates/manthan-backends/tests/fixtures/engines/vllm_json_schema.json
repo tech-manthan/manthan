@@ -1,0 +1,1 @@
+{"id":"chatcmpl-j1","object":"chat.completion","created":1798000005,"model":"qwen2.5-7b-instruct","choices":[{"index":0,"message":{"role":"assistant","content":"{\"city\": \"Pune\", \"temperature\": 31}","tool_calls":[]},"logprobs":null,"finish_reason":"stop","stop_reason":null}],"usage":{"prompt_tokens":60,"total_tokens":72,"completion_tokens":12}}

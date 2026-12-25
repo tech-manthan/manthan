@@ -1972,7 +1972,11 @@ impl WorkerRepo for MemoryAppDb {
     }
 
     async fn list(&self) -> Result<Vec<WorkerRow>> {
-        self.read(|s| Ok(s.workers.clone()))
+        self.read(|s| {
+            let mut rows = s.workers.clone();
+            rows.sort_by(|a, b| a.name.cmp(&b.name));
+            Ok(rows)
+        })
     }
 
     async fn remove(&self, id: Uuid) -> Result<()> {
