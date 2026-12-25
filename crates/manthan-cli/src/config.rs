@@ -281,6 +281,195 @@ pub fn apply_provider(
     write_table(path, &table)
 }
 
+/// Every leaf of `config` as `(dotted key, value as text)`, in key order. Values whose key
+/// looks like it holds a secret are replaced by `(hidden)`.
+pub fn flatten(config: &AgentConfig) -> Vec<(String, String)> {
+    fn walk(prefix: &str, value: &serde_json::Value, out: &mut Vec<(String, String)>) {
+        match value {
+            serde_json::Value::Object(map) if !map.is_empty() => {
+                for (k, v) in map {
+                    let key = if prefix.is_empty() {
+                        k.clone()
+                    } else {
+                        format!("{prefix}.{k}")
+                    };
+                    walk(&key, v, out);
+                }
+            }
+            other => {
+                let text = match other {
+                    serde_json::Value::Null => "(none)".to_owned(),
+                    serde_json::Value::String(s) => s.clone(),
+                    serde_json::Value::Object(_) => "{}".to_owned(),
+                    v => v.to_string(),
+                };
+                let text = if looks_secret(prefix) {
+                    "(hidden)".to_owned()
+                } else {
+                    text
+                };
+                out.push((prefix.to_owned(), text));
+            }
+        }
+    }
+    let mut out = Vec::new();
+    if let Ok(value) = serde_json::to_value(config) {
+        walk("", &value, &mut out);
+    }
+    out
+}
+
+/// A key whose value may be a secret (the name of an environment variable is not one).
+fn looks_secret(key: &str) -> bool {
+    let last = key.rsplit('.').next().unwrap_or(key).to_ascii_lowercase();
+    !last.ends_with("_env")
+        && ["key", "token", "secret", "password"]
+            .iter()
+            .any(|w| last.contains(w))
+}
+
+/// Where one setting's value comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    /// Built in.
+    Default,
+    /// The config file.
+    File,
+    /// A `MANTHAN_CLI_*` variable.
+    Env,
+    /// `--set` on the command line.
+    Set,
+    /// The server's flags (they can only tighten).
+    Server,
+}
+
+impl Source {
+    /// How `/config` names it.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Default => "default",
+            Self::File => "config file",
+            Self::Env => "environment",
+            Self::Set => "--set",
+            Self::Server => "server policy",
+        }
+    }
+}
+
+/// The `MANTHAN_CLI_*` name of a dotted key (`ui.suggestions` → `MANTHAN_CLI_UI__SUGGESTIONS`).
+pub fn env_name(key: &str) -> String {
+    format!(
+        "{ENV_PREFIX}{}",
+        key.to_ascii_uppercase().replace('.', "__")
+    )
+}
+
+/// Every effective setting with where it came from: `--set` (`sets`), else the environment
+/// (`env`), else the file at `path`, else the server's flags when `effective` differs from
+/// what the local layers give, else the default.
+pub fn sources(
+    effective: &AgentConfig,
+    path: &Path,
+    env: &[(String, String)],
+    sets: &[(String, String)],
+) -> Vec<(String, String, Source)> {
+    let file = read_table(path).unwrap_or_default();
+    let mut all_env = env.to_vec();
+    all_env.extend(sets.iter().cloned());
+    let local: BTreeMap<String, String> = load(path, all_env)
+        .map(|c| flatten(&c).into_iter().collect())
+        .unwrap_or_default();
+    flatten(effective)
+        .into_iter()
+        .map(|(key, value)| {
+            let name = env_name(&key);
+            let in_file = file_has(&file, &key);
+            let source = if sets.iter().any(|(k, _)| *k == name) {
+                Source::Set
+            } else if env.iter().any(|(k, _)| *k == name) {
+                Source::Env
+            } else if local.get(&key).is_some_and(|v| *v != value) {
+                Source::Server
+            } else if in_file {
+                Source::File
+            } else {
+                Source::Default
+            };
+            (key, value, source)
+        })
+        .collect()
+}
+
+fn file_has(table: &toml::Table, key: &str) -> bool {
+    let mut current = table;
+    let parts: Vec<&str> = key.split('.').collect();
+    for (i, part) in parts.iter().enumerate() {
+        match current.get(*part) {
+            Some(toml::Value::Table(next)) if i + 1 < parts.len() => current = next,
+            Some(_) => return i + 1 == parts.len(),
+            None => return false,
+        }
+    }
+    false
+}
+
+/// The `[ui]` keys `/config set` may change, with their defaults.
+pub fn ui_keys() -> Vec<(String, serde_json::Value)> {
+    match serde_json::to_value(manthan_agent_core::UiConfig::default()) {
+        Ok(serde_json::Value::Object(map)) => map
+            .into_iter()
+            .map(|(k, v)| (format!("ui.{k}"), v))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Parses `text` as a value for the `[ui]` key `key` (`ui.<name>`), typed like its default.
+pub fn parse_ui_value(key: &str, text: &str) -> Result<toml::Value, CliError> {
+    let keys = ui_keys();
+    let Some((_, default)) = keys.iter().find(|(k, _)| k == key) else {
+        let names: Vec<&str> = keys.iter().map(|(k, _)| k.as_str()).collect();
+        return Err(CliError::Config(format!(
+            "{key} cannot be set here; these can: {}",
+            names.join(", ")
+        )));
+    };
+    let text = text.trim();
+    match default {
+        serde_json::Value::Bool(_) => match text.to_ascii_lowercase().as_str() {
+            "true" | "on" | "yes" | "1" => Ok(toml::Value::Boolean(true)),
+            "false" | "off" | "no" | "0" => Ok(toml::Value::Boolean(false)),
+            _ => Err(CliError::Config(format!(
+                "{key} is true or false, not {text}"
+            ))),
+        },
+        serde_json::Value::Number(_) => text
+            .parse::<u32>()
+            .map(|n| toml::Value::Integer(i64::from(n)))
+            .map_err(|_| CliError::Config(format!("{key} is a whole number, not {text}"))),
+        _ => Ok(toml::Value::String(text.to_owned())),
+    }
+}
+
+/// Writes `[ui] <name> = value` into the config file at `path` (other keys are kept).
+pub fn set_ui_value(path: &Path, key: &str, value: toml::Value) -> Result<(), CliError> {
+    let name = key
+        .strip_prefix("ui.")
+        .ok_or_else(|| CliError::Config(format!("{key} is not a [ui] key")))?;
+    let mut table = read_table(path)?;
+    let ui = table
+        .entry("ui")
+        .or_insert_with(|| toml::Value::Table(toml::Table::new()));
+    let toml::Value::Table(ui) = ui else {
+        return Err(CliError::Config(format!(
+            "{}: [ui] is not a table",
+            path.display()
+        )));
+    };
+    ui.insert(name.to_owned(), value);
+    write_table(path, &table)
+}
+
 fn read_table(path: &Path) -> Result<toml::Table, CliError> {
     match std::fs::read_to_string(path) {
         Ok(text) => text

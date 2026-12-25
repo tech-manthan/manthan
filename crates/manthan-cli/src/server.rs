@@ -81,6 +81,60 @@ pub struct UserInfo {
     pub role: Option<String>,
 }
 
+/// The user object of `GET /v1/me` with the parts `/cost` shows.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct Account {
+    /// Email.
+    #[serde(default)]
+    pub email: String,
+    /// The plan and its limits.
+    #[serde(default)]
+    pub plan: Option<PlanInfo>,
+    /// Tokens used in the current UTC day.
+    #[serde(default)]
+    pub usage_today: Option<TokenTotals>,
+}
+
+/// A plan's limits.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct PlanInfo {
+    /// Display name.
+    #[serde(default)]
+    pub display_name: String,
+    /// Slug.
+    #[serde(default)]
+    pub name: String,
+    /// Requests per minute.
+    #[serde(default)]
+    pub rpm: u64,
+    /// Tokens per UTC day.
+    #[serde(default)]
+    pub tokens_per_day: u64,
+    /// Requests at once.
+    #[serde(default)]
+    pub concurrent_streams: u64,
+    /// Context cap.
+    #[serde(default)]
+    pub max_context: u64,
+    /// Cap of `max_tokens`.
+    #[serde(default)]
+    pub max_output_tokens: u64,
+}
+
+/// Token counts.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+pub struct TokenTotals {
+    /// Prompt tokens.
+    #[serde(default)]
+    pub prompt_tokens: u64,
+    /// Completion tokens.
+    #[serde(default)]
+    pub completion_tokens: u64,
+    /// Sum.
+    #[serde(default)]
+    pub total_tokens: u64,
+}
+
 /// One poll of `POST /auth/device/token`.
 #[derive(Debug)]
 pub enum Poll {
@@ -313,6 +367,35 @@ impl ServerClient {
             .json()
             .await
             .map_err(|e| CliError::Server(format!("account: bad answer: {e}")))
+    }
+
+    /// `GET /v1/me` with the plan and today's usage (for `/cost`).
+    pub async fn account(&self, access_token: &str) -> Result<Account, CliError> {
+        let response = self
+            .http
+            .get(self.endpoint("/v1/me")?)
+            .bearer_auth(access_token)
+            .send()
+            .await
+            .map_err(|e| self.unreachable(&e))?;
+        if !response.status().is_success() {
+            return Err(self.api_error("account", response).await);
+        }
+        response
+            .json()
+            .await
+            .map_err(|e| CliError::Server(format!("account: bad answer: {e}")))
+    }
+
+    /// `GET /readyz`: the HTTP status (200 ready, 503 not ready).
+    pub async fn ready(&self) -> Result<u16, CliError> {
+        let response = self
+            .http
+            .get(self.endpoint("/readyz")?)
+            .send()
+            .await
+            .map_err(|e| self.unreachable(&e))?;
+        Ok(response.status().as_u16())
     }
 
     /// Model ids from `GET /v1/models`.

@@ -53,9 +53,22 @@ paste_collapse_lines = 10      # show a paste this long as [pasted N lines]; 0: 
 shell_mode = true              # !command runs through the bash tool and the permission rules
 init_command = true            # /init
 context_command = true         # /context
+status_command = true          # /status
+cost_command = true            # /cost, /usage
+doctor_command = true          # /doctor
+config_command = true          # /config, /settings
+export_command = true          # /export
+copy_command = true            # /copy
+diff_command = true            # /diff
+review_command = true          # /review
+memory_command = true          # /memory
+rename_command = true          # /rename
+login_command = true           # /login, /logout
 ```
 
-What each `[ui]` key does is on [Keyboard and shortcuts](../keyboard/#settings).
+What each `[ui]` key does is on [Keyboard and shortcuts](../keyboard/#settings) and
+[Slash commands](../commands/#switching-commands-off). In the interface, `/config` shows every
+setting and where its value comes from, and `/config set ui.<key> <value>` changes a `[ui]` key.
 
 For one run, `--set <key>=<value>` (repeatable) sets any key and wins over the file and the
 environment: `manthan --set ui.shell_mode=false`.

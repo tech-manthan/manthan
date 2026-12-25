@@ -16,6 +16,8 @@ use super::wrap::{wrap, wrap_all};
 
 /// Most diff lines shown inline under a tool call.
 const DIFF_LINES: usize = 40;
+/// Most lines `/diff` shows.
+const DIFF_PANEL_LINES: usize = 2000;
 /// Most output lines shown under a tool call (the tail).
 const OUTPUT_LINES: usize = 6;
 
@@ -74,8 +76,8 @@ pub fn draw(frame: &mut Frame<'_>, app: &App) {
 }
 
 /// The suggestions menu (empty when closed): one row per visible entry, the highlighted one
-/// in the selection style, the value padded and the detail dimmed, and a last row that says
-/// how many more there are.
+/// in the selection style, the value padded and the detail dimmed. A longer list scrolls with
+/// the highlight (its height stays bounded) and a last row says which part is shown.
 pub fn menu_lines(app: &App, theme: &Theme, width: usize) -> Vec<Line<'static>> {
     let Some(menu) = &app.menu else {
         return Vec::new();
@@ -111,10 +113,14 @@ pub fn menu_lines(app: &App, theme: &Theme, width: usize) -> Vec<Line<'static>> 
             }
         })
         .collect();
-    let rest = menu.items.len() - shown.len();
-    if rest > 0 {
+    if menu.items.len() > shown.len() {
         lines.push(Line::from(Span::styled(
-            format!("  … {rest} more (keep typing to narrow)"),
+            format!(
+                "  {}-{} of {}  (↑↓ to scroll, or keep typing)",
+                first + 1,
+                first + shown.len(),
+                menu.items.len()
+            ),
             theme.dim,
         )));
     }
@@ -187,6 +193,18 @@ pub fn block_lines(block: &Block, app: &App, theme: &Theme) -> Vec<Line<'static>
         }
         Block::Error(text) => {
             lines.push(Line::from(Span::styled(format!("✗ {text}"), theme.error)));
+        }
+        Block::Diff {
+            title,
+            diff,
+            footer,
+        } => {
+            lines.push(Line::from(Span::styled(title.clone(), theme.heading)));
+            lines.extend(diff_lines(diff, theme, DIFF_PANEL_LINES, "  "));
+            for l in footer {
+                lines.push(Line::from(Span::raw(format!("  {l}"))));
+            }
+            lines.push(Line::default());
         }
         Block::Panel { title, lines: body } => {
             lines.push(Line::from(Span::styled(title.clone(), theme.heading)));

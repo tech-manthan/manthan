@@ -53,6 +53,15 @@ pub enum Block {
         /// Lines.
         lines: Vec<String>,
     },
+    /// A unified diff shown with the diff colours (`/diff`), and lines after it.
+    Diff {
+        /// Heading.
+        title: String,
+        /// The diff.
+        diff: String,
+        /// Lines under the diff (untracked files).
+        footer: Vec<String>,
+    },
 }
 
 /// A tool call in the view.
@@ -130,9 +139,9 @@ pub fn trust_answer(key: &KeyEvent) -> Option<bool> {
 /// A slash command.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Slash {
-    /// `/help`.
+    /// `/help`, `/?`.
     Help,
-    /// `/clear`.
+    /// `/clear`, `/reset`.
     Clear,
     /// `/compact [instructions]`.
     Compact(Option<String>),
@@ -148,8 +157,77 @@ pub enum Slash {
     Init,
     /// `/context`: context used against the window.
     Context,
+    /// `/status`: server, login, model, mode, session, settings sources.
+    Status,
+    /// `/cost`, `/usage`: tokens of the session, the plan's limits and today's use.
+    Cost,
+    /// `/doctor`: checks the setup.
+    Doctor,
+    /// `/config [prefix]`, `/config set <key> <value>`, `/settings`.
+    Config(Option<String>),
+    /// `/export [file]`: the conversation as Markdown.
+    Export(Option<String>),
+    /// `/copy [all]`: the last answer (or the conversation) to the clipboard.
+    Copy(Option<String>),
+    /// `/diff`: uncommitted changes.
+    Diff,
+    /// `/review [target]`: ask the agent for a review.
+    Review(Option<String>),
+    /// `/memory`: edit `AGENTS.md`.
+    Memory,
+    /// `/rename <title>`.
+    Rename(Option<String>),
+    /// `/login [server-url]`.
+    Login(Option<String>),
+    /// `/logout`.
+    Logout,
+    /// `/version`.
+    Version,
+    /// `/release-notes`.
+    ReleaseNotes,
+    /// `/terminal-setup`.
+    TerminalSetup,
+    /// `/bug`.
+    Bug,
     /// `/quit`, `/exit`.
     Quit,
+}
+
+/// A group of commands in `/help`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Group {
+    /// The conversation and its sessions.
+    Session,
+    /// Model and permission mode.
+    ModelMode,
+    /// The project and its files.
+    Project,
+    /// The server account.
+    Account,
+    /// Help and diagnostics.
+    Help,
+}
+
+impl Group {
+    /// All groups, in `/help` order.
+    pub const ALL: [Self; 5] = [
+        Self::Session,
+        Self::ModelMode,
+        Self::Project,
+        Self::Account,
+        Self::Help,
+    ];
+
+    /// The heading in `/help`.
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Session => "Session",
+            Self::ModelMode => "Model and mode",
+            Self::Project => "Project",
+            Self::Account => "Account",
+            Self::Help => "Help",
+        }
+    }
 }
 
 /// A slash command as `/help` and the suggestions menu list it.
@@ -161,44 +239,180 @@ pub struct CommandInfo {
     pub args: &'static str,
     /// What it does.
     pub about: &'static str,
+    /// Where `/help` lists it.
+    pub group: Group,
+    /// Other names for it.
+    pub aliases: &'static [&'static str],
 }
 
-const fn cmd(name: &'static str, args: &'static str, about: &'static str) -> CommandInfo {
-    CommandInfo { name, args, about }
+const fn cmd(
+    group: Group,
+    name: &'static str,
+    args: &'static str,
+    about: &'static str,
+) -> CommandInfo {
+    CommandInfo {
+        name,
+        args,
+        about,
+        group,
+        aliases: &[],
+    }
 }
+
+const fn alias(mut info: CommandInfo, aliases: &'static [&'static str]) -> CommandInfo {
+    info.aliases = aliases;
+    info
+}
+
+/// Planned commands, named once at the end of `/help` (they are not listed until they work).
+pub const PLANNED: &str = "More (MCP, hooks, agents, plugins, rewind, vim mode) is planned.";
 
 /// The commands `/help` and the suggestions menu list.
 pub const COMMANDS: &[CommandInfo] = &[
-    cmd("/help", "", "commands and keys"),
-    cmd(
-        "/clear",
-        "",
-        "forget the conversation (the transcript stays on disk)",
+    // Session
+    alias(
+        cmd(
+            Group::Session,
+            "/clear",
+            "",
+            "forget the conversation (the transcript stays on disk)",
+        ),
+        &["/reset"],
     ),
-    cmd("/compact", "[instructions]", "summarise older turns now"),
-    cmd("/context", "", "context used against the model's window"),
     cmd(
+        Group::Session,
+        "/compact",
+        "[instructions]",
+        "summarise older turns now",
+    ),
+    cmd(
+        Group::Session,
+        "/context",
+        "",
+        "context used against the model's window",
+    ),
+    alias(
+        cmd(
+            Group::Session,
+            "/cost",
+            "",
+            "tokens this session, your plan's limits and today's use",
+        ),
+        &["/usage"],
+    ),
+    cmd(
+        Group::Session,
+        "/resume",
+        "[thread id]",
+        "list this project's sessions or resume one",
+    ),
+    cmd(Group::Session, "/rename", "<title>", "name this session"),
+    cmd(
+        Group::Session,
+        "/export",
+        "[file]",
+        "write the conversation to a Markdown file",
+    ),
+    cmd(
+        Group::Session,
+        "/copy",
+        "[all]",
+        "copy the last answer (or all) to the clipboard",
+    ),
+    alias(
+        cmd(Group::Session, "/quit", "", "leave (also Ctrl+D)"),
+        &["/exit"],
+    ),
+    // Model and mode
+    cmd(
+        Group::ModelMode,
+        "/model",
+        "[provider/model]",
+        "list models or switch",
+    ),
+    cmd(
+        Group::ModelMode,
+        "/mode",
+        "[plan|default|accept-edits|bypass]",
+        "show or set the permission mode",
+    ),
+    cmd(
+        Group::ModelMode,
+        "/permissions",
+        "",
+        "list the active rules and where they come from",
+    ),
+    alias(
+        cmd(
+            Group::ModelMode,
+            "/config",
+            "[prefix | set <key> <value>]",
+            "settings and where each comes from; set a [ui] key",
+        ),
+        &["/settings"],
+    ),
+    // Project
+    cmd(
+        Group::Project,
         "/init",
         "",
         "have the agent write AGENTS.md, the project instructions",
     ),
     cmd(
-        "/mode",
-        "[plan|default|accept-edits|bypass]",
-        "show or set the permission mode",
-    ),
-    cmd("/model", "[provider/model]", "list models or switch"),
-    cmd(
-        "/permissions",
+        Group::Project,
+        "/memory",
         "",
-        "list the active rules and where they come from",
+        "edit AGENTS.md in your editor",
     ),
     cmd(
-        "/resume",
-        "[thread id]",
-        "list this project's sessions or resume one",
+        Group::Project,
+        "/diff",
+        "",
+        "uncommitted changes and untracked files",
     ),
-    cmd("/quit", "", "leave (also Ctrl+D)"),
+    cmd(
+        Group::Project,
+        "/review",
+        "[branch|commit|range]",
+        "have the agent review changes (default: uncommitted)",
+    ),
+    // Account
+    cmd(
+        Group::Account,
+        "/status",
+        "",
+        "server, login, model, mode, session, settings",
+    ),
+    cmd(
+        Group::Account,
+        "/login",
+        "[server-url]",
+        "log in to Manthan Server",
+    ),
+    cmd(Group::Account, "/logout", "", "log out of the server"),
+    // Help
+    alias(cmd(Group::Help, "/help", "", "commands and keys"), &["/?"]),
+    cmd(
+        Group::Help,
+        "/doctor",
+        "",
+        "check the server, login, model, config and git",
+    ),
+    cmd(
+        Group::Help,
+        "/terminal-setup",
+        "",
+        "make Shift+Enter add a new line in your terminal",
+    ),
+    cmd(Group::Help, "/version", "", "the CLI's version"),
+    cmd(
+        Group::Help,
+        "/release-notes",
+        "",
+        "what is new and where the docs are",
+    ),
+    cmd(Group::Help, "/bug", "", "how to report a problem"),
 ];
 
 /// The four modes with what each allows, for the `/mode ` suggestions.
@@ -218,7 +432,7 @@ pub const KEYS: &[(&str, &str)] = &[
     ("Shift+Enter, Alt+Enter, Ctrl+J, \\ Enter", "new line"),
     (
         "/",
-        "commands menu (Up/Down choose, Tab complete, Enter pick)",
+        "commands menu (Up/Down choose and scroll, Tab complete, Enter pick)",
     ),
     ("@", "mention a file (its contents go to the model)"),
     ("!command", "run a shell command (same permission rules)"),
@@ -241,7 +455,7 @@ impl Slash {
         let arg = Some(rest.trim().to_owned()).filter(|a| !a.is_empty());
         Ok(match name {
             "/help" | "/?" => Self::Help,
-            "/clear" => Self::Clear,
+            "/clear" | "/reset" => Self::Clear,
             "/compact" => Self::Compact(arg),
             "/mode" => Self::Mode(arg),
             "/model" => Self::Model(arg),
@@ -249,10 +463,78 @@ impl Slash {
             "/resume" => Self::Resume(arg),
             "/init" => Self::Init,
             "/context" => Self::Context,
+            "/status" => Self::Status,
+            "/cost" | "/usage" => Self::Cost,
+            "/doctor" => Self::Doctor,
+            "/config" | "/settings" => Self::Config(arg),
+            "/export" => Self::Export(arg),
+            "/copy" => Self::Copy(arg),
+            "/diff" => Self::Diff,
+            "/review" => Self::Review(arg),
+            "/memory" => Self::Memory,
+            "/rename" => Self::Rename(arg),
+            "/login" => Self::Login(arg),
+            "/logout" => Self::Logout,
+            "/version" => Self::Version,
+            "/release-notes" => Self::ReleaseNotes,
+            "/terminal-setup" => Self::TerminalSetup,
+            "/bug" => Self::Bug,
             "/quit" | "/exit" => Self::Quit,
             other => return Err(format!("unknown command {other}; /help lists them")),
         })
     }
+
+    /// The command's own name (not an alias).
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Help => "/help",
+            Self::Clear => "/clear",
+            Self::Compact(_) => "/compact",
+            Self::Mode(_) => "/mode",
+            Self::Model(_) => "/model",
+            Self::Permissions => "/permissions",
+            Self::Resume(_) => "/resume",
+            Self::Init => "/init",
+            Self::Context => "/context",
+            Self::Status => "/status",
+            Self::Cost => "/cost",
+            Self::Doctor => "/doctor",
+            Self::Config(_) => "/config",
+            Self::Export(_) => "/export",
+            Self::Copy(_) => "/copy",
+            Self::Diff => "/diff",
+            Self::Review(_) => "/review",
+            Self::Memory => "/memory",
+            Self::Rename(_) => "/rename",
+            Self::Login(_) => "/login",
+            Self::Logout => "/logout",
+            Self::Version => "/version",
+            Self::ReleaseNotes => "/release-notes",
+            Self::TerminalSetup => "/terminal-setup",
+            Self::Bug => "/bug",
+            Self::Quit => "/quit",
+        }
+    }
+}
+
+/// The `[ui]` switch of a command that has one: its value and its key.
+pub fn command_switch(settings: &UiConfig, name: &str) -> Option<(bool, &'static str)> {
+    Some(match name {
+        "/init" => (settings.init_command, "init_command"),
+        "/context" => (settings.context_command, "context_command"),
+        "/status" => (settings.status_command, "status_command"),
+        "/cost" => (settings.cost_command, "cost_command"),
+        "/doctor" => (settings.doctor_command, "doctor_command"),
+        "/config" => (settings.config_command, "config_command"),
+        "/export" => (settings.export_command, "export_command"),
+        "/copy" => (settings.copy_command, "copy_command"),
+        "/diff" => (settings.diff_command, "diff_command"),
+        "/review" => (settings.review_command, "review_command"),
+        "/memory" => (settings.memory_command, "memory_command"),
+        "/rename" => (settings.rename_command, "rename_command"),
+        "/login" | "/logout" => (settings.login_command, "login_command"),
+        _ => return None,
+    })
 }
 
 /// Something the loop must do.
@@ -349,6 +631,12 @@ pub struct App {
     pastes: Vec<(String, String)>,
     /// The history changed since it was last saved.
     pub history_dirty: bool,
+    /// Usage of the turns completed in this run of the TUI.
+    pub session_usage: Usage,
+    /// What `/copy` put on the clipboard last.
+    pub copied: Option<String>,
+    /// `/memory` asked for this file to be opened in the editor.
+    pub edit_file: Option<PathBuf>,
 }
 
 /// Ctrl+R reverse search through the history.
@@ -409,6 +697,9 @@ impl App {
             search: None,
             pastes: Vec::new(),
             history_dirty: false,
+            session_usage: Usage::default(),
+            copied: None,
+            edit_file: None,
         }
     }
 
@@ -480,22 +771,34 @@ impl App {
         self.scroll = 0;
     }
 
-    /// Shows the `/help` panel.
+    /// Shows the `/help` panel: the commands by group, the keys, the approval answers.
     pub fn help(&mut self) {
-        let mut lines: Vec<String> = self
-            .commands()
-            .map(|c| {
-                format!(
-                    "{:<42} {}",
+        let mut lines: Vec<String> = Vec::new();
+        for group in Group::ALL {
+            let in_group: Vec<&CommandInfo> =
+                self.commands().filter(|c| c.group == group).collect();
+            if in_group.is_empty() {
+                continue;
+            }
+            lines.push(group.title().to_owned());
+            for c in in_group {
+                let about = if c.aliases.is_empty() {
+                    c.about.to_owned()
+                } else {
+                    format!("{} (also {})", c.about, c.aliases.join(", "))
+                };
+                lines.push(format!(
+                    "  {:<40} {about}",
                     format!("{} {}", c.name, c.args).trim_end(),
-                    c.about
-                )
-            })
-            .collect();
-        lines.push(String::new());
-        lines.extend(KEYS.iter().map(|(k, d)| format!("{k:<42} {d}")));
+                ));
+            }
+            lines.push(String::new());
+        }
+        lines.push("Keys".into());
+        lines.extend(KEYS.iter().map(|(k, d)| format!("  {k:<40} {d}")));
         lines.push(String::new());
         lines.push("Approvals: y once, s session, a always, n deny, d deny with a note, e edit then allow.".into());
+        lines.push(PLANNED.into());
         self.panel("Help", lines);
     }
 
@@ -580,8 +883,17 @@ impl App {
             Event::Warning { message } => {
                 self.blocks.push(Block::Warning(message.clone()));
             }
-            Event::TurnCompleted { status, error, .. } => {
+            Event::TurnCompleted {
+                status,
+                error,
+                usage,
+                ..
+            } => {
                 self.running = false;
+                self.session_usage.input_tokens += usage.input_tokens;
+                self.session_usage.output_tokens += usage.output_tokens;
+                self.session_usage.cache_read_tokens += usage.cache_read_tokens;
+                self.session_usage.cache_write_tokens += usage.cache_write_tokens;
                 self.approval = None;
                 for block in &mut self.blocks {
                     if let Block::Tool(t) = block {
@@ -773,11 +1085,9 @@ impl App {
 
     /// The commands that are switched on.
     pub fn commands(&self) -> impl Iterator<Item = &'static CommandInfo> + '_ {
-        COMMANDS.iter().filter(|c| match c.name {
-            "/init" => self.settings.init_command,
-            "/context" => self.settings.context_command,
-            _ => true,
-        })
+        COMMANDS
+            .iter()
+            .filter(|c| command_switch(&self.settings, c.name).is_none_or(|(on, _)| on))
     }
 
     /// Reacts to a key.
@@ -840,9 +1150,12 @@ impl App {
             MenuKind::Command => {
                 let takes_arg = COMMANDS
                     .iter()
-                    .find(|c| c.name == item.value)
+                    .find(|c| c.name == item.value || c.aliases.contains(&item.value.as_str()))
                     .is_some_and(|c| !c.args.is_empty());
-                let has_choices = !self.argument_items(&item.value).is_empty();
+                // Only these wait for their argument on Enter; the others run as they are
+                // (Tab still lists their arguments).
+                let has_choices = matches!(item.value.as_str(), "/mode" | "/model" | "/resume")
+                    && !self.argument_items(&item.value).is_empty();
                 if enter && !(takes_arg && has_choices) {
                     self.set_input(item.value);
                     return self.submit();
@@ -909,6 +1222,28 @@ impl App {
             }
             "/model" => self.models.clone(),
             "/resume" => self.sessions.clone(),
+            "/copy" => vec![Suggestion::new("all", "the whole conversation as Markdown")],
+            "/config" | "/settings" => {
+                let mut items = vec![Suggestion::new(
+                    "set",
+                    "set a [ui] key: set ui.<key> <value>",
+                )];
+                items.extend(
+                    [
+                        "ui",
+                        "agent",
+                        "context",
+                        "tools",
+                        "server",
+                        "store",
+                        "providers",
+                        "model",
+                    ]
+                    .into_iter()
+                    .map(|p| Suggestion::new(p, "show only these settings")),
+                );
+                items
+            }
             _ => Vec::new(),
         }
     }
@@ -933,7 +1268,7 @@ impl App {
             if self.settings.suggestions && before.starts_with('/') && !before.starts_with("//") {
                 match before.split_once(char::is_whitespace) {
                     None => {
-                        let items = self
+                        let mut items = self
                             .commands()
                             .map(|c| {
                                 let detail = if c.args.is_empty() {
@@ -944,7 +1279,23 @@ impl App {
                                 Suggestion::new(c.name, detail)
                             })
                             .collect::<Vec<_>>();
-                        (MenuKind::Command, 0, suggest::filter(&before, items))
+                        // Aliases (`/usage`) are matched only once something is typed, so the
+                        // full list shows each command once.
+                        if before.len() > 1 {
+                            for c in self.commands() {
+                                for a in c.aliases {
+                                    items.push(Suggestion::new(*a, format!("same as {}", c.name)));
+                                }
+                            }
+                        }
+                        let mut found = suggest::filter(&before, items);
+                        let shown: Vec<String> = found.iter().map(|s| s.value.clone()).collect();
+                        found.retain(|s| {
+                            s.detail
+                                .strip_prefix("same as ")
+                                .is_none_or(|name| !shown.iter().any(|v| v == name))
+                        });
+                        (MenuKind::Command, 0, found)
                     }
                     Some((name, rest)) => {
                         let arg = rest.trim_start();
@@ -1287,12 +1638,11 @@ impl App {
                     Vec::new()
                 }
                 Ok(Slash::Quit) => vec![Action::Quit],
-                Ok(Slash::Init) if !self.settings.init_command => {
-                    self.error("/init is turned off (ui.init_command)");
-                    Vec::new()
-                }
-                Ok(Slash::Context) if !self.settings.context_command => {
-                    self.error("/context is turned off (ui.context_command)");
+                Ok(cmd)
+                    if command_switch(&self.settings, cmd.name()).is_some_and(|(on, _)| !on) =>
+                {
+                    let key = command_switch(&self.settings, cmd.name()).map_or("", |(_, k)| k);
+                    self.error(format!("{} is turned off (ui.{key})", cmd.name()));
                     Vec::new()
                 }
                 Ok(cmd) => vec![Action::Command(cmd)],
@@ -1759,14 +2109,15 @@ mod tests {
         let mut app = App::new("p".into(), true, false);
         typed(&mut app, "/");
         assert_eq!(menu_values(&app).len(), COMMANDS.len());
-        typed(&mut app, "co");
-        assert_eq!(menu_values(&app), ["/compact", "/context"]);
+        typed(&mut app, "con");
+        assert_eq!(menu_values(&app), ["/context", "/config"]);
         app.on_key(key(KeyCode::Down));
         assert_eq!(app.menu.as_ref().unwrap().selected, 1);
         app.on_key(key(KeyCode::Down));
         assert_eq!(app.menu.as_ref().unwrap().selected, 0, "wraps");
         app.on_key(key(KeyCode::Up));
         assert_eq!(app.menu.as_ref().unwrap().selected, 1);
+        app.on_key(key(KeyCode::Up));
         assert!(app.on_key(key(KeyCode::Tab)).is_empty());
         assert_eq!(app.input, "/context");
         assert_eq!(
@@ -2060,5 +2411,142 @@ mod tests {
         assert!(
             matches!(app.blocks.last(), Some(Block::Error(e)) if e.contains("ui.init_command"))
         );
+    }
+
+    /// Every new command and alias parses; each listed command parses to itself.
+    #[test]
+    fn new_commands_and_aliases_parse() {
+        let cases = [
+            ("/status", Slash::Status),
+            ("/cost", Slash::Cost),
+            ("/usage", Slash::Cost),
+            ("/doctor", Slash::Doctor),
+            ("/config", Slash::Config(None)),
+            ("/settings ui", Slash::Config(Some("ui".into()))),
+            (
+                "/config set ui.multiline false",
+                Slash::Config(Some("set ui.multiline false".into())),
+            ),
+            ("/export", Slash::Export(None)),
+            ("/export notes.md", Slash::Export(Some("notes.md".into()))),
+            ("/copy", Slash::Copy(None)),
+            ("/copy all", Slash::Copy(Some("all".into()))),
+            ("/diff", Slash::Diff),
+            ("/review", Slash::Review(None)),
+            (
+                "/review main..HEAD",
+                Slash::Review(Some("main..HEAD".into())),
+            ),
+            ("/memory", Slash::Memory),
+            (
+                "/rename fix the parser",
+                Slash::Rename(Some("fix the parser".into())),
+            ),
+            ("/login", Slash::Login(None)),
+            ("/logout", Slash::Logout),
+            ("/version", Slash::Version),
+            ("/release-notes", Slash::ReleaseNotes),
+            ("/terminal-setup", Slash::TerminalSetup),
+            ("/bug", Slash::Bug),
+            ("/reset", Slash::Clear),
+            ("/?", Slash::Help),
+            ("/exit", Slash::Quit),
+        ];
+        for (text, want) in cases {
+            assert_eq!(Slash::parse(text), Ok(want), "{text}");
+        }
+        for c in COMMANDS {
+            let parsed = Slash::parse(c.name).unwrap();
+            assert_eq!(parsed.name(), c.name);
+            for a in c.aliases {
+                assert_eq!(Slash::parse(a).unwrap().name(), c.name, "{a}");
+            }
+        }
+    }
+
+    /// `/help` lists the commands by group, the aliases, and the planned line; a command that
+    /// is switched off is neither listed nor run.
+    #[test]
+    fn help_groups_and_switches() {
+        let mut app = App::new("p".into(), true, false);
+        app.help();
+        let Some(Block::Panel { lines, .. }) = app.blocks.last() else {
+            panic!("no help")
+        };
+        let text = lines.join("\n");
+        for heading in [
+            "Session",
+            "Model and mode",
+            "Project",
+            "Account",
+            "Help",
+            "Keys",
+        ] {
+            assert!(lines.iter().any(|l| l == heading), "{heading}: {text}");
+        }
+        for c in COMMANDS {
+            assert!(text.contains(c.name), "{}", c.name);
+        }
+        assert!(text.contains("(also /usage)"), "{text}");
+        assert_eq!(lines.last().unwrap(), PLANNED);
+
+        app.settings.doctor_command = false;
+        app.settings.login_command = false;
+        typed(&mut app, "/");
+        let values = menu_values(&app);
+        assert!(!values.contains(&"/doctor".to_owned()));
+        assert!(!values.contains(&"/logout".to_owned()));
+        assert!(values.contains(&"/status".to_owned()));
+        app.on_key(ctrl('u'));
+        typed(&mut app, "/logout");
+        assert!(app.on_key(key(KeyCode::Enter)).is_empty());
+        assert!(
+            matches!(app.blocks.last(), Some(Block::Error(e)) if e.contains("ui.login_command")),
+            "{:?}",
+            app.blocks.last()
+        );
+    }
+
+    /// The menu lists every command and scrolls with the highlight; aliases appear when typed;
+    /// Enter on `/copy` runs it (its argument is optional).
+    #[test]
+    fn menu_scrolls_and_offers_aliases() {
+        let mut app = App::new("p".into(), true, false);
+        typed(&mut app, "/");
+        let menu = app.menu.as_ref().unwrap();
+        assert_eq!(menu.items.len(), COMMANDS.len());
+        assert!(COMMANDS.len() > suggest::VISIBLE);
+        assert_eq!(menu.first_visible(), 0);
+        for _ in 0..COMMANDS.len() - 1 {
+            app.on_key(key(KeyCode::Down));
+        }
+        let menu = app.menu.as_ref().unwrap();
+        assert_eq!(menu.selected, COMMANDS.len() - 1);
+        assert_eq!(menu.first_visible(), COMMANDS.len() - suggest::VISIBLE);
+        app.on_key(key(KeyCode::Down));
+        assert_eq!(
+            app.menu.as_ref().unwrap().first_visible(),
+            0,
+            "wraps to the top"
+        );
+        app.on_key(ctrl('u'));
+
+        typed(&mut app, "/us");
+        assert_eq!(menu_values(&app), ["/usage"]);
+        assert_eq!(
+            app.on_key(key(KeyCode::Enter)),
+            vec![Action::Command(Slash::Cost)]
+        );
+        typed(&mut app, "/res");
+        assert!(menu_values(&app).contains(&"/reset".to_owned()));
+        app.on_key(ctrl('u'));
+
+        typed(&mut app, "/copy");
+        assert_eq!(
+            app.on_key(key(KeyCode::Enter)),
+            vec![Action::Command(Slash::Copy(None))]
+        );
+        typed(&mut app, "/copy ");
+        assert_eq!(menu_values(&app), ["all"]);
     }
 }
