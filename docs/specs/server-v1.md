@@ -360,7 +360,8 @@ Recorded for the coordinator and the user; none blocks the workstreams.
    repositories. Proposal: each writes its own module's SQL in `manthan-db` under 3.D's review.
 3. `usage_events.org_id` and `team_id` exist but nothing writes them yet; 3.B extends
    `NewUsageEvent`.
-4. Whether an org should be able to keep (or export) the chats of a member who leaves, instead of
-   them staying with the person, is a product decision for the user; the schema allows both.
+4. Decided by the user on 2026-12-25: chats, projects and files made in an org stay with the org
+   when a member leaves or is removed. The person loses all access to them at once; org owners
+   and admins can keep, read and export them, each read audited (ADR-0020).
 5. A Valkey `RateLimitStore` can fail; the trait stays infallible and the store fails closed. If
    3.D wants errors in the signature, that is a change request against this contract.
