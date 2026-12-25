@@ -102,7 +102,7 @@ The Phase 1 and Phase 2 rules apply (see `PHASE-1-status.md`, `PHASE-2-status.md
 ## Decisions by the user (2026-12-25)
 1. The checklist and order are approved.
 2. The chat design (canvas section 18) is approved; 3.F may start in wave 2.
-3. GPU test: the user asked whether it can run on this Mac. vLLM and SGLang need an NVIDIA (or AMD) GPU; the Mac's GPU is used through llama.cpp (Metal). So 3.C is built and tested here with recorded engine responses, a scaled-down load test runs here on llama.cpp, and the 50-stream vLLM run waits for an NVIDIA machine or a short cloud rental that the user sets up.
+3. GPU test: the user asked whether it can run on this Mac. vLLM and SGLang need an NVIDIA (or AMD) GPU; the Mac's GPU is used through llama.cpp (Metal). So 3.C is built and tested here with recorded engine responses, a scaled-down load test runs here on llama.cpp, and the 50-stream vLLM run waits for an NVIDIA machine or a short cloud rental that the user sets up. The user has a PC with an NVIDIA RTX 3060 (they report 4 GB of video memory; to confirm with `nvidia-smi`). Plan: run vLLM there (Linux or WSL2) as a remote worker over Tailscale, with a small model sized to fit, and do the load test against it. 3.C ships a set-up guide for this.
 4. Valkey 9.2.2 installed with Homebrew (not run as a service; tests start their own).
 5. Social and company logins, email, web search and registries: built and tested against fakes now; the user registers the real apps later by following the set-up guides.
 
