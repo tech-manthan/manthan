@@ -44,6 +44,27 @@
   height: 68px;
   padding: 0 max(40px, calc((100% - 1180px) / 2));
   border-bottom: 1px solid var(--line);
+  /* Pinned: the page scrolls under it. */
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  background: var(--bg);
+  transition: box-shadow 0.15s ease;
+}
+
+html[data-scrolled] .fp-hd {
+  box-shadow: 0 6px 16px -12px rgb(0 0 0 / 0.35);
+}
+
+/* In-page links (Status) land below the pinned header, not under it. */
+html:has(.fp) {
+  scroll-padding-top: 84px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fp-hd {
+    transition: none;
+  }
 }
 
 .fp-org {
