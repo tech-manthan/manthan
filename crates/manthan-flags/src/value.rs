@@ -327,7 +327,12 @@ mod tests {
         assert!(set(key, &json!("")).is_ok());
         assert!(set(key, &json!("Private models for the research group.")).is_ok());
         assert!(set(key, &json!("x".repeat(200))).is_ok());
-        for bad in [json!("x".repeat(201)), json!("two\nlines"), json!("tab\there"), json!(5)] {
+        for bad in [
+            json!("x".repeat(201)),
+            json!("two\nlines"),
+            json!("tab\there"),
+            json!(5),
+        ] {
             let e = set(key, &bad).unwrap_err();
             assert!(matches!(e, FlagError::InvalidValue { .. }), "{bad}");
         }
