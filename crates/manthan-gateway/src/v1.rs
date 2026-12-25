@@ -32,12 +32,12 @@ use crate::sse::{self, Fixed, StreamSettings};
 use crate::usage::Recorder;
 
 /// Everything decided before a request is queued.
-struct Prepared {
-    resolved: ResolvedModel,
-    max_tokens: u32,
-    priority: Priority,
-    prompt_tokens: u32,
-    headers: HeaderMap,
+pub(crate) struct Prepared {
+    pub(crate) resolved: ResolvedModel,
+    pub(crate) max_tokens: u32,
+    pub(crate) priority: Priority,
+    pub(crate) prompt_tokens: u32,
+    pub(crate) headers: HeaderMap,
 }
 
 /// 503 `maintenance` while `ops.maintenance.enabled` is on.
@@ -50,7 +50,7 @@ pub(crate) fn maintenance(state: &AppState, who: &EvalContext) -> Result<(), Api
 }
 
 /// Scope, maintenance and email checks common to the model routes.
-fn admit_caller(state: &AppState, caller: &Caller) -> Result<EvalContext, ApiError> {
+pub(crate) fn admit_caller(state: &AppState, caller: &Caller) -> Result<EvalContext, ApiError> {
     caller.key_or_jwt(ApiKeyScope::Inference)?;
     let who = caller.who();
     maintenance(state, &who)?;
@@ -104,19 +104,19 @@ fn priority(
 }
 
 /// What the request asks for, before model-dependent checks.
-struct Ask<'a> {
-    model: &'a str,
-    capability: &'a str,
-    max_tokens: Option<u32>,
-    default_tokens: Option<u32>,
-    prompt: &'a str,
+pub(crate) struct Ask<'a> {
+    pub(crate) model: &'a str,
+    pub(crate) capability: &'a str,
+    pub(crate) max_tokens: Option<u32>,
+    pub(crate) default_tokens: Option<u32>,
+    pub(crate) prompt: &'a str,
     /// Tokens added to the count of `prompt` (template, images).
-    overhead: u32,
+    pub(crate) overhead: u32,
 }
 
 /// Model resolution, capability, `max_tokens` cap and priority: no backend call, so nothing
 /// here costs more than parsing. The prompt is estimated at 4 bytes a token until [`measure`].
-fn prepare(
+pub(crate) fn prepare(
     state: &AppState,
     caller: &Caller,
     headers: &HeaderMap,
@@ -171,7 +171,7 @@ fn output_tokens(resolved: &ResolvedModel, ask: &Ask<'_>, prompt_tokens: u32) ->
 
 /// After admission (a refused caller never reaches the tokenizer): the exact prompt count,
 /// the final `max_tokens` and the context check.
-async fn measure(
+pub(crate) async fn measure(
     state: &AppState,
     prep: &mut Prepared,
     ask: &Ask<'_>,
@@ -251,7 +251,7 @@ fn rate_headers(headers: &mut HeaderMap, l: &RateLimitSnapshot) {
     }
 }
 
-fn with_headers(mut response: Response, headers: HeaderMap) -> Response {
+pub(crate) fn with_headers(mut response: Response, headers: HeaderMap) -> Response {
     response.headers_mut().extend(headers);
     response
 }
@@ -264,7 +264,12 @@ fn key_id(caller: &Caller) -> Option<uuid::Uuid> {
 }
 
 /// The usage event of a request, before it runs.
-fn event(caller: &Caller, prep: &Prepared, endpoint: UsageEndpoint, stream: bool) -> NewUsageEvent {
+pub(crate) fn event(
+    caller: &Caller,
+    prep: &Prepared,
+    endpoint: UsageEndpoint,
+    stream: bool,
+) -> NewUsageEvent {
     NewUsageEvent {
         id: uuid::Uuid::now_v7(),
         request_id: caller.meta.request_id,
@@ -404,7 +409,7 @@ fn log_user(user: Option<&String>) {
 }
 
 /// Admits (429s answer with the rate-limit headers).
-async fn admit(
+pub(crate) async fn admit(
     state: &AppState,
     caller: &Caller,
     prep: &mut Prepared,
@@ -437,7 +442,7 @@ fn ctx(
 }
 
 /// Waits for a slot without streaming, then runs `call` under `limits.request_timeout`.
-async fn run_plain<T, F>(
+pub(crate) async fn run_plain<T, F>(
     state: &AppState,
     caller: &Caller,
     who: &EvalContext,
@@ -543,6 +548,10 @@ pub async fn chat(
     };
     if let Err(response) = measure(&state, &mut prep, &ask, &mut recorder).await {
         return Ok(response);
+    }
+    if let Err(error) = crate::images::inline_remote(&state, &who, &mut req).await {
+        recorder.rejected(error.code);
+        return Ok(with_headers(error.into_response(), prep.headers));
     }
     // The backend body comes from typed fields and `backend_params()` (config.md).
     req.extra = extra;

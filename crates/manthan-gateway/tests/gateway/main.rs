@@ -6,6 +6,7 @@ mod catalog;
 mod common;
 mod docs;
 mod edge;
+mod extra;
 mod planned;
 mod public;
 mod server;

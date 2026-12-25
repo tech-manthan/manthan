@@ -92,7 +92,7 @@ metrics = "0.25.1"
 metrics-exporter-prometheus = { version = "0.19.0", default-features = false }
 
 # HTTP
-axum = { version = "0.8.9", features = ["macros"] }
+axum = { version = "0.8.9", features = ["macros", "multipart"] }
 tower = { version = "0.5.3", features = ["util", "limit", "timeout"] }
 tower-http = { version = "0.6.11", features = ["cors", "set-header", "trace", "request-id", "limit", "timeout", "sensitive-headers"] }
 http = "1.6.0"

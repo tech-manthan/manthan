@@ -29,6 +29,7 @@ pub struct Config {
     pub backends: BackendsConfig,
     pub models: Vec<ModelConfig>,
     pub files: FilesConfig,
+    pub images: ImagesConfig,
     pub catalog: CatalogConfig,
     pub telemetry: TelemetryConfig,
     pub flags: BTreeMap<String, serde_json::Value>,
@@ -454,6 +455,30 @@ impl FilesConfig {
             data_dir.join("files")
         } else {
             self.dir.clone()
+        }
+    }
+}
+
+/// `[images]`: fetching http(s) image URLs of chat requests (flag `features.vision_remote_urls`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ImagesConfig {
+    /// Private or local networks the server may still fetch images from (a LAN image host).
+    /// Empty = public addresses only.
+    pub fetch_allowed_networks: Vec<IpNet>,
+    /// Whole fetch, redirects included.
+    #[serde(with = "crate::duration")]
+    pub fetch_timeout: Duration,
+    /// Redirects followed; each target is checked again.
+    pub fetch_max_redirects: u32,
+}
+
+impl Default for ImagesConfig {
+    fn default() -> Self {
+        Self {
+            fetch_allowed_networks: Vec::new(),
+            fetch_timeout: Duration::from_secs(10),
+            fetch_max_redirects: 3,
         }
     }
 }

@@ -137,6 +137,12 @@ fn refuse(state: &AppState, req: &mut Request) -> Option<ApiError> {
         return Some(ApiError::new(ErrorCode::ShuttingDown));
     }
     let writes = [Method::POST, Method::PUT, Method::PATCH];
+    if req.method() == Method::POST && crate::upload::MULTIPART_ROUTES.contains(&path) {
+        if !crate::upload::is_multipart(req.headers()) {
+            return Some(ApiError::new(ErrorCode::UnsupportedMediaType));
+        }
+        return None;
+    }
     if writes.contains(req.method())
         && !FORM_ROUTES.contains(&path)
         && !body::is_json(req.headers())

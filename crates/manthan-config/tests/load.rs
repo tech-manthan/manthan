@@ -606,6 +606,12 @@ fn models_are_validated_field_by_field() {
     Setup::new("[files]\nstore = \"s3\"\n").rejects("files.store");
     let files = Setup::new("[files]\ndir = \"uploads\"\n").load().unwrap();
     assert_eq!(files.config.files.dir, std::path::PathBuf::from("uploads"));
+    Setup::new("[images]\nfetch_timeout = \"0s\"\n").rejects("images.fetch_timeout");
+    let images = Setup::new("[images]\nfetch_allowed_networks = [\"192.168.1.0/24\"]\n")
+        .load()
+        .unwrap();
+    assert_eq!(images.config.images.fetch_allowed_networks.len(), 1);
+    assert_eq!(images.config.images.fetch_max_redirects, 3);
     Setup::new("[[models]]\nname = \"m\"\n").rejects("models[0].backend");
     Setup::new("[[models]]\nname = \"m\"\nbackend = \"llama_server\"\n").rejects("models[0].path");
     let remote = "[[models]]\nname = \"m\"\nbackend = \"openai_compat\"\n";

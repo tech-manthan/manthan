@@ -352,7 +352,7 @@ impl TryFrom<RawPart> for ContentPart {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct ImageUrl {
-    /// `data:` URL (or http(s), which Manthan rejects).
+    /// `data:` URL, or http(s) when the server fetches image URLs (`features.vision_remote_urls`).
     pub url: String,
     /// `auto` | `low` | `high`.
     #[serde(default, skip_serializing_if = "Option::is_none")]

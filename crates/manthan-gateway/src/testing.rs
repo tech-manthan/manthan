@@ -101,6 +101,7 @@ impl TestApp {
             parses: Arc::new(tokio::sync::Semaphore::new(4)),
             ready: Arc::default(),
             catalog,
+            files: Arc::new(manthan_db::testing::MemoryFileStore::default()),
         };
         registrar.bind(state.clone());
         Self {

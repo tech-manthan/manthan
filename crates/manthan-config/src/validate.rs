@@ -107,6 +107,7 @@ fn check_ranges(c: &Config, f: &mut Findings) {
             "backends.whisper.startup_timeout",
             c.backends.whisper.startup_timeout,
         ),
+        ("images.fetch_timeout", c.images.fetch_timeout),
     ] {
         f.require(value > Duration::ZERO, key, "must be longer than 0s");
     }

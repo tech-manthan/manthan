@@ -268,6 +268,16 @@ parallel = 4
 
 Metadata is in the `files` table; the bytes are stored under a random key (never the file name), written to `{dir}/.tmp` first and renamed when complete. Size limits are flags (`files.max_bytes`, `files.storage_per_user_mb`).
 
+### `[images]` (image URLs in chat, api.md § Images)
+
+| Key | Type | Default | Env | Description |
+|---|---|---|---|---|
+| `images.fetch_allowed_networks` | list of CIDRs | `[]` | `MANTHAN_IMAGES__FETCH_ALLOWED_NETWORKS` | Private or local networks the server may still fetch image URLs from, e.g. a LAN image host. Empty = public addresses only |
+| `images.fetch_timeout` | duration | `"10s"` | `MANTHAN_IMAGES__FETCH_TIMEOUT` | Time for one image fetch, redirects included |
+| `images.fetch_max_redirects` | int | `3` | `MANTHAN_IMAGES__FETCH_MAX_REDIRECTS` | Redirects followed; every target is checked again |
+
+With the flag `features.vision_remote_urls` on, an `image_url` may be an `http(s)` URL. The server resolves the host and refuses loopback, private (RFC 1918, ULA), link-local, carrier-grade NAT, multicast, documentation, benchmark, broadcast and unspecified addresses unless they are in `fetch_allowed_networks`; it connects only to the address it checked (no second lookup), sends no cookies or credentials, uses no proxy, and checks each redirect the same way. The answer must be `200` with an image type the data: rule allows (PNG, JPEG, WebP, GIF), its first bytes must match that type, and it may be at most `limits.max_image_bytes`. The image is then passed to the model as a data: URL; the model engine never fetches anything.
+
 ### `[catalog]` (model catalog, 1.K; api.md § Model catalog)
 
 Config only: the outbound endpoints and the token are operator choices, never flags. The switches and limits are flags (`models.catalog.*`, `models.ollama.import_enabled`).
