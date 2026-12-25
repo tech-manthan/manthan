@@ -2460,3 +2460,33 @@ pub async fn sign_in_challenges_are_single_use_and_count_attempts(r: Repos) {
     assert_eq!(r.identity.purge_challenges(at(1001)).await.unwrap(), 3);
     assert_eq!(r.identity.purge_challenges(at(1001)).await.unwrap(), 0);
 }
+
+/// Another replica reads a family's kind and revocation from its first row.
+pub async fn a_family_is_found_by_its_first_row(r: Repos) {
+    let id = user(&r, "fam@x").await;
+    let first = r.sessions.create(new_session(id, 1), None).await.unwrap();
+    assert_eq!(
+        r.sessions.family(first.family_id).await,
+        Ok((first.client_kind, false))
+    );
+    assert_eq!(
+        r.sessions.family(Uuid::now_v7()).await,
+        Err(RepoError::NotFound)
+    );
+    r.sessions
+        .revoke_family(first.family_id, RevokeReason::Logout, at(5))
+        .await
+        .unwrap();
+    assert_eq!(
+        r.sessions.family(first.family_id).await,
+        Ok((first.client_kind, true))
+    );
+    r.users
+        .update(id, set_status(UserStatus::Disabled), at(6))
+        .await
+        .unwrap();
+    assert_eq!(
+        r.sessions.family(first.family_id).await,
+        Err(RepoError::NotFound)
+    );
+}

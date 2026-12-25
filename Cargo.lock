@@ -2354,6 +2354,38 @@ dependencies = [
 ]
 
 [[package]]
+name = "manthan-cluster"
+version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "aws-lc-rs",
+ "axum",
+ "bytes",
+ "futures",
+ "manthan-auth",
+ "manthan-config",
+ "manthan-db",
+ "manthan-flags",
+ "manthan-protocol",
+ "manthan-router",
+ "pretty_assertions",
+ "reqwest",
+ "rustls",
+ "rustls-platform-verifier",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-rustls",
+ "tokio-util",
+ "tracing",
+ "url",
+ "uuid",
+]
+
+[[package]]
 name = "manthan-config"
 version = "0.0.0"
 dependencies = [
@@ -2591,6 +2623,7 @@ dependencies = [
  "manthan-auth",
  "manthan-backends",
  "manthan-catalog",
+ "manthan-cluster",
  "manthan-config",
  "manthan-db",
  "manthan-flags",
@@ -2603,6 +2636,7 @@ dependencies = [
  "rustix",
  "serde_json",
  "sha2 0.11.3",
+ "sqlx",
  "tempfile",
  "tokio",
  "tokio-util",

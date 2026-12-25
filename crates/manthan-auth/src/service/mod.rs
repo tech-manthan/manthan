@@ -517,11 +517,16 @@ impl Inner {
         self.cache.clear_api_keys();
     }
 
-    /// Takes the families revoked since `since` out of service.
-    async fn sync_revoked(&self, since: UnixMillis) -> Result<(), AuthError> {
+    /// Takes the families revoked since `since` out of service. `ours`: this replica revoked
+    /// them just now, so the other replicas are told too.
+    async fn sync_revoked(&self, since: UnixMillis, ours: bool) -> Result<(), AuthError> {
         let now = self.now();
         for family in self.repos.sessions.revoked_families_since(since).await? {
-            self.sessions.revoke(family, now);
+            if ours {
+                self.sessions.revoke(family, now);
+            } else {
+                self.sessions.mark_revoked(family, now);
+            }
         }
         Ok(())
     }
@@ -530,7 +535,7 @@ impl Inner {
     async fn credentials_revoked(&self, user: Uuid, now: UnixMillis) -> Result<(), AuthError> {
         self.sessions.revoke_user(user, now);
         self.forget_credentials(user);
-        self.sync_revoked(now).await
+        self.sync_revoked(now, true).await
     }
 
     /// Re-checks a caller under the user lock: their session may have been revoked while the

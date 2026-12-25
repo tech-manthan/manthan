@@ -8,13 +8,13 @@ use std::time::Duration;
 
 use manthan_auth::sealer::sealer_from_config;
 use manthan_auth::{
-    Argon2Hasher, AuthDeps, AuthService, AuthSettings, CaptchaVerifier, JwtService, LogMailer,
-    Mailer, MemoryAttemptLimiter, SessionRegistry, SignInDeps, SmtpMailer, TtlCredentialCache,
-    TurnstileVerifier,
+    Argon2Hasher, AttemptLimiter, AuthDeps, AuthService, AuthSettings, CaptchaVerifier, JwtService,
+    LogMailer, Mailer, SessionRegistry, SignInDeps, SmtpMailer, TurnstileVerifier,
 };
 use manthan_backends::SidecarManager;
-use manthan_config::{Config, Loaded, MailerKind};
-use manthan_db::{Database, Repos, UsageWriterOptions};
+use manthan_cluster::{Cluster, S3FileStore, S3Settings, ValkeyRateLimitStore};
+use manthan_config::{Config, FileStoreKind, Loaded, MailerKind};
+use manthan_db::{Database, LeaderElection, Repos, UsageWriterOptions};
 use manthan_flags::{
     EvalContext, FlagService, FlagServiceOptions, FlagsExt as _, ModelFlagDefaults,
     models_from_config,
@@ -90,8 +90,9 @@ pub fn public_url(loaded: &Loaded) -> Result<Url, Error> {
 
 /// What every command needs: database, flags, audit, usage and auth. No sidecars, no router.
 pub struct Core {
-    /// The loaded configuration.
-    pub loaded: Loaded,
+    /// The loaded configuration (boxed: it is large, and every future that holds a `Core` would
+    /// carry it).
+    pub loaded: Box<Loaded>,
     /// The open database.
     pub db: Database,
     /// Its repositories.
@@ -106,8 +107,15 @@ pub struct Core {
     pub usage: Arc<DbUsageSink>,
     /// Auth and accounts.
     pub auth: Arc<AuthService>,
-    /// The attempt limiter shared by auth and the handlers.
-    pub attempts: Arc<MemoryAttemptLimiter>,
+    /// The attempt limiter shared by auth and the handlers (and, in cluster mode, the replicas).
+    pub attempts: Arc<dyn AttemptLimiter>,
+    /// The bytes of uploaded files (`files.store`).
+    pub files: Arc<dyn manthan_db::FileStore>,
+    /// Valkey and the event channels, in cluster mode while serving.
+    pub cluster: Option<Arc<Cluster>>,
+    /// Who runs the background jobs: a database lease in cluster mode, always this process
+    /// otherwise.
+    pub leader: Arc<dyn LeaderElection>,
     /// Wall-clock time.
     pub clock: Arc<dyn Clock>,
     /// The effective public URL.
@@ -119,7 +127,8 @@ pub struct Core {
 pub struct CoreOptions {
     /// Apply pending migrations (the `migrate` command).
     pub migrate: bool,
-    /// Watch the flag file and database for changes (`serve`); commands read them once.
+    /// Watch the flag file and database for changes (`serve`); commands read them once. In
+    /// cluster mode this also connects Valkey: commands do without it.
     pub watch_flags: bool,
 }
 
@@ -164,11 +173,25 @@ impl Core {
         let rows = repos.models.list(false).await?;
         let defaults: Vec<ModelFlagDefaults> = rows.iter().map(ModelFlagDefaults::from).collect();
 
+        let (cluster, leader) = Box::pin(crate::cluster::connect(
+            config,
+            &db,
+            &clock,
+            options.watch_flags,
+        ))
+        .await?;
+
+        let files = file_store(config, &env)?;
         let mut flag_options = FlagServiceOptions::new(&loaded, env, defaults);
         if !options.watch_flags {
             flag_options.poll_interval = Duration::ZERO;
+        } else if config.cluster.is_cluster() {
+            flag_options.poll_interval = config.cluster.flags_poll_interval;
         }
         let flags = FlagService::start(repos.flags.clone(), flag_options).await?;
+        if let Some(cluster) = &cluster {
+            flags.connect_feed(cluster.node_id.clone(), Arc::new(cluster.flag_feed()));
+        }
 
         let metrics = Arc::new(Metrics::new(route_labels(config)));
         metrics.set_models(rows.iter().map(|r| r.name.clone()));
@@ -192,7 +215,8 @@ impl Core {
             flags.clone(),
             sessions.clone(),
         )?;
-        let attempts = Arc::new(MemoryAttemptLimiter::new(clock.clone()));
+        let (attempts, cache) = crate::cluster::share_auth(cluster.as_deref(), &sessions, &clock);
+        let jwt_kid = tokens.kid().to_owned();
         let signin = sign_in_deps(config, clock.clone())?;
         let auth = Arc::new(AuthService::with_sign_in(
             AuthDeps {
@@ -204,7 +228,7 @@ impl Core {
                 tokens: Arc::new(tokens),
                 sessions,
                 attempts: attempts.clone(),
-                cache: Arc::new(TtlCredentialCache::new(clock.clone())),
+                cache,
                 captcha: captcha(config)?,
                 mailer: mailer(config)?,
                 settings: AuthSettings::from_config(config, public_url.clone()),
@@ -215,8 +239,16 @@ impl Core {
         Box::pin(auth.sync_identity_providers(&config.auth.identity_providers))
             .await
             .map_err(|e| format!("[auth.identity_providers]: {}", e.code.as_str()))?;
+        if let Some(cluster) = &cluster {
+            cluster.announce(crate::cluster::node_info(
+                cluster,
+                config,
+                &jwt_kid,
+                clock.now(),
+            ));
+        }
         Ok(Self {
-            loaded,
+            loaded: Box::new(loaded),
             db,
             repos,
             flags,
@@ -225,6 +257,9 @@ impl Core {
             usage,
             auth,
             attempts,
+            files,
+            cluster,
+            leader,
             clock,
             public_url,
         })
@@ -242,6 +277,9 @@ impl Core {
                 budget_ms = u64::try_from(budget.as_millis()).unwrap_or(u64::MAX),
                 "mail still queued at shutdown was dropped"
             );
+        }
+        if let Some(cluster) = &self.cluster {
+            cluster.stop();
         }
         self.db.close().await;
     }
@@ -293,12 +331,30 @@ fn mailer(config: &Config) -> Result<Arc<dyn Mailer>, Error> {
     })
 }
 
-/// `files.store`: the local directory (S3 is refused by the config check until it exists).
-fn file_store(config: &Config) -> Result<Arc<dyn manthan_db::FileStore>, Error> {
-    let dir = config.files.local_dir(&config.data.dir);
-    let store =
-        manthan_db::LocalFileStore::open(&dir).map_err(|e| fail(format!("files.dir: {e}")))?;
-    Ok(Arc::new(store))
+/// `files.store`: the local directory, or an S3-compatible bucket (credentials from
+/// `[files.s3]` or the `AWS_*` variables in `env`).
+///
+/// # Errors
+/// The directory cannot be made, or the bucket settings are incomplete.
+pub fn file_store(
+    config: &Config,
+    env: &BTreeMap<String, String>,
+) -> Result<Arc<dyn manthan_db::FileStore>, Error> {
+    match config.files.store {
+        FileStoreKind::Local => {
+            let dir = config.files.local_dir(&config.data.dir);
+            let store = manthan_db::LocalFileStore::open(&dir)
+                .map_err(|e| fail(format!("files.dir: {e}")))?;
+            Ok(Arc::new(store))
+        }
+        FileStoreKind::S3 => {
+            let settings =
+                S3Settings::from_config(&config.files.s3, &|name| env.get(name).cloned())
+                    .map_err(fail)?;
+            let store = S3FileStore::new(settings).map_err(|e| fail(format!("files.s3: {e}")))?;
+            Ok(Arc::new(store))
+        }
+    }
 }
 
 /// A running server's services: [`Core`] plus sidecars, router and the [`AppState`].
@@ -331,8 +387,13 @@ impl Server {
             )
             .await?,
         );
-        let store: Arc<dyn manthan_router::RateLimitStore> =
-            Arc::new(MemoryRateLimitStore::new(core.clock.clone()));
+        let store: Arc<dyn manthan_router::RateLimitStore> = match &core.cluster {
+            Some(cluster) => Arc::new(ValkeyRateLimitStore::new(
+                cluster.valkey.clone(),
+                config.cluster.rate_limit_unavailable,
+            )),
+            None => Arc::new(MemoryRateLimitStore::new(core.clock.clone())),
+        };
         let quotas = Arc::new(manthan_router::PeriodQuotas::new(
             store.clone(),
             core.clock.clone(),
@@ -383,8 +444,16 @@ impl Server {
             parses: Arc::new(tokio::sync::Semaphore::new(
                 usize::try_from(parses).unwrap_or(1),
             )),
-            ready: Arc::default(),
-            files: file_store(&config)?,
+            ready: Arc::new(manthan_gateway::health::ReadyCache::with_checks(
+                core.cluster
+                    .iter()
+                    .map(|c| {
+                        Arc::new(crate::cluster::ValkeyReady(c.clone()))
+                            as Arc<dyn manthan_gateway::health::ReadyCheck>
+                    })
+                    .collect(),
+            )),
+            files: core.files.clone(),
             config,
         };
         manthan_gateway::body::watch_parse_limit(&state);

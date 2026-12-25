@@ -29,11 +29,14 @@ use crate::pool::{Database, Pool};
 use crate::repo::{RepoError, Repos};
 use crate::rows::{Page, PageReq};
 
+pub use leases::SqlLeader;
+
 mod access;
 mod admin;
 mod downloads;
 mod files;
 mod identity;
+mod leases;
 mod models;
 mod tenancy;
 mod usage;

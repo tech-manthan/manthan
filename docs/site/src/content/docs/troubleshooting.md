@@ -12,7 +12,8 @@ API returns has a stable `code` you can look up below.
 manthan-server --config <config> doctor
 ```
 
-`doctor` only reads: it opens the database read-only and starts, stops or changes nothing. Run
+`doctor` only reads: it opens the database read-only and starts, stops or changes nothing. The one
+exception is the `bucket` check, which writes, reads back and deletes one small probe object. Run
 it from the same folder as the server (relative paths in the config resolve against it). Each
 line is `[ok  ]`, `[warn]`, `[FAIL]` or `[skip]`, with a `(fix: ...)` hint. The exit code is not
 zero when a check fails.
@@ -28,11 +29,14 @@ zero when a check fails.
 | `memory` | always-loaded models plus each on-demand model fit `models.memory_budget_mb`, leaving a quarter of RAM free |
 | `disk` | free space for models and data |
 | `listener` | `server.bind` is free, or a Manthan server answers on it |
+| `cluster` | in cluster mode: Postgres, Valkey and a shared JWT key are set; warns about a local files folder or no sealing key ([Run several servers](../admin/several-servers/)) |
+| `valkey` | in cluster mode: Valkey answers, which replicas run, and that they share the JWT signing key, the sealing key and the version |
+| `bucket` | with `files.store = "s3"`: the bucket takes a write, a read and a delete ([Upload storage](../admin/file-storage/)) |
 | `exposure` | the tunnel's state (Tailscale Funnel or Cloudflare) |
 | `public-url` | `public_url` resolves, its TLS certificate is valid, `/healthz` answers through it |
 | `sse` | one short streaming chat completion through `public_url` finishes |
 
-Options: `--offline` skips `public-url` and `sse`; `--skip <check>` (repeatable); `--json`;
+Options: `--offline` skips `public-url`, `sse`, `valkey` and `bucket`; `--skip <check>` (repeatable); `--json`;
 `--timeout <secs>` (each probe, default 10); `--sse-timeout <secs>` (default 120, a model may
 have to load); `--model <name>` for the `sse` check. The `sse` check needs an API key, read from
 the variable `MANTHAN_DOCTOR_API_KEY`, another variable named with `--api-key-env`, or the first

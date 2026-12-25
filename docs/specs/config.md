@@ -84,7 +84,10 @@ If `public_url` is empty, `serve` uses `http://<server.bind>` and logs a warning
 | `database.url` | URL (**secret if it holds a password**) | `"sqlite://data/manthan.db?mode=rwc"` | `MANTHAN_DATABASE__URL` | `sqlite://…` or `postgres://…`. A URL with a password in the TOML is refused; use env or `url_file` |
 | `database.url_file` | path | `""` | `MANTHAN_DATABASE__URL_FILE` | Read the URL from this file (wins over `url`) |
 | `database.max_connections` | int | `8` | `MANTHAN_DATABASE__MAX_CONNECTIONS` | Pool size |
+| `database.min_connections` | int | `0` | `MANTHAN_DATABASE__MIN_CONNECTIONS` | Connections the pool keeps open even when idle (Postgres); at most `max_connections` |
 | `database.acquire_timeout` | duration | `"5s"` | `MANTHAN_DATABASE__ACQUIRE_TIMEOUT` | Pool acquire timeout |
+| `database.idle_timeout` | duration | `"10m"` | `MANTHAN_DATABASE__IDLE_TIMEOUT` | Close a connection idle this long (above `min_connections`); `"0s"` = never |
+| `database.max_lifetime` | duration | `"30m"` | `MANTHAN_DATABASE__MAX_LIFETIME` | Replace a connection this old, so a failover or a pooler restart is picked up; `"0s"` = never |
 | `database.sqlite_busy_timeout` | duration | `"5s"` | `MANTHAN_DATABASE__SQLITE_BUSY_TIMEOUT` | SQLite `busy_timeout`; WAL mode is always on |
 | `database.auto_migrate` | bool | `false` | `MANTHAN_DATABASE__AUTO_MIGRATE` | Apply pending migrations at `serve` start; otherwise refuse to start |
 
@@ -126,6 +129,21 @@ One table per provider; `<slug>` is lowercase letters, digits and dashes and is 
 | `settings` | table | `{}` | — | Provider settings (`client_id`, `issuer`, `tenant`, `team_id`, `key_id`, `allowed_orgs`, `allowed_email_domains`, `claims`, `scopes`, `trust_email`, `group_roles`; LDAP `url`, `bind_dn`, `search_base`, `user_filter`, `*_attribute`, `starttls`, `tls_ca_pem`). Never secrets |
 | `client_secret` | string (**secret**) | — | per slug: `MANTHAN_AUTH__IDENTITY_PROVIDERS__<SLUG>__CLIENT_SECRET` / `…__CLIENT_SECRET_FILE` | OIDC and OAuth client secret; Apple: the `.p8` key. Also `client_secret_file` in TOML |
 | `bind_password` | string (**secret**) | — | per slug: `MANTHAN_AUTH__IDENTITY_PROVIDERS__<SLUG>__BIND_PASSWORD` / `…__BIND_PASSWORD_FILE` | LDAP service account password. Also `bind_password_file` in TOML |
+
+### `[cluster]` (several replicas, server-v1.md § Cluster mode)
+
+| Key | Type | Default | Env | Description |
+|---|---|---|---|---|
+| `cluster.mode` | enum `single` \| `cluster` | `"single"` | `MANTHAN_CLUSTER__MODE` | `single`: one server, everything in process. `cluster`: several replicas behind one URL; needs a `postgres://` `database.url`, `cluster.valkey_url` and an explicit `auth.jwt.key_file` (the same key on every replica), and warns about `files.store = "local"` and a missing `secrets.sealing_key` |
+| `cluster.node_id` | string | `""` | `MANTHAN_CLUSTER__NODE_ID` | Name of this replica in logs, leases and `doctor` (letters, digits, `_-.`, at most 64). Empty = a random id per process. A restarted replica is a new lease holder either way |
+| `cluster.valkey_url` | URL (**secret**) | — | `MANTHAN_CLUSTER__VALKEY_URL` / `MANTHAN_CLUSTER__VALKEY_URL_FILE` | `redis://[:password@]host:port/db` or `rediss://` for TLS (`valkey://`, `valkeys://` too). Shared rate limits, the credential-cache invalidations, login throttles and flag changes go through it. Required in cluster mode; ignored in single mode |
+| `cluster.valkey_url_file` | path | — | `MANTHAN_CLUSTER__VALKEY_URL_FILE` | File holding the URL (first line) |
+| `cluster.key_prefix` | string | `"manthan:"` | `MANTHAN_CLUSTER__KEY_PREFIX` | Put before every Valkey key and channel, so several installations can share one Valkey |
+| `cluster.rate_limit_unavailable` | enum `closed` \| `open` | `"closed"` | `MANTHAN_CLUSTER__RATE_LIMIT_UNAVAILABLE` | While Valkey cannot be reached: `closed` refuses inference with 429 (`Retry-After: 1`), `open` lets requests through without the shared rate limit. Token counters read as 0 either way, and `/readyz` reports `valkey` |
+| `cluster.valkey_timeout` | duration | `"2s"` | `MANTHAN_CLUSTER__VALKEY_TIMEOUT` | Connect and command timeout for Valkey |
+| `cluster.leader_lease` | duration | `"30s"` | `MANTHAN_CLUSTER__LEADER_LEASE` | Lease of a background job's leader (at least 2s); renewed every third of it. If the leader dies, another replica takes over after at most this long |
+| `cluster.job_interval` | duration | `"5m"` | `MANTHAN_CLUSTER__JOB_INTERVAL` | How often the leader runs each background job (expired uploads, sign-in challenges, usage and audit retention). Used in single mode too |
+| `cluster.flags_poll_interval` | duration | `"2s"` | `MANTHAN_CLUSTER__FLAGS_POLL_INTERVAL` | How often each replica re-reads flag overrides from the database. In cluster mode a change also arrives through Valkey at once; the poll only catches a lost message |
 
 ### `[secrets]`
 
@@ -285,10 +303,21 @@ parallel = 4
 
 | Key | Type | Default | Env | Description |
 |---|---|---|---|---|
-| `files.store` | enum `local` \| `s3` | `"local"` | `MANTHAN_FILES__STORE` | Where upload bytes live. `local`: a private directory on this machine. `s3` is planned for cluster mode and refused at startup until it exists |
+| `files.store` | enum `local` \| `s3` | `"local"` | `MANTHAN_FILES__STORE` | Where upload bytes live. `local`: a private directory on this machine. `s3`: an S3-compatible bucket (`[files.s3]`), which every replica of a cluster shares |
 | `files.dir` | path | `""` | `MANTHAN_FILES__DIR` | The local store's directory; empty = `{data.dir}/files`. Created private (0700). Keep it on the same disk as the database backups |
+| `files.s3.bucket` | string | `""` | `MANTHAN_FILES__S3__BUCKET` | Bucket name (3–63 lowercase letters, digits, `-`, `.`). Required with `files.store = "s3"`. Create it first; the server never creates or deletes buckets |
+| `files.s3.region` | string | `"us-east-1"` | `MANTHAN_FILES__S3__REGION` | Signing region: the AWS region, `auto` for Cloudflare R2, the region of a Backblaze B2 endpoint (`us-west-004`), anything for MinIO and Garage (`garage` by default there) |
+| `files.s3.endpoint` | URL | `""` | `MANTHAN_FILES__S3__ENDPOINT` | Empty = AWS (`https://s3.<region>.amazonaws.com`). Otherwise the provider's S3 endpoint without a path, e.g. `https://<account>.r2.cloudflarestorage.com`. `http` only for a loopback host |
+| `files.s3.path_style` | bool | `false` | `MANTHAN_FILES__S3__PATH_STYLE` | `https://endpoint/bucket/key` instead of `https://bucket.endpoint/key`. MinIO and Garage need `true`; R2, B2 and AWS work either way |
+| `files.s3.prefix` | string | `""` | `MANTHAN_FILES__S3__PREFIX` | Put before every object key, e.g. `manthan/`, to share a bucket |
+| `files.s3.access_key_id` | string | `""` | `MANTHAN_FILES__S3__ACCESS_KEY_ID` | Access key id. Empty = `AWS_ACCESS_KEY_ID` from the environment (with `AWS_SECRET_ACCESS_KEY` and `AWS_SESSION_TOKEN`) |
+| `files.s3.secret_access_key` | string (**secret**) | — | `MANTHAN_FILES__S3__SECRET_ACCESS_KEY` / `MANTHAN_FILES__S3__SECRET_ACCESS_KEY_FILE` | The secret of `access_key_id` |
+| `files.s3.secret_access_key_file` | path | — | `MANTHAN_FILES__S3__SECRET_ACCESS_KEY_FILE` | File holding the secret (first line); `doctor` checks it is 0600 |
+| `files.s3.timeout` | duration | `"60s"` | `MANTHAN_FILES__S3__TIMEOUT` | Longest one request to the bucket may take (an upload part, a download start, a delete) |
 
 Metadata is in the `files` table; the bytes are stored under a random key (never the file name), written to `{dir}/.tmp` first and renamed when complete. Size limits are flags (`files.max_bytes`, `files.storage_per_user_mb`).
+
+With `s3`, objects are written with one `PUT` up to 8 MiB and as a multipart upload above that (8 MiB parts, aborted when the upload fails or passes `files.max_bytes`), signed with AWS Signature Version 4. The credentials need `s3:PutObject`, `s3:GetObject`, `s3:DeleteObject` and `s3:AbortMultipartUpload` on the bucket (or the prefix); nothing else. Set-up guides for AWS S3, Cloudflare R2, Backblaze B2, MinIO and Garage: docs site, *Admin → Files in a bucket*.
 
 ### `[images]` (image URLs in chat, api.md § Images)
 
@@ -348,6 +377,8 @@ Secrets come **only** from env vars or `*_file` paths and are never read from th
 | Hugging Face token | `MANTHAN_CATALOG__HF__TOKEN` | `MANTHAN_CATALOG__HF__TOKEN_FILE` |
 | Metrics bearer token | `MANTHAN_TELEMETRY__METRICS__TOKEN` | `MANTHAN_TELEMETRY__METRICS__TOKEN_FILE` |
 | Sealing key | `MANTHAN_SECRETS__SEALING_KEY` | `MANTHAN_SECRETS__SEALING_KEY_FILE` |
+| Valkey URL with password | `MANTHAN_CLUSTER__VALKEY_URL` | `cluster.valkey_url_file` / `MANTHAN_CLUSTER__VALKEY_URL_FILE` |
+| S3 secret access key | `MANTHAN_FILES__S3__SECRET_ACCESS_KEY` (or `AWS_SECRET_ACCESS_KEY` when `files.s3.access_key_id` is empty) | `files.s3.secret_access_key_file` / `MANTHAN_FILES__S3__SECRET_ACCESS_KEY_FILE` |
 | Identity provider client secret / bind password | `MANTHAN_AUTH__IDENTITY_PROVIDERS__<SLUG>__CLIENT_SECRET`, `…__BIND_PASSWORD` | `…__CLIENT_SECRET_FILE`, `…__BIND_PASSWORD_FILE` |
 | Upstream API keys for `openai_compat` models | the env var named by `[[models]].api_key_env` | — |
 

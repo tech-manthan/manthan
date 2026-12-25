@@ -59,7 +59,12 @@ impl Database {
             let options: PgConnectOptions = url.parse()?;
             let pool = PgPoolOptions::new()
                 .max_connections(config.max_connections)
-                .acquire_timeout(config.acquire_timeout);
+                .min_connections(config.min_connections.min(config.max_connections))
+                .acquire_timeout(config.acquire_timeout)
+                .idle_timeout(nonzero(config.idle_timeout))
+                .max_lifetime(nonzero(config.max_lifetime))
+                // A connection that died with a database failover is noticed before it is used.
+                .test_before_acquire(true);
             Pool::Postgres(pool.connect_with(options).await?)
         } else {
             return Err(DbError::UnsupportedUrl);
@@ -117,6 +122,11 @@ impl Database {
     }
 }
 
+/// `0s` in the config means "never".
+fn nonzero(d: Duration) -> Option<Duration> {
+    (!d.is_zero()).then_some(d)
+}
+
 fn is_missing_table(error: &sqlx::Error) -> bool {
     error.as_database_error().is_some_and(|e| {
         e.code().as_deref() == Some("42P01") || e.message().starts_with("no such table")
@@ -153,7 +163,10 @@ async fn connect_sqlite(url: &str, config: &DatabaseConfig) -> Result<SqlitePool
     restrict_files(&path, mode == "rwc")
         .map_err(|(path, source)| DbError::File { path, source })?;
     let options = options.journal_mode(SqliteJournalMode::Wal);
-    let pool = pool.max_connections(config.max_connections);
+    let pool = pool
+        .max_connections(config.max_connections)
+        .idle_timeout(nonzero(config.idle_timeout))
+        .max_lifetime(nonzero(config.max_lifetime));
     Ok(pool.connect_with(options).await?)
 }
 

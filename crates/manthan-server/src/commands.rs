@@ -40,7 +40,7 @@ fn auth(error: manthan_auth::AuthError) -> Error {
 }
 
 async fn core(loaded: Loaded, env: BTreeMap<String, String>) -> Result<Core, Error> {
-    Core::start(loaded, env, CoreOptions::default()).await
+    Box::pin(Core::start(loaded, env, CoreOptions::default())).await
 }
 
 /// `migrate`: applies pending migrations and lists them.

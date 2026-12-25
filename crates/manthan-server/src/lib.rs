@@ -5,6 +5,7 @@
 
 pub mod boot;
 pub mod cli;
+pub mod cluster;
 pub mod commands;
 pub mod docs_gen;
 pub mod doctor;

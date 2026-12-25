@@ -21,20 +21,50 @@ use crate::error::ApiError;
 /// How long a `/readyz` answer is reused.
 pub const READY_TTL: Duration = Duration::from_secs(2);
 
+/// A service besides the database that the server needs to be ready (Valkey in cluster mode).
+#[async_trait::async_trait]
+pub trait ReadyCheck: Send + Sync + 'static {
+    /// The name `/readyz` reports when it fails.
+    fn name(&self) -> &'static str;
+    /// Whether it answers now.
+    async fn ready(&self) -> bool;
+}
+
 /// The last readiness result. The lock is held while checking, so concurrent calls share one
 /// check and a flood of `/readyz` costs at most one DB query per [`READY_TTL`].
 #[derive(Default)]
-pub struct ReadyCache(Mutex<Option<(Instant, Result<(), &'static str>)>>);
+pub struct ReadyCache {
+    last: Mutex<Option<(Instant, Result<(), &'static str>)>>,
+    extra: Vec<std::sync::Arc<dyn ReadyCheck>>,
+}
 
 impl ReadyCache {
+    /// A cache that also asks `extra`, after the database.
+    #[must_use]
+    pub fn with_checks(extra: Vec<std::sync::Arc<dyn ReadyCheck>>) -> Self {
+        Self {
+            last: Mutex::default(),
+            extra,
+        }
+    }
+
     async fn get(&self, state: &AppState) -> Result<(), &'static str> {
-        let mut last = self.0.lock().await;
+        let mut last = self.last.lock().await;
         if let Some((at, result)) = *last
             && at.elapsed() < READY_TTL
         {
             return result;
         }
-        let result = check(state).await;
+        let mut result = check(state).await;
+        if result.is_ok() {
+            for extra in &self.extra {
+                let ready = tokio::time::timeout(Duration::from_secs(1), extra.ready()).await;
+                if !matches!(ready, Ok(true)) {
+                    result = Err(extra.name());
+                    break;
+                }
+            }
+        }
         *last = Some((Instant::now(), result));
         result
     }

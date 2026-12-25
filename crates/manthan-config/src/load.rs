@@ -26,10 +26,12 @@ const TOOL_PREFIXES: [&str; 2] = ["MANTHAN_DOCTOR_", "MANTHAN_CLI_"];
 const DEFAULT_PATH: &str = "manthan.toml";
 
 /// Keys whose value is always a secret: never in the TOML file, never shown.
-const SECRET_KEYS: [&str; 5] = [
+const SECRET_KEYS: [&str; 7] = [
     "auth.turnstile.secret",
     "catalog.hf.token",
+    "cluster.valkey_url",
     "email.smtp.password",
+    "files.s3.secret_access_key",
     "secrets.sealing_key",
     "telemetry.metrics.token",
 ];
@@ -527,6 +529,18 @@ impl Loader {
                 "secrets.sealing_key",
                 &mut c.secrets.sealing_key,
             ),
+            (
+                &c.cluster.valkey_url_file,
+                "cluster.valkey_url_file",
+                "cluster.valkey_url",
+                &mut c.cluster.valkey_url,
+            ),
+            (
+                &c.files.s3.secret_access_key_file,
+                "files.s3.secret_access_key_file",
+                "files.s3.secret_access_key",
+                &mut c.files.s3.secret_access_key,
+            ),
         ] {
             if let Some(secret) = read(file.as_ref(), file_key, key) {
                 *slot = Some(secret);
@@ -562,6 +576,8 @@ fn clear_empty_paths(c: &mut Config) {
         &mut c.telemetry.metrics.token_file,
         &mut c.catalog.hf.token_file,
         &mut c.secrets.sealing_key_file,
+        &mut c.cluster.valkey_url_file,
+        &mut c.files.s3.secret_access_key_file,
     ] {
         path.take_if(|p| p.as_os_str().is_empty());
     }
@@ -571,6 +587,8 @@ fn clear_empty_paths(c: &mut Config) {
         &mut c.telemetry.metrics.token,
         &mut c.catalog.hf.token,
         &mut c.secrets.sealing_key,
+        &mut c.cluster.valkey_url,
+        &mut c.files.s3.secret_access_key,
     ] {
         secret.take_if(|s| s.expose().is_empty());
     }

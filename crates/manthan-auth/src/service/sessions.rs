@@ -92,8 +92,8 @@ impl Inner {
         let client_kind = match self.sessions.state(claims.session_family) {
             FamilyState::Live(kind) => kind,
             FamilyState::Revoked => return Err(ErrorCode::InvalidAccessToken.into()),
-            // After a restart. Refreshing reads the session row, which tells the kind.
-            FamilyState::Unknown => return Err(ErrorCode::AccessTokenExpired.into()),
+            // Issued before a restart, or by another replica: the family's row tells.
+            FamilyState::Unknown => self.family_from_db(claims.session_family).await?,
         };
         let user = self.user(claims.user_id, ErrorCode::InvalidAccessToken);
         Ok(Principal {
@@ -105,6 +105,28 @@ impl Inner {
                 auth_time: claims.auth_time,
             },
         })
+    }
+
+    /// The kind of a family this process did not issue, from the database. A revoked family is
+    /// remembered as revoked; a family that cannot be read makes the client refresh, as before.
+    async fn family_from_db(&self, family: Uuid) -> Result<ClientKind, AuthError> {
+        let now = self.now();
+        match self.repos.sessions.family(family).await {
+            Ok((_, true)) => {
+                self.sessions.mark_revoked(family, now);
+                Err(ErrorCode::InvalidAccessToken.into())
+            }
+            Ok((kind, false)) => {
+                self.sessions.issued(family, kind, now);
+                // A revocation that raced with this read wins.
+                match self.sessions.state(family) {
+                    FamilyState::Live(kind) => Ok(kind),
+                    _ => Err(ErrorCode::InvalidAccessToken.into()),
+                }
+            }
+            Err(RepoError::NotFound) => Err(ErrorCode::AccessTokenExpired.into()),
+            Err(error) => Err(error.into()),
+        }
     }
 
     async fn authenticate_key(
@@ -226,7 +248,7 @@ impl Inner {
         } else {
             before(UnixMillis(last), SYNC_OVERLAP)
         };
-        let synced = self.sync_revoked(since).await;
+        let synced = self.sync_revoked(since, false).await;
         if synced.is_err() {
             self.last_sync.store(last, Ordering::SeqCst);
         }
