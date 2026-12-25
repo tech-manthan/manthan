@@ -1,6 +1,6 @@
 # ADR-0020: Organisations as an optional tenant layer over personal accounts, isolated in the repositories
 
-- **Status:** Proposed (contract step; accepted when the coordinator merges it and the user approves)
+- **Status:** Accepted (approved by the user on 2026-12-25)
 - **Date:** 2026-12-25
 - **Deciders:** project owner (Phase 3 plan), contract step
 - **Contract:** [server-v1.md](../specs/server-v1.md) § Organisations and tenancy
