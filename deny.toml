@@ -63,7 +63,7 @@ exceptions = [
 ]
 
 [licenses.private]
-# Our own crates are `publish = false`; their licence is undecided (CLAUDE.md), so skip them.
+# Our own crates are `publish = false` and use FSL-1.1-ALv2 (LICENSE.md); skip them.
 ignore = true
 
 [bans]

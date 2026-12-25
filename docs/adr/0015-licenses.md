@@ -29,8 +29,8 @@ restrict commercial use. This ADR is about **what we depend on**, not about Mant
   and CI; a failure blocks merging. Unknown registries and git sources are denied.
 - **Exceptions** (a single crate with another licence) require an ADR update and the user's
   approval, then a scoped `[[licenses.exceptions]]` entry in `deny.toml` with a comment linking it.
-- Our own crates are `publish = false` with `license = "LicenseRef-Proprietary"` until the user
-  decides; `deny.toml` ignores private crates.
+- Our own crates are `publish = false` with `license = "FSL-1.1-ALv2"` (the user's decision of
+  2026-12-25, text in `LICENSE.md`); `deny.toml` ignores private crates.
 - The same policy applies outside Cargo:
   - **npm** packages in `web/admin` (and later the VS Code extension): checked with a licence
     checker in CI (to be added).

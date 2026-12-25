@@ -28,7 +28,7 @@ members = [
 version = "0.0.0"
 edition = "2024"
 rust-version = "1.94"
-license = "LicenseRef-Proprietary"
+license = "FSL-1.1-ALv2"
 
 [workspace.dependencies]
 # Shared dependency versions live here (coordinator-owned). Check crates.io for the latest stable

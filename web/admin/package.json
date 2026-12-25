@@ -4,7 +4,7 @@
   "version": "0.2.0",
   "description": "Manthan Server web UI (React SPA, served by the gateway under ui.base_path)",
   "type": "module",
-  "license": "UNLICENSED",
+  "license": "FSL-1.1-ALv2",
   "engines": {
     "node": ">=20.19"
   },

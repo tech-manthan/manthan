@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "description": "Manthan user documentation (Astro Starlight), served by the gateway at /docs",
   "type": "module",
-  "license": "UNLICENSED",
+  "license": "FSL-1.1-ALv2",
   "engines": {
     "node": ">=20.19"
   },
