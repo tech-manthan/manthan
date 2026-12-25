@@ -6,8 +6,8 @@
 //!
 //! [`tenancy`], [`identity`], [`chat`], [`files`], [`cluster`] and [`reports`] hold the traits of
 //! organisations, sign-in methods, web chat, uploads, cluster state and abuse reports
-//! (`docs/specs/server-v1.md`). They have in-memory fakes in `testing` and no SQL implementation
-//! yet, so they are not part of [`Repos`].
+//! (`docs/specs/server-v1.md`). They have in-memory fakes in `testing`. Those with an SQL
+//! implementation (`files`) are part of [`Repos`]; the others are not yet.
 //! No other crate writes SQL.
 
 #[macro_use]
@@ -15,6 +15,7 @@ pub mod rows;
 pub mod chat;
 pub mod cluster;
 pub mod files;
+mod files_local;
 pub mod identity;
 mod pool;
 pub mod repo;
@@ -34,6 +35,7 @@ pub use rows::*;
 pub use chat::*;
 pub use cluster::*;
 pub use files::*;
+pub use files_local::LocalFileStore;
 pub use identity::*;
 pub use reports::*;
 pub use tenancy::*;

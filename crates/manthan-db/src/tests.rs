@@ -8,6 +8,7 @@ use crate::{Database, Repos};
 
 mod app_fakes;
 mod concurrency;
+mod files;
 mod schema;
 pub mod suite;
 
@@ -154,6 +155,16 @@ suite!(
     suite::unit_of_work_without_commit_changes_nothing,
     suite::revoke_all_counts_sessions_not_rotated_tokens,
 );
+
+mod uploads {
+    use super::{MemoryDb, Repos, Target, files};
+
+    suite!(
+        "current_thread",
+        files::files_belong_to_their_owner,
+        files::storage_keys_are_unique_and_expired_files_are_found,
+    );
+}
 
 mod concurrent {
     use super::{Target, concurrency};

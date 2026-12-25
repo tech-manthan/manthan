@@ -464,6 +464,8 @@ pub struct Repos {
     pub health: Arc<dyn HealthRepo>,
     /// Catalog jobs.
     pub downloads: Arc<dyn DownloadRepo>,
+    /// Uploaded files (metadata only; the bytes are in a `FileStore`).
+    pub files: Arc<dyn crate::files::FileRepo>,
     /// Units of work: admin writes with their audit rows.
     pub atomic: Arc<dyn AtomicRepo>,
 }

@@ -76,6 +76,7 @@ impl MemoryDb {
             device_codes: self.clone(),
             health: self.clone(),
             downloads: self.clone(),
+            files: MemoryAppDb::new(),
             atomic: Arc::new(MemoryAtomic(self)),
         }
     }

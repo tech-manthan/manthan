@@ -1,6 +1,6 @@
 # Database schema (Phase 1 contract, extended by Server v1)
 
-Source of truth: the migrations in [`crates/manthan-db/migrations/`](../../crates/manthan-db/migrations/), [`0001_init.sql`](../../crates/manthan-db/migrations/0001_init.sql) and the files after it (`0002_device_approving_family.sql` adds `device_codes.approved_family_id`; `0003` model downloads; `0004_orgs_identity_chat.sql` and `0005_usage_events_endpoints.sql` the Server v1 tables, see [§ Server v1 tables](#server-v1-tables-migrations-0004-and-0005)).
+Source of truth: the migrations in [`crates/manthan-db/migrations/`](../../crates/manthan-db/migrations/), [`0001_init.sql`](../../crates/manthan-db/migrations/0001_init.sql) and the files after it (`0002_device_approving_family.sql` adds `device_codes.approved_family_id`; `0003` model downloads; `0004_orgs_identity_chat.sql` and `0005_usage_events_endpoints.sql` the Server v1 tables, see [§ Server v1 tables](#server-v1-tables-migrations-0004-and-0005); `0008_files_expiry_index.sql` adds the index `files_expires_idx` on `files.expires_at` for the cleanup of expired uploads).
 This document explains it. If the two disagree, the SQL wins and this file gets fixed.
 
 ## Conventions (portable SQL, ADR-0005)
@@ -274,7 +274,7 @@ erDiagram
 | `conversations` | Per person; `project_id` ON DELETE SET NULL; `pinned`, `archived_at`, `current_leaf_id`; hard delete |
 | `messages` | `role` system/user/assistant/tool; `content` JSON array; `status` complete/streaming/stopped/error; `parent_id` with FK `(parent_id, conversation_id)` → `messages (id, conversation_id)`, so a branch never crosses conversations |
 | `artifacts` | `(conversation_id, artifact_key, version)` unique; `kind` code/document/html/svg/diagram |
-| `files` | `purpose` chat/project/vision/audio/user_data; `status` uploaded/processed/error; `storage_key` unique (random, never the file name); `media_type`, `bytes`, `expires_at` |
+| `files` | `purpose` chat/project/vision/audio/user_data; `status` uploaded/processed/error; `storage_key` unique (random, never the file name); `media_type`, `bytes`, `expires_at` (index `files_expires_idx`, migration 0008). SQL in `manthan-db` (`sql/files.rs`), part of `Repos` as `files` |
 | `share_links` | `visibility` org/public, with CHECK `(visibility = 'org') = (org_id IS NOT NULL)`; `token_hash` unique; `upto_message_id`; `revoked_at` |
 | `memory_items` | Per person; `source` user/assistant |
 | `chat_settings` | PK `user_id`; `memory_enabled` default FALSE; `custom_instructions`; `settings` JSON |
