@@ -175,14 +175,15 @@ pub fn block_lines(block: &Block, app: &App, theme: &Theme) -> Vec<Line<'static>
             lines.extend(markdown::render(text, theme));
             lines.push(Line::default());
         }
-        Block::Reasoning { text, .. } => {
-            if app.show_reasoning && !text.trim().is_empty() {
-                for l in text.lines() {
-                    lines.push(Line::from(Span::styled(format!("  {l}"), theme.reasoning)));
-                }
-                lines.push(Line::default());
-            }
-        }
+        Block::Reasoning {
+            text, took, done, ..
+        } => lines.extend(thinking_lines(
+            text,
+            *took,
+            *done,
+            app.show_reasoning,
+            theme,
+        )),
         Block::Tool(tool) => lines.extend(tool_lines(tool, theme)),
         Block::Notice(text) => lines.push(Line::from(Span::styled(
             format!("  · {text}"),
@@ -676,9 +677,57 @@ pub fn status_line(app: &App, theme: &Theme) -> Line<'static> {
     Line::from(spans)
 }
 
+/// Lines kept on screen while the model is still thinking (the latest ones).
+const THINKING_TAIL: usize = 6;
+
+/// A thinking block: the latest lines while it streams, then one "Thought for N s" line that
+/// Ctrl+O opens to the full text.
+fn thinking_lines(
+    text: &str,
+    took: Option<std::time::Duration>,
+    done: bool,
+    open: bool,
+    theme: &Theme,
+) -> Vec<Line<'static>> {
+    let mut lines = Vec::new();
+    let body: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    if done && body.is_empty() {
+        return lines;
+    }
+    if !done {
+        lines.push(Line::from(Span::styled("✻ Thinking…", theme.notice)));
+        let skip = body.len().saturating_sub(THINKING_TAIL);
+        for l in &body[skip..] {
+            lines.push(Line::from(Span::styled(format!("  {l}"), theme.reasoning)));
+        }
+        lines.push(Line::default());
+        return lines;
+    }
+    let label = match took {
+        Some(d) if d.as_secs() >= 1 => format!("Thought for {}s", d.as_secs()),
+        Some(_) => "Thought for under a second".to_owned(),
+        None => "Thought".to_owned(),
+    };
+    if open {
+        lines.push(Line::from(Span::styled(format!("▾ {label}"), theme.notice)));
+        for l in &body {
+            lines.push(Line::from(Span::styled(format!("  {l}"), theme.reasoning)));
+        }
+        lines.push(Line::default());
+    } else {
+        lines.push(Line::from(vec![
+            Span::styled(format!("▸ {label}"), theme.notice),
+            Span::styled("  (Ctrl+O to show)", theme.reasoning),
+        ]));
+    }
+    lines
+}
+
 #[cfg(test)]
 mod tests {
     use manthan_agent_protocol::{PermissionTarget, ToolKind};
+
+    use std::time::Duration;
 
     use super::*;
 
@@ -774,5 +823,28 @@ mod tests {
         );
         assert!(!shown_once(&p).reason);
         assert!(shown_once(&p).summary);
+    }
+
+    #[test]
+    fn thinking_streams_then_folds() {
+        let theme = Theme::new(false);
+        let text = (1..=9)
+            .map(|n| format!("step {n}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let live: Vec<String> = thinking_lines(&text, None, false, false, &theme)
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        assert_eq!(live[0], "✻ Thinking…");
+        assert_eq!(live[1], "  step 4");
+        assert_eq!(live.len(), 1 + THINKING_TAIL + 1);
+        let folded = thinking_lines(&text, Some(Duration::from_secs(6)), true, false, &theme);
+        assert_eq!(folded.len(), 1);
+        assert_eq!(folded[0].to_string(), "▸ Thought for 6s  (Ctrl+O to show)");
+        let open = thinking_lines(&text, Some(Duration::from_secs(6)), true, true, &theme);
+        assert_eq!(open[0].to_string(), "▾ Thought for 6s");
+        assert_eq!(open.len(), 1 + 9 + 1);
+        assert_eq!(thinking_lines("  \n", None, true, true, &theme).len(), 0);
     }
 }

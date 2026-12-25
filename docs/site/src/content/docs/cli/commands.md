@@ -71,6 +71,7 @@ Very large copies (over about 100 KB) are dropped by some terminals; `/export` h
 | Command | What it does |
 |---|---|
 | `/model [provider/model]` | list models, or switch |
+| `/thinking [low\|medium\|high\|default]` (`/think`) | how much a thinking model thinks before it answers; `default` goes back to `agent.reasoning` |
 | `/mode [plan\|default\|accept-edits\|bypass]` | show or set the [permission mode](../modes/) |
 | `/permissions` | the active rules and where each comes from |
 | `/config` (`/settings`) `[prefix]` | every setting, its value and where it comes from |

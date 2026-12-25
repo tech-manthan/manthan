@@ -40,7 +40,7 @@ max_output_bytes = 30000       # longer tool output is saved to a file, the mode
 web_fetch_max_bytes = 5242880
 
 [ui]
-show_reasoning = true
+show_reasoning = false         # true: keep the model's thinking open after it finishes (Ctrl+O toggles)
 color = true                   # NO_COLOR also turns colour off
 suggestions = true             # the / menu and its argument lists
 file_suggestions = true        # @ suggests files

@@ -4,11 +4,13 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use manthan_agent_protocol::{
     ApprovalDecision, ApprovalDetail, ApprovalRequest, ContextUsage, Event, EventEnvelope, Item,
-    ItemDelta, ItemId, ItemKind, ModelRef, PermissionMode, ThreadId, TodoItem, TurnStatus, Usage,
+    ItemDelta, ItemId, ItemKind, ModelRef, PermissionMode, ThinkingLevel, ThreadId, TodoItem,
+    TurnStatus, Usage,
 };
 use serde_json::Value;
 use tokio::sync::oneshot;
@@ -31,12 +33,18 @@ pub enum Block {
         /// Text so far.
         text: String,
     },
-    /// Visible reasoning.
+    /// Visible reasoning ("thinking"): streams in, then folds to "Thought for N s".
     Reasoning {
         /// Item.
         id: ItemId,
         /// Text so far.
         text: String,
+        /// When it began streaming (`None` for a replayed session).
+        started: Option<Instant>,
+        /// How long it took, once it ended (`None` while streaming, or when replayed).
+        took: Option<Duration>,
+        /// It has ended.
+        done: bool,
     },
     /// A tool call and its result.
     Tool(ToolBlock),
@@ -149,6 +157,8 @@ pub enum Slash {
     Mode(Option<String>),
     /// `/model [provider/model]`.
     Model(Option<String>),
+    /// `/thinking [low|medium|high|default]`.
+    Thinking(Option<String>),
     /// `/permissions`.
     Permissions,
     /// `/resume [thread id]`.
@@ -331,6 +341,15 @@ pub const COMMANDS: &[CommandInfo] = &[
         "[provider/model]",
         "list models or switch",
     ),
+    alias(
+        cmd(
+            Group::ModelMode,
+            "/thinking",
+            "[low|medium|high|default]",
+            "how much the model thinks first (Ctrl+O shows or hides it)",
+        ),
+        &["/think"],
+    ),
     cmd(
         Group::ModelMode,
         "/mode",
@@ -459,6 +478,7 @@ impl Slash {
             "/compact" => Self::Compact(arg),
             "/mode" => Self::Mode(arg),
             "/model" => Self::Model(arg),
+            "/thinking" | "/think" => Self::Thinking(arg),
             "/permissions" => Self::Permissions,
             "/resume" => Self::Resume(arg),
             "/init" => Self::Init,
@@ -492,6 +512,7 @@ impl Slash {
             Self::Compact(_) => "/compact",
             Self::Mode(_) => "/mode",
             Self::Model(_) => "/model",
+            Self::Thinking(_) => "/thinking",
             Self::Permissions => "/permissions",
             Self::Resume(_) => "/resume",
             Self::Init => "/init",
@@ -648,6 +669,35 @@ pub struct Search {
     pub found: Option<usize>,
     /// The input before the search (Esc puts it back).
     saved: (String, usize),
+}
+
+/// The `/thinking` levels and what they mean.
+pub const THINKING: &[(&str, &str)] = &[
+    ("low", "think briefly"),
+    ("medium", "think as usual"),
+    ("high", "think thoroughly (slower)"),
+    ("default", "back to the configured level"),
+];
+
+/// `low`, `medium`, `high`, or `default` for none.
+pub fn parse_thinking(name: &str) -> Option<Option<ThinkingLevel>> {
+    match name.trim().to_ascii_lowercase().as_str() {
+        "low" => Some(Some(ThinkingLevel::Low)),
+        "medium" | "normal" => Some(Some(ThinkingLevel::Medium)),
+        "high" | "deep" => Some(Some(ThinkingLevel::High)),
+        "default" | "off" | "auto" => Some(None),
+        _ => None,
+    }
+}
+
+/// The name `/thinking` shows for a level.
+pub fn thinking_name(level: Option<ThinkingLevel>) -> &'static str {
+    match level {
+        Some(ThinkingLevel::Low) => "low",
+        Some(ThinkingLevel::Medium) => "medium",
+        Some(ThinkingLevel::High) => "high",
+        None => "default",
+    }
 }
 
 /// The prompt `/init` sends.
@@ -883,12 +933,16 @@ impl App {
             Event::Warning { message } => {
                 self.blocks.push(Block::Warning(message.clone()));
             }
+            Event::ThinkingChanged { level } => {
+                self.notice(format!("thinking: {}", thinking_name(*level)));
+            }
             Event::TurnCompleted {
                 status,
                 error,
                 usage,
                 ..
             } => {
+                self.end_thinking();
                 self.running = false;
                 self.session_usage.input_tokens += usage.input_tokens;
                 self.session_usage.output_tokens += usage.output_tokens;
@@ -920,11 +974,29 @@ impl App {
 
     fn find_text(&mut self, item_id: ItemId) -> Option<&mut String> {
         self.blocks.iter_mut().rev().find_map(|b| match b {
-            Block::Assistant { id, text } | Block::Reasoning { id, text } if *id == item_id => {
+            Block::Assistant { id, text } | Block::Reasoning { id, text, .. } if *id == item_id => {
                 Some(text)
             }
             _ => None,
         })
+    }
+
+    /// Folds every thinking block that is still streaming: the answer, a tool call or the end
+    /// of the turn has come.
+    fn end_thinking(&mut self) {
+        for b in &mut self.blocks {
+            if let Block::Reasoning {
+                started,
+                took,
+                done,
+                ..
+            } = b
+                && !*done
+            {
+                *done = true;
+                *took = started.map(|s| s.elapsed());
+            }
+        }
     }
 
     fn tool_mut(&mut self, call_id: &str) -> Option<&mut ToolBlock> {
@@ -936,15 +1008,21 @@ impl App {
 
     fn item_started(&mut self, item: &Item) {
         match &item.kind {
-            ItemKind::AssistantText { text } => self.blocks.push(Block::Assistant {
-                id: item.id,
-                text: text.clone(),
-            }),
+            ItemKind::AssistantText { text } => {
+                self.end_thinking();
+                self.blocks.push(Block::Assistant {
+                    id: item.id,
+                    text: text.clone(),
+                });
+            }
             ItemKind::Reasoning { text, .. } => self.blocks.push(Block::Reasoning {
                 id: item.id,
                 text: text.clone(),
+                started: Some(Instant::now()),
+                took: None,
+                done: false,
             }),
-            _ => {}
+            _ => self.end_thinking(),
         }
     }
 
@@ -1000,7 +1078,13 @@ impl App {
                     self.blocks.push(Block::Reasoning {
                         id: item.id,
                         text: text.clone(),
+                        started: None,
+                        took: None,
+                        done: true,
                     });
+                }
+                if matches!(item.kind, ItemKind::Reasoning { .. }) {
+                    self.end_thinking();
                 }
             }
             ItemKind::ToolCall(call) => {
@@ -1154,8 +1238,10 @@ impl App {
                     .is_some_and(|c| !c.args.is_empty());
                 // Only these wait for their argument on Enter; the others run as they are
                 // (Tab still lists their arguments).
-                let has_choices = matches!(item.value.as_str(), "/mode" | "/model" | "/resume")
-                    && !self.argument_items(&item.value).is_empty();
+                let has_choices = matches!(
+                    item.value.as_str(),
+                    "/mode" | "/model" | "/thinking" | "/resume"
+                ) && !self.argument_items(&item.value).is_empty();
                 if enter && !(takes_arg && has_choices) {
                     self.set_input(item.value);
                     return self.submit();
@@ -1221,6 +1307,10 @@ impl App {
                 items
             }
             "/model" => self.models.clone(),
+            "/thinking" => THINKING
+                .iter()
+                .map(|(v, d)| Suggestion::new(*v, *d))
+                .collect(),
             "/resume" => self.sessions.clone(),
             "/copy" => vec![Suggestion::new("all", "the whole conversation as Markdown")],
             "/config" | "/settings" => {
@@ -1404,6 +1494,10 @@ impl App {
                 Vec::new()
             }
             KeyCode::Char('d') if ctrl && self.input.is_empty() => vec![Action::Quit],
+            KeyCode::Char('o') if ctrl => {
+                self.show_reasoning = !self.show_reasoning;
+                Vec::new()
+            }
             KeyCode::Char('r') if ctrl => {
                 self.search = Some(Search {
                     query: String::new(),
