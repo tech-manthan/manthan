@@ -321,13 +321,22 @@ impl Server {
     /// Bad `[backends]` config, or the database cannot be read.
     pub async fn start(core: Core) -> Result<Self, Error> {
         let config = Arc::new(core.loaded.config.clone());
+        let workers = Arc::new(manthan_backends::WorkerDirectory::new(
+            manthan_backends::backend_http_client()
+                .map_err(|e| fail(format!("worker client: {e}")))?,
+            config.cluster.workers.engine_key.clone(),
+            core.flags.clone(),
+            core.clock.clone(),
+        ));
+        workers.replace_all(&core.repos.workers.list().await?);
         let sidecars = Arc::new(
-            SidecarManager::start(
+            SidecarManager::start_with_workers(
                 config.backends.clone(),
                 &config.data.dir,
                 core.repos.models.clone(),
                 core.flags.clone(),
                 core.clock.clone(),
+                workers.clone(),
             )
             .await?,
         );
@@ -385,9 +394,12 @@ impl Server {
             )),
             ready: Arc::default(),
             files: file_store(&config)?,
+            workers,
             config,
         };
         manthan_gateway::body::watch_parse_limit(&state);
+        manthan_gateway::workers::spawn_sync(&state);
+        manthan_gateway::responses_api::spawn_purge(&state);
         registrar.bind(state.clone());
         // Jobs a restart interrupted (api.md § Model catalog).
         match catalog.recover().await {

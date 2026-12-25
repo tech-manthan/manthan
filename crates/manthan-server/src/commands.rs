@@ -76,7 +76,7 @@ pub async fn admin(
 ) -> Result<(), Error> {
     let mail_log = matches!(loaded.config.email.mailer, MailerKind::Log)
         .then(|| loaded.config.data.dir.join("mail.log"));
-    let core = core(loaded, env).await?;
+    let core = Box::pin(core(loaded, env)).await?;
     let result = run_admin(&core, command, stdin, out, mail_log.as_deref()).await;
     core.finish().await;
     result
@@ -202,7 +202,7 @@ pub async fn flags(
     command: FlagsCommand,
     out: &mut dyn Write,
 ) -> Result<(), Error> {
-    let core = core(loaded, env).await?;
+    let core = Box::pin(core(loaded, env)).await?;
     let result = run_flags(&core, command, out).await;
     core.finish().await;
     result
@@ -315,7 +315,7 @@ pub async fn catalog(
     command: crate::cli::ModelsCommand,
     out: &mut dyn Write,
 ) -> Result<(), Error> {
-    let core = core(loaded, env).await?;
+    let core = Box::pin(core(loaded, env)).await?;
     let result = crate::models::run(&core, command, out).await;
     core.finish().await;
     result

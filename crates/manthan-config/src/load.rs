@@ -26,9 +26,10 @@ const TOOL_PREFIXES: [&str; 2] = ["MANTHAN_DOCTOR_", "MANTHAN_CLI_"];
 const DEFAULT_PATH: &str = "manthan.toml";
 
 /// Keys whose value is always a secret: never in the TOML file, never shown.
-const SECRET_KEYS: [&str; 6] = [
+const SECRET_KEYS: [&str; 7] = [
     "auth.turnstile.secret",
     "catalog.hf.token",
+    "cluster.workers.engine_key",
     "cluster.workers.tokens",
     "email.smtp.password",
     "secrets.sealing_key",
@@ -534,6 +535,12 @@ impl Loader {
                 "cluster.workers.tokens",
                 &mut c.cluster.workers.tokens,
             ),
+            (
+                &c.cluster.workers.engine_key_file,
+                "cluster.workers.engine_key_file",
+                "cluster.workers.engine_key",
+                &mut c.cluster.workers.engine_key,
+            ),
         ] {
             if let Some(secret) = read(file.as_ref(), file_key, key) {
                 *slot = Some(secret);
@@ -570,6 +577,7 @@ fn clear_empty_paths(c: &mut Config) {
         &mut c.catalog.hf.token_file,
         &mut c.secrets.sealing_key_file,
         &mut c.cluster.workers.tokens_file,
+        &mut c.cluster.workers.engine_key_file,
     ] {
         path.take_if(|p| p.as_os_str().is_empty());
     }
@@ -580,6 +588,7 @@ fn clear_empty_paths(c: &mut Config) {
         &mut c.catalog.hf.token,
         &mut c.secrets.sealing_key,
         &mut c.cluster.workers.tokens,
+        &mut c.cluster.workers.engine_key,
     ] {
         secret.take_if(|s| s.expose().is_empty());
     }

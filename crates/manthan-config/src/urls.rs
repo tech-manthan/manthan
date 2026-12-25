@@ -327,33 +327,32 @@ pub struct BaseUrlPattern {
 }
 
 impl BaseUrlPattern {
-    /// Parses `http(s)://host[:port][/path]`.
-    ///
-    /// # Errors
-    /// Anything else: other schemes, user info, queries or fragments.
-    pub fn parse(pattern: &str) -> Result<Self, ()> {
+    /// Parses `http(s)://host[:port][/path]`; `None` for anything else: other schemes, user
+    /// info, queries or fragments.
+    #[must_use]
+    pub fn parse(pattern: &str) -> Option<Self> {
         let (wild, text) = match pattern.split_once("://*.") {
             Some((scheme, rest)) => (true, format!("{scheme}://wildcard.{rest}")),
             None => (false, pattern.to_owned()),
         };
-        let url = Url::parse(&text).map_err(|_| ())?;
+        let url = Url::parse(&text).ok()?;
         if !matches!(url.scheme(), "http" | "https")
             || !url.username().is_empty()
             || url.password().is_some()
             || url.query().is_some()
             || url.fragment().is_some()
         {
-            return Err(());
+            return None;
         }
-        let mut host = url.host_str().ok_or(())?.to_ascii_lowercase();
+        let mut host = url.host_str()?.to_ascii_lowercase();
         if wild {
-            host = format!("*.{}", host.strip_prefix("wildcard.").ok_or(())?);
+            host = format!("*.{}", host.strip_prefix("wildcard.")?);
         }
         let mut path = url.path().to_owned();
         if !path.ends_with('/') {
             path.push('/');
         }
-        Ok(Self {
+        Some(Self {
             scheme: url.scheme().to_owned(),
             host,
             port: url.port_or_known_default(),
@@ -409,7 +408,7 @@ mod base_url_tests {
         assert!(!allowed("https://gpu.example.com/pool/", "https://gpu.example.com/other/v1"));
         assert!(!allowed("http://h:1", "http://user@h:1/"));
         for bad in ["ftp://h", "http://h/?q=1", "not a url", "http://u:p@h"] {
-            assert!(BaseUrlPattern::parse(bad).is_err(), "{bad}");
+            assert!(BaseUrlPattern::parse(bad).is_none(), "{bad}");
         }
     }
 }

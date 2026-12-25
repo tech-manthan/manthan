@@ -9015,6 +9015,14 @@
             "$ref": "#/components/schemas/Id_wrk",
             "description": "`wrk_…`."
           },
+          "kv_cache_usage": {
+            "description": "KV cache in use at the last heartbeat, 0–1.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
           "last_seen_at": {
             "description": "Unix seconds.",
             "format": "int64",
@@ -9022,6 +9030,13 @@
               "integer",
               "null"
             ]
+          },
+          "loras": {
+            "description": "LoRA adapters loaded.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "models": {
             "description": "Models.",
@@ -9038,10 +9053,20 @@
             "description": "Always `worker`.",
             "type": "string"
           },
+          "queued": {
+            "description": "Requests waiting inside the engine at the last heartbeat.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
           "registered_at": {
             "description": "Unix seconds.",
             "format": "int64",
             "type": "integer"
+          },
+          "routable": {
+            "description": "Ready and heard from within `ops.workers.heartbeat_timeout`: gets requests.",
+            "type": "boolean"
           },
           "status": {
             "$ref": "#/components/schemas/WorkerState",
@@ -9086,11 +9111,54 @@
             "minimum": 0,
             "type": "integer"
           },
+          "kv_block_size": {
+            "description": "Tokens per KV cache block (16 when unset).",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "kv_blocks_free": {
+            "description": "Free KV cache blocks: with `kv_block_size`, how many more prompt tokens fit.",
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "kv_blocks_total": {
+            "description": "KV cache blocks in all, if the engine reports them.",
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "kv_cache_usage": {
             "description": "KV cache in use, 0–1, if the engine reports it.",
             "format": "double",
             "type": [
               "number",
+              "null"
+            ]
+          },
+          "loras": {
+            "description": "LoRA adapters loaded, by the name requests use.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "max_concurrency": {
+            "description": "Requests it can run at once, if changed since registration.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
               "null"
             ]
           },

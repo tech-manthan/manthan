@@ -9,7 +9,8 @@ use axum::response::{IntoResponse, Response};
 use futures::FutureExt as _;
 use http::{HeaderMap, HeaderValue};
 use manthan_auth::AuthMethod;
-use manthan_backends::{Backend, BackendRequestCtx};
+use manthan_backends::{Backend, BackendRequestCtx, retryable, tool_calls};
+use manthan_config::ToolCallFormat;
 use manthan_db::{NewUsageEvent, UsageEndpoint, UsageStatus};
 use manthan_flags::{EvalContext, FlagsExt as _};
 use manthan_protocol::error::ErrorCode;
@@ -17,10 +18,10 @@ use manthan_protocol::ids::{ApiKeyId, RequestId};
 use manthan_protocol::manthan::admin::ModelState;
 use manthan_protocol::manthan::{ApiKeyScope, Priority};
 use manthan_protocol::openai::{
-    ChatCompletionRequest, ChatMessage, CompletionRequest, ContentPart, EmbeddingRequest,
+    ChatCompletion, ChatCompletionRequest, ChatMessage, CompletionRequest, ContentPart, EmbeddingRequest,
     KnownContentPart, MessageContent, Model, ModelList, StreamOptions, TextOrTokens, Usage,
 };
-use manthan_router::{Admission, QueueTicket, RateLimitSnapshot, ResolvedModel};
+use manthan_router::{Admission, ModelDetails, QueueTicket, RateLimitSnapshot, ResolvedModel};
 use sha2::Digest as _;
 use tokio_util::sync::CancellationToken;
 
@@ -515,21 +516,52 @@ fn tidy_choices(
     }
 }
 
-/// `POST /v1/chat/completions`.
-///
-/// # Errors
-/// As listed in api.md; for streams, before any byte is sent.
-pub async fn chat(
-    State(state): State<AppState>,
-    headers: HeaderMap,
+/// What [`run_chat`] produced: a whole answer, or a stream ready to be framed. One per request,
+/// moved once, so the size difference of the variants costs nothing.
+#[allow(clippy::large_enum_variant)]
+pub(crate) enum ChatOutcome {
+    /// The answer, usage recorded, with the response headers.
+    Plain {
+        /// The completion, tidied.
+        answer: ChatCompletion,
+        /// `x-manthan-model` and the rate-limit headers.
+        headers: HeaderMap,
+    },
+    /// The parts of [`sse::respond`].
+    Stream(Box<ChatStream>),
+}
+
+/// A chat stream not yet started.
+pub(crate) struct ChatStream {
+    pub(crate) ticket: QueueTicket,
+    pub(crate) open: sse::Open<manthan_protocol::openai::ChatCompletionChunk>,
+    pub(crate) fixed: Fixed,
+    pub(crate) settings: StreamSettings,
+    pub(crate) recorder: Recorder,
+    pub(crate) headers: HeaderMap,
+}
+
+/// The chat pipeline behind `/v1/chat/completions`, `/v1/responses` and `/v1/messages`: caller
+/// checks, model resolution, admission, then the backend with tool-call normalisation and the
+/// model's fallbacks. Errors come back as finished responses (OpenAI error body).
+#[allow(clippy::too_many_lines)]
+pub(crate) async fn run_chat(
+    state: &AppState,
+    headers: &HeaderMap,
     caller: Caller,
-    ApiJson(mut req): ApiJson<ChatCompletionRequest>,
-) -> Result<Response, ApiError> {
-    admit_caller(&state, &caller)?;
-    let (caller, scope) = crate::orgs::scope(&state, caller, &headers).await?;
-    let who = admit_caller(&state, &caller)?;
-    req.validate()?;
-    let extra = req.backend_params(&state.flags.api_extra_params_allowlist(&who))?;
+    mut req: ChatCompletionRequest,
+    endpoint: UsageEndpoint,
+) -> Result<ChatOutcome, Response> {
+    let fail = |e: ApiError| e.into_response();
+    admit_caller(state, &caller).map_err(fail)?;
+    let (caller, scope) = crate::orgs::scope(state, caller, headers)
+        .await
+        .map_err(fail)?;
+    let who = admit_caller(state, &caller).map_err(fail)?;
+    req.validate().map_err(|e| fail(e.into()))?;
+    let extra = req
+        .backend_params(&state.flags.api_extra_params_allowlist(&who))
+        .map_err(|e| fail(e.into()))?;
     let (text, overhead) = chat_text(&req);
     let model = req.model.clone();
     let ask = Ask {
@@ -540,34 +572,35 @@ pub async fn chat(
         prompt: &text,
         overhead,
     };
-    let mut prep = prepare(&state, &caller, &headers, &who, &ask)?;
+    let mut prep = prepare(state, &caller, headers, &who, &ask).map_err(fail)?;
     crate::checks::chat(
         &req,
         state.flags.as_ref(),
         &who,
         &prep.resolved.capabilities,
-    )?;
+    )
+    .map_err(fail)?;
+    let details = state.router.details(&prep.resolved);
+    let fallbacks = fallbacks_of(state, &caller, &who, &details);
     log_user(req.user.as_ref());
     let log = caller.principal.user.prompt_logging;
     manthan_telemetry::log_prompt(log, &caller.meta.request_id, &text);
     let stream = req.is_stream();
     let include_usage = req.stream_options.as_ref().and_then(|o| o.include_usage) == Some(true);
-    let event = event(&caller, &prep, &scope, UsageEndpoint::Chat, stream);
-    let mut recorder = Recorder::new(&state, event, prep.prompt_tokens, log);
-    let ticket = match admit(&state, &caller, &scope, &mut prep, &mut recorder).await {
-        Ok(ticket) => ticket,
-        Err(response) => return Ok(response),
-    };
-    if let Err(response) = measure(&state, &mut prep, &ask, &mut recorder).await {
-        return Ok(response);
-    }
-    if let Err(error) = crate::images::inline_remote(&state, &who, &mut req).await {
+    let event = event(&caller, &prep, &scope, endpoint, stream);
+    let mut recorder = Recorder::new(state, event, prep.prompt_tokens, log);
+    let ticket = admit(state, &caller, &scope, &mut prep, &mut recorder).await?;
+    measure(state, &mut prep, &ask, &mut recorder).await?;
+    if let Err(error) = crate::images::inline_remote(state, &who, &mut req).await {
         recorder.rejected(error.code);
-        return Ok(with_headers(error.into_response(), prep.headers));
+        return Err(with_headers(error.into_response(), prep.headers));
     }
     // The backend body comes from typed fields and `backend_params()` (config.md).
     req.extra = extra;
-    req.model.clone_from(&prep.resolved.name);
+    req.model = details
+        .adapter
+        .clone()
+        .unwrap_or_else(|| prep.resolved.name.clone());
     req.max_completion_tokens = None;
     req.max_tokens = Some(prep.max_tokens);
     if stream {
@@ -575,14 +608,34 @@ pub async fn chat(
             include_usage: Some(true),
         });
     }
+    let normalise = tool_names(&req).filter(|_| state.flags.api_tool_call_normalisation(&who));
+    let format = details.tool_call_format.unwrap_or(ToolCallFormat::Auto);
     let reasoning = state.flags.features_reasoning_content(&who);
+    let primary = prep.resolved.name.clone();
     if stream {
         let (request_id, who2, st) = (caller.meta.request_id, who.clone(), state.clone());
         let open: sse::Open<_> = Box::new(move |lease, cancel| {
             async move {
                 let backend: Arc<dyn Backend> = lease.backend.clone();
                 let context = ctx(&st, request_id, &cancel, &who2);
-                let result = backend.chat_stream(req, context).await;
+                let mut result = backend.chat_stream(req.clone(), context.clone()).await;
+                for name in &fallbacks {
+                    match &result {
+                        Err(error) if retryable(error) && !cancel.is_cancelled() => {}
+                        _ => break,
+                    }
+                    let Ok(next) = st.models.ensure_loaded(name).await else {
+                        continue;
+                    };
+                    fell_back(&primary, name);
+                    let mut req = req.clone();
+                    req.model.clone_from(name);
+                    result = next.chat_stream(req, context.clone()).await;
+                }
+                let result = match normalise {
+                    Some(tools) => result.map(|s| tool_calls::normalise_stream(s, format, tools)),
+                    None => result,
+                };
                 (lease, result)
             }
             .boxed()
@@ -594,22 +647,43 @@ pub async fn chat(
             reasoning,
             first: true,
         };
-        let settings = settings(&state, &who);
-        return Ok(sse::respond(
+        return Ok(ChatOutcome::Stream(Box::new(ChatStream {
             ticket,
             open,
             fixed,
-            settings,
+            settings: settings(state, &who),
             recorder,
-            prep.headers,
-        ));
+            headers: prep.headers,
+        })));
     }
-    let call = move |backend: Arc<dyn Backend>, context| {
-        async move { backend.chat(req, context).await }.boxed()
+    let st = state.clone();
+    let call = move |backend: Arc<dyn Backend>, context: BackendRequestCtx| {
+        async move {
+            let mut result = backend.chat(req.clone(), context.clone()).await;
+            for name in &fallbacks {
+                match &result {
+                    Err(error) if retryable(error) && !context.cancel.is_cancelled() => {}
+                    _ => break,
+                }
+                let Ok(next) = st.models.ensure_loaded(name).await else {
+                    continue;
+                };
+                fell_back(&primary, name);
+                let mut req = req.clone();
+                req.model.clone_from(name);
+                result = next.chat(req, context.clone()).await;
+            }
+            let mut answer = result?;
+            if let Some(tools) = normalise {
+                tool_calls::normalise_completion(&mut answer, format, &tools);
+            }
+            Ok(answer)
+        }
+        .boxed()
     };
-    let mut answer = match run_plain(&state, &caller, &who, ticket, &mut recorder, call).await {
+    let mut answer = match run_plain(state, &caller, &who, ticket, &mut recorder, call).await {
         Ok(answer) => answer,
-        Err(error) => return Ok(with_headers(error.into_response(), prep.headers)),
+        Err(error) => return Err(with_headers(error.into_response(), prep.headers)),
     };
     if let Some(usage) = &answer.usage {
         recorder.usage(usage);
@@ -623,7 +697,76 @@ pub async fn chat(
         sse::hide_cached(usage);
     }
     recorder.succeeded();
-    Ok(with_headers(Json(answer).into_response(), prep.headers))
+    Ok(ChatOutcome::Plain {
+        answer,
+        headers: prep.headers,
+    })
+}
+
+/// The names of the request's function tools, when it has any.
+fn tool_names(req: &ChatCompletionRequest) -> Option<Vec<String>> {
+    let tools = req.tools.as_ref()?;
+    let names: Vec<String> = serde_json::to_value(tools)
+        .ok()?
+        .as_array()?
+        .iter()
+        .filter_map(|t| t["function"]["name"].as_str().map(str::to_owned))
+        .collect();
+    (!names.is_empty()).then_some(names)
+}
+
+/// The model's fallbacks this caller may use, while `routing.fallbacks.enabled` is on. A
+/// fallback runs in the queue slot of the model asked for.
+fn fallbacks_of(
+    state: &AppState,
+    caller: &Caller,
+    who: &EvalContext,
+    details: &ModelDetails,
+) -> Vec<String> {
+    if !state.flags.routing_fallbacks_enabled(who) {
+        return Vec::new();
+    }
+    let plan = &caller.principal.user.plan;
+    details
+        .fallbacks
+        .iter()
+        .filter(|name| {
+            state
+                .router
+                .resolve_model(name, who, plan)
+                .is_ok_and(|m| m.capabilities.iter().any(|c| c == "chat"))
+        })
+        .cloned()
+        .collect()
+}
+
+fn fell_back(from: &str, to: &str) {
+    metrics::counter!("manthan_fallbacks_total", "model" => from.to_owned(), "kind" => "model")
+        .increment(1);
+    tracing::info!(model = from, fallback = to, "model fallback");
+}
+
+/// `POST /v1/chat/completions`.
+///
+/// # Errors
+/// As listed in api.md; for streams, before any byte is sent.
+pub async fn chat(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    caller: Caller,
+    ApiJson(req): ApiJson<ChatCompletionRequest>,
+) -> Result<Response, ApiError> {
+    Ok(
+        match run_chat(&state, &headers, caller, req, UsageEndpoint::Chat).await {
+            Err(response) => response,
+            Ok(ChatOutcome::Plain { answer, headers }) => {
+                with_headers(Json(answer).into_response(), headers)
+            }
+            Ok(ChatOutcome::Stream(s)) => sse::respond(
+                s.ticket, s.open, s.fixed, s.settings, s.recorder, s.headers,
+            ),
+        },
+    )
 }
 
 /// `call_<24 random alphanumerics>`.

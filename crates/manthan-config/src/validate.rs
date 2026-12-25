@@ -758,7 +758,7 @@ fn check_fallbacks(c: &Config, f: &mut Findings) {
 /// `cluster.workers.allowed_base_urls`: each a valid pattern.
 fn check_workers(c: &Config, f: &mut Findings) {
     for (index, entry) in c.cluster.workers.allowed_base_urls.iter().enumerate() {
-        if crate::urls::BaseUrlPattern::parse(entry).is_err() {
+        if crate::urls::BaseUrlPattern::parse(entry).is_none() {
             f.error(
                 format!("cluster.workers.allowed_base_urls[{index}]"),
                 "must be http(s)://host[:port][/path], the host may start with `*.`",

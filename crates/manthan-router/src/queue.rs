@@ -341,11 +341,7 @@ impl Router for QueueRouter {
             return ModelDetails::default();
         };
         let adapter = (resolved.requested != model.name
-            && model
-                .settings
-                .lora_adapters
-                .iter()
-                .any(|a| *a == resolved.requested))
+            && model.settings.lora_adapters.contains(&resolved.requested))
         .then(|| resolved.requested.clone());
         let fallbacks = model
             .settings

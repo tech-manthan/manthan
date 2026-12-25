@@ -246,13 +246,13 @@ async fn lora_adapters_and_fallbacks_resolve_behind_their_flags() {
     base.settings.lora_adapters = vec!["c-sql".to_owned()];
     base.settings.fallbacks = vec!["fast".to_owned(), "gone".to_owned()];
     base.settings.tool_call_format = Some(manthan_config::ToolCallFormat::Hermes);
-    let mut plain = model("d");
-    plain.backend = BackendKind::OpenaiCompat;
+    let mut other = model("d");
+    other.backend = BackendKind::OpenaiCompat;
     let aliases = vec![("fast".to_owned(), "a".to_owned())];
     let sync = s
         .repos
         .models
-        .sync_config(vec![model("a"), base, plain], aliases, MIDNIGHT);
+        .sync_config(vec![model("a"), base, other], aliases, MIDNIGHT);
     sync.await.unwrap();
     s.router.reload_models().await.unwrap();
     assert_eq!(s.resolve("c-sql", &who, &plan), Err(ErrorCode::ModelNotFound));

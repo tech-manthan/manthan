@@ -77,6 +77,21 @@ pub struct WorkerHeartbeat {
     /// KV cache in use, 0–1, if the engine reports it.
     #[serde(default)]
     pub kv_cache_usage: Option<f64>,
+    /// KV cache blocks in all, if the engine reports them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kv_blocks_total: Option<u64>,
+    /// Free KV cache blocks: with `kv_block_size`, how many more prompt tokens fit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kv_blocks_free: Option<u64>,
+    /// Tokens per KV cache block (16 when unset).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kv_block_size: Option<u32>,
+    /// Requests it can run at once, if changed since registration.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_concurrency: Option<u32>,
+    /// LoRA adapters loaded, by the name requests use.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub loras: Vec<String>,
 }
 
 /// A worker as admins see it.
@@ -99,6 +114,18 @@ pub struct Worker {
     pub models: Vec<String>,
     /// Requests running at the last heartbeat.
     pub active: u32,
+    /// Requests waiting inside the engine at the last heartbeat.
+    #[serde(default)]
+    pub queued: u32,
+    /// KV cache in use at the last heartbeat, 0–1.
+    #[serde(default)]
+    pub kv_cache_usage: Option<f64>,
+    /// LoRA adapters loaded.
+    #[serde(default)]
+    pub loras: Vec<String>,
+    /// Ready and heard from within `ops.workers.heartbeat_timeout`: gets requests.
+    #[serde(default)]
+    pub routable: bool,
     /// Engine version.
     #[serde(default)]
     pub version: Option<String>,

@@ -168,6 +168,16 @@ One table per provider; `<slug>` is lowercase letters, digits and dashes and is 
 | `backends.llama_server.extra_args` | list | `[]` | `MANTHAN_BACKENDS__LLAMA_SERVER__EXTRA_ARGS` | Appended to every sidecar's arguments. Reserved flags are rejected (see below) |
 | `backends.llama_server.env_passthrough` | list of env var names | `[]` | `MANTHAN_BACKENDS__LLAMA_SERVER__ENV_PASSTHROUGH` | Extra variables copied into the sidecar's otherwise empty environment (e.g. `CUDA_VISIBLE_DEVICES` on Linux). `LLAMA_*` and `MANTHAN_*` names are rejected (see below) |
 | `backends.verify_checksums` | enum `startup` \| `load` \| `off` | `"load"` | `MANTHAN_BACKENDS__VERIFY_CHECKSUMS` | When to check `sha256` of model files: the model, its projector and, for a split model, every entry of `settings.shards` |
+| `backends.vllm.binary` | path | `"vllm"` | `MANTHAN_BACKENDS__VLLM__BINARY` | The vLLM launcher for managed vLLM models (`engine = "vllm"` with a `path` and no `url`). Resolved via `PATH` if not absolute |
+| `backends.vllm.launcher_args` | list | `["serve"]` | `MANTHAN_BACKENDS__VLLM__LAUNCHER_ARGS` | Arguments before the model path |
+| `backends.vllm.startup_timeout` | duration | `"15m"` | `MANTHAN_BACKENDS__VLLM__STARTUP_TIMEOUT` | Wait for `/health`; the first start downloads and compiles |
+| `backends.vllm.extra_args` | list | `[]` | `MANTHAN_BACKENDS__VLLM__EXTRA_ARGS` | Appended to every vLLM sidecar's arguments. The flags Manthan sets (`--host`, `--port`, `--api-key`, `--served-model-name`, `--max-model-len`, `--max-num-seqs`, `--enable-lora`, `--lora-modules`, ...) are rejected |
+| `backends.vllm.env_passthrough` | list of env var names | `[]` | `MANTHAN_BACKENDS__VLLM__ENV_PASSTHROUGH` | Extra variables copied into the sidecar's environment (e.g. `CUDA_VISIBLE_DEVICES`, `HF_HOME`) |
+| `backends.sglang.binary` | path | `"python3"` | `MANTHAN_BACKENDS__SGLANG__BINARY` | The Python that has SGLang installed, for managed SGLang models (`engine = "sglang"`) |
+| `backends.sglang.launcher_args` | list | `["-m", "sglang.launch_server"]` | `MANTHAN_BACKENDS__SGLANG__LAUNCHER_ARGS` | Arguments before Manthan's own |
+| `backends.sglang.startup_timeout` | duration | `"15m"` | `MANTHAN_BACKENDS__SGLANG__STARTUP_TIMEOUT` | Wait for `/health` |
+| `backends.sglang.extra_args` | list | `[]` | `MANTHAN_BACKENDS__SGLANG__EXTRA_ARGS` | As for vLLM; the key goes in a private `--config` file, never on the command line |
+| `backends.sglang.env_passthrough` | list of env var names | `[]` | `MANTHAN_BACKENDS__SGLANG__ENV_PASSTHROUGH` | As for vLLM |
 | `backends.whisper.binary` | path | `"whisper-server"` | `MANTHAN_BACKENDS__WHISPER__BINARY` | whisper.cpp's HTTP server, for models with the `transcription` capability. Resolved via `PATH` if not absolute |
 | `backends.whisper.startup_timeout` | duration | `"60s"` | `MANTHAN_BACKENDS__WHISPER__STARTUP_TIMEOUT` | Wait for its `/health` after spawn |
 | `backends.whisper.threads` | int | `0` | `MANTHAN_BACKENDS__WHISPER__THREADS` | `--threads`; 0 = whisper-server's default |
@@ -250,6 +260,10 @@ Each entry is upserted into the `models` table at start (`source = 'config'`). T
 | `jinja` | bool | `true` | `true` → `--jinja` (needed for tool calls), `false` → `--no-jinja` |
 | `pooling` | enum `none` \| `mean` \| `cls` \| `last` \| `rank` | required for embedding models | `--pooling` for an embedding sidecar (Qwen3-Embedding uses `last`). A rerank model takes only `rank` (or nothing: `--reranking` implies it). Rejected for other models |
 | `extra_args` | list | `[]` | Extra `llama-server` args for this model; reserved flags rejected (see above). Config only: the admin API cannot set it |
+| `engine` | enum `llama_server` \| `vllm` \| `sglang` \| `openai` | — | For `openai_compat` models: the engine behind it. With `url`: a remote server of that engine. Without `url`, with `path`: a managed vLLM or SGLang sidecar on this machine (`path` = a directory under `backends.models_dir` or a Hugging Face repo id). Without `url` and `path`: served by registered workers that announce this model's name (§ `[cluster.workers]`). `vllm`, `sglang` and `llama_server` add the `json_schema` capability |
+| `tool_call_format` | enum `auto` \| `hermes` \| `qwen` \| `llama3` \| `mistral` | `"auto"` | How the model writes tool calls as text; with flag `api.tool_call_normalisation` they are turned into OpenAI `tool_calls`. Managed vLLM and SGLang sidecars also get the matching `--tool-call-parser` |
+| `fallbacks` | list of model names or aliases | `[]` | With flag `routing.fallbacks.enabled`: models tried in order when this one fails with a 5xx, a timeout or overload before anything was streamed. At most 8, not the model itself. The caller must be allowed to use the fallback |
+| `lora_adapters` | list of names | `[]` | `openai_compat` only. LoRA adapters of this model, requested by their name as `model` when flag `routing.lora_adapters` is on. Workers are chosen among those that report the adapter; a managed sidecar loads `<path>.lora/<name>` |
 | `load_mode` | enum `always` \| `on_demand` | `"on_demand"` | Flag default for `models.<name>.load_mode` |
 | `idle_unload` | duration | `"10m"` | Flag default |
 | `memory_estimate_mb` | int | from file size × 1.2 + KV estimate | Used against `models.memory_budget_mb` |
@@ -280,6 +294,18 @@ pooling = "last"
 ctx_size = 8192
 parallel = 4
 ```
+
+### `[cluster.workers]` (registered inference workers, server-v1.md § Engines and workers)
+
+| Key | Type | Default | Env | Description |
+|---|---|---|---|---|
+| `cluster.workers.tokens` | secret list (commas or spaces) | — | `MANTHAN_CLUSTER__WORKERS__TOKENS` | Worker tokens, one per worker, at least 32 characters each. A worker registers with one as its bearer; it is stored only as SHA-256. Unset = no worker can register |
+| `cluster.workers.tokens_file` | path | — | `MANTHAN_CLUSTER__WORKERS__TOKENS_FILE` | File holding `tokens` |
+| `cluster.workers.allowed_base_urls` | list of `scheme://host[:port][/path]` | `[]` | `MANTHAN_CLUSTER__WORKERS__ALLOWED_BASE_URLS` | The base URLs a worker may announce; the host may start with `*.` (any name under that domain). The server never connects to a worker URL that is not covered. Empty = none |
+| `cluster.workers.engine_key` | secret | — | `MANTHAN_CLUSTER__WORKERS__ENGINE_KEY` | Bearer the server sends to every worker engine (start vLLM or SGLang with the same `--api-key`). Unset = none |
+| `cluster.workers.engine_key_file` | path | — | `MANTHAN_CLUSTER__WORKERS__ENGINE_KEY_FILE` | File holding `engine_key` |
+
+Workers also need flag `ops.workers.registration` on. A worker silent for `ops.workers.heartbeat_timeout` gets no requests and is marked `down`.
 
 ### `[files]` (Files API, api.md § Files)
 
@@ -348,6 +374,8 @@ Secrets come **only** from env vars or `*_file` paths and are never read from th
 | Hugging Face token | `MANTHAN_CATALOG__HF__TOKEN` | `MANTHAN_CATALOG__HF__TOKEN_FILE` |
 | Metrics bearer token | `MANTHAN_TELEMETRY__METRICS__TOKEN` | `MANTHAN_TELEMETRY__METRICS__TOKEN_FILE` |
 | Sealing key | `MANTHAN_SECRETS__SEALING_KEY` | `MANTHAN_SECRETS__SEALING_KEY_FILE` |
+| Worker tokens | `MANTHAN_CLUSTER__WORKERS__TOKENS` | `MANTHAN_CLUSTER__WORKERS__TOKENS_FILE` |
+| Worker engine key | `MANTHAN_CLUSTER__WORKERS__ENGINE_KEY` | `MANTHAN_CLUSTER__WORKERS__ENGINE_KEY_FILE` |
 | Identity provider client secret / bind password | `MANTHAN_AUTH__IDENTITY_PROVIDERS__<SLUG>__CLIENT_SECRET`, `…__BIND_PASSWORD` | `…__CLIENT_SECRET_FILE`, `…__BIND_PASSWORD_FILE` |
 | Upstream API keys for `openai_compat` models | the env var named by `[[models]].api_key_env` | — |
 

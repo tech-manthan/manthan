@@ -34,7 +34,7 @@ pub struct Config {
     pub catalog: CatalogConfig,
     pub telemetry: TelemetryConfig,
     pub secrets: SecretsConfig,
-    pub cluster: ClusterConfig,
+    pub cluster: Box<ClusterConfig>,
     pub flags: BTreeMap<String, serde_json::Value>,
 }
 
@@ -52,7 +52,13 @@ pub struct ClusterConfig {
 pub struct WorkersConfig {
     /// Worker tokens, separated by commas or spaces; one per worker. Secret.
     pub tokens: Option<Secret<String>>,
+    /// A file holding `tokens`.
     pub tokens_file: Option<PathBuf>,
+    /// The bearer key the server sends to worker engines (vLLM `--api-key`, SGLang `--api-key`).
+    /// Secret. Unset = no key.
+    pub engine_key: Option<Secret<String>>,
+    /// A file holding `engine_key`.
+    pub engine_key_file: Option<PathBuf>,
     /// Base URLs a worker may announce: `scheme://host:port` with an optional path prefix; the
     /// host may start with `*.` for any name under a domain. Empty = no worker may register.
     pub allowed_base_urls: Vec<String>,
@@ -465,8 +471,8 @@ pub struct BackendsConfig {
     pub models_dir: PathBuf,
     pub llama_server: LlamaServerConfig,
     pub whisper: WhisperConfig,
-    pub vllm: GpuEngineConfig,
-    pub sglang: GpuEngineConfig,
+    pub vllm: Box<GpuEngineConfig>,
+    pub sglang: Box<GpuEngineConfig>,
     pub verify_checksums: VerifyChecksums,
 }
 
@@ -476,8 +482,8 @@ impl Default for BackendsConfig {
             models_dir: PathBuf::from("models"),
             llama_server: LlamaServerConfig::default(),
             whisper: WhisperConfig::default(),
-            vllm: GpuEngineConfig::vllm(),
-            sglang: GpuEngineConfig::sglang(),
+            vllm: Box::new(GpuEngineConfig::vllm()),
+            sglang: Box::new(GpuEngineConfig::sglang()),
             verify_checksums: VerifyChecksums::Load,
         }
     }
@@ -506,7 +512,7 @@ impl GpuEngineConfig {
         Self {
             binary: PathBuf::from("vllm"),
             launcher_args: vec!["serve".to_owned()],
-            startup_timeout: Duration::from_secs(900),
+            startup_timeout: Duration::from_mins(15),
             extra_args: Vec::new(),
             env_passthrough: Vec::new(),
         }
