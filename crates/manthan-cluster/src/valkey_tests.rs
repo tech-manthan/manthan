@@ -248,3 +248,75 @@ async fn revocations_throttles_and_flag_changes_reach_the_other_replica() {
     assert_eq!(nodes.len(), 1);
     assert_eq!(nodes[0].node_id, a.node_id);
 }
+
+/// The ACL the Valkey guide recommends is enough for everything the server does.
+#[tokio::test]
+async fn the_documented_acl_is_enough() {
+    let server = ValkeyServer::start(None).await;
+    let admin = valkey(&server);
+    let acl: [&[u8]; 16] = [
+        b"ACL",
+        b"SETUSER",
+        b"manthan",
+        b"on",
+        b">acl-test-pw",
+        b"resetkeys",
+        b"~test:*",
+        b"resetchannels",
+        b"&test:*",
+        b"-@all",
+        b"+@connection",
+        b"+@read",
+        b"+@write",
+        b"+@pubsub",
+        b"+@scripting",
+        b"+@keyspace",
+    ];
+    admin.cmd(&acl).await.unwrap();
+    admin
+        .cmd(&[b"ACL", b"SETUSER", b"manthan", b"-@dangerous", b"+time"])
+        .await
+        .unwrap();
+    let url = format!("redis://manthan:acl-test-pw@127.0.0.1:{}", server.port());
+    let config = ClusterConfig {
+        valkey_url: Some(Secret::new(url)),
+        ..config(&server)
+    };
+    let cluster = Cluster::connect(&config).await.unwrap();
+    let store = ValkeyRateLimitStore::new(cluster.valkey.clone(), FailMode::Closed);
+    assert_eq!(store.take("k", 1, 2, 1.0).await, Ok(1));
+    assert_eq!(store.add_daily("d", 3).await, 3);
+    assert_eq!(store.add_window("w", 3, Duration::from_secs(5)).await, 3);
+    assert!(
+        store
+            .acquire_slot("s", "h", 1, Duration::from_secs(5))
+            .await
+    );
+    store.release_slot("s", "h").await;
+    let feed = cluster.flag_feed();
+    let mut heard = feed.subscribe();
+    eventually("subscribed", || cluster.subscription.is_connected()).await;
+    let change = FlagChange {
+        origin: "x".into(),
+        keys: vec!["a.b".into()],
+    };
+    feed.publish(change.clone()).await.unwrap();
+    let got = tokio::time::timeout(Duration::from_secs(1), heard.recv()).await;
+    assert_eq!(got.unwrap().unwrap(), change);
+    cluster.announce(crate::NodeInfo {
+        node_id: cluster.node_id.clone(),
+        version: "1".into(),
+        jwt_kid: "j".into(),
+        sealing_key_id: "s".into(),
+        started_at: 1,
+    });
+    let mut found = 0;
+    for _ in 0..100 {
+        found = cluster.nodes().await.unwrap().len();
+        if found == 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(found, 1);
+}

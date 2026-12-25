@@ -377,6 +377,8 @@ Secrets come **only** from env vars or `*_file` paths and are never read from th
 | Hugging Face token | `MANTHAN_CATALOG__HF__TOKEN` | `MANTHAN_CATALOG__HF__TOKEN_FILE` |
 | Metrics bearer token | `MANTHAN_TELEMETRY__METRICS__TOKEN` | `MANTHAN_TELEMETRY__METRICS__TOKEN_FILE` |
 | Sealing key | `MANTHAN_SECRETS__SEALING_KEY` | `MANTHAN_SECRETS__SEALING_KEY_FILE` |
+| Valkey URL with password | `MANTHAN_CLUSTER__VALKEY_URL` | `cluster.valkey_url_file` / `MANTHAN_CLUSTER__VALKEY_URL_FILE` |
+| S3 secret access key | `MANTHAN_FILES__S3__SECRET_ACCESS_KEY` (or `AWS_SECRET_ACCESS_KEY` when `files.s3.access_key_id` is empty) | `files.s3.secret_access_key_file` / `MANTHAN_FILES__S3__SECRET_ACCESS_KEY_FILE` |
 | Identity provider client secret / bind password | `MANTHAN_AUTH__IDENTITY_PROVIDERS__<SLUG>__CLIENT_SECRET`, `…__BIND_PASSWORD` | `…__CLIENT_SECRET_FILE`, `…__BIND_PASSWORD_FILE` |
 | Upstream API keys for `openai_compat` models | the env var named by `[[models]].api_key_env` | — |
 
