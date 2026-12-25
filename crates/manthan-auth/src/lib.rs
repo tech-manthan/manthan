@@ -22,6 +22,7 @@ mod mail;
 pub mod org_authz;
 mod outbox;
 mod password;
+pub mod sealer;
 mod secrets;
 mod service;
 mod sessions;

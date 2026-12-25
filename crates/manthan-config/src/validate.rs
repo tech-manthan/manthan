@@ -276,6 +276,28 @@ fn check_auth(c: &Config, f: &mut Findings) {
         Ok(_) => f.error("auth.turnstile.script_origin", "must be https"),
         Err(message) => f.error("auth.turnstile.script_origin", message),
     }
+    for (slug, p) in &c.auth.identity_providers {
+        let key = |field: &str| format!("auth.identity_providers.{slug}.{field}");
+        if !is_provider_slug(slug) {
+            f.error(
+                format!("auth.identity_providers.{slug}"),
+                "the name must be 1-40 lowercase letters, digits, - or _",
+            );
+        }
+        if p.kind.is_none() {
+            f.error(key("kind"), "is required: oidc, oauth, saml or ldap");
+        }
+    }
+}
+
+/// Lowercase letters, digits, `-` and `_`; starts with a letter; at most 40 characters.
+#[must_use]
+pub fn is_provider_slug(slug: &str) -> bool {
+    slug.len() <= 40
+        && slug.starts_with(|c: char| c.is_ascii_lowercase())
+        && slug
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
 }
 
 fn require_file(path: &Path, key: &str, f: &mut Findings) {

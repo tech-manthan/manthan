@@ -21,4 +21,4 @@ pub use load::{
 pub use schema::*;
 pub use secret::Secret;
 pub use urls::PublicUrls;
-pub use validate::{is_host_pattern, mailbox_address, parse_port_range};
+pub use validate::{is_host_pattern, is_provider_slug, mailbox_address, parse_port_range};
