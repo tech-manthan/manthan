@@ -292,7 +292,11 @@ async fn call_by_operation_id_and_list_all() {
         .map(|(t, _)| t.clone())
         .collect();
     assert_eq!(seen[0], "/v1/orgs/org%201");
-    assert!(!manthan_client::operation("get_v1_orgs").unwrap().available);
+    assert!(
+        !manthan_client::operation("get_v1_conversations")
+            .unwrap()
+            .available
+    );
     assert!(
         manthan_client::operation("post_v1_chat_completions")
             .unwrap()

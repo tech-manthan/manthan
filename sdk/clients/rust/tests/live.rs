@@ -150,7 +150,10 @@ async fn typed_errors() {
     assert_eq!(err.api().unwrap().kind(), ErrorKind::Authentication);
 
     let user = l.session(&l.user_email, &l.user_password).await;
-    let err = user.call("get_v1_orgs", &[], &[], None).await.unwrap_err();
+    let err = user
+        .call("get_v1_conversations", &[], &[], None)
+        .await
+        .unwrap_err();
     assert_eq!(err.api().unwrap().kind(), ErrorKind::FeatureDisabled);
     let err = user.admin().users().list(&[]).await.unwrap_err();
     assert_eq!(err.api().unwrap().code.as_deref(), Some("admin_required"));

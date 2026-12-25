@@ -251,8 +251,8 @@ class Operations(unittest.TestCase):
 
     def test_call_by_operation_id_and_placeholders(self):
         self.assertTrue(manthan.OPERATIONS["post_v1_chat_completions"]["available"])
-        self.assertFalse(manthan.OPERATIONS["get_v1_orgs"]["available"])
-        self.assertTrue(manthan.OPERATIONS["get_v1_orgs"]["flags"])
+        self.assertFalse(manthan.OPERATIONS["get_v1_conversations"]["available"])
+        self.assertTrue(manthan.OPERATIONS["get_v1_conversations"]["flags"])
         c, t = client(lambda r: json_response(200, {"id": "org_1"}))
         c.call("get_v1_orgs__org_id_", {"org_id": "org_1"})
         self.assertEqual(t.requests[0].url, "http://server.test/v1/orgs/org_1")
