@@ -145,7 +145,8 @@ fn refuse(state: &AppState, req: &mut Request) -> Option<ApiError> {
     }
     if writes.contains(req.method())
         && !FORM_ROUTES.contains(&path)
-        && !body::is_json(req.headers())
+        && !(body::is_json(req.headers())
+            || (path.starts_with("/scim/v2/") && body::is_scim_json(req.headers())))
     {
         return Some(ApiError::new(ErrorCode::UnsupportedMediaType));
     }

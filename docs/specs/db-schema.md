@@ -1,6 +1,6 @@
 # Database schema (Phase 1 contract, extended by Server v1)
 
-Source of truth: the migrations in [`crates/manthan-db/migrations/`](../../crates/manthan-db/migrations/), [`0001_init.sql`](../../crates/manthan-db/migrations/0001_init.sql) and the files after it (`0002_device_approving_family.sql` adds `device_codes.approved_family_id`; `0003` model downloads; `0004_orgs_identity_chat.sql` and `0005_usage_events_endpoints.sql` the Server v1 tables, see [§ Server v1 tables](#server-v1-tables-migrations-0004-and-0005); `0008_files_expiry_index.sql` adds the index `files_expires_idx` on `files.expires_at` for the cleanup of expired uploads).
+Source of truth: the migrations in [`crates/manthan-db/migrations/`](../../crates/manthan-db/migrations/), [`0001_init.sql`](../../crates/manthan-db/migrations/0001_init.sql) and the files after it (`0002_device_approving_family.sql` adds `device_codes.approved_family_id`; `0003` model downloads; `0004_orgs_identity_chat.sql` and `0005_usage_events_endpoints.sql` the Server v1 tables, `0007_org_membership_external_id.sql` the SCIM external id, see [§ Server v1 tables](#server-v1-tables-migrations-0004-and-0005); `0008_files_expiry_index.sql` adds the index `files_expires_idx` on `files.expires_at` for the cleanup of expired uploads).
 This document explains it. If the two disagree, the SQL wins and this file gets fixed.
 
 ## Conventions (portable SQL, ADR-0005)
@@ -287,6 +287,13 @@ erDiagram
 indexes: the one portable way to change a CHECK) so that `endpoint` also allows `rerank`,
 `transcriptions`, `responses`, `messages` and `web_chat`, and adds `org_id` and `team_id`
 (nullable, ON DELETE SET NULL, indexed). Existing rows keep their values with both NULL.
+
+**Migration 0007** (`0007_org_membership_external_id.sql`) adds `org_memberships.external_id`
+(the identity provider's id of the person, set by SCIM; unique per org where not NULL, index
+`org_memberships_external_uq`) and the index `usage_events_org_team_idx` on
+`(org_id, team_id, created_at)` for the per-org and per-team usage views. Removing a membership
+(`OrgRepo::remove_member`) also deletes its team memberships and revokes the person's API keys
+with that `org_id`, in the same transaction.
 
 ## Migration policy
 - Files are named `NNNN_name.sql`, are forward-only, and are applied by `sqlx migrate run` or `manthan-server migrate` (embedded with `sqlx::migrate!`).

@@ -71,6 +71,8 @@ pub async fn rerank(
     caller: Caller,
     ApiJson(req): ApiJson<RerankRequest>,
 ) -> Result<Response, ApiError> {
+    admit_caller(&state, &caller)?;
+    let (caller, scope) = crate::orgs::scope(&state, caller, &headers).await?;
     let who = admit_caller(&state, &caller)?;
     if !state.flags.features_rerank(&who) {
         return Err(ApiError::new(ErrorCode::FeatureDisabled).param("features.rerank"));
@@ -91,9 +93,9 @@ pub async fn rerank(
         overhead: 0,
     };
     let mut prep = prepare(&state, &caller, &headers, &who, &ask)?;
-    let event = event(&caller, &prep, UsageEndpoint::Rerank, false);
+    let event = event(&caller, &prep, &scope, UsageEndpoint::Rerank, false);
     let mut recorder = Recorder::new(&state, event, prep.prompt_tokens, false);
-    let ticket = match admit(&state, &caller, &mut prep, &mut recorder).await {
+    let ticket = match admit(&state, &caller, &scope, &mut prep, &mut recorder).await {
         Ok(ticket) => ticket,
         Err(response) => return Ok(response),
     };
@@ -245,6 +247,8 @@ pub async fn transcriptions(
     caller: Caller,
     req: Request,
 ) -> Result<Response, ApiError> {
+    admit_caller(&state, &caller)?;
+    let (caller, scope) = crate::orgs::scope(&state, caller, &headers).await?;
     let who = admit_caller(&state, &caller)?;
     if !state.flags.features_audio_transcriptions(&who) {
         return Err(
@@ -280,9 +284,9 @@ pub async fn transcriptions(
         overhead: seconds,
     };
     let mut prep = prepare(&state, &caller, &headers, &who, &ask)?;
-    let event = event(&caller, &prep, UsageEndpoint::Transcriptions, false);
+    let event = event(&caller, &prep, &scope, UsageEndpoint::Transcriptions, false);
     let mut recorder = Recorder::new(&state, event, prep.prompt_tokens, false);
-    let ticket = match admit(&state, &caller, &mut prep, &mut recorder).await {
+    let ticket = match admit(&state, &caller, &scope, &mut prep, &mut recorder).await {
         Ok(ticket) => ticket,
         Err(response) => return Ok(response),
     };

@@ -267,10 +267,13 @@ fn key_id(caller: &Caller) -> Option<uuid::Uuid> {
 pub(crate) fn event(
     caller: &Caller,
     prep: &Prepared,
+    scope: &crate::orgs::Scope,
     endpoint: UsageEndpoint,
     stream: bool,
 ) -> NewUsageEvent {
     NewUsageEvent {
+        org_id: scope.org_id,
+        team_id: scope.team_id,
         id: uuid::Uuid::now_v7(),
         request_id: caller.meta.request_id,
         user_id: caller.principal.user.id,
@@ -412,9 +415,16 @@ fn log_user(user: Option<&String>) {
 pub(crate) async fn admit(
     state: &AppState,
     caller: &Caller,
+    scope: &crate::orgs::Scope,
     prep: &mut Prepared,
     recorder: &mut Recorder,
 ) -> Result<QueueTicket, Response> {
+    let estimated = prep.prompt_tokens.saturating_add(prep.max_tokens);
+    if let Err(error) = scope.check(state, estimated).await {
+        recorder.rejected(error.code);
+        return Err(with_headers(error.into_response(), prep.headers.clone()));
+    }
+    recorder.after(scope.on_finish(state));
     let result = state.router.admit(admission(caller, prep)).await;
     let limits = state
         .router
@@ -515,6 +525,8 @@ pub async fn chat(
     caller: Caller,
     ApiJson(mut req): ApiJson<ChatCompletionRequest>,
 ) -> Result<Response, ApiError> {
+    admit_caller(&state, &caller)?;
+    let (caller, scope) = crate::orgs::scope(&state, caller, &headers).await?;
     let who = admit_caller(&state, &caller)?;
     req.validate()?;
     let extra = req.backend_params(&state.flags.api_extra_params_allowlist(&who))?;
@@ -540,9 +552,9 @@ pub async fn chat(
     manthan_telemetry::log_prompt(log, &caller.meta.request_id, &text);
     let stream = req.is_stream();
     let include_usage = req.stream_options.as_ref().and_then(|o| o.include_usage) == Some(true);
-    let event = event(&caller, &prep, UsageEndpoint::Chat, stream);
+    let event = event(&caller, &prep, &scope, UsageEndpoint::Chat, stream);
     let mut recorder = Recorder::new(&state, event, prep.prompt_tokens, log);
-    let ticket = match admit(&state, &caller, &mut prep, &mut recorder).await {
+    let ticket = match admit(&state, &caller, &scope, &mut prep, &mut recorder).await {
         Ok(ticket) => ticket,
         Err(response) => return Ok(response),
     };
@@ -635,6 +647,8 @@ pub async fn completions(
     caller: Caller,
     ApiJson(mut req): ApiJson<CompletionRequest>,
 ) -> Result<Response, ApiError> {
+    admit_caller(&state, &caller)?;
+    let (caller, scope) = crate::orgs::scope(&state, caller, &headers).await?;
     let who = admit_caller(&state, &caller)?;
     if !state.flags.features_legacy_completions(&who) {
         return Err(ApiError::new(ErrorCode::FeatureDisabled).param("features.legacy_completions"));
@@ -657,9 +671,9 @@ pub async fn completions(
     manthan_telemetry::log_prompt(log, &caller.meta.request_id, &text);
     let stream = req.stream.unwrap_or(false);
     let include_usage = req.stream_options.as_ref().and_then(|o| o.include_usage) == Some(true);
-    let event = event(&caller, &prep, UsageEndpoint::Completions, stream);
+    let event = event(&caller, &prep, &scope, UsageEndpoint::Completions, stream);
     let mut recorder = Recorder::new(&state, event, prep.prompt_tokens, log);
-    let ticket = match admit(&state, &caller, &mut prep, &mut recorder).await {
+    let ticket = match admit(&state, &caller, &scope, &mut prep, &mut recorder).await {
         Ok(ticket) => ticket,
         Err(response) => return Ok(response),
     };
@@ -733,6 +747,8 @@ pub async fn embeddings(
     caller: Caller,
     ApiJson(mut req): ApiJson<EmbeddingRequest>,
 ) -> Result<Response, ApiError> {
+    admit_caller(&state, &caller)?;
+    let (caller, scope) = crate::orgs::scope(&state, caller, &headers).await?;
     let who = admit_caller(&state, &caller)?;
     if !state.flags.features_embeddings(&who) {
         return Err(ApiError::new(ErrorCode::FeatureDisabled).param("features.embeddings"));
@@ -750,9 +766,9 @@ pub async fn embeddings(
     };
     let mut prep = prepare(&state, &caller, &headers, &who, &ask)?;
     log_user(req.user.as_ref());
-    let event = event(&caller, &prep, UsageEndpoint::Embeddings, false);
+    let event = event(&caller, &prep, &scope, UsageEndpoint::Embeddings, false);
     let mut recorder = Recorder::new(&state, event, prep.prompt_tokens, false);
-    let ticket = match admit(&state, &caller, &mut prep, &mut recorder).await {
+    let ticket = match admit(&state, &caller, &scope, &mut prep, &mut recorder).await {
         Ok(ticket) => ticket,
         Err(response) => return Ok(response),
     };
@@ -787,9 +803,11 @@ pub async fn embeddings(
 /// 401, 403 `insufficient_scope`.
 pub async fn models(
     State(state): State<AppState>,
+    headers: HeaderMap,
     caller: Caller,
 ) -> Result<Json<ModelList>, ApiError> {
     caller.key_or_jwt(ApiKeyScope::Inference)?;
+    let (caller, _) = crate::orgs::scope(&state, caller, &headers).await?;
     Ok(Json(
         state
             .router
@@ -804,9 +822,11 @@ pub async fn models(
 pub async fn model(
     State(state): State<AppState>,
     ApiPath(name): ApiPath<String>,
+    headers: HeaderMap,
     caller: Caller,
 ) -> Result<Json<Model>, ApiError> {
     caller.key_or_jwt(ApiKeyScope::Inference)?;
+    let (caller, _) = crate::orgs::scope(&state, caller, &headers).await?;
     let list = state
         .router
         .list_models(&caller.who(), &caller.principal.user.plan);

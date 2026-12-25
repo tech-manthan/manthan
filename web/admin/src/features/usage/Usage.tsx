@@ -1,13 +1,15 @@
 // /admin/usage: requests and tokens for a period (today, 7, 14, 30 days or a custom range), by day,
 // by model and by person, and the list of requests. A person's use today is shown
 // against their plan's daily limit (from the users list).
+// With the flag features.usage_dashboards on, also by organisation and by team, with an
+// organisation filter that narrows every table.
 // Not in the API yet: requests per hour, tokens a second per model.
 import { useMemo, useState, type FormEvent } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Download } from 'lucide-react';
 import { ep, type UsageQuery } from '../../lib/api/endpoints';
-import type { AdminUser, UsageEvent } from '../../lib/api/types';
+import type { AdminUser, Organization, UsageBucket, UsageEvent } from '../../lib/api/types';
 import { errorText, num, when } from '../../lib/format';
 import { qk } from '../../lib/query';
 import { lastDays, rangeOf } from '../../lib/range';
@@ -17,6 +19,7 @@ import { Notice } from '../../components/ui/notice';
 import { PageHead } from '../../app/shell/PageHead';
 import { Sec } from '../../app/shell/Section';
 import { compact, failedShare } from '../overview/summary';
+import { useFlag } from '../settings/FlagSetting';
 import { dayBars, downloadText, median, PERIODS, periodRange, toCsv, totals, type Period } from './usageText';
 
 interface Filter {
@@ -24,6 +27,7 @@ interface Filter {
   to: number;
   user?: string;
   model?: string;
+  org?: string;
   label: string;
 }
 
@@ -40,12 +44,17 @@ export function Usage() {
   const [to, setTo] = useState(init.to);
   const [userF, setUserF] = useState('');
   const [modelF, setModelF] = useState('');
+  const [orgF, setOrgF] = useState('');
+  const dashboards = useFlag('features.usage_dashboards').data?.value === true;
   const [rangeErr, setRangeErr] = useState<string | null>(null);
 
-  const base: UsageQuery = { from: filter.from, to: filter.to, user: filter.user, model: filter.model };
+  const base: UsageQuery = { from: filter.from, to: filter.to, user: filter.user, model: filter.model, org: filter.org };
   const daysQ = useQuery({ queryKey: [...qk.usage, 'day', base], queryFn: () => ep.usage({ ...base, group_by: 'day' }), refetchInterval: 30_000 });
   const modelsQ = useQuery({ queryKey: [...qk.usage, 'model', base], queryFn: () => ep.usage({ ...base, group_by: 'model' }) });
   const peopleQ = useQuery({ queryKey: [...qk.usage, 'user', base], queryFn: () => ep.usage({ ...base, group_by: 'user' }) });
+  const orgUsageQ = useQuery({ queryKey: [...qk.usage, 'org', base], queryFn: () => ep.usage({ ...base, group_by: 'org' }), enabled: dashboards });
+  const teamUsageQ = useQuery({ queryKey: [...qk.usage, 'team', base], queryFn: () => ep.usage({ ...base, group_by: 'team' }), enabled: dashboards && !!filter.org });
+  const orgsQ = useQuery({ queryKey: [...qk.orgs, 'all'], queryFn: () => ep.orgs({ limit: 200 }), enabled: dashboards, retry: false });
   const usersQ = useQuery({ queryKey: [...qk.users, 'all'], queryFn: () => ep.users({ limit: 200 }) });
   const serverModelsQ = useQuery({ queryKey: qk.models, queryFn: () => ep.models() });
   const eventsQ = useInfiniteQuery({
@@ -55,6 +64,7 @@ export function Usage() {
     getNextPageParam: (last) => (last.has_more && last.last_id ? last.last_id : undefined),
   });
 
+  const orgs = useMemo(() => new Map((orgsQ.data?.data ?? []).map((o) => [o.id, o])), [orgsQ.data]);
   const users = useMemo(() => new Map((usersQ.data?.data ?? []).map((u) => [u.id, u])), [usersQ.data]);
   const events: UsageEvent[] = eventsQ.data?.pages.flatMap((p) => p.data) ?? [];
   const t = totals(daysQ.data?.data ?? []);
@@ -66,7 +76,7 @@ export function Usage() {
   function choose(p: Period): void {
     setPeriod(p);
     setRangeErr(null);
-    setFilter({ ...periodRange(p), label: p === 'today' ? 'Today' : `Last ${PERIODS.find((x) => x.id === p)?.label}`, user: filter.user, model: filter.model });
+    setFilter({ ...periodRange(p), label: p === 'today' ? 'Today' : `Last ${PERIODS.find((x) => x.id === p)?.label}`, user: filter.user, model: filter.model, org: filter.org });
   }
 
   function custom(e: FormEvent): void {
@@ -75,7 +85,7 @@ export function Usage() {
     if (typeof r === 'string') return setRangeErr(r);
     setRangeErr(null);
     setPeriod('custom');
-    setFilter({ ...r, label: `${from} to ${to}`, user: userF.trim() || undefined, model: modelF || undefined });
+    setFilter({ ...r, label: `${from} to ${to}`, user: userF.trim() || undefined, model: modelF || undefined, org: orgF || undefined });
   }
 
   function exportCsv(): void {
@@ -123,6 +133,20 @@ export function Usage() {
               </Select>
             )}
           </Field>
+          {dashboards ? (
+            <Field label="Organisation" id="us-org">
+              {(p) => (
+                <Select {...p} value={orgF} onChange={(e) => setOrgF(e.target.value)}>
+                  <option value="">Every organisation and personal use</option>
+                  {(orgsQ.data?.data ?? []).map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.name}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+          ) : null}
           <Field label="Person (id or email)" id="us-user">
             {(p) => <Input {...p} value={userF} onChange={(e) => setUserF(e.target.value)} />}
           </Field>
@@ -267,6 +291,21 @@ export function Usage() {
         </Sec>
       </div>
 
+      {dashboards ? (
+        <div className="two-col">
+          <Sec title="By organisation" sub="Personal use, outside any organisation, is its own row.">
+            <BucketTable caption="Usage by organisation" head="Organisation" rows={orgUsageQ.data?.data} name={(b) => orgName(orgs.get(b), b)} extra={(b) => budgetText(orgs.get(b))} extraHead="Budget a month" />
+          </Sec>
+          <Sec title="By team" sub={filter.org ? `In ${orgName(orgs.get(filter.org), filter.org)}.` : undefined}>
+            {filter.org ? (
+              <BucketTable caption="Usage by team" head="Team" rows={teamUsageQ.data?.data} name={(b) => (b === '' ? 'No team named' : b)} />
+            ) : (
+              <p className="dim">Choose an organisation above to see its teams.</p>
+            )}
+          </Sec>
+        </div>
+      ) : null}
+
       <Sec title="Requests" sub="Newest first. Only counts and timings are kept, never what was asked.">
         <Notice kind="error">{eventsQ.isError ? errorText(eventsQ.error) : null}</Notice>
         <div className="table-scroll">
@@ -318,5 +357,62 @@ export function Usage() {
         ) : null}
       </Sec>
     </>
+  );
+}
+
+function orgName(o: Organization | undefined, id: string): string {
+  if (id === '') return 'Personal use';
+  return o ? o.name : id;
+}
+
+function budgetText(o: Organization | undefined): string {
+  if (!o) return '–';
+  return o.budget_tokens_per_month > 0 ? compact(o.budget_tokens_per_month) : 'None';
+}
+
+/** One row per bucket: requests, tokens and failures, and an optional extra column. */
+function BucketTable(props: {
+  caption: string;
+  head: string;
+  rows: UsageBucket[] | undefined;
+  name: (bucket: string) => string;
+  extraHead?: string;
+  extra?: (bucket: string) => string;
+}) {
+  const { caption, head, rows, name, extraHead, extra } = props;
+  const cols = extra ? 5 : 4;
+  return (
+    <div className="table-scroll">
+      <table className="t">
+        <caption className="sr-only">{caption}</caption>
+        <thead>
+          <tr>
+            <th scope="col">{head}</th>
+            <th scope="col">Requests</th>
+            <th scope="col">Tokens</th>
+            <th scope="col">Failed</th>
+            {extra ? <th scope="col">{extraHead}</th> : null}
+          </tr>
+        </thead>
+        <tbody>
+          {(rows ?? []).map((r) => (
+            <tr key={r.bucket}>
+              <td>{name(r.bucket)}</td>
+              <td className="mono">{num(r.requests)}</td>
+              <td className="mono">{compact(r.prompt_tokens + r.completion_tokens)}</td>
+              <td className="mono">{num(r.errors)}</td>
+              {extra ? <td className="mono">{extra(r.bucket)}</td> : null}
+            </tr>
+          ))}
+          {rows?.length === 0 ? (
+            <tr>
+              <td colSpan={cols} className="dim">
+                No requests in this period.
+              </td>
+            </tr>
+          ) : null}
+        </tbody>
+      </table>
+    </div>
   );
 }

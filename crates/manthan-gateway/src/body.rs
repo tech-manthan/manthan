@@ -132,6 +132,15 @@ pub(crate) fn is_json(headers: &http::HeaderMap) -> bool {
         .is_some_and(|m| m.trim().eq_ignore_ascii_case("application/json"))
 }
 
+/// `Content-Type: application/scim+json`, which SCIM clients send (RFC 7644 §3.1).
+pub(crate) fn is_scim_json(headers: &http::HeaderMap) -> bool {
+    headers
+        .get(http::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.split(';').next())
+        .is_some_and(|m| m.trim().eq_ignore_ascii_case("application/scim+json"))
+}
+
 /// A query string of type `T`; a malformed one answers in the API's error format (400
 /// `invalid_body`, the parameter named when serde names it) instead of axum's plain text.
 pub struct ApiQuery<T>(pub T);

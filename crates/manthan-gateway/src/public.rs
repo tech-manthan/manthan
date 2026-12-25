@@ -89,6 +89,7 @@ async fn models(state: &AppState) -> Vec<PublicModel> {
         ..EvalContext::default()
     };
     let limits = PlanLimits {
+        tokens_per_month: 0,
         plan_id: plan.id,
         name: plan.name,
         rpm: plan.rpm,

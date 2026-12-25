@@ -1,6 +1,6 @@
 ---
 title: Plans and quotas
-description: Set request rates, daily tokens, parallel streams, context and output limits per plan, and global caps.
+description: Set request rates, daily and monthly tokens, parallel streams, context and output limits per plan, organisation plans and budgets, and global caps.
 sidebar:
   order: 5
 ---
@@ -24,6 +24,10 @@ Built-in plans can be edited but not deleted. New open sign-ups get the plan nam
 - **Requests per minute** (`rpm`): over it, `429 rate_limit_exceeded`. `0` blocks model requests.
 - **Tokens per day** (`tokens_per_day`): prompt plus completion tokens per UTC day. Over it,
   `429 tokens_per_day_exceeded` until midnight UTC.
+- **Tokens per month** (`tokens_per_month`): prompt plus completion tokens per UTC month, `0`
+  for no monthly cap. Enforced only while the flag `plans.monthly_quota.enabled` is on (off by
+  default). Over it, `429 tokens_per_day_exceeded` with `param: tokens_per_month` and a
+  `Retry-After` until the first of the next month.
 - **Parallel streams** (`concurrent_streams`): requests in flight, queued or running, per
   person. Over it, `429 concurrency_limit_exceeded`.
 - **Max context** (`max_context`): prompt tokens plus `max_tokens`.
@@ -42,6 +46,35 @@ for no limit. Changes apply from the next request. Move people between plans on 
 The same page sets the plans for invited people (`plans.invited`) and for open sign-up
 (`plans.open_signup`). A plan that people or unexpired invites use
 cannot be deleted.
+
+## Organisation plans
+
+An [organisation](../organisations/) can have its own plan. Requests that act in the
+organisation (an API key bound to it, or the `X-Manthan-Org` header) use the organisation's plan
+instead of the person's own; personal requests keep the person's plan. A server admin sets it with
+`PATCH /v1/orgs/{org_id}` and `{"plan_id": "plan_…"}`. The limits still count per person.
+
+## Organisation budgets
+
+An organisation's admins can give it a monthly token budget shared by all its members:
+
+```bash
+curl -s -X PATCH https://<your public URL>/v1/orgs/<org_id> \
+  -H "authorization: Bearer $TOKEN" -H "content-type: application/json" \
+  -d '{"budget_tokens_per_month": 5000000, "budget_alert_percent": 80}'
+```
+
+- While the flag `orgs.budgets.enabled` is on, a request in the organisation that would pass the
+  budget gets `429 tokens_per_day_exceeded` with `param: budget_tokens_per_month` until the next
+  UTC month. Personal requests of the same people are not affected. `0` means no budget.
+- The first time in a month the organisation passes `budget_alert_percent` (default 80) of its
+  budget, Manthan records it once: an `org.budget.alert` entry in the audit log
+  (**Settings** → **Audit log**) and a warning in the server log. No email is sent yet.
+  Changing the budget or the percentage allows a new alert that month.
+- Admins see the month so far with `GET /v1/orgs/{org_id}/usage`, by team.
+
+Monthly counters live in the server's memory and are rebuilt from the usage records when the
+server starts, so a restart does not reset them.
 
 ## Global caps
 

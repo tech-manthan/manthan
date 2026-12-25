@@ -95,6 +95,8 @@ pub struct ApiKeyAuth {
     pub expires_at: Option<UnixMillis>,
     /// Set once revoked.
     pub revoked_at: Option<UnixMillis>,
+    /// The organisation the key acts in; `None` = personal.
+    pub org_id: Option<Uuid>,
 }
 
 /// Request facts that auth needs.

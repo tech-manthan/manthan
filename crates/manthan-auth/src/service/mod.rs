@@ -336,6 +336,7 @@ impl Account {
             email_verified: self.row.email_verified_at.is_some(),
             prompt_logging: flags.privacy_log_prompts(&self.context()),
             plan: Arc::new(PlanLimits {
+                tokens_per_month: self.plan.tokens_per_month,
                 plan_id: self.plan.id,
                 name: self.plan.name.clone(),
                 rpm: self.plan.rpm,
@@ -458,6 +459,7 @@ impl Inner {
             status: row.status,
             email_verified: row.email_verified_at.is_some(),
             plan: Plan {
+                tokens_per_month: plan.tokens_per_month,
                 id: PlanId::from_uuid(plan.id),
                 name: plan.name.clone(),
                 display_name: plan.display_name.clone(),

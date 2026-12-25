@@ -45,6 +45,7 @@ export default defineConfig({
         { label: 'Start here', items: [{ label: 'Overview', link: '/' }] },
         { label: 'Getting started', collapsed: true, items: [{ autogenerate: { directory: 'getting-started' } }] },
         { label: 'Connect', collapsed: true, items: [{ autogenerate: { directory: 'connect' } }] },
+        { label: 'Client libraries', collapsed: true, items: [{ autogenerate: { directory: 'clients' } }] },
         { label: 'Administration', collapsed: true, items: [{ autogenerate: { directory: 'admin' } }] },
         {
           label: 'The manthan CLI',

@@ -34,6 +34,7 @@ mod admin;
 mod downloads;
 mod files;
 mod models;
+mod tenancy;
 mod usage;
 mod users;
 mod work;
@@ -63,6 +64,7 @@ impl Database {
             device_codes: db.clone(),
             health: db.clone(),
             downloads: db.clone(),
+            orgs: db.clone(),
             files: db.clone(),
             atomic: db,
         }
@@ -512,6 +514,20 @@ const CONFLICTS: &[(&str, &str, &str)] = &[
         "device_codes.user_code",
         "user_code",
     ),
+    ("organizations_slug_uq", "organizations.slug", "slug"),
+    (
+        "org_memberships_org_id_user_id_key",
+        "org_memberships.org_id, org_memberships.user_id",
+        "member",
+    ),
+    (
+        "org_memberships_external_uq",
+        "org_memberships.org_id, org_memberships.external_id",
+        "external_id",
+    ),
+    ("teams_slug_uq", "teams.org_id, teams.slug", "slug"),
+    ("scim_tokens_prefix_uq", "scim_tokens.prefix", "token"),
+    ("scim_tokens_hash_uq", "scim_tokens.token_hash", "token"),
 ];
 
 #[allow(clippy::needless_pass_by_value)] // for `map_err`

@@ -20,6 +20,7 @@ members = [
     "crates/manthan-store",
     "crates/manthan-agent-core",
     "crates/manthan-cli",
+    "sdk/clients/rust",
     "tests/e2e",
     "evals/runner",
 ]

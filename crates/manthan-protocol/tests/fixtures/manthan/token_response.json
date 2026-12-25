@@ -21,7 +21,8 @@
       "max_context": 16384,
       "max_output_tokens": 4096,
       "allowed_models": ["*"],
-      "priority_max": "interactive"
+      "priority_max": "interactive",
+      "tokens_per_month": 0
     },
     "usage_today": { "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0 },
     "created_at": 1797638400,

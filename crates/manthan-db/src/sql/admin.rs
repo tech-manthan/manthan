@@ -262,6 +262,7 @@ impl FromRow for PlanRow {
             max_output_tokens: r.get("max_output_tokens")?,
             allowed_models: r.json("allowed_models")?,
             priority_max: r.parse("priority_max")?,
+            tokens_per_month: r.get("tokens_per_month")?,
             builtin: r.get("builtin")?,
             created_at: r.get("created_at")?,
             updated_at: r.get("updated_at")?,
@@ -314,8 +315,8 @@ impl Tx {
         self.one(
             "INSERT INTO plans (id, name, display_name, description, rpm, tokens_per_day,
                 concurrent_streams, max_context, max_output_tokens, allowed_models, priority_max,
-                builtin, created_at, updated_at)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, FALSE, $12, $12) RETURNING *",
+                builtin, created_at, updated_at, tokens_per_month)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, FALSE, $12, $12, $13) RETURNING *",
             args![
                 new.id,
                 new.name,
@@ -329,6 +330,7 @@ impl Tx {
                 json(&new.allowed_models)?,
                 text(&new.priority_max),
                 new.created_at,
+                new.tokens_per_month,
             ],
         )
         .await
@@ -348,7 +350,8 @@ impl Tx {
                 max_context = COALESCE($7, max_context),
                 max_output_tokens = COALESCE($8, max_output_tokens),
                 allowed_models = COALESCE($9, allowed_models),
-                priority_max = COALESCE($10, priority_max), updated_at = $11
+                priority_max = COALESCE($10, priority_max), updated_at = $11,
+                tokens_per_month = COALESCE($12, tokens_per_month)
             WHERE id = $1 AND deleted_at IS NULL RETURNING *",
             args![
                 id,
@@ -362,6 +365,7 @@ impl Tx {
                 patch.allowed_models.as_ref().map(json).transpose()?,
                 patch.priority_max.as_ref().map(text),
                 now,
+                patch.tokens_per_month,
             ],
         )
         .await

@@ -7,7 +7,7 @@ default:
     @just --list
 
 # fmt check, clippy (-D warnings), tests, cargo-deny, tooling checks. Must be green before merging.
-check: fmt-check clippy test deny tooling
+check: fmt-check clippy test deny tooling clients-unit
 
 fmt:
     cargo fmt --all
@@ -104,3 +104,23 @@ sdk-test *ARGS:
 # One load-test scenario (concurrency|mixed|disconnect|overflow) on a scratch server; results in loadtest/results/.
 loadtest SCENARIO *ARGS:
     python3 loadtest/loadtest.py "$@"
+
+# Rewrite the client libraries' OpenAPI snapshot and generated code from the server's code.
+# `just test` fails while they are stale (test `snapshots_and_generated_code_are_current`).
+clients-gen:
+    UPDATE_CLIENT_SNAPSHOT=1 cargo test -q -p manthan-client --test generated
+
+# Client library unit tests with a mocked HTTP layer: Python (standard library) and TypeScript
+# (Node 22.18+ runs the sources directly). Offline, nothing to install. The Rust ones run in `just test`.
+clients-unit:
+    python3 -m unittest discover -s sdk/clients/python/tests -p 'test_unit.py'
+    if command -v node >/dev/null 2>&1; then node --test --test-timeout=20000 sdk/clients/typescript/test/unit.test.ts; else echo "SKIP TypeScript unit tests: node not found"; fi
+
+# TypeScript client checks as CI should run them: typecheck, unit tests, build, licences.
+clients-ts-check:
+    cd sdk/clients/typescript && npm ci --ignore-scripts --no-audit --no-fund && npm run ci
+
+# The Python, TypeScript and Rust clients against a scratch server with the tiny model, e.g.
+# `just clients-live --models-dir <dir>`. Skips without the model, llama-server or the server binary.
+clients-live *ARGS:
+    python3 sdk/clients/tests/live.py "$@"
