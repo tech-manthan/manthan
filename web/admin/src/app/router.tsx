@@ -23,6 +23,7 @@ const page = {
   overview: lazyRouteComponent(() => import('../features/overview/Overview'), 'Overview'),
   account: lazyRouteComponent(() => import('../features/account/Account'), 'Account'),
   keys: lazyRouteComponent(() => import('../features/keys/Keys'), 'Keys'),
+  front: lazyRouteComponent(() => import('../features/front/FrontPage'), 'FrontPage'),
 };
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : typeof v === 'number' ? String(v) : undefined);
@@ -88,6 +89,8 @@ const loginRoute = createRoute({
   validateSearch: (s: Record<string, unknown>): { next?: string } => ({ next: str(s.next) }),
   component: SignIn,
 });
+// The public front page as a preview (it is normally shown at `/`, outside the base path).
+const welcomeRoute = createRoute({ getParentRoute: () => rootRoute, path: 'welcome', component: page.front });
 const signupRoute = createRoute({ getParentRoute: () => rootRoute, path: 'signup', component: page.signUp });
 const verifyRoute = createRoute({ getParentRoute: () => rootRoute, path: 'verify-email', component: page.verify });
 const forgotRoute = createRoute({ getParentRoute: () => rootRoute, path: 'forgot-password', component: page.forgot });
@@ -185,6 +188,7 @@ const adminChildren = [
 const routeTree = rootRoute.addChildren([
   indexRoute,
   loginRoute,
+  welcomeRoute,
   signupRoute,
   verifyRoute,
   forgotRoute,

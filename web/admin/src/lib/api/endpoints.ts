@@ -6,7 +6,7 @@ import type {
   OllamaImportRequest, OllamaListing, AdminUser, ApiKey, AuditEntry, AuthConfig, CreateApiKeyRequest,
   CreatedApiKey, CreatedInvite, CreateModelRequest, CreatePlanRequest, CreateUserRequest, ModelAlias, PlanFields,
   UsageBucket, UsageEvent, UsageGroupBy, CreateInviteRequest, DeviceLookup, FlagExplanation, FlagRule,
-  FlagView, Invite, Json, ListPage, LoadMode, Plan, Role, RuleRequest, TokenResponse, User, UserStatus,
+  FlagView, Invite, Json, ListPage, LoadMode, Plan, PublicInfo, Role, RuleRequest, TokenResponse, User, UserStatus,
   WaitlistEntry,
 } from './types';
 
@@ -67,6 +67,10 @@ export function endpoints(c: ApiClient = api) {
   return {
     // Health (1): public liveness, for the "Online" lamp on the sign-in pages.
     health: () => c.request<{ status: string }>('GET', '/healthz', { auth: false }),
+    // Readiness (2): 503 `not_ready` while a check fails.
+    ready: () => c.request<{ status: string }>('GET', '/readyz', { auth: false }),
+    // Public info (92): the front page's data; no sign-in.
+    publicInfo: () => c.request<PublicInfo>('GET', '/public/info', { auth: false }),
 
     // Auth (20–34)
     authConfig: () => c.request<AuthConfig>('GET', '/auth/config', { auth: false }),
