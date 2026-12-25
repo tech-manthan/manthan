@@ -28,6 +28,8 @@ pub struct Recorder {
     stream: Option<StreamGuard>,
     log: bool,
     output: String,
+    /// Runs once with the tokens used, when the request ends (monthly quotas, budgets).
+    after: Option<Box<dyn FnOnce(u64) + Send>>,
 }
 
 fn small(value: u64) -> u32 {
@@ -64,6 +66,7 @@ impl Recorder {
             stream,
             log,
             output: String::new(),
+            after: None,
         }
     }
 
@@ -75,6 +78,11 @@ impl Recorder {
     /// The exact prompt count, once known.
     pub fn prompt_estimate(&mut self, tokens: u32) {
         self.prompt_estimate = tokens;
+    }
+
+    /// Runs `f` with the tokens used once the request ends, however it ends.
+    pub fn after(&mut self, f: Box<dyn FnOnce(u64) + Send>) {
+        self.after = Some(f);
     }
 
     /// A slot was granted.
@@ -166,6 +174,12 @@ impl Recorder {
             lease.finish(prompt, completion);
         }
         self.stream = None;
+        if let Some(after) = self.after.take() {
+            let used = u64::from(prompt) + u64::from(completion);
+            if used > 0 {
+                after(used);
+            }
+        }
         self.sink.record(event);
     }
 }

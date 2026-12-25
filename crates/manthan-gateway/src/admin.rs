@@ -14,8 +14,9 @@ use manthan_db::{
 };
 use manthan_protocol::error::ErrorCode;
 use manthan_protocol::ids::{
-    ApiKeyId, ApiKeyKind, AuditId, AuditKind, InviteId, InviteKind, OrgId, PlanId, PublicId,
-    TeamId, UsageEventId, UsageKind, UserId, UserKind, WaitlistId, WaitlistKind,
+    ApiKeyId, ApiKeyKind, AuditId, AuditKind, InviteId, InviteKind, OrgId, OrgKind, PlanId,
+    PublicId, TeamId, TeamKind, UsageEventId, UsageKind, UserId, UserKind, WaitlistId,
+    WaitlistKind,
 };
 use manthan_protocol::manthan::admin::{
     AdminStats, AdminUser, AuditEntry, CreateUserRequest, EmailStatus, EmailTestRequest,
@@ -823,6 +824,8 @@ pub struct UsageParams {
     user: Option<String>,
     model: Option<String>,
     status: Option<String>,
+    org: Option<String>,
+    team: Option<String>,
     limit: Option<u32>,
     after: Option<String>,
 }
@@ -850,6 +853,8 @@ fn usage_query(state: &AppState, p: &UsageParams) -> Result<UsageQuery, ApiError
         "user" => UsageGroupBy::User,
         "model" => UsageGroupBy::Model,
         "api_key" => UsageGroupBy::ApiKey,
+        "org" => UsageGroupBy::Org,
+        "team" => UsageGroupBy::Team,
         _ => return Err(ApiError::new(ErrorCode::InvalidBody).param("group_by")),
     };
     let user_id = p
@@ -867,9 +872,23 @@ fn usage_query(state: &AppState, p: &UsageParams) -> Result<UsageQuery, ApiError
         Some("rejected") => Some(UsageStatus::Rejected),
         Some(_) => return Err(ApiError::new(ErrorCode::InvalidBody).param("status")),
     };
+    let org_id = p
+        .org
+        .as_deref()
+        .map(|o| {
+            parse_id::<OrgKind>(o).map_err(|_| ApiError::new(ErrorCode::InvalidBody).param("org"))
+        })
+        .transpose()?;
+    let team_id = p
+        .team
+        .as_deref()
+        .map(|t| {
+            parse_id::<TeamKind>(t).map_err(|_| ApiError::new(ErrorCode::InvalidBody).param("team"))
+        })
+        .transpose()?;
     Ok(UsageQuery {
-        org_id: None,
-        team_id: None,
+        org_id,
+        team_id,
         from,
         to,
         group_by,

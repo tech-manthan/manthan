@@ -115,6 +115,7 @@ pub async fn create_key(
     ApiJson(req): ApiJson<CreateApiKeyRequest>,
 ) -> Result<(StatusCode, Json<CreatedApiKey>), ApiError> {
     caller.jwt_not_device()?;
+    crate::orgs::check_key_org(&state, &caller, req.org_id).await?;
     let created = state
         .accounts
         .create_api_key(&acting(&caller), caller.user_id(), req, &caller.meta)
