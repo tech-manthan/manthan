@@ -26,7 +26,7 @@ flowchart TB
 
 ### 6.0 Fork strategy — coordinator + user
 - Fork `rokartur/rscode` (Apache-2.0: keep LICENSE and NOTICE, add our NOTICE entries).
-- Decide: git subtree under `editor/` vs separate repo with `manthan-agent` as a dependency. Recommendation: **separate repo** (rscode is very large and has its own tooling), consuming `manthan-app-server` as a crate.
+- **Decided (user, 2026-12-25): a separate repo**, consuming `manthan-app-server` as a crate (rscode is very large and has its own tooling). Creating the repo needs the user's go-ahead.
 - Set up regular upstream merges (weekly), keeping our changes in clearly separated modules to reduce conflicts.
 - Verify it builds and passes its own checks on macOS, Linux, Windows before changing anything.
 
@@ -38,6 +38,8 @@ flowchart TB
 - GPUI view following rscode invariants (models without GPUI, workbench owns state, every action is a command, UI thread never blocks).
 - Talks to Manthan Agent in-process (crate) or via app-server over a unix socket.
 - Chat, streaming, approvals, plan view, todo list, session list/resume, model and mode pickers, token meter, MCP/skills/plugins management views.
+- **Voice input** in the agent panel (user decision 2026-12-25): server-side or local transcription, as in the chat app.
+- Designs: canvas section 17b.
 
 ### 6.C Inline diff review + integration
 - Agent edits appear as reviewable inline diffs in editor groups (accept/reject per hunk/file), multi-file change overview, checkpoints/rewind UI.

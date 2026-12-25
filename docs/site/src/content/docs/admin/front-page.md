@@ -59,10 +59,9 @@ manthan-server --config <config> flags set ui.brand.description '"Private models
 | `ui.front_page.show_models` | on | List model names publicly. Off: the models section is hidden and no model name leaves the server |
 | `ui.front_page.show_powered_by` | on | The "Runs on Manthan" footer line |
 
-:::note[Not decided yet]
-Whether a company running Manthan may turn the "Runs on Manthan" line off is a licensing and
-pricing question that has not been decided. The flag exists and works; the policy for using it
-may change when the licence is chosen.
+:::note
+Admins may turn the "Runs on Manthan" line off. It is part of making the server fully your own
+brand, together with the theme's name, logo and colours.
 :::
 
 The name and logo are not flags of their own: they come from the theme, the same one the

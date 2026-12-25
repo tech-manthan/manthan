@@ -22,7 +22,7 @@ Self-hosted LLM platform + Claude Code-class coding agent, built in Rust.
 - Sign-up: open sign-up **and** invites, each switchable by flag. Default while testing: `invite_only`.
 - **Every setting is a typed, layered, runtime feature flag** (ARCHITECTURE-PLAN §12.3). New behaviour goes behind a flag.
 - Permissive-licence dependencies only (MIT/Apache-2.0/BSD/ISC/Zlib/MPL-2.0).
-- License of Manthan itself: undecided (personal use for now).
+- License of Manthan itself: planned Functional Source License (FSL-1.1, converting to Apache-2.0 after two years), decided 2026-12-25; the licence file is added before the first public release. Pricing plan: free for personal use, paid team and enterprise plans later.
 - Workspace lints: `unsafe_code = forbid`, `missing_docs = warn`, clippy pedantic = warn (errors under `-D warnings`).
 
 ## Commands (`just --list` shows all)

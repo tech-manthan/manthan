@@ -1180,7 +1180,7 @@ pub static FIXED: &[FlagDef] = &[
         scopes: &[FlagScope::Global],
         client_visible: false,
         restart_required: false,
-        description: "The small \"Runs on Manthan\" line in the front page footer. Policy not decided: whether a company may turn it off is still open",
+        description: "The small \"Runs on Manthan\" line in the front page footer. Admins may turn it off",
     },
 ];
 

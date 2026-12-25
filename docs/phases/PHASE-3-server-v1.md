@@ -78,6 +78,10 @@ flowchart TB
   - Conversations are stored in the server database (SQLite single-node, Postgres in cluster mode), with migrations.
   - Memory is off by default.
   - Web search must be free: pluggable `web_search.provider`. The default is a self-hosted SearXNG run as a separate service over HTTP (AGPL-3.0, not linked into Manthan). API providers can be added by config. A built-in "fetch page" tool reads a URL (respecting robots.txt, size limits, no private-network addresses). No web search runs unless an admin turns it on.
+  - Run code is in the first release (sandboxed).
+  - Share links: both kinds, inside the org and public, each behind its own flag.
+  - Voice input: both, transcribed on the server (whisper.cpp, 3.G) or in the browser, chosen by an admin setting.
+  - Prompt logging: when an admin turns it on, users see a clear notice in the chat.
   - Retention: conversations are kept until the user deletes them. An admin setting (`chat.retention`, default off) can auto-delete them after N days. Approved 2026-12-25.
 
 ### 3.G Extra APIs — owns `crates/manthan-gateway` (new routes), `crates/manthan-backends`

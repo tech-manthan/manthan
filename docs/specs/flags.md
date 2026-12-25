@@ -236,7 +236,7 @@ For every registered model `<name>` there are these keys: `models.<name>.enabled
 |---|---|---|---|---|---|---|
 | `ui.brand.description` | string | `""` | global | no | no | One line under the name on the front page, e.g. what the server is for. Plain text, at most 200 characters. Empty: no line |
 | `ui.front_page.show_models` | bool | `true` | global | no | no | The front page and GET /public/info list the names, capabilities and state of the models a new account gets. Off: no model names are public |
-| `ui.front_page.show_powered_by` | bool | `true` | global | no | no | The small "Runs on Manthan" line in the front page footer. Policy not decided: whether a company may turn it off is still open |
+| `ui.front_page.show_powered_by` | bool | `true` | global | no | no | The small "Runs on Manthan" line in the front page footer. Admins may turn it off |
 
 The organisation's name and logo come from the theme (`ui.theme.*`, request 120), not from these flags. `ui.brand.description` refuses newlines and other control characters (`invalid_flag_value`).
 

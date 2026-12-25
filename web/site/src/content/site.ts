@@ -1,21 +1,21 @@
-// Copy that is not settled yet, kept in one file so it is easy to change: licence, pricing and
-// the "Runs on Manthan" footer line. Each is "not decided yet" until the user decides.
+// Licence, pricing and the "Runs on Manthan" footer line, kept in one file so they are easy to
+// change. Decided by the user on 2026-12-25.
 
 /** Licence of Manthan itself. */
-export const LICENCE = 'Not decided yet';
+export const LICENCE = 'Planned: Functional Source License (FSL), each version becoming Apache-2.0 after two years';
 
 /** Pricing. */
-export const PRICING = 'Not decided yet';
+export const PRICING = 'Planned: free for personal use; team and enterprise plans to come';
 
 /** The footer line under the logo on every page. */
-export const FOOTER_LINE = 'A self-hosted LLM server and a coding agent. Licence and pricing: not decided yet.';
+export const FOOTER_LINE = 'A self-hosted LLM server and a coding agent. Planned licence: FSL, becoming Apache-2.0 after two years. Free for personal use.';
 
 /** The FAQ entry about cost and licence (the first question on the home page). */
 export const LICENCE_FAQ = {
   question: 'What does it cost, and what is the licence?',
   answer:
-    'Neither is decided yet. Manthan is for personal use while it is being built; pricing and a licence will be announced before a public release.',
+    'The plan: free for personal use, with team and enterprise plans to come. The licence will be the Functional Source License (FSL): you can read, run and change the code and use it inside your company; you cannot sell it as a competing service; and each version becomes Apache-2.0 two years after its release. Both are final at the first public release.',
 };
 
 /** Whether a themed server can turn off its small "Runs on Manthan" footer line. */
-export const RUNS_ON_SWITCH = 'whether it can be turned off is not decided yet';
+export const RUNS_ON_SWITCH = 'admins can turn it off';

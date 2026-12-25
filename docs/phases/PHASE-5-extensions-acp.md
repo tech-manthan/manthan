@@ -27,7 +27,10 @@ flowchart TB
 ### 5.A VS Code extension — owns `extensions/vscode/`
 - TypeScript, thin: bundles or downloads the `manthan` binary per platform, starts it in app-server mode over stdio, renders the chat in a webview.
 - Features: chat panel, streaming, approvals as native VS Code dialogs/quick picks, diffs in VS Code's diff editor with accept/reject per file and per hunk, `@file` and selection context, diagnostics as context, terminal output capture, status bar (model, mode, tokens), login via device flow, settings page.
-- Published to **Open VSX** (and optionally the VS Code Marketplace) — ask the user before publishing.
+- Published to **both Open VSX and the VS Code Marketplace** (user decision 2026-12-25). Ask the user before each publish.
+- The `manthan` binary is **bundled** in per-platform .vsix packages (user decision 2026-12-25), with no download on first run.
+- **Voice input** in the chat panel (user decision 2026-12-25): transcribe on the Manthan Server (whisper.cpp, Phase 3.G) or in the editor locally, the same choice as the chat app.
+- Designs: canvas section 17a.
 - Tests: `@vscode/test-electron` integration tests.
 
 ### 5.B ACP adapter — owns `crates/manthan-acp`
