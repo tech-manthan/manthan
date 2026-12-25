@@ -63,6 +63,7 @@ fn message(conversation_id: Uuid, parent_id: Option<Uuid>, text: &str, ms: i64) 
         error_code: None,
         prompt_tokens: 0,
         completion_tokens: 0,
+        finish_reason: None,
         created_at: at(ms),
     }
 }
@@ -232,6 +233,7 @@ pub async fn messages_form_a_tree_and_finish_once(r: Repos) {
         error_code: None,
         prompt_tokens: 7,
         completion_tokens: 3,
+        finish_reason: Some("length".into()),
     };
     let done = r
         .chat
@@ -240,6 +242,7 @@ pub async fn messages_form_a_tree_and_finish_once(r: Repos) {
         .unwrap();
     assert_eq!(done.status, MessageStatus::Complete);
     assert_eq!((done.prompt_tokens, done.completion_tokens), (7, 3));
+    assert_eq!(done.finish_reason.as_deref(), Some("length"));
     assert_eq!(
         r.chat.finish_message(ann, answer.id, finish).await,
         Err(RepoError::Conflict("finished"))

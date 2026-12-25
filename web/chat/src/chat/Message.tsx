@@ -3,6 +3,8 @@
 import { useState } from 'react';
 import { ChevronLeft, ChevronRight, Copy, FileText, Globe, Pencil, RefreshCw, Check } from 'lucide-react';
 import { Markdown, type CodeHooks } from '../components/Markdown';
+import { Thinking } from './Thinking';
+import { reasoningOf, thoughtSeconds } from '../lib/thinking';
 import { textOf } from '../lib/tree';
 import type { Artifact, Part, StoredMessage } from '../lib/api/types';
 
@@ -129,14 +131,19 @@ export function AnswerMessage({
   message,
   liveText,
   liveTools,
+  liveThought,
   artifacts,
   onOpenArtifact,
   onRegenerate,
+  onContinue,
   versions,
 }: {
   message: StoredMessage;
   liveText?: string;
   liveTools?: Part[];
+  /** Thinking streamed so far, with the times of its first and last piece. */
+  liveThought?: { text: string; first: number | null; last: number | null };
+  onContinue?: () => void;
   artifacts: Artifact[];
   onOpenArtifact?: (a: Artifact) => void;
   onRegenerate?: () => void;
@@ -153,8 +160,15 @@ export function AnswerMessage({
       if (a && onOpenArtifact) onOpenArtifact(a);
     },
   };
+  const stored = reasoningOf(message);
+  const thought = streaming ? liveThought : undefined;
   return (
     <div className="ans" aria-busy={streaming}>
+      {thought && thought.text ? (
+        <Thinking text={thought.text} live={text === ''} seconds={thoughtSeconds(thought.first, thought.last)} />
+      ) : !streaming && stored ? (
+        <Thinking text={stored.text ?? ''} live={false} seconds={stored.seconds ?? 0} />
+      ) : null}
       {tools.map((t, i) => (
         <ToolLine key={t.id ?? i} tool={t} />
       ))}
@@ -166,6 +180,21 @@ export function AnswerMessage({
         </p>
       ) : null}
       {message.status === 'stopped' && !streaming ? <p className="mu">Stopped.</p> : null}
+      {message.status === 'truncated' && !streaming ? (
+        <p className="cutline" role="note">
+          <span>Stopped: the answer reached the length limit.</span>
+          {onContinue ? (
+            <button type="button" className="btn sm" onClick={onContinue}>
+              Continue
+            </button>
+          ) : null}
+        </p>
+      ) : null}
+      {message.status === 'filtered' && !streaming ? (
+        <p className="cutline" role="note">
+          Stopped: the model's content filter ended this answer.
+        </p>
+      ) : null}
       {message.status === 'error' && !streaming ? (
         <p className="notice err" role="alert">
           {errorText(message.error)}

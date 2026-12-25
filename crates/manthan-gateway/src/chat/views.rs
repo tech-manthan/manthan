@@ -64,8 +64,13 @@ pub(crate) fn message(row: &db::MessageRow) -> StoredMessage {
         role: role(row.role),
         content,
         model: row.model.clone(),
-        status: state(row.status),
+        status: match (row.status, row.finish_reason.as_deref()) {
+            (db::MessageStatus::Complete, Some("length")) => MessageState::Truncated,
+            (db::MessageStatus::Complete, Some("content_filter")) => MessageState::Filtered,
+            (s, _) => state(s),
+        },
         error: row.error_code.clone(),
+        finish_reason: row.finish_reason.clone(),
         usage,
         created_at: row.created_at.as_secs(),
     }

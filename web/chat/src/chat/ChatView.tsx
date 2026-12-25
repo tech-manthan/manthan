@@ -18,9 +18,10 @@ import { ModelPicker } from './ModelPicker';
 import { ShareDialog } from './ShareDialog';
 import { Canvas } from './Canvas';
 import type { Artifact, ConversationDetail, ConversationEvent, Part, StoredMessage } from '../lib/api/types';
+import { LEVELS, effortOf, sawThinking, thinks, type Level } from '../lib/thinking';
 
 /** A first message waiting for its new chat to open. */
-let pending: { chatId: string; out: Outgoing } | null = null;
+let pending: { chatId: string; out: Outgoing; effort?: string } | null = null;
 
 function greeting(d: Date = new Date()): string {
   const h = d.getHours();
@@ -70,6 +71,9 @@ export function NewChatPage() {
   const cfg = useComposerConfig();
   const search = useSearch({ strict: false }) as { project?: string };
   const [model, setModel] = useState('');
+  const [level, setLevel] = useState<Level>('normal');
+  const flags = useFlags();
+  const showThinking = flags.on('features.reasoning_content');
   const [error, setError] = useState<string | null>(null);
   const [initial, setInitial] = useState<string | undefined>(undefined);
   const [composerKey, setComposerKey] = useState(0);
@@ -83,7 +87,7 @@ export function NewChatPage() {
   const create = useMutation({
     mutationFn: (out: Outgoing) => ep.createChat({ model: model || undefined, project_id: search.project }).then((c) => ({ c, out })),
     onSuccess: ({ c, out }) => {
-      pending = { chatId: c.id, out };
+      pending = { chatId: c.id, out, effort: showThinking && thinks(models.data?.find((m) => m.id === model)) ? effortOf(level) : undefined };
       void qc.invalidateQueries({ queryKey: qk.chatsAll });
       void navigate({ to: '/c/$chatId', params: { chatId: c.id } });
     },
@@ -94,6 +98,7 @@ export function NewChatPage() {
     <>
       <TopBar>
         <ModelPicker value={model} onChange={setModel} />
+        {showThinking && thinks(models.data?.find((m) => m.id === model)) ? <LevelPicker value={level} onChange={setLevel} /> : null}
       </TopBar>
       <div className="scroll">
         <div className="col760 hello">
@@ -157,6 +162,23 @@ interface Live {
   id: string;
   text: string;
   tools: Part[];
+  thought: { text: string; first: number | null; last: number | null };
+}
+
+/** What "Continue" sends after an answer cut at the length limit (a new turn of the chat). */
+export const CONTINUE_PROMPT = 'Continue exactly where you stopped. Do not repeat anything you already wrote.';
+
+/** The thinking level picker, for models that think while thinking is shown. */
+function LevelPicker({ value, onChange }: { value: Level; onChange: (l: Level) => void }) {
+  return (
+    <div className="seg levels" role="group" aria-label="Thinking">
+      {LEVELS.map((l) => (
+        <button key={l.id} type="button" aria-pressed={value === l.id} onClick={() => onChange(l.id)}>
+          {l.label}
+        </button>
+      ))}
+    </div>
+  );
 }
 
 export function ChatPage() {
@@ -190,10 +212,14 @@ export function ChatPage() {
           conversation: { ...d.conversation, current_leaf_id: m.id },
           messages: d.messages.some((x) => x.id === m.id) ? d.messages : [...d.messages, m],
         }));
-        if (m.role === 'assistant' && m.status === 'streaming') setLive({ id: m.id, text: '', tools: [] });
+        if (m.role === 'assistant' && m.status === 'streaming') setLive({ id: m.id, text: '', tools: [], thought: { text: '', first: null, last: null } });
       } else if (e.type === 'delta' && e.delta) {
         const delta = e.delta;
         setLive((l) => (l ? { ...l, text: l.text + delta } : l));
+      } else if (e.type === 'reasoning' && e.delta) {
+        const piece = e.delta;
+        const now = Date.now();
+        setLive((l) => (l ? { ...l, thought: { text: l.thought.text + piece, first: l.thought.first ?? now, last: now } } : l));
       } else if (e.type === 'tool' && e.tool) {
         const t = e.tool;
         setLive((l) => (l ? { ...l, tools: [...l.tools.filter((x) => x.id !== t.id), t] } : l));
@@ -203,6 +229,7 @@ export function ChatPage() {
         setError(errorText(e.error));
       } else if (e.type === 'done' && e.message) {
         const m = e.message;
+        if (m.content.some((p) => p.type === 'reasoning')) sawThinking(m.model);
         setDetail((d) => ({ ...d, messages: d.messages.map((x) => (x.id === m.id ? m : x)) }));
         setLive(null);
       }
@@ -230,10 +257,13 @@ export function ChatPage() {
     [onEvent, qc, chatId],
   );
 
+  const [level, setLevel] = useState<Level>('normal');
+  const effortRef = useRef<string | undefined>(undefined);
   const send = useCallback(
-    (out: Outgoing, parent?: string | null) => {
+    (out: Outgoing, parent?: string | null, effort: string | undefined = effortRef.current) => {
       const body: Record<string, unknown> = { content: out.text, file_ids: out.file_ids, tools: out.tools };
       if (parent !== undefined) body.parent_id = parent;
+      if (effort) body.reasoning_effort = effort;
       void run(`/v1/conversations/${encodeURIComponent(chatId)}/messages`, body);
     },
     [run, chatId],
@@ -241,9 +271,9 @@ export function ChatPage() {
 
   useEffect(() => {
     if (pending && pending.chatId === chatId) {
-      const out = pending.out;
+      const { out, effort } = pending;
       pending = null;
-      send(out);
+      send(out, undefined, effort);
     }
   }, [chatId, send]);
 
@@ -251,6 +281,10 @@ export function ChatPage() {
   const conv = detail.data?.conversation;
   const path = useMemo(() => pathTo(messages, conv?.current_leaf_id ?? null), [messages, conv?.current_leaf_id]);
   const branches = flags.on('chat.branches.enabled');
+  const showThinking = flags.on('features.reasoning_content');
+  const chatModel = models.data?.find((m) => m.id === conv?.model);
+  const levelShown = showThinking && thinks(chatModel, messages);
+  effortRef.current = levelShown ? effortOf(level) : undefined;
 
   useEffect(() => {
     const el = scroller.current;
@@ -337,6 +371,7 @@ export function ChatPage() {
       <div className="col" style={{ flex: 1, minHeight: 0 }}>
         <TopBar>
           <ModelPicker value={conv?.model ?? ''} onChange={(m) => changeModel.mutate(m)} />
+          {levelShown ? <LevelPicker value={level} onChange={setLevel} /> : null}
           <span className="title mu wide-only" style={{ marginLeft: 8 }}>
             {conv?.title}
           </span>
@@ -377,12 +412,14 @@ export function ChatPage() {
                   message={m}
                   liveText={live?.id === m.id ? live.text : undefined}
                   liveTools={live?.id === m.id ? live.tools : undefined}
+                  liveThought={live?.id === m.id ? live.thought : undefined}
+                  onContinue={!busy && i === path.length - 1 ? () => send({ text: CONTINUE_PROMPT, file_ids: [], tools: [] }) : undefined}
                   artifacts={allArtifacts}
                   onOpenArtifact={(a) => setCanvas({ key: a.key, version: a.version })}
                   versions={versionsOf(m)}
                   onRegenerate={
                     branches && !busy && i === path.length - 1
-                      ? () => void run(`/v1/conversations/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(m.id)}/regenerate`, {})
+                      ? () => void run(`/v1/conversations/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(m.id)}/regenerate`, effortRef.current ? { reasoning_effort: effortRef.current } : {})
                       : undefined
                   }
                 />

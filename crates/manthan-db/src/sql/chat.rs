@@ -67,6 +67,7 @@ impl FromRow for MessageRow {
             error_code: r.get("error_code")?,
             prompt_tokens: r.get("prompt_tokens")?,
             completion_tokens: r.get("completion_tokens")?,
+            finish_reason: r.get("finish_reason")?,
             created_at: r.get("created_at")?,
         })
     }
@@ -520,7 +521,7 @@ impl ConversationRepo for SqlRepos {
             return Err(RepoError::Conflict("finished"));
         }
         let sql = "UPDATE messages SET content = $2, status = $3, error_code = $4,
-                prompt_tokens = $5, completion_tokens = $6
+                prompt_tokens = $5, completion_tokens = $6, finish_reason = $7
             WHERE id = $1 AND status = 'streaming' RETURNING *";
         let row = tx
             .opt(
@@ -532,6 +533,7 @@ impl ConversationRepo for SqlRepos {
                     finish.error_code,
                     finish.prompt_tokens,
                     finish.completion_tokens,
+                    finish.finish_reason,
                 ],
             )
             .await?

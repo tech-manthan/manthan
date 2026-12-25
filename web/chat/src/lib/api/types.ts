@@ -77,7 +77,7 @@ export interface Org {
 }
 
 export type ChatRole = 'system' | 'user' | 'assistant' | 'tool';
-export type MessageState = 'complete' | 'streaming' | 'stopped' | 'error';
+export type MessageState = 'complete' | 'streaming' | 'stopped' | 'error' | 'truncated' | 'filtered';
 export type ArtifactKind = 'code' | 'document' | 'html' | 'svg' | 'diagram';
 export type ShareVisibility = 'org' | 'public';
 
@@ -109,6 +109,8 @@ export interface Part {
   arguments?: unknown;
   status?: string;
   summary?: string;
+  /** For `reasoning` parts: seconds from the first to the last piece of thinking. */
+  seconds?: number;
 }
 
 export interface StoredMessage {
@@ -120,6 +122,7 @@ export interface StoredMessage {
   model: string | null;
   status: MessageState;
   error: string | null;
+  finish_reason?: string | null;
   usage: TokenTotals | null;
   created_at: Unix;
 }
@@ -144,7 +147,7 @@ export interface Artifact {
 }
 
 export interface ConversationEvent {
-  type: 'message' | 'delta' | 'tool' | 'artifact' | 'done' | 'error';
+  type: 'message' | 'delta' | 'reasoning' | 'tool' | 'artifact' | 'done' | 'error';
   message_id: string;
   message?: StoredMessage;
   delta?: string;
@@ -207,6 +210,7 @@ export interface ChatSettings {
   default_model: string | null;
   available_tools: string[];
   retention_seconds: number;
+  theme: 'light' | 'dark' | 'system';
 }
 
 export interface FileObject {

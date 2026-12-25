@@ -35,6 +35,10 @@ wire_enum! {
         Stopped,
         /// Failed; `error` says why.
         Error,
+        /// Cut at the length limit (`finish_reason` `length`): it can be continued.
+        Truncated,
+        /// Stopped by the model's content filter (`finish_reason` `content_filter`).
+        Filtered,
     }
 }
 
@@ -242,6 +246,9 @@ pub struct StoredMessage {
     /// Why it failed.
     #[serde(default)]
     pub error: Option<String>,
+    /// Why the model stopped (`stop`, `length`, `content_filter`, `tool_calls`), for answers.
+    #[serde(default)]
+    pub finish_reason: Option<String>,
     /// Tokens, for assistant messages.
     #[serde(default)]
     pub usage: Option<TokenTotals>,
@@ -286,6 +293,10 @@ pub struct SendMessage {
     /// Stream the answer as [`ConversationEvent`]s (default `true`).
     #[serde(default)]
     pub stream: Option<bool>,
+    /// How hard a thinking model thinks: `low`, `medium` or `high`. Left out: the model's
+    /// default. Used only while `features.reasoning_content` is on for the caller.
+    #[serde(default)]
+    pub reasoning_effort: Option<String>,
 }
 
 /// `POST /v1/conversations/{conversation_id}/messages/{message_id}/regenerate`.
@@ -298,6 +309,9 @@ pub struct RegenerateMessage {
     /// Stream (default `true`).
     #[serde(default)]
     pub stream: Option<bool>,
+    /// As in [`SendMessage::reasoning_effort`].
+    #[serde(default)]
+    pub reasoning_effort: Option<String>,
 }
 
 wire_enum! {
@@ -307,6 +321,8 @@ wire_enum! {
         Message,
         /// Text of the streaming message (`delta`).
         Delta,
+        /// Thinking of the streaming message (`delta`), while `features.reasoning_content` is on.
+        Reasoning,
         /// A tool call started or finished (`tool`).
         Tool,
         /// An artifact version was made (`artifact`).
@@ -507,6 +523,13 @@ pub struct ChatSettings {
     /// deleted.
     #[serde(default)]
     pub retention_seconds: u64,
+    /// Appearance of the chat for this person: `light`, `dark` or `system` (follow the device).
+    #[serde(default = "system_theme")]
+    pub theme: String,
+}
+
+fn system_theme() -> String {
+    "system".to_owned()
 }
 
 /// `DELETE /v1/conversations`: how many personal chats were deleted.
@@ -532,4 +555,7 @@ pub struct UpdateChatSettings {
     /// Default model.
     #[serde(default)]
     pub default_model: Option<String>,
+    /// `light`, `dark` or `system`.
+    #[serde(default)]
+    pub theme: Option<String>,
 }

@@ -149,6 +149,7 @@ fn message(conversation_id: Uuid, parent_id: Option<Uuid>, text: &str) -> Messag
         error_code: None,
         prompt_tokens: 0,
         completion_tokens: 0,
+        finish_reason: None,
         created_at: T,
     }
 }

@@ -31,6 +31,24 @@
   color-scheme: light;
 }
 
+/* A saved dark choice (data-theme set by the server or at startup) before the theme loads. */
+:root[data-theme='dark'] {
+    --bg: #121314;
+    --surface: #1b1c1e;
+    --fg: #ececea;
+    --muted: #a3a5a9;
+    --line: #34373b;
+    --field: #6b6e73;
+    --plate: #1d1f21;
+    --plate-fg: #ececea;
+    --plate-muted: #a3a5a9;
+    --plate-line: #3a3d41;
+    --ok: #5cc48a;
+    --err: #f97066;
+    --hl: #26282b;
+    color-scheme: dark;
+}
+
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
     --bg: #121314;
@@ -1507,4 +1525,97 @@ textarea.field {
   to {
     transform: rotate(360deg);
   }
+}
+
+/* Thinking: muted text above the answer. */
+.think {
+  margin: 0 0 10px;
+}
+
+.think-label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.think-text {
+  color: var(--muted);
+  font-size: 13.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  border-left: 2px solid var(--line);
+  padding: 2px 0 2px 12px;
+  margin-top: 6px;
+}
+
+.think.live .think-text {
+  max-height: 160px;
+  overflow-y: auto;
+}
+
+.think-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  background: none;
+  padding: 2px 0;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.think-toggle:hover {
+  color: var(--fg);
+}
+
+.think-toggle .chev {
+  transition: transform 0.15s ease;
+}
+
+.think-toggle[aria-expanded='true'] .chev {
+  transform: rotate(90deg);
+}
+
+.shimmer {
+  background: linear-gradient(90deg, var(--muted) 0%, var(--fg) 50%, var(--muted) 100%);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: shimmer 1.8s linear infinite;
+}
+
+@keyframes shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shimmer {
+    animation: none;
+    color: var(--muted);
+    background: none;
+  }
+  .think-toggle .chev {
+    transition: none;
+  }
+}
+
+.cutline {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 13px;
+  margin: 6px 0 0;
+}
+
+.levels {
+  display: inline-flex;
 }

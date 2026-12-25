@@ -1621,6 +1621,7 @@ impl ConversationRepo for MemoryAppDb {
             m.error_code = finish.error_code;
             m.prompt_tokens = finish.prompt_tokens;
             m.completion_tokens = finish.completion_tokens;
+            m.finish_reason = finish.finish_reason;
             Ok(m.clone())
         })
     }

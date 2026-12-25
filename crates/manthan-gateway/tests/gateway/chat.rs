@@ -885,6 +885,49 @@ async fn the_chat_page_is_served_only_while_its_flag_is_on() {
     );
     let response = send(&app.state, get("/chat", None)).await;
     assert!(response.status().is_redirection());
+
+    // A saved light or dark choice is on the page before the app runs.
+    let request = req("GET", "/chat/")
+        .header("cookie", "a=b; manthan_chat_theme=dark")
+        .body(axum::body::Body::empty())
+        .unwrap();
+    let html = text(send(&app.state, request).await).await;
+    assert!(html.contains(r#"<html data-theme="dark" "#), "{html}");
+    let request = req("GET", "/chat/")
+        .header("cookie", "manthan_chat_theme=\"><script>")
+        .body(axum::body::Body::empty())
+        .unwrap();
+    let html = text(send(&app.state, request).await).await;
+    assert!(!html.contains("data-theme"), "{html}");
+}
+
+#[tokio::test]
+async fn the_theme_choice_is_saved_with_the_settings() {
+    let app = TestApp::new();
+    app.flags.set("features.web_chat_ui", json!(true));
+    person(&app, "ann", Role::Member).await;
+    let (_, settings) = call(&app, "GET", "/v1/me/chat-settings", "ann", None).await;
+    assert_eq!(settings["theme"], "system");
+    let (status, settings) = call(
+        &app,
+        "PATCH",
+        "/v1/me/chat-settings",
+        "ann",
+        Some(json!({"theme": "dark"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{settings}");
+    let (_, settings) = call(&app, "GET", "/v1/me/chat-settings", "ann", None).await;
+    assert_eq!(settings["theme"], "dark");
+    let (status, _) = call(
+        &app,
+        "PATCH",
+        "/v1/me/chat-settings",
+        "ann",
+        Some(json!({"theme": "purple"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
 }
 
 #[tokio::test]
@@ -921,4 +964,106 @@ async fn the_retention_sweep_deletes_old_chats_only_when_set() {
     )
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn thinking_is_stored_shown_only_with_its_flag_and_never_sent_back() {
+    let (app, spy) = spied();
+    app.flags.set("features.web_chat_ui", json!(true));
+    person(&app, "ann", Role::Member).await;
+    *spy.thinking.lock().unwrap() = Some("Let me think about otters.".into());
+    let chat = new_chat(&app, "ann", None).await;
+    let path = format!("/v1/conversations/{chat}/messages");
+
+    // Flag off: no thinking stored or streamed, and no effort sent to the model.
+    app.flags.set("features.reasoning_content", json!(false));
+    let body = json!({"content": "Hi", "stream": false, "reasoning_effort": "high"});
+    let (status, detail) = call(&app, "POST", &path, "ann", Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{detail}");
+    assert!(!detail.to_string().contains("otters"), "{detail}");
+    assert!(spy.last().reasoning_effort.is_none());
+
+    app.flags.set("features.reasoning_content", json!(true));
+    let (status, _) = call(
+        &app,
+        "POST",
+        &path,
+        "ann",
+        Some(json!({"content": "x", "reasoning_effort": "huge"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let response = send(
+        &app.state,
+        json_req(
+            "POST",
+            &path,
+            Some("ann"),
+            &json!({"content": "Otters?", "stream": true, "reasoning_effort": "high"}),
+        ),
+    )
+    .await;
+    let body = text(response).await;
+    let events: Vec<Value> = body
+        .lines()
+        .filter_map(|l| l.strip_prefix("data: "))
+        .map(|d| serde_json::from_str(d).unwrap())
+        .collect();
+    let kinds: Vec<&str> = events.iter().map(|e| e["type"].as_str().unwrap()).collect();
+    let thinking = kinds
+        .iter()
+        .position(|k| *k == "reasoning")
+        .expect("a reasoning event");
+    let answer = kinds
+        .iter()
+        .position(|k| *k == "delta")
+        .expect("a delta event");
+    assert!(thinking < answer, "{kinds:?}");
+    assert_eq!(spy.last().reasoning_effort.as_deref(), Some("high"));
+    let done = events.last().unwrap();
+    let parts = done["message"]["content"].as_array().unwrap();
+    assert_eq!(parts[0]["type"], "reasoning", "{done}");
+    assert_eq!(parts[0]["text"], "Let me think about otters.");
+    assert!(parts[0]["seconds"].as_u64().is_some());
+
+    // The next request carries the earlier answer's text, not its thinking.
+    *spy.thinking.lock().unwrap() = None;
+    say(&app, "ann", &chat, "And beavers?").await;
+    let sent = sent(&spy);
+    assert!(sent.contains("tok0"), "{sent}");
+    assert!(!sent.contains("Let me think about otters."), "{sent}");
+    // Shared pages and exports in Markdown show no thinking either.
+    app.flags.set("chat.export.enabled", json!(true));
+    let response = send(
+        &app.state,
+        get(
+            &format!("/v1/conversations/{chat}/export?format=markdown"),
+            Some("ann"),
+        ),
+    )
+    .await;
+    assert!(!text(response).await.contains("Let me think"));
+}
+
+#[tokio::test]
+async fn an_answer_cut_at_the_length_limit_is_marked_truncated() {
+    let (app, spy) = spied();
+    app.flags.set("features.web_chat_ui", json!(true));
+    person(&app, "ann", Role::Member).await;
+    // More words than the model may write in one answer: the stream ends with `length`.
+    spy.inner.set(MockBehaviour {
+        tokens: vec!["word ".to_owned(); 9000],
+        ..MockBehaviour::default()
+    });
+    let chat = new_chat(&app, "ann", None).await;
+    let detail = say(&app, "ann", &chat, "Write a long story").await;
+    let answer = last(&detail);
+    assert_eq!(answer["status"], "truncated", "{}", answer["finish_reason"]);
+    assert_eq!(answer["finish_reason"], "length");
+    // A finished answer stays complete.
+    spy.inner.set(MockBehaviour::default());
+    let detail = say(&app, "ann", &chat, "Continue exactly where you stopped.").await;
+    let answer = last(&detail);
+    assert_eq!(answer["status"], "complete", "{answer}");
+    assert_eq!(answer["finish_reason"], "stop");
 }

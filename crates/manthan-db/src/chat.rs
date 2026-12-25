@@ -145,6 +145,8 @@ pub struct MessageRow {
     pub error_code: Option<String>,
     pub prompt_tokens: u32,
     pub completion_tokens: u32,
+    /// Why the model stopped (`stop`, `length`, `content_filter`, ...); set when an answer ends.
+    pub finish_reason: Option<String>,
     pub created_at: UnixMillis,
 }
 
@@ -156,6 +158,7 @@ pub struct MessageFinish {
     pub error_code: Option<String>,
     pub prompt_tokens: u32,
     pub completion_tokens: u32,
+    pub finish_reason: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

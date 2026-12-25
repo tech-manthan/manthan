@@ -57,7 +57,7 @@ export function endpoints(c: ApiClient) {
     forget: (id: string) => c.request<unknown>('DELETE', `/v1/me/memory/${enc(id)}`),
     forgetAll: () => c.request<unknown>('DELETE', '/v1/me/memory'),
     settings: () => get<ChatSettings>('/v1/me/chat-settings'),
-    updateSettings: (body: Partial<{ memory_enabled: boolean; custom_instructions: string; default_model: string }>) =>
+    updateSettings: (body: Partial<{ memory_enabled: boolean; custom_instructions: string; default_model: string; theme: 'light' | 'dark' | 'system' }>) =>
       c.request<ChatSettings>('PATCH', '/v1/me/chat-settings', { body }),
   };
 }

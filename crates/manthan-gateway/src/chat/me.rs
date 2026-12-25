@@ -36,6 +36,12 @@ fn settings_view(state: &AppState, caller: &Caller, row: &ChatSettingsRow) -> Ch
             .map(str::to_owned),
         available_tools: super::answer::available_tools(state, &who),
         retention_seconds: state.flags.chat_retention(&who).as_secs(),
+        theme: row
+            .settings
+            .get("theme")
+            .and_then(Value::as_str)
+            .unwrap_or("system")
+            .to_owned(),
     }
 }
 
@@ -97,6 +103,16 @@ pub async fn update_settings(
                 .map_err(|code| ApiError::new(code).param("default_model"))?;
             settings.insert("default_model".to_owned(), Value::String(model.to_owned()));
         }
+        row.settings = Value::Object(settings);
+    }
+    if let Some(theme) = &body.theme {
+        if !matches!(theme.as_str(), "light" | "dark" | "system") {
+            return Err(ApiError::new(ErrorCode::InvalidBody)
+                .param("theme")
+                .message("theme must be light, dark or system"));
+        }
+        let mut settings = row.settings.as_object().cloned().unwrap_or_default();
+        settings.insert("theme".to_owned(), Value::String(theme.clone()));
         row.settings = Value::Object(settings);
     }
     row.updated_at = now;

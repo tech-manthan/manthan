@@ -11,5 +11,9 @@ CREATE INDEX conversations_org_idx ON conversations (org_id, id);
 CREATE INDEX projects_org_idx ON projects (org_id, id);
 CREATE INDEX files_org_idx ON files (org_id, id);
 
+-- messages.finish_reason: why the model stopped (`stop`, `length`, `content_filter`, ...), so an
+-- answer cut at the length limit is told apart from a finished one. NULL for messages of people.
+ALTER TABLE messages ADD COLUMN finish_reason TEXT;
+
 -- At startup, answers left half-written by a crash are closed (ConversationRepo::stop_stale_streams).
 CREATE INDEX messages_status_idx ON messages (status);

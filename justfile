@@ -48,13 +48,17 @@ diagrams +FILES:
 eval *ARGS:
     evals/run.sh {{ARGS}}
 
-# Build the admin UI (web/admin) into web/admin/dist, which the gateway embeds.
+# Build the admin UI (web/admin) and the web chat (web/chat) into their dist folders, which the
+# gateway embeds.
 web:
     if [ -f web/admin/package.json ]; then cd web/admin && npm ci --ignore-scripts && npm run build; else echo "web/admin not created yet (Phase 1)"; fi
+    cd web/chat && npm ci --ignore-scripts && npm run build
 
-# Admin UI checks as CI runs them: source lint, typecheck, vitest, build + bundle check, licences.
+# Admin UI and web chat checks as CI runs them: source lint, typecheck, vitest, build + bundle
+# check, licences.
 web-check:
     cd web/admin && npm ci --ignore-scripts && npm run ci
+    cd web/chat && npm ci --ignore-scripts && npm run ci
 
 # Build the documentation site (docs/site) into docs/site/dist, which the gateway embeds at /docs.
 docs:

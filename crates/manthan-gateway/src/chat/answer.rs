@@ -31,7 +31,7 @@ use manthan_protocol::ids::{FileId, MessageId, OrgId};
 use manthan_protocol::manthan::chat::{
     ConversationDetail, ConversationEvent, ConversationEventKind, RegenerateMessage, SendMessage,
 };
-use manthan_protocol::openai::{ChatCompletionRequest, Usage};
+use manthan_protocol::openai::{ChatCompletionRequest, FinishReason, Usage};
 use manthan_router::QueueTicket;
 use manthan_telemetry::DisconnectPhase;
 use serde_json::{Value, json};
@@ -212,6 +212,7 @@ pub async fn send(
         error_code: None,
         prompt_tokens: 0,
         completion_tokens: 0,
+        finish_reason: None,
         created_at: now,
     };
     let mut history = parent.map(|p| views::path_to(&all, p)).unwrap_or_default();
@@ -220,8 +221,10 @@ pub async fn send(
         .title
         .is_empty()
         .then(|| text.chars().take(60).collect::<String>().trim().to_owned());
+    let effort = effort(&state, &who, body.reasoning_effort.as_deref())?;
     let start = Start {
         conv,
+        effort,
         history,
         new_user: Some(user),
         model,
@@ -269,8 +272,10 @@ pub async fn regenerate(
         old.model.as_deref().or(Some(&conv.model)),
     )?;
     let history = views::path_to(&all, parent);
+    let effort = effort(&state, &who, body.reasoning_effort.as_deref())?;
     let start = Start {
         conv,
+        effort,
         history,
         new_user: None,
         model,
@@ -310,6 +315,8 @@ pub async fn stop(
 
 struct Start {
     conv: ConversationRow,
+    /// `reasoning_effort` for the model, when the caller sees thinking.
+    effort: Option<String>,
     /// Oldest first, ending with the message being answered.
     history: Vec<MessageRow>,
     /// The person's message, stored once the request is admitted.
@@ -318,6 +325,27 @@ struct Start {
     tools: Vec<String>,
     stream: bool,
     title: Option<String>,
+}
+
+/// The thinking level asked for: `low`, `medium` or `high`, used only while the caller sees
+/// thinking (`features.reasoning_content`); otherwise left out.
+fn effort(
+    state: &AppState,
+    who: &EvalContext,
+    asked: Option<&str>,
+) -> Result<Option<String>, ApiError> {
+    let Some(asked) = asked else {
+        return Ok(None);
+    };
+    if !matches!(asked, "low" | "medium" | "high") {
+        return Err(ApiError::new(ErrorCode::InvalidBody)
+            .param("reasoning_effort")
+            .message("reasoning_effort must be low, medium or high"));
+    }
+    Ok(state
+        .flags
+        .features_reasoning_content(who)
+        .then(|| asked.to_owned()))
 }
 
 fn estimate(text: &str) -> u32 {
@@ -529,7 +557,7 @@ async fn answer(
     if let Err(response) = v1::measure(&state, &mut prep, &ask, &mut recorder).await {
         return Ok(response);
     }
-    let req: ChatCompletionRequest = serde_json::from_value(json!({
+    let mut req: ChatCompletionRequest = serde_json::from_value(json!({
         "model": prep.resolved.name,
         "messages": messages,
         "max_tokens": prep.max_tokens,
@@ -537,6 +565,7 @@ async fn answer(
         "stream_options": {"include_usage": true},
     }))
     .map_err(ApiError::internal)?;
+    req.reasoning_effort.clone_from(&start.effort);
 
     // Admitted: store the person's message and the answer being written.
     let me = conv.user_id;
@@ -560,6 +589,7 @@ async fn answer(
         error_code: None,
         prompt_tokens: 0,
         completion_tokens: 0,
+        finish_reason: None,
         created_at: state.clock.now(),
     };
     let assistant = state.repos.chat.append_message(me, assistant).await?;
@@ -588,6 +618,9 @@ async fn answer(
         safe: u8::try_from(state.flags.web_search_safe_search(&who).min(2)).unwrap_or(1),
         max_results: u8::try_from(state.flags.web_search_max_results(&who).clamp(1, 20))
             .unwrap_or(5),
+        reasoning: state.flags.features_reasoning_content(&who),
+        thought: Thought::default(),
+        finish: None,
         tx,
     };
     let task = tokio::spawn(job.run(ticket, recorder, running));
@@ -671,7 +704,37 @@ struct Job {
     artifacts: bool,
     safe: u8,
     max_results: u8,
+    /// Whether the person sees the model's thinking (`features.reasoning_content`).
+    reasoning: bool,
+    thought: Thought,
+    /// Why the model stopped, from the last round.
+    finish: Option<FinishReason>,
     tx: mpsc::UnboundedSender<ConversationEvent>,
+}
+
+/// The model's thinking, and when its first and last pieces came.
+#[derive(Default)]
+struct Thought {
+    text: String,
+    first: Option<std::time::Instant>,
+    last: Option<std::time::Instant>,
+}
+
+impl Thought {
+    fn add(&mut self, piece: &str) {
+        let now = std::time::Instant::now();
+        self.first.get_or_insert(now);
+        self.last = Some(now);
+        self.text.push_str(piece);
+    }
+
+    /// Seconds from the first to the last piece, at least 1 once there was thinking.
+    fn seconds(&self) -> u64 {
+        match (self.first, self.last) {
+            (Some(a), Some(b)) => b.duration_since(a).as_secs().max(1),
+            _ => 0,
+        }
+    }
 }
 
 /// How the answer ended.
@@ -745,6 +808,14 @@ impl Job {
             }
         };
         let mut content = Vec::new();
+        if !self.thought.text.is_empty() {
+            // Shown to the person, never sent back to the model (only `text` parts are).
+            content.push(json!({
+                "type": "reasoning",
+                "text": self.thought.text,
+                "seconds": self.thought.seconds(),
+            }));
+        }
         if !text.is_empty() {
             content.push(json!({"type": "text", "text": text}));
         }
@@ -755,6 +826,10 @@ impl Job {
             error_code: code.clone(),
             prompt_tokens: u32::try_from(usage.0).unwrap_or(u32::MAX),
             completion_tokens: u32::try_from(usage.1).unwrap_or(u32::MAX),
+            finish_reason: match &end {
+                End::Done => self.finish.as_ref().map(|f| f.as_str().to_owned()),
+                End::Stopped | End::Failed(_) => None,
+            },
         };
         let user = self.conv.user_id;
         let row = match self
@@ -845,6 +920,21 @@ impl Job {
                     usage.1 += u.completion_tokens;
                 }
                 for choice in &chunk.choices {
+                    if let Some(reason) = &choice.finish_reason {
+                        self.finish = Some(reason.clone());
+                    }
+                    if self.reasoning
+                        && let Some(piece) = choice
+                            .delta
+                            .reasoning_content
+                            .as_deref()
+                            .filter(|d| !d.is_empty())
+                    {
+                        self.thought.add(piece);
+                        let mut e = self.bare(ConversationEventKind::Reasoning);
+                        e.delta = Some(piece.to_owned());
+                        self.emit(e);
+                    }
                     if let Some(delta) = choice.delta.content.as_deref().filter(|d| !d.is_empty()) {
                         recorder.produced(delta);
                         text.push_str(delta);
