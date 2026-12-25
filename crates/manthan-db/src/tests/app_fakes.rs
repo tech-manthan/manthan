@@ -319,7 +319,8 @@ async fn one_replica_leads_until_its_lease_expires() {
 async fn a_leader_job_runs_on_one_replica_and_moves_on_release() {
     use std::sync::atomic::{AtomicU32, Ordering};
 
-    let clock: Arc<dyn manthan_protocol::time::Clock> = Arc::new(manthan_protocol::time::SystemClock);
+    let clock: Arc<dyn manthan_protocol::time::Clock> =
+        Arc::new(manthan_protocol::time::SystemClock);
     let leases = Arc::new(MemoryLeases::default());
     let counts = [Arc::new(AtomicU32::new(0)), Arc::new(AtomicU32::new(0))];
     let stops = [
@@ -348,7 +349,10 @@ async fn a_leader_job_runs_on_one_replica_and_moves_on_release() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     tokio::time::sleep(Duration::from_millis(500)).await;
-    let (a, b) = (counts[0].load(Ordering::SeqCst), counts[1].load(Ordering::SeqCst));
+    let (a, b) = (
+        counts[0].load(Ordering::SeqCst),
+        counts[1].load(Ordering::SeqCst),
+    );
     assert!(a > 3 && b == 0, "a {a}, b {b}");
     stops[0].cancel();
     tasks.remove(0).await.unwrap();

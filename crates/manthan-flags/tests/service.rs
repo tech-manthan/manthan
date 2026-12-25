@@ -606,7 +606,10 @@ async fn a_change_on_one_replica_reaches_the_other_through_the_feed() {
     let before = b.evaluate(key, &EvalContext::default()).unwrap().value;
     s.set(key, json!("closed")).await;
     a.refresh().await.unwrap();
-    assert_eq!(a.evaluate(key, &EvalContext::default()).unwrap().value, json!("closed"));
+    assert_eq!(
+        a.evaluate(key, &EvalContext::default()).unwrap().value,
+        json!("closed")
+    );
     let mut seen = false;
     for _ in 0..100 {
         if b.evaluate(key, &EvalContext::default()).unwrap().value == json!("closed") {

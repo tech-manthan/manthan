@@ -29,7 +29,10 @@ async fn one_replica_leads(target: Target) {
         }
     );
     assert!(!b.renew("retention", ttl).await.unwrap().is_leader());
-    assert!(b.acquire("other", ttl).await.unwrap().is_leader(), "per job");
+    assert!(
+        b.acquire("other", ttl).await.unwrap().is_leader(),
+        "per job"
+    );
     clock.advance(Duration::from_secs(20));
     assert!(matches!(
         a.renew("retention", ttl).await.unwrap(),

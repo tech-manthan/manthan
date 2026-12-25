@@ -342,7 +342,11 @@ fn check_files(c: &Config, f: &mut Findings) {
         "files.s3.region",
         "must be set (`auto` for Cloudflare R2)",
     );
-    f.require(s3.timeout > Duration::ZERO, "files.s3.timeout", "must be longer than 0s");
+    f.require(
+        s3.timeout > Duration::ZERO,
+        "files.s3.timeout",
+        "must be longer than 0s",
+    );
     if !s3.endpoint.is_empty() {
         let ok = Url::parse(&s3.endpoint).is_ok_and(|u| {
             let local = crate::urls::is_loopback(&u);

@@ -9,9 +9,9 @@ use super::users::REVOKE_SESSIONS_RETURNING;
 use super::{FromRow, Result, Row, SqlRepos, Tx, args, json, limit, page, text};
 use crate::repo::{ApiKeyRepo, DeviceCodeRepo, EmailTokenRepo, RepoError, SessionRepo};
 use crate::rows::{
-    ApiKeyGuard, ApiKeyRow, DeviceCodeRow, DeviceStatus, EmailTokenPurpose, EmailTokenRow,
-    ClientKind, NewApiKey, NewDeviceCode, NewEmailToken, NewSession, Page, PageReq, RevokeReason,
-    SessionRow,
+    ApiKeyGuard, ApiKeyRow, ClientKind, DeviceCodeRow, DeviceStatus, EmailTokenPurpose,
+    EmailTokenRow, NewApiKey, NewDeviceCode, NewEmailToken, NewSession, Page, PageReq,
+    RevokeReason, SessionRow,
 };
 
 impl FromRow for SessionRow {

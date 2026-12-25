@@ -20,9 +20,9 @@ use manthan_protocol::manthan::flags::{
 use serde_json::Value;
 use tokio::sync::{broadcast, watch};
 
+use crate::change_feed::{FlagChange, FlagChangeFeed};
 use crate::source::{FilePoller, Layer, db_layer, parse_env, parse_file};
 use crate::value::{Checker, matches};
-use crate::change_feed::{FlagChange, FlagChangeFeed};
 use crate::{
     EvalContext, Evaluation, FlagAdmin, FlagDef, FlagError, FlagProblem, FlagSource, Flags,
     LayerSnapshot, ModelFlagDefaults, catalogue,
@@ -154,7 +154,9 @@ struct Feed {
 
 impl std::fmt::Debug for Feed {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Feed").field("origin", &self.origin).finish_non_exhaustive()
+        f.debug_struct("Feed")
+            .field("origin", &self.origin)
+            .finish_non_exhaustive()
     }
 }
 
