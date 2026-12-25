@@ -8,6 +8,8 @@ use async_trait::async_trait;
 use futures::stream::BoxStream;
 use manthan_config::Secret;
 use manthan_flags::Flags;
+use manthan_protocol::openai::audio::Transcription;
+use manthan_protocol::openai::rerank::{RerankRequest, RerankResponse};
 use manthan_protocol::openai::{
     ChatCompletion, ChatCompletionChunk, ChatCompletionRequest, CompletionRequest,
     EmbeddingRequest, EmbeddingResponse, TextCompletion,
@@ -16,9 +18,11 @@ use serde_json::json;
 use tokio::time::Instant;
 use url::Url;
 
+use crate::backend::unsupported;
 use crate::body::{self, Owned};
-use crate::client::{Client, protocol_error};
-use crate::{Backend, BackendError, BackendHealth, BackendRequestCtx, Capacity};
+use crate::client::{Client, UpstreamRerank, UpstreamTranscription, protocol_error};
+use crate::extra;
+use crate::{Backend, BackendError, BackendHealth, BackendRequestCtx, Capacity, TranscriptionJob};
 
 /// The HTTP client for backends: no proxy (a sidecar is local, and a proxy would see its key) and
 /// no redirects (they could carry the key elsewhere).
@@ -49,6 +53,31 @@ impl LlamaServerBackend {
 pub struct OpenAiCompatBackend {
     client: Client,
     no_tokenizer: Arc<AtomicBool>,
+}
+
+/// One whisper.cpp `whisper-server` sidecar (started with
+/// `--inference-path /v1/audio/transcriptions`). It has no API key and serves one request at a
+/// time; it only transcribes.
+#[derive(Clone)]
+pub struct WhisperBackend {
+    client: Client,
+}
+
+impl WhisperBackend {
+    /// `base_url` is the sidecar's root, e.g. `http://127.0.0.1:<port>/`.
+    pub fn new(base_url: Url, http: reqwest::Client) -> Self {
+        Self {
+            client: Client::new(base_url, None, http, false),
+        }
+    }
+
+    /// The model name it reports.
+    #[must_use]
+    pub fn with_model(mut self, name: &str) -> Self {
+        self.client.model = name.into();
+        self.client.slots = 1;
+        self
+    }
 }
 
 impl OpenAiCompatBackend {
@@ -163,6 +192,17 @@ macro_rules! backend {
             self.client.call(path, &body, &ctx).await
         }
 
+        async fn rerank(
+            &self,
+            req: RerankRequest,
+            ctx: BackendRequestCtx,
+        ) -> Result<RerankResponse, BackendError> {
+            let body = extra::rerank_body(&req, &self.client.model);
+            let path = concat!($prefix, "rerank");
+            let answer: UpstreamRerank = self.client.call(path, &body, &ctx).await?;
+            extra::rerank_answer(answer, &req, &self.client.model)
+        }
+
         /// Requests running through this backend. A cancelled one counts until its slot is free.
         fn capacity(&self) -> Capacity {
             self.client.capacity()
@@ -202,6 +242,17 @@ backend! {
 backend! {
     OpenAiCompatBackend, "",
 
+    async fn transcribe(
+        &self,
+        req: TranscriptionJob,
+        ctx: BackendRequestCtx,
+    ) -> Result<Transcription, BackendError> {
+        let form = extra::transcription_form(&req, &self.client.model);
+        let answer: UpstreamTranscription =
+            self.client.call_form("audio/transcriptions", form, &ctx).await?;
+        Ok(extra::transcription_answer(answer))
+    }
+
     /// Uses vLLM's `/tokenize` when the server has it, else a cautious estimate of one token per
     /// three bytes: the OpenAI API has no tokenizer endpoint.
     async fn count_tokens(&self, text: &str) -> Result<u32, BackendError> {
@@ -230,5 +281,81 @@ backend! {
             Ok((status, _)) => BackendHealth::Unhealthy(format!("health check got {status}")),
             Err(error) => BackendHealth::Unhealthy(error.to_string()),
         }
+    }
+}
+
+#[async_trait]
+impl Backend for WhisperBackend {
+    fn model_name(&self) -> &str {
+        &self.client.model
+    }
+
+    async fn chat(
+        &self,
+        _req: ChatCompletionRequest,
+        _ctx: BackendRequestCtx,
+    ) -> Result<ChatCompletion, BackendError> {
+        Err(unsupported("chat"))
+    }
+
+    async fn chat_stream(
+        &self,
+        _req: ChatCompletionRequest,
+        _ctx: BackendRequestCtx,
+    ) -> Result<BoxStream<'static, Result<ChatCompletionChunk, BackendError>>, BackendError> {
+        Err(unsupported("chat"))
+    }
+
+    async fn completion(
+        &self,
+        _req: CompletionRequest,
+        _ctx: BackendRequestCtx,
+    ) -> Result<TextCompletion, BackendError> {
+        Err(unsupported("completions"))
+    }
+
+    async fn completion_stream(
+        &self,
+        _req: CompletionRequest,
+        _ctx: BackendRequestCtx,
+    ) -> Result<BoxStream<'static, Result<TextCompletion, BackendError>>, BackendError> {
+        Err(unsupported("completions"))
+    }
+
+    async fn embed(
+        &self,
+        _req: EmbeddingRequest,
+        _ctx: BackendRequestCtx,
+    ) -> Result<EmbeddingResponse, BackendError> {
+        Err(unsupported("embeddings"))
+    }
+
+    async fn transcribe(
+        &self,
+        req: TranscriptionJob,
+        ctx: BackendRequestCtx,
+    ) -> Result<Transcription, BackendError> {
+        let form = extra::transcription_form(&req, &self.client.model);
+        let path = "v1/audio/transcriptions";
+        let answer: UpstreamTranscription = self.client.call_form(path, form, &ctx).await?;
+        Ok(extra::transcription_answer(answer))
+    }
+
+    /// Audio has no text tokens to count.
+    async fn count_tokens(&self, _text: &str) -> Result<u32, BackendError> {
+        Ok(0)
+    }
+
+    async fn health(&self) -> BackendHealth {
+        match self.client.probe("health").await {
+            Ok((status, _)) if status.is_success() => BackendHealth::Ready,
+            Ok((status, _)) if status.as_u16() == 503 => BackendHealth::Loading,
+            Ok((status, _)) => BackendHealth::Unhealthy(format!("health check got {status}")),
+            Err(error) => BackendHealth::Unhealthy(error.to_string()),
+        }
+    }
+
+    fn capacity(&self) -> Capacity {
+        self.client.capacity()
     }
 }

@@ -147,7 +147,9 @@ impl FileStore for LocalFileStore {
     }
 
     async fn check(&self) -> Result<(), FileStoreError> {
-        let meta = tokio::fs::metadata(self.dir.join(".tmp")).await.map_err(io)?;
+        let meta = tokio::fs::metadata(self.dir.join(".tmp"))
+            .await
+            .map_err(io)?;
         if meta.is_dir() {
             Ok(())
         } else {

@@ -589,7 +589,10 @@ fn models_are_validated_field_by_field() {
         ("idle_unload = \"soon\"", "idle_unload"),
         ("capabilities = [\"rerank\", \"chat\"]", "capabilities"),
         ("capabilities = [\"rerank\"]\npooling = \"last\"", "pooling"),
-        ("capabilities = [\"transcription\", \"chat\"]", "capabilities"),
+        (
+            "capabilities = [\"transcription\", \"chat\"]",
+            "capabilities",
+        ),
     ] {
         Setup::new(&format!("{llama}{extra}\n")).rejects(&format!("models[0].{field}"));
     }

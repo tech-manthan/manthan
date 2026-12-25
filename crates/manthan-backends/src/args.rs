@@ -202,9 +202,75 @@ fn refuse(items: &[String], bad: impl Fn(&str) -> bool) -> Result<(), Vec<String
     }
 }
 
+/// whisper-server options an operator may add, with whether each takes a value. An allow-list,
+/// because whisper-server can also load models, serve a folder and write files (`--public`,
+/// `--dtw`, `--tmp-dir`, `--vad-model`, ...).
+const WHISPER_ALLOWED: &[(&str, &str, bool)] = &[
+    ("-p", "--processors", true),
+    ("-bo", "--best-of", true),
+    ("-bs", "--beam-size", true),
+    ("-ac", "--audio-ctx", true),
+    ("-wt", "--word-thold", true),
+    ("-et", "--entropy-thold", true),
+    ("-lpt", "--logprob-thold", true),
+    ("-nf", "--no-fallback", false),
+    ("-sns", "--suppress-nst", false),
+    ("-nth", "--no-speech-thold", true),
+    ("-fa", "--flash-attn", false),
+    ("-nfa", "--no-flash-attn", false),
+    ("-ng", "--no-gpu", false),
+    ("-dev", "--device", true),
+    ("-mc", "--max-context", true),
+    ("-ml", "--max-len", true),
+    ("-sow", "--split-on-word", false),
+];
+
+/// Accepts only the options of [`WHISPER_ALLOWED`], each followed by a number where it takes a
+/// value. Returns the offending arguments.
+pub fn validate_whisper_args(args: &[String]) -> Result<(), Vec<String>> {
+    let mut refused = Vec::new();
+    let mut items = args.iter();
+    while let Some(arg) = items.next() {
+        let known = WHISPER_ALLOWED
+            .iter()
+            .find(|(short, long, _)| arg == short || arg == long);
+        match known {
+            Some((.., true)) => match items.next() {
+                Some(value) if value.parse::<f64>().is_ok_and(f64::is_finite) => {}
+                Some(value) => refused.extend([arg.clone(), value.clone()]),
+                None => refused.push(arg.clone()),
+            },
+            Some((.., false)) => {}
+            None => refused.push(arg.clone()),
+        }
+    }
+    if refused.is_empty() {
+        Ok(())
+    } else {
+        Err(refused)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn whisper_args_are_an_allow_list() {
+        let ok = strings(&["-bs", "5", "--no-fallback", "-et", "2.4", "-lpt", "-1.0"]);
+        assert_eq!(validate_whisper_args(&ok), Ok(()));
+        for bad in [
+            &["--public", "/"][..],
+            &["--dtw", "x"],
+            &["-m", "other.bin"],
+            &["--tmp-dir", "/tmp"],
+            &["-bs"],
+            &["-bs", "five"],
+            &["--host", "0.0.0.0"],
+        ] {
+            assert!(validate_whisper_args(&strings(bad)).is_err(), "{bad:?}");
+        }
+    }
 
     fn strings(items: &[&str]) -> Vec<String> {
         items.iter().map(|s| (*s).to_owned()).collect()

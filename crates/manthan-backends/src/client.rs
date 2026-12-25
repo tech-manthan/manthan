@@ -95,7 +95,17 @@ impl Client {
     }
 
     async fn post(&self, path: &str, body: &Value) -> Result<Response, BackendError> {
-        let request = self.request(reqwest::Method::POST, path)?.json(body);
+        self.send(path, Payload::Json(body)).await
+    }
+
+    async fn send(&self, path: &str, body: Payload<'_>) -> Result<Response, BackendError> {
+        let request = self.request(reqwest::Method::POST, path)?;
+        let request = match body {
+            Payload::Json(value) => request.json(value),
+            Payload::Form { content_type, body } => request
+                .header(reqwest::header::CONTENT_TYPE, content_type)
+                .body(body),
+        };
         let response = request.send().await.map_err(|e| transport_error(&e))?;
         if response.status().is_success() {
             return Ok(response);
@@ -114,9 +124,30 @@ impl Client {
         body: &Value,
         ctx: &BackendRequestCtx,
     ) -> Result<T, BackendError> {
+        self.call_with(path, Payload::Json(body), ctx).await
+    }
+
+    /// [`Self::call`] with a `multipart/form-data` body.
+    pub async fn call_form<T: Upstream>(
+        &self,
+        path: &str,
+        form: Form,
+        ctx: &BackendRequestCtx,
+    ) -> Result<T, BackendError> {
+        let (content_type, body) = form.finish();
+        let payload = Payload::Form { content_type, body };
+        self.call_with(path, payload, ctx).await
+    }
+
+    async fn call_with<T: Upstream>(
+        &self,
+        path: &str,
+        body: Payload<'_>,
+        ctx: &BackendRequestCtx,
+    ) -> Result<T, BackendError> {
         let slot = Slot::take(self);
         let work = async {
-            let response = self.post(path, body).await?;
+            let response = self.send(path, body).await?;
             let bytes = read_capped(response, MAX_BODY_BYTES).await?;
             serde_json::from_slice::<T>(&bytes).map_err(|_| protocol_error())
         };
@@ -222,6 +253,81 @@ impl Client {
         status
             .is_success()
             .then(|| u32::try_from(busy).unwrap_or(u32::MAX))
+    }
+}
+
+/// A request body.
+enum Payload<'a> {
+    Json(&'a Value),
+    Form { content_type: String, body: Vec<u8> },
+}
+
+/// A `multipart/form-data` body, built in memory (the parts are small, except the one file).
+pub(crate) struct Form {
+    boundary: String,
+    body: Vec<u8>,
+}
+
+impl Form {
+    pub fn new() -> Self {
+        let tail: [u8; 12] = rand::random();
+        let boundary = tail.iter().fold(String::from("manthan-"), |mut s, b| {
+            use std::fmt::Write as _;
+            let _ = write!(s, "{b:02x}");
+            s
+        });
+        Self {
+            boundary,
+            body: Vec::new(),
+        }
+    }
+
+    fn head(&mut self, disposition: &str, content_type: Option<&str>) {
+        let mut head = format!(
+            "--{}\r\nContent-Disposition: form-data; {disposition}\r\n",
+            self.boundary
+        );
+        if let Some(content_type) = content_type {
+            head = format!("{head}Content-Type: {content_type}\r\n");
+        }
+        head.push_str("\r\n");
+        self.body.extend_from_slice(head.as_bytes());
+    }
+
+    /// A text field. Names are ours; values have their line breaks kept, which multipart allows.
+    pub fn text(mut self, name: &str, value: &str) -> Self {
+        self.head(&format!("name=\"{name}\""), None);
+        self.body.extend_from_slice(value.as_bytes());
+        self.body.extend_from_slice(b"\r\n");
+        self
+    }
+
+    /// The file field. `filename` must be a plain name chosen by the caller of this crate.
+    pub fn file(mut self, name: &str, filename: &str, content_type: &str, data: &[u8]) -> Self {
+        let filename: String = filename
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+            .collect();
+        let content_type: String = content_type
+            .chars()
+            .filter(char::is_ascii_graphic)
+            .collect();
+        self.head(
+            &format!("name=\"{name}\"; filename=\"{filename}\""),
+            Some(&content_type),
+        );
+        self.body.extend_from_slice(data);
+        self.body.extend_from_slice(b"\r\n");
+        self
+    }
+
+    fn finish(mut self) -> (String, Vec<u8>) {
+        self.body
+            .extend_from_slice(format!("--{}--\r\n", self.boundary).as_bytes());
+        (
+            format!("multipart/form-data; boundary={}", self.boundary),
+            self.body,
+        )
     }
 }
 
@@ -486,4 +592,55 @@ impl Upstream for EmbeddingResponse {
             item.extra.clear();
         }
     }
+}
+
+/// llama-server, vLLM and Jina answers of `/rerank`: only what the gateway uses.
+#[derive(serde::Deserialize)]
+pub(crate) struct UpstreamRerank {
+    pub results: Vec<UpstreamRerankResult>,
+    #[serde(default)]
+    pub usage: Option<UpstreamRerankUsage>,
+}
+
+#[derive(serde::Deserialize)]
+pub(crate) struct UpstreamRerankResult {
+    pub index: u32,
+    pub relevance_score: f64,
+}
+
+#[derive(serde::Deserialize)]
+pub(crate) struct UpstreamRerankUsage {
+    #[serde(default)]
+    pub total_tokens: Option<u64>,
+    #[serde(default)]
+    pub prompt_tokens: Option<u64>,
+}
+
+impl Upstream for UpstreamRerank {
+    fn clean(&mut self, _model: &str, _llama: bool) {}
+}
+
+/// A `verbose_json` transcription (whisper-server, vLLM, OpenAI): only what the gateway uses.
+#[derive(serde::Deserialize)]
+pub(crate) struct UpstreamTranscription {
+    pub text: String,
+    #[serde(default)]
+    pub language: Option<String>,
+    #[serde(default)]
+    pub duration: Option<f64>,
+    #[serde(default)]
+    pub segments: Vec<UpstreamSegment>,
+}
+
+#[derive(serde::Deserialize)]
+pub(crate) struct UpstreamSegment {
+    #[serde(default)]
+    pub id: Option<u32>,
+    pub start: f64,
+    pub end: f64,
+    pub text: String,
+}
+
+impl Upstream for UpstreamTranscription {
+    fn clean(&mut self, _model: &str, _llama: bool) {}
 }

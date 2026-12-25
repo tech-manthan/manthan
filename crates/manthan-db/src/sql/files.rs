@@ -68,7 +68,12 @@ impl FileRepo for SqlRepos {
     ) -> Result<Page<FileRow>> {
         let sql = "SELECT * FROM files WHERE user_id = $1 AND ($2 IS NULL OR id < $2)
               AND ($3 IS NULL OR purpose = $3) ORDER BY id DESC LIMIT $4";
-        let args = args![user_id, req.after, purpose.map(FilePurpose::as_str), limit(req)];
+        let args = args![
+            user_id,
+            req.after,
+            purpose.map(FilePurpose::as_str),
+            limit(req)
+        ];
         Ok(page(self.all(sql, args).await?, req))
     }
 
@@ -86,7 +91,8 @@ impl FileRepo for SqlRepos {
     }
 
     async fn bytes_used(&self, user_id: Uuid) -> Result<u64> {
-        let sql = "SELECT CAST(COALESCE(SUM(bytes), 0) AS BIGINT) AS n FROM files WHERE user_id = $1";
+        let sql =
+            "SELECT CAST(COALESCE(SUM(bytes), 0) AS BIGINT) AS n FROM files WHERE user_id = $1";
         self.number(sql, args![user_id]).await
     }
 
