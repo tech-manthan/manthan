@@ -269,6 +269,8 @@ async fn a_locked_database_loses_no_event_and_no_reference() {
     tokio::join!(writer.shutdown(), unlock);
     assert_eq!((writer.written(), writer.dropped()), (8, 0));
     let query = UsageQuery {
+        org_id: None,
+        team_id: None,
         from: T0,
         to: UnixMillis(T0.0 + 1),
         group_by: crate::rows::UsageGroupBy::Day,

@@ -170,6 +170,7 @@ impl Inner {
             max_active: Some(u64::from(limit)),
         };
         let template = NewApiKey {
+            org_id: None,
             id: Uuid::now_v7(),
             user_id: id,
             name,

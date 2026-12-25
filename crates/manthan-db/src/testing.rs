@@ -18,7 +18,9 @@ use serde_json::Value;
 use uuid::Uuid;
 
 mod memory_app;
+mod memory_orgs;
 pub use memory_app::{MemoryAppDb, MemoryFileStore, MemoryLeader, MemoryLeases};
+pub use memory_orgs::MemoryOrgs;
 
 use crate::pool::Pool;
 use crate::{Database, DbError};
@@ -76,6 +78,10 @@ impl MemoryDb {
             device_codes: self.clone(),
             health: self.clone(),
             downloads: self.clone(),
+            orgs: Arc::new(MemoryOrgs {
+                db: self.clone(),
+                app: MemoryAppDb::new(),
+            }),
             atomic: Arc::new(MemoryAtomic(self)),
         }
     }
@@ -231,6 +237,7 @@ fn seed_plans() -> Vec<PlanRow> {
     let plan =
         |id, name: &str, display: &str, description: &str, limits: (u32, u64, u32, u32, u32)| {
             PlanRow {
+                tokens_per_month: 0,
                 id,
                 name: name.to_owned(),
                 display_name: display.to_owned(),
@@ -893,6 +900,7 @@ impl ApiKeyRepo for MemoryDb {
             insert(
                 &mut s.api_keys,
                 ApiKeyRow {
+                    org_id: new.org_id,
                     id: new.id,
                     user_id: new.user_id,
                     name: new.name,
@@ -1127,6 +1135,7 @@ impl PlanRepo for MemoryDb {
             insert(
                 &mut s.plans,
                 PlanRow {
+                    tokens_per_month: new.tokens_per_month,
                     id: new.id,
                     name: new.name,
                     display_name: new.display_name,
@@ -1153,7 +1162,7 @@ impl PlanRepo for MemoryDb {
             let row = get_mut(&mut s.plans, id)?;
             apply!(
                 row, patch: display_name, description, rpm, tokens_per_day, concurrent_streams,
-                max_context, max_output_tokens, allowed_models, priority_max,
+                max_context, max_output_tokens, allowed_models, priority_max, tokens_per_month,
             );
             row.updated_at = now;
             Ok(row.clone())
@@ -1418,6 +1427,8 @@ impl UsageQuery {
             && self.user_id.is_none_or(|u| e.user_id == u)
             && self.model_name.as_ref().is_none_or(|m| e.model_name == *m)
             && self.status.is_none_or(|x| e.status == x)
+            && self.org_id.is_none_or(|o| e.org_id == Some(o))
+            && self.team_id.is_none_or(|t| e.team_id == Some(t))
     }
 }
 
@@ -1457,6 +1468,8 @@ impl UsageRepo for MemoryDb {
                     UsageGroupBy::User => e.user_id.to_string(),
                     UsageGroupBy::Model => e.model_name.clone(),
                     UsageGroupBy::ApiKey => e.api_key_id.map(|k| k.to_string()).unwrap_or_default(),
+                    UsageGroupBy::Org => e.org_id.map(|k| k.to_string()).unwrap_or_default(),
+                    UsageGroupBy::Team => e.team_id.map(|k| k.to_string()).unwrap_or_default(),
                 };
                 let b = buckets
                     .entry(bucket.clone())

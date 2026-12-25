@@ -61,6 +61,9 @@ pub struct Plan {
     pub allowed_models: Vec<String>,
     /// Highest priority class.
     pub priority_max: Priority,
+    /// Tokens per UTC month; 0 = no monthly cap. Enforced while `plans.monthly_quota.enabled`.
+    #[serde(default)]
+    pub tokens_per_month: u64,
     /// Admin only: description.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,

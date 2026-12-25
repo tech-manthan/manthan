@@ -102,13 +102,13 @@ async fn orgs_are_isolated_and_keep_an_owner() {
         Err(RepoError::Conflict("last_owner"))
     );
     assert_eq!(
-        db.remove_member(a.id, alice).await,
+        db.remove_member(a.id, alice, UnixMillis(5)).await,
         Err(RepoError::Conflict("last_owner"))
     );
     db.add_member(member(a.id, bob, OrgRole::Owner))
         .await
         .unwrap();
-    db.remove_member(a.id, alice).await.unwrap();
+    db.remove_member(a.id, alice, UnixMillis(5)).await.unwrap();
     assert_eq!(db.team_members(a.id, team.id).await.unwrap(), []);
     let orgs: Vec<_> = db
         .list_for_user(bob)

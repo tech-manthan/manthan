@@ -12,6 +12,8 @@ use super::*;
 /// A finished chat request: 12 tokens in, 34 out.
 pub(crate) fn event(model: &str, status: UsageStatus, code: Option<ErrorCode>) -> NewUsageEvent {
     NewUsageEvent {
+        org_id: None,
+        team_id: None,
         id: Uuid::now_v7(),
         request_id: RequestId::new_v7(),
         user_id: Uuid::now_v7(),

@@ -175,6 +175,7 @@ fn deps(
 /// Large limits.
 pub fn plan() -> PlanLimits {
     PlanLimits {
+        tokens_per_month: 0,
         plan_id: PLAN_MEMBER,
         name: "member".to_owned(),
         rpm: 1_000_000,

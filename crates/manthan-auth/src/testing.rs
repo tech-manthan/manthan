@@ -64,6 +64,7 @@ pub fn user(role: Role) -> UserAuth {
         email_verified: true,
         prompt_logging: false,
         plan: Arc::new(PlanLimits {
+            tokens_per_month: 0,
             plan_id,
             name: name.to_owned(),
             rpm: 30,
@@ -162,6 +163,7 @@ fn wire_user(u: &UserAuth) -> User {
         status: u.status,
         email_verified: u.email_verified,
         plan: Plan {
+            tokens_per_month: 0,
             id: PlanId::from_uuid(u.plan.plan_id),
             name: u.plan.name.clone(),
             display_name: u.plan.name.clone(),

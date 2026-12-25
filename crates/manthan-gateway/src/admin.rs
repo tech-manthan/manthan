@@ -14,8 +14,8 @@ use manthan_db::{
 };
 use manthan_protocol::error::ErrorCode;
 use manthan_protocol::ids::{
-    ApiKeyId, ApiKeyKind, AuditId, AuditKind, InviteId, InviteKind, PlanId, PublicId, UsageEventId,
-    UsageKind, UserId, UserKind, WaitlistId, WaitlistKind,
+    ApiKeyId, ApiKeyKind, AuditId, AuditKind, InviteId, InviteKind, OrgId, PlanId, PublicId,
+    TeamId, UsageEventId, UsageKind, UserId, UserKind, WaitlistId, WaitlistKind,
 };
 use manthan_protocol::manthan::admin::{
     AdminStats, AdminUser, AuditEntry, CreateUserRequest, EmailStatus, EmailTestRequest,
@@ -508,6 +508,7 @@ fn plan_view(row: &PlanRow, users: Option<u64>) -> Plan {
         max_output_tokens: row.max_output_tokens,
         allowed_models: row.allowed_models.clone(),
         priority_max: row.priority_max,
+        tokens_per_month: row.tokens_per_month,
         description: Some(row.description.clone()),
         builtin: Some(row.builtin),
         users_count: users,
@@ -549,6 +550,9 @@ pub struct CreatePlanRequest {
     allowed_models: Vec<String>,
     #[serde(default = "interactive")]
     priority_max: Priority,
+    /// 0 = no monthly cap.
+    #[serde(default)]
+    tokens_per_month: u64,
 }
 
 fn all_models() -> Vec<String> {
@@ -674,6 +678,7 @@ pub async fn create_plan(
         return Err(ApiError::new(ErrorCode::InvalidBody).param("name"));
     }
     let new = NewPlan {
+        tokens_per_month: req.tokens_per_month,
         id: uuid::Uuid::now_v7(),
         name: req.name,
         display_name: free_text(&req.display_name, 100, "display_name")?,
@@ -725,6 +730,7 @@ pub struct UpdatePlanRequest {
     max_output_tokens: Option<u32>,
     allowed_models: Option<Vec<String>>,
     priority_max: Option<Priority>,
+    tokens_per_month: Option<u64>,
 }
 
 /// `PATCH /admin/plans/{plan_id}`.
@@ -740,6 +746,7 @@ pub async fn update_plan(
     let id = parse_id::<manthan_protocol::ids::PlanKind>(&id)?;
     let old = state.repos.plans.get(id).await?;
     let patch = PlanPatch {
+        tokens_per_month: req.tokens_per_month,
         display_name: req
             .display_name
             .as_deref()
@@ -861,6 +868,8 @@ fn usage_query(state: &AppState, p: &UsageParams) -> Result<UsageQuery, ApiError
         Some(_) => return Err(ApiError::new(ErrorCode::InvalidBody).param("status")),
     };
     Ok(UsageQuery {
+        org_id: None,
+        team_id: None,
         from,
         to,
         group_by,
@@ -888,6 +897,8 @@ pub async fn usage(
             bucket.bucket = match group_by {
                 UsageGroupBy::User => UserId::from_uuid(uuid).to_string(),
                 UsageGroupBy::ApiKey => ApiKeyId::from_uuid(uuid).to_string(),
+                UsageGroupBy::Org => OrgId::from_uuid(uuid).to_string(),
+                UsageGroupBy::Team => TeamId::from_uuid(uuid).to_string(),
                 UsageGroupBy::Day | UsageGroupBy::Model => bucket.bucket.clone(),
             };
         }

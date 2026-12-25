@@ -1956,6 +1956,7 @@ The request and response bodies named above, with their fields. Required fields 
 <tr><th scope="row"><code>priority_max</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-priority">Priority</a></td><td>Highest priority class.</td></tr>
 <tr><th scope="row"><code>rpm</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Requests per minute.</td></tr>
 <tr><th scope="row"><code>tokens_per_day</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Tokens per UTC day.</td></tr>
+<tr><th scope="row"><code>tokens_per_month</code></th><td class="ref-type">integer</td><td>Tokens per UTC month; 0 = no monthly cap. Enforced while <code>plans.monthly_quota.enabled</code>.</td></tr>
 <tr><th scope="row"><code>updated_at</code></th><td class="ref-type">integer | null</td><td>Admin only: Unix seconds.</td></tr>
 <tr><th scope="row"><code>users_count</code></th><td class="ref-type">integer | null</td><td>Admin only: users on this plan.</td></tr>
 </tbody></table></div>

@@ -136,6 +136,8 @@ pub struct PlanLimits {
     /// `["*"]` = all.
     pub allowed_models: Vec<String>,
     pub priority_max: Priority,
+    /// 0 = no monthly cap (enforced only with `plans.monthly_quota.enabled`).
+    pub tokens_per_month: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -151,6 +153,8 @@ pub struct PlanRow {
     pub max_output_tokens: u32,
     pub allowed_models: Vec<String>,
     pub priority_max: Priority,
+    /// 0 = no monthly cap.
+    pub tokens_per_month: u64,
     pub builtin: bool,
     pub created_at: UnixMillis,
     pub updated_at: UnixMillis,
@@ -170,6 +174,7 @@ pub struct NewPlan {
     pub max_output_tokens: u32,
     pub allowed_models: Vec<String>,
     pub priority_max: Priority,
+    pub tokens_per_month: u64,
     pub created_at: UnixMillis,
 }
 
@@ -184,6 +189,7 @@ pub struct PlanPatch {
     pub max_output_tokens: Option<u32>,
     pub allowed_models: Option<Vec<String>>,
     pub priority_max: Option<Priority>,
+    pub tokens_per_month: Option<u64>,
 }
 
 // --- users ---------------------------------------------------------------------------------------
@@ -311,6 +317,8 @@ pub struct ApiKeyRow {
     pub last_used_at: Option<UnixMillis>,
     pub last_used_ip: Option<String>,
     pub revoked_at: Option<UnixMillis>,
+    /// The organisation the key acts in; `None` = the owner's personal context.
+    pub org_id: Option<Uuid>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -324,6 +332,8 @@ pub struct NewApiKey {
     pub priority: Priority,
     pub created_at: UnixMillis,
     pub expires_at: Option<UnixMillis>,
+    /// The organisation the key acts in; `None` = personal.
+    pub org_id: Option<Uuid>,
 }
 
 /// What else must hold when an API key is inserted. The default checks nothing.
@@ -676,6 +686,10 @@ pub struct NewUsageEvent {
     pub ttft_ms: Option<u32>,
     pub duration_ms: u32,
     pub created_at: UnixMillis,
+    /// The organisation the request acted in.
+    pub org_id: Option<Uuid>,
+    /// The team the request named (`X-Manthan-Team`), inside `org_id`.
+    pub team_id: Option<Uuid>,
 }
 
 /// Rows read back have exactly the inserted columns.
@@ -691,6 +705,10 @@ pub enum UsageGroupBy {
     Model,
     /// Bucket = the row UUID text; empty for JWT callers.
     ApiKey,
+    /// Bucket = the org UUID text; empty for personal requests.
+    Org,
+    /// Bucket = the team UUID text; empty for requests that named no team.
+    Team,
 }
 
 /// Half-open range `from <= created_at < to`.
@@ -703,6 +721,10 @@ pub struct UsageQuery {
     pub user_id: Option<Uuid>,
     pub model_name: Option<String>,
     pub status: Option<UsageStatus>,
+    /// Only requests that acted in this organisation.
+    pub org_id: Option<Uuid>,
+    /// Only requests that named this team.
+    pub team_id: Option<Uuid>,
 }
 
 // Shared by the sqlx and the in-memory repository.

@@ -266,6 +266,8 @@ fn key_id(caller: &Caller) -> Option<uuid::Uuid> {
 /// The usage event of a request, before it runs.
 fn event(caller: &Caller, prep: &Prepared, endpoint: UsageEndpoint, stream: bool) -> NewUsageEvent {
     NewUsageEvent {
+        org_id: None,
+        team_id: None,
         id: uuid::Uuid::now_v7(),
         request_id: caller.meta.request_id,
         user_id: caller.principal.user.id,

@@ -213,6 +213,7 @@ impl OrgRepo for MemoryAppDb {
                 user_id: owner.user_id,
                 role: OrgRole::Owner,
                 source: owner.source,
+                external_id: None,
                 created_at: owner.created_at,
                 updated_at: owner.created_at,
             });
@@ -263,11 +264,23 @@ impl OrgRepo for MemoryAppDb {
     ) -> Result<OrganizationRow> {
         self.write(|s| {
             s.live_org(org_id)?;
+            if let Some(slug) = &patch.slug {
+                let taken = s
+                    .orgs
+                    .iter()
+                    .any(|o| o.id != org_id && o.slug == *slug && o.deleted_at.is_none());
+                if taken {
+                    return Err(RepoError::Conflict("slug"));
+                }
+            }
             let o = s
                 .orgs
                 .iter_mut()
                 .find(|o| o.id == org_id)
                 .ok_or(RepoError::NotFound)?;
+            if let Some(v) = patch.slug {
+                o.slug = v;
+            }
             if let Some(v) = patch.display_name {
                 o.display_name = v;
             }
@@ -346,6 +359,7 @@ impl OrgRepo for MemoryAppDb {
                 user_id: new.user_id,
                 role: new.role,
                 source: new.source,
+                external_id: None,
                 created_at: new.created_at,
                 updated_at: new.created_at,
             };
@@ -378,7 +392,7 @@ impl OrgRepo for MemoryAppDb {
         })
     }
 
-    async fn remove_member(&self, org_id: Uuid, user_id: Uuid) -> Result<()> {
+    async fn remove_member(&self, org_id: Uuid, user_id: Uuid, _now: UnixMillis) -> Result<()> {
         self.write(|s| {
             s.live_org(org_id)?;
             let owners = s.owners(org_id);
@@ -395,6 +409,52 @@ impl OrgRepo for MemoryAppDb {
             s.team_members
                 .retain(|m| !(m.org_id == org_id && m.user_id == user_id));
             Ok(())
+        })
+    }
+
+    async fn set_member_external_id(
+        &self,
+        org_id: Uuid,
+        user_id: Uuid,
+        external_id: Option<String>,
+        now: UnixMillis,
+    ) -> Result<MembershipRow> {
+        self.write(|s| {
+            s.live_org(org_id)?;
+            if let Some(ext) = &external_id {
+                let taken = s.members.iter().any(|m| {
+                    m.org_id == org_id
+                        && m.user_id != user_id
+                        && m.external_id.as_ref() == Some(ext)
+                });
+                if taken {
+                    return Err(RepoError::Conflict("external_id"));
+                }
+            }
+            let m = s
+                .members
+                .iter_mut()
+                .find(|m| m.org_id == org_id && m.user_id == user_id)
+                .ok_or(RepoError::NotFound)?;
+            m.external_id = external_id;
+            m.updated_at = now;
+            Ok(m.clone())
+        })
+    }
+
+    async fn member_by_external_id(
+        &self,
+        org_id: Uuid,
+        external_id: &str,
+    ) -> Result<MembershipRow> {
+        self.read(|s| {
+            s.live_org(org_id)?;
+            found(
+                s.members
+                    .iter()
+                    .find(|m| m.org_id == org_id && m.external_id.as_deref() == Some(external_id))
+                    .cloned(),
+            )
         })
     }
 
@@ -452,11 +512,25 @@ impl OrgRepo for MemoryAppDb {
     ) -> Result<TeamRow> {
         self.write(|s| {
             s.live_team(org_id, team_id)?;
+            if let Some(slug) = &patch.slug {
+                let taken = s.teams.iter().any(|t| {
+                    t.org_id == org_id
+                        && t.id != team_id
+                        && t.slug == *slug
+                        && t.deleted_at.is_none()
+                });
+                if taken {
+                    return Err(RepoError::Conflict("slug"));
+                }
+            }
             let t = s
                 .teams
                 .iter_mut()
                 .find(|t| t.id == team_id)
                 .ok_or(RepoError::NotFound)?;
+            if let Some(v) = patch.slug {
+                t.slug = v;
+            }
             if let Some(v) = patch.display_name {
                 t.display_name = v;
             }
@@ -578,6 +652,15 @@ impl OrgRepo for MemoryAppDb {
             )?;
             s.live_org(t.org_id)?;
             Ok(t.clone())
+        })
+    }
+
+    async fn scim_token_used(&self, token_id: Uuid, now: UnixMillis) -> Result<()> {
+        self.write(|s| {
+            for t in s.scim_tokens.iter_mut().filter(|t| t.id == token_id) {
+                t.last_used_at = Some(now);
+            }
+            Ok(())
         })
     }
 

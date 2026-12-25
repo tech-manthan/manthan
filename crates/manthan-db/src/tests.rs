@@ -8,6 +8,7 @@ use crate::{Database, Repos};
 
 mod app_fakes;
 mod concurrency;
+mod orgs;
 mod schema;
 pub mod suite;
 
@@ -153,6 +154,13 @@ suite!(
     suite::unit_of_work_commits_writes_with_their_audit_rows,
     suite::unit_of_work_without_commit_changes_nothing,
     suite::revoke_all_counts_sessions_not_rotated_tokens,
+    orgs::orgs_are_created_found_listed_and_updated,
+    orgs::members_and_the_last_owner,
+    orgs::external_ids_are_unique_in_an_org,
+    orgs::teams_hold_only_members_of_their_org,
+    orgs::removing_a_member_revokes_their_org_keys,
+    orgs::scim_tokens_are_found_by_prefix_until_revoked,
+    orgs::usage_events_carry_org_and_team,
 );
 
 mod concurrent {
@@ -170,6 +178,7 @@ mod concurrent {
         concurrency::the_key_limit_holds_under_a_race,
         concurrency::credentials_created_during_a_revocation_do_not_survive,
         concurrency::units_of_work_in_parallel_all_commit,
+        concurrency::owners_removing_each_other_leave_one,
     );
     use super::{MemoryDb, Repos};
 }

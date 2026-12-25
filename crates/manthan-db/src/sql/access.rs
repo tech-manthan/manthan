@@ -51,6 +51,7 @@ impl FromRow for ApiKeyRow {
             last_used_at: r.get("last_used_at")?,
             last_used_ip: r.get("last_used_ip")?,
             revoked_at: r.get("revoked_at")?,
+            org_id: r.get("org_id")?,
         })
     }
 }
@@ -240,8 +241,8 @@ impl ApiKeyRepo for SqlRepos {
         }
         let insert = tx.one(
             "INSERT INTO api_keys (id, user_id, name, prefix, key_hash, scopes, priority, created_at,
-                expires_at)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *",
+                expires_at, org_id)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *",
             args![
                 new.id,
                 new.user_id,
@@ -252,6 +253,7 @@ impl ApiKeyRepo for SqlRepos {
                 text(&new.priority),
                 new.created_at,
                 new.expires_at,
+                new.org_id,
             ],
         );
         let row = insert.await?;

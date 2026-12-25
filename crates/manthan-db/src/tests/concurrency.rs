@@ -412,3 +412,62 @@ pub async fn units_of_work_in_parallel_all_commit(r: Repos) {
         .unwrap();
     assert_eq!(audit.items.len(), RACERS as usize);
 }
+
+/// Owners who demote or remove each other at once always leave one owner.
+pub async fn owners_removing_each_other_leave_one(r: Repos) {
+    use crate::tenancy::{MembershipSource, NewMembership, NewOrganization, OrgRole};
+    for round in 0..3 {
+        let mut owners = vec![];
+        for n in 0..6 {
+            owners.push(user(&r, &format!("o{round}-{n}@x")).await);
+        }
+        let org_id = Uuid::now_v7();
+        let member = |user_id, role| NewMembership {
+            id: Uuid::now_v7(),
+            org_id,
+            user_id,
+            role,
+            source: MembershipSource::Manual,
+            created_at: T0,
+        };
+        let new = NewOrganization {
+            id: org_id,
+            slug: format!("org-{round}"),
+            display_name: "Org".to_owned(),
+            plan_id: None,
+            created_by: None,
+            created_at: T0,
+        };
+        r.orgs
+            .create(new, member(owners[0], OrgRole::Owner))
+            .await
+            .unwrap();
+        for id in &owners[1..] {
+            r.orgs
+                .add_member(member(*id, OrgRole::Owner))
+                .await
+                .unwrap();
+        }
+        let results = race(&r, move |r, n| {
+            let id = owners[n as usize % owners.len()];
+            async move {
+                if n % 2 == 0 {
+                    r.orgs.remove_member(org_id, id, at(1)).await
+                } else {
+                    r.orgs
+                        .set_role(org_id, id, OrgRole::Member, at(1))
+                        .await
+                        .map(drop)
+                }
+            }
+        });
+        let (_, refused) = split(results.await);
+        assert_eq!(r.orgs.count_owners(org_id).await, Ok(1));
+        assert!(
+            refused
+                .iter()
+                .all(|e| matches!(e, RepoError::Conflict("last_owner") | RepoError::NotFound)),
+            "{refused:?}"
+        );
+    }
+}
