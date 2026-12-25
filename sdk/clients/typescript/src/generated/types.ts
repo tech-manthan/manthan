@@ -107,6 +107,7 @@ export interface ApiKey {
   name: string;
   /** `api_key`. */
   object: string;
+  org_id?: null | Id_org;
   /** Display prefix, `mk_live_` + 12 chars. */
   prefix: string;
   /** Default priority class. */
@@ -554,6 +555,7 @@ export interface CreateApiKeyRequest {
   expires_in_days?: number | null;
   /** Name. */
   name: string;
+  org_id?: null | Id_org;
   priority?: null | Priority;
   /** Scopes (default: all). */
   scopes?: Array<ApiKeyScope> | null;
@@ -1767,6 +1769,8 @@ export interface Plan {
   rpm: number;
   /** Tokens per UTC day. */
   tokens_per_day: number;
+  /** Tokens per UTC month; 0 = no monthly cap. Enforced while `plans.monthly_quota.enabled`. */
+  tokens_per_month?: number;
   /** Admin only: Unix seconds. */
   updated_at?: number | null;
   /** Admin only: users on this plan. */

@@ -128,6 +128,7 @@ class ApiKey(_ApiKeyRequired, total=False):
     expires_at: Optional[int]
     #: Unix seconds.
     last_used_at: Optional[int]
+    org_id: Optional["Id_org"]
     #: Unix seconds.
     revoked_at: Optional[int]
 
@@ -601,6 +602,7 @@ class CreateApiKeyRequest(_CreateApiKeyRequestRequired, total=False):
     current_password: Optional[str]
     #: Days until expiry; `0` = never.
     expires_in_days: Optional[int]
+    org_id: Optional["Id_org"]
     priority: Optional["Priority"]
     #: Scopes (default: all).
     scopes: Optional[List["ApiKeyScope"]]
@@ -1765,6 +1767,8 @@ class Plan(_PlanRequired, total=False):
     created_at: Optional[int]
     #: Admin only: description.
     description: Optional[str]
+    #: Tokens per UTC month; 0 = no monthly cap. Enforced while `plans.monthly_quota.enabled`.
+    tokens_per_month: int
     #: Admin only: Unix seconds.
     updated_at: Optional[int]
     #: Admin only: users on this plan.

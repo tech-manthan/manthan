@@ -236,6 +236,11 @@
       "type": "permission_error"
     },
     {
+      "code": "org_role_required",
+      "status": 403,
+      "type": "permission_error"
+    },
+    {
       "code": "not_found",
       "status": 404,
       "type": "not_found_error"
@@ -282,6 +287,11 @@
     },
     {
       "code": "download_finished",
+      "status": 409,
+      "type": "conflict_error"
+    },
+    {
+      "code": "last_owner",
       "status": 409,
       "type": "conflict_error"
     },
@@ -557,258 +567,6 @@
       "flags": [],
       "method": "DELETE",
       "path": "/admin/identity-providers/{idp_id}"
-    },
-    {
-      "flags": [
-        "orgs.enabled"
-      ],
-      "method": "GET",
-      "path": "/v1/orgs"
-    },
-    {
-      "flags": [
-        "orgs.enabled"
-      ],
-      "method": "POST",
-      "path": "/v1/orgs"
-    },
-    {
-      "flags": [
-        "orgs.enabled"
-      ],
-      "method": "GET",
-      "path": "/v1/orgs/{org_id}"
-    },
-    {
-      "flags": [
-        "orgs.enabled"
-      ],
-      "method": "PATCH",
-      "path": "/v1/orgs/{org_id}"
-    },
-    {
-      "flags": [
-        "orgs.enabled"
-      ],
-      "method": "DELETE",
-      "path": "/v1/orgs/{org_id}"
-    },
-    {
-      "flags": [
-        "orgs.enabled"
-      ],
-      "method": "GET",
-      "path": "/v1/orgs/{org_id}/members"
-    },
-    {
-      "flags": [
-        "orgs.enabled"
-      ],
-      "method": "POST",
-      "path": "/v1/orgs/{org_id}/members"
-    },
-    {
-      "flags": [
-        "orgs.enabled"
-      ],
-      "method": "PATCH",
-      "path": "/v1/orgs/{org_id}/members/{user_id}"
-    },
-    {
-      "flags": [
-        "orgs.enabled"
-      ],
-      "method": "DELETE",
-      "path": "/v1/orgs/{org_id}/members/{user_id}"
-    },
-    {
-      "flags": [
-        "orgs.enabled"
-      ],
-      "method": "GET",
-      "path": "/v1/orgs/{org_id}/teams"
-    },
-    {
-      "flags": [
-        "orgs.enabled"
-      ],
-      "method": "POST",
-      "path": "/v1/orgs/{org_id}/teams"
-    },
-    {
-      "flags": [
-        "orgs.enabled"
-      ],
-      "method": "PATCH",
-      "path": "/v1/orgs/{org_id}/teams/{team_id}"
-    },
-    {
-      "flags": [
-        "orgs.enabled"
-      ],
-      "method": "DELETE",
-      "path": "/v1/orgs/{org_id}/teams/{team_id}"
-    },
-    {
-      "flags": [
-        "orgs.enabled"
-      ],
-      "method": "GET",
-      "path": "/v1/orgs/{org_id}/teams/{team_id}/members"
-    },
-    {
-      "flags": [
-        "orgs.enabled"
-      ],
-      "method": "POST",
-      "path": "/v1/orgs/{org_id}/teams/{team_id}/members"
-    },
-    {
-      "flags": [
-        "orgs.enabled"
-      ],
-      "method": "DELETE",
-      "path": "/v1/orgs/{org_id}/teams/{team_id}/members/{user_id}"
-    },
-    {
-      "flags": [
-        "orgs.enabled"
-      ],
-      "method": "GET",
-      "path": "/v1/orgs/{org_id}/usage"
-    },
-    {
-      "flags": [
-        "orgs.scim.enabled"
-      ],
-      "method": "GET",
-      "path": "/v1/orgs/{org_id}/scim-tokens"
-    },
-    {
-      "flags": [
-        "orgs.scim.enabled"
-      ],
-      "method": "POST",
-      "path": "/v1/orgs/{org_id}/scim-tokens"
-    },
-    {
-      "flags": [
-        "orgs.scim.enabled"
-      ],
-      "method": "DELETE",
-      "path": "/v1/orgs/{org_id}/scim-tokens/{token_id}"
-    },
-    {
-      "flags": [
-        "orgs.enabled"
-      ],
-      "method": "GET",
-      "path": "/admin/orgs"
-    },
-    {
-      "flags": [
-        "orgs.enabled"
-      ],
-      "method": "POST",
-      "path": "/admin/orgs"
-    },
-    {
-      "flags": [
-        "orgs.scim.enabled"
-      ],
-      "method": "GET",
-      "path": "/scim/v2/ServiceProviderConfig"
-    },
-    {
-      "flags": [
-        "orgs.scim.enabled"
-      ],
-      "method": "GET",
-      "path": "/scim/v2/ResourceTypes"
-    },
-    {
-      "flags": [
-        "orgs.scim.enabled"
-      ],
-      "method": "GET",
-      "path": "/scim/v2/Schemas"
-    },
-    {
-      "flags": [
-        "orgs.scim.enabled"
-      ],
-      "method": "GET",
-      "path": "/scim/v2/Users"
-    },
-    {
-      "flags": [
-        "orgs.scim.enabled"
-      ],
-      "method": "POST",
-      "path": "/scim/v2/Users"
-    },
-    {
-      "flags": [
-        "orgs.scim.enabled"
-      ],
-      "method": "GET",
-      "path": "/scim/v2/Users/{scim_id}"
-    },
-    {
-      "flags": [
-        "orgs.scim.enabled"
-      ],
-      "method": "PUT",
-      "path": "/scim/v2/Users/{scim_id}"
-    },
-    {
-      "flags": [
-        "orgs.scim.enabled"
-      ],
-      "method": "PATCH",
-      "path": "/scim/v2/Users/{scim_id}"
-    },
-    {
-      "flags": [
-        "orgs.scim.enabled"
-      ],
-      "method": "DELETE",
-      "path": "/scim/v2/Users/{scim_id}"
-    },
-    {
-      "flags": [
-        "orgs.scim.enabled"
-      ],
-      "method": "GET",
-      "path": "/scim/v2/Groups"
-    },
-    {
-      "flags": [
-        "orgs.scim.enabled"
-      ],
-      "method": "POST",
-      "path": "/scim/v2/Groups"
-    },
-    {
-      "flags": [
-        "orgs.scim.enabled"
-      ],
-      "method": "GET",
-      "path": "/scim/v2/Groups/{scim_id}"
-    },
-    {
-      "flags": [
-        "orgs.scim.enabled"
-      ],
-      "method": "PATCH",
-      "path": "/scim/v2/Groups/{scim_id}"
-    },
-    {
-      "flags": [
-        "orgs.scim.enabled"
-      ],
-      "method": "DELETE",
-      "path": "/scim/v2/Groups/{scim_id}"
     },
     {
       "flags": [

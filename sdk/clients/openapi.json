@@ -342,6 +342,17 @@
             "description": "`api_key`.",
             "type": "string"
           },
+          "org_id": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Id_org",
+                "description": "The organisation the key acts in; absent = the owner's personal context."
+              }
+            ]
+          },
           "prefix": {
             "description": "Display prefix, `mk_live_` + 12 chars.",
             "type": "string"
@@ -1940,6 +1951,17 @@
           "name": {
             "description": "Name.",
             "type": "string"
+          },
+          "org_id": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Id_org",
+                "description": "An organisation the caller is a member (or more) of: the key then always acts in it,\nand stops working when the caller leaves it. Needs `orgs.enabled`."
+              }
+            ]
           },
           "priority": {
             "oneOf": [
@@ -5317,6 +5339,12 @@
           },
           "tokens_per_day": {
             "description": "Tokens per UTC day.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "tokens_per_month": {
+            "description": "Tokens per UTC month; 0 = no monthly cap. Enforced while `plans.monthly_quota.enabled`.",
             "format": "int64",
             "minimum": 0,
             "type": "integer"
