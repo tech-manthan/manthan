@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useDocsEnabled, useDocsHere } from '../../components/DocsLink';
+import { useHeightVar } from '../../lib/sticky';
 
 /**
  * Page title, one line under it with a "Learn more" link into the docs, and the page's main
@@ -10,8 +11,9 @@ export function PageHead({ title, sub, actions, docs }: { title: ReactNode; sub?
   const here = useDocsHere();
   const on = useDocsEnabled();
   const to = docs ? (on ? docs : null) : here;
+  const ref = useHeightVar<HTMLDivElement>('ph-h');
   return (
-    <div className="ph">
+    <div className="ph" ref={ref}>
       <div>
         <h1>{title}</h1>
         {sub || to ? (
