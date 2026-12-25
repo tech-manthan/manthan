@@ -256,7 +256,7 @@ function Status({ info }: { info: PublicInfo | undefined }) {
           Status
         </h2>
         <div className="fp-stat">
-          <div>
+          <div className="fp-health">
             <b>
               <Lamp state={health.isPending ? 'off' : up ? 'on' : 'bad'} small />
               {health.isPending ? 'Checking…' : up ? (ready.isSuccess ? 'API online' : 'API online, not ready') : 'API not answering'}

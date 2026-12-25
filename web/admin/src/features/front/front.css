@@ -305,6 +305,10 @@
   gap: 8px;
 }
 
+.fp-copy .btn.on-plate {
+  border-color: var(--plate-line);
+}
+
 .fp-copy .lbl {
   color: var(--plate-muted);
   font-size: 12.5px;
@@ -358,6 +362,12 @@
 .fp-stat span:not(.lamp) {
   font-size: 14px;
   color: var(--muted);
+}
+
+/* A healthy API is the status colour, not the accent. */
+.fp-health .lamp:not(.off):not(.bad) {
+  background: var(--ok);
+  box-shadow: none;
 }
 
 /* Footer */
