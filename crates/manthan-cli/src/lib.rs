@@ -1,4 +1,4 @@
-//! `manthan`: the coding agent's command-line client (workstream 2.F).
+//! `manthan`: the coding agent's command-line client.
 //!
 //! A thin client over `manthan-agent-core`: it loads `~/.manthan/config.toml`, builds the
 //! providers, tools, permission engine and stores, and then either runs the interactive TUI

@@ -122,7 +122,7 @@ pub struct CreateApiKeyRequest {
     /// Default priority class.
     #[serde(default)]
     pub priority: Option<Priority>,
-    /// Needed when the session's `auth_time` is more than 5 minutes ago (R4-1).
+    /// Needed when the session's `auth_time` is more than 5 minutes ago.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub current_password: Option<String>,
 }

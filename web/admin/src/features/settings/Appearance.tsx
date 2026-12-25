@@ -1,7 +1,7 @@
 // /admin/settings/appearance: the theme editor (white-label, ADR-0019). Product name, logo, accent,
 // light/dark/system, fonts and the sign-in headline, with a live preview in both modes. Every edit
 // goes through `parseTheme`, the same check a server theme gets, so the preview can never carry
-// CSS or another origin. Saving needs the server side of request 120 (`ui.theme.*` flags); until
+// CSS or another origin. Saving needs the server to store the theme (`ui.theme.*` flags); until
 // then the theme can be tried in this tab and copied as settings.
 import { useMemo, useState, type ChangeEvent, type CSSProperties } from 'react';
 import { Button } from '../../components/ui/button';
@@ -13,7 +13,7 @@ import { accentInk, contrast, isHex } from '../../lib/theme/color';
 import { useTheme } from '../../lib/theme/provider';
 import { DEFAULT_THEME, parseTheme, type FontSet, type Mode, type Palette, type Theme } from '../../lib/theme/theme';
 
-/** The theme as the server would hold it (snake_case keys, as `ui.theme.*` in request 120). */
+/** The theme as the server would hold it (snake_case keys, as the `ui.theme.*` flags). */
 export function toRaw(t: Theme) {
   return {
     product_name: t.productName,

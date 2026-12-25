@@ -427,7 +427,7 @@ async fn model_load_fails_on_checksum_mismatch() {
     }
 }
 
-/// Request 85: every file of a split model is verified, not only the first shard.
+/// Every file of a split model is verified, not only the first shard.
 #[tokio::test]
 async fn model_load_checks_every_shard() {
     for when in [VerifyChecksums::Load, VerifyChecksums::Startup] {

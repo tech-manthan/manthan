@@ -42,7 +42,7 @@ fn split<T>(results: Vec<Result<T, RepoError>>) -> (Vec<T>, Vec<RepoError>) {
     out
 }
 
-/// R2-4, T-SIGN-03.
+/// T-SIGN-03.
 pub async fn invite_concurrent_redemption_respects_max_uses(r: Repos) {
     for max_uses in [1, 3] {
         let invite = r
@@ -80,7 +80,7 @@ pub async fn invite_concurrent_redemption_respects_max_uses(r: Repos) {
     );
 }
 
-/// R2-5, T-DATA-07.
+/// T-DATA-07.
 pub async fn refresh_rotation_creates_at_most_one_child(r: Repos) {
     let id = user(&r, "a@x").await;
     let root = r
@@ -252,7 +252,7 @@ pub async fn waitlist_join_and_decide_race_safely(r: Repos) {
     assert_eq!(won[0].invite_id, Some(invites[0].id));
 }
 
-/// R2-8: no index can enforce this one.
+/// No index can enforce this one.
 pub async fn model_names_and_aliases_never_collide(r: Repos) {
     let base = r.models.create(new_model("base")).await.unwrap().id;
     let results = race(&r, move |r, n| async move {
@@ -386,7 +386,7 @@ pub async fn credentials_created_during_a_revocation_do_not_survive(r: Repos) {
     }
 }
 
-/// Request 83: units of work that run at once all land, each with its audit row.
+/// Units of work that run at once all land, each with its audit row.
 pub async fn units_of_work_in_parallel_all_commit(r: Repos) {
     let done = race(&r, |r, n| async move {
         let key = format!("k{n}");

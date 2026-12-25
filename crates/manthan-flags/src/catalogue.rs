@@ -1,5 +1,5 @@
-//! The Phase 1 flag catalogue and its typed accessors, transcribed from `docs/specs/flags.md`
-//! § Catalogue. Adding, removing or retyping a flag changes both files together; 1.A's registry
+//! The server's flag catalogue and its typed accessors, transcribed from `docs/specs/flags.md`
+//! § Catalogue. Adding, removing or retyping a flag changes both files together; the registry
 //! test compares them.
 
 use std::time::Duration;

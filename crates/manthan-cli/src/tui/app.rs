@@ -319,6 +319,15 @@ impl App {
         self.scroll = 0;
     }
 
+    /// Whether an error line with `message` was added since the user's last message.
+    fn error_shown_this_turn(&self, message: &str) -> bool {
+        self.blocks
+            .iter()
+            .rev()
+            .take_while(|b| !matches!(b, Block::User(_)))
+            .any(|b| matches!(b, Block::Error(text) if text == message))
+    }
+
     /// Adds an error line.
     pub fn error(&mut self, text: impl Into<String>) {
         self.blocks.push(Block::Error(text.into()));
@@ -438,11 +447,15 @@ impl App {
                 }
                 match status {
                     TurnStatus::Interrupted => self.notice("interrupted"),
-                    TurnStatus::Failed => self.error(
-                        error
+                    TurnStatus::Failed => {
+                        let message = error
                             .as_ref()
-                            .map_or_else(|| "the turn failed".to_owned(), |e| e.message.clone()),
-                    ),
+                            .map_or_else(|| "the turn failed".to_owned(), |e| e.message.clone());
+                        // The error item of the turn usually said it already.
+                        if !self.error_shown_this_turn(&message) {
+                            self.error(message);
+                        }
+                    }
                     TurnStatus::Completed | TurnStatus::InProgress => {}
                 }
             }
@@ -1021,6 +1034,62 @@ mod tests {
         );
     }
 
+    /// A failed turn whose error item already showed the message shows it once, not twice;
+    /// a different turn error is still shown.
+    #[test]
+    fn a_failed_turn_shows_its_error_once() {
+        use manthan_agent_protocol::{
+            AgentError, AgentErrorCode, Item, ItemId, ThreadId, TurnId, UnixMillis, Usage,
+        };
+        let thread_id = ThreadId::new_v7();
+        let turn_id = TurnId::new_v7();
+        let envelope = |seq, event| EventEnvelope {
+            thread_id,
+            seq,
+            at: UnixMillis(0),
+            event,
+        };
+        let failed = |message: &str| AgentError {
+            code: AgentErrorCode::ProviderInvalidRequest,
+            message: message.into(),
+        };
+        let completed = |seq, message: &str| {
+            envelope(
+                seq,
+                Event::TurnCompleted {
+                    turn_id,
+                    status: TurnStatus::Failed,
+                    usage: Usage::default(),
+                    error: Some(failed(message)),
+                },
+            )
+        };
+        let mut app = App::new("p".into(), true, false);
+        app.on_event(&envelope(
+            0,
+            Event::ItemCompleted {
+                item: Item {
+                    id: ItemId::new_v7(),
+                    turn_id,
+                    created_at: UnixMillis(0),
+                    kind: ItemKind::Error {
+                        error: failed("unknown model"),
+                    },
+                },
+            },
+        ));
+        app.on_event(&completed(1, "unknown model"));
+        let errors = |app: &App| {
+            app.blocks
+                .iter()
+                .filter(|b| matches!(b, Block::Error(_)))
+                .count()
+        };
+        assert_eq!(errors(&app), 1);
+        app.on_event(&completed(2, "something else"));
+        assert_eq!(errors(&app), 2);
+    }
+
     fn ctrl(c: char) -> KeyEvent {
         KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL)
     }
@@ -1054,7 +1123,7 @@ mod tests {
         answer
     }
 
-    /// F7: Enter (and modified letters such as Ctrl+A or Ctrl+Y, which are line-editing
+    /// Enter (and modified letters such as Ctrl+A or Ctrl+Y, which are line-editing
     /// habits) never answer an approval; they leave it open and say which key does.
     #[test]
     fn only_a_plain_y_approves_once() {
@@ -1093,7 +1162,7 @@ mod tests {
         assert_eq!(answer.try_recv().unwrap(), ApprovalDecision::AllowOnce);
     }
 
-    /// F7: the trust prompt takes only a plain y as yes; Ctrl+C and Esc are "don't trust".
+    /// The trust prompt takes only a plain y as yes; Ctrl+C and Esc are "don't trust".
     #[test]
     fn trust_prompt_keys() {
         for (event, want) in [
@@ -1111,7 +1180,7 @@ mod tests {
         }
     }
 
-    /// F6: in a folder that is not trusted, [a] is a session approval (the local settings file
+    /// In a folder that is not trusted, [a] is a session approval (the local settings file
     /// would not be loaded next time), and so are the extra rules.
     #[test]
     fn always_is_session_only_in_an_untrusted_folder() {

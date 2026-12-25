@@ -153,8 +153,8 @@ async fn openapi_requires_jwt_unless_flag_on() {
     assert!(doc["openapi"].as_str().unwrap().starts_with("3.1"));
 }
 
-/// The (method, path) pairs of api.md's endpoint tables: the index (rows 1–34) and the admin
-/// table (rows 35–79).
+/// The (method, path) pairs of api.md's endpoint tables: the index and the admin
+/// table.
 fn spec_endpoints() -> BTreeSet<(String, String)> {
     let spec = include_str!("../../../../docs/specs/api.md");
     let mut out = BTreeSet::new();
@@ -224,7 +224,7 @@ async fn every_documented_endpoint_is_routed() {
     }
 }
 
-/// Request 72: the /v1 and auth operations carry component schemas for their bodies, and every
+/// The /v1 and auth operations carry component schemas for their bodies, and every
 /// `$ref` in the document resolves to a schema in `components`.
 #[tokio::test]
 async fn openapi_bodies_are_component_schemas() {

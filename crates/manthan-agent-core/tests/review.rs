@@ -1,4 +1,4 @@
-//! Regression tests for the 2.E review: transcript consistency when an approval inside a
+//! Regression tests from the agent engine review: transcript consistency when an approval inside a
 //! batch of parallel reads is interrupted, `Op::Approve` racing the approval item, provider
 //! tool call ids that repeat, and `shutdown` racing a turn that was just submitted.
 

@@ -1,4 +1,4 @@
-// Creating a key (dialog), the re-authentication step the server may ask for (R4-1), and the
+// Creating a key (dialog), the re-authentication step the server may ask for, and the
 // one-time reveal with a copy button and quickstart snippets.
 import { useState, type FormEvent } from 'react';
 import { LearnMore } from '../../components/DocsLink';

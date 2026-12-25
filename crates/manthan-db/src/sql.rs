@@ -427,7 +427,7 @@ impl Tx {
         }
     }
 
-    /// [`Self::lock_user`] for a user who may use credentials (R2-9), else `NotFound`.
+    /// [`Self::lock_user`] for a user who may use credentials, else `NotFound`.
     async fn lock_active_user(&mut self, id: Uuid) -> Result<()> {
         let sql = "UPDATE users SET updated_at = updated_at
             WHERE id = $1 AND deleted_at IS NULL AND status = 'active'";
@@ -457,7 +457,7 @@ impl Tx {
     }
 
     /// Serialises changes to the namespace shared by model names and aliases, which no index can
-    /// cover (R2-8). Locks the built-in `free` plan's row as a mutex, because it always exists and
+    /// cover. Locks the built-in `free` plan's row as a mutex, because it always exists and
     /// foreign-key checks do not wait for it.
     async fn lock_model_names(&mut self) -> Result<()> {
         const LOCK: &str = "UPDATE plans SET updated_at = updated_at WHERE id = '01a28b99-2800-7000-8000-000000000001'";

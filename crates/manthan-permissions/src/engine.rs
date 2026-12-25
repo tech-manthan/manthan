@@ -20,11 +20,11 @@ use crate::{
 };
 
 /// Where "always allow in this project" writes its rule. ARCHITECTURE-PLAN §11.2 and the
-/// contract name the shared `<project>/.manthan/settings.json`; request 93 (open, the user's
-/// decision) proposes the git-ignored `settings.local.json`. Changing this one line switches.
+/// contract name the shared `<project>/.manthan/settings.json`; an open decision
+/// proposes the git-ignored `settings.local.json`. Changing this one line switches.
 pub const ALWAYS_ALLOW_LAYER: SettingsLayer = SettingsLayer::Project;
 
-/// The environment variable that permits `bypass` mode (request 91).
+/// The environment variable that permits `bypass` mode.
 pub const ALLOW_BYPASS_ENV: &str = "MANTHAN_CLI_ALLOW_BYPASS";
 
 /// The environment variable that moves the Manthan home (default `~/.manthan`).
@@ -44,7 +44,7 @@ pub struct CliRules {
 }
 
 /// Org policy pushed by Manthan Server (client-visible flags, ARCHITECTURE-PLAN §12.3; the
-/// flags themselves are request 92). Wins over everything else.
+/// flags themselves are not on the server yet). Wins over everything else.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct OrgPolicy {
@@ -79,7 +79,7 @@ pub struct LoadOptions {
     /// allow rules, `additionalDirectories` and a `defaultMode` other than `plan`/`default`.
     /// When `false`, those files can only tighten (deny and ask rules, plan mode). Default on
     /// (ARCHITECTURE-PLAN §11.5); a client that asks the user to trust a folder first sets it
-    /// from the answer (request 106).
+    /// from the answer.
     pub trust_project_settings: bool,
 }
 

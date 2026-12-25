@@ -1,4 +1,4 @@
-//! Offline check of new passwords against common breached ones (R4-4).
+//! Offline check of new passwords against common breached ones.
 //!
 //! Two bundled lists, both lowercase: the handwritten stems in `common-passwords.txt`, and the
 //! 100,000 most common passwords of the xato.net ten-million-password set as published in SecLists

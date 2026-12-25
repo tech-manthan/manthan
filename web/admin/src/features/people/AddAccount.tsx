@@ -1,4 +1,4 @@
-// "Add an account" (row 36): makes the account directly, without an invite. The person sets their
+// "Add an account": makes the account directly, without an invite. The person sets their
 // own password through a reset link (no password is typed or shown here).
 import { useEffect, useState, type FormEvent } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';

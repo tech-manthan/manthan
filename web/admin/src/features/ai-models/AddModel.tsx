@@ -1,5 +1,5 @@
-// "Add a model": registers a GGUF file that is already in the models directory (row 52). Only what
-// the API accepts from the browser: no URL, no openai_compat backend, no extra_args (GAP-02, SSRF).
+// "Add a model": registers a GGUF file that is already in the models directory. Only what
+// the API accepts from the browser: no URL, no openai_compat backend, no extra_args (SSRF).
 // The form checks names and paths first, the server checks them again.
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';

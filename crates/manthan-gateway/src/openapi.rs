@@ -3,8 +3,8 @@
 //! [`ENDPOINTS`] is the one list of routes with their authentication. A test checks that it equals
 //! the endpoint tables of `docs/specs/api.md` and that the router serves every entry, so the
 //! document, the spec and the code cannot drift apart. Request and response bodies are component
-//! schemas generated from the `manthan-protocol` types (`utoipa::ToSchema`, feature `openapi`,
-//! request 72), listed per endpoint in [`bodies`]. Endpoints whose bodies are types of the gateway
+//! schemas generated from the `manthan-protocol` types (`utoipa::ToSchema`, feature `openapi`),
+//! listed per endpoint in [`bodies`]. Endpoints whose bodies are types of the gateway
 //! itself (admin model create, plans create/update, catalog, aliases) point to api.md only.
 
 use axum::Json;

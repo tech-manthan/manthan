@@ -126,7 +126,7 @@ fn check(head: &[u8], token: Option<&Secret<String>>) -> Result<(), (ErrorCode, 
 }
 
 /// Checks an `Authorization` header against `telemetry.metrics.token`: no header or another scheme
-/// is `missing_credentials`, a wrong token `invalid_access_token` (GAP-24).
+/// is `missing_credentials`, a wrong token `invalid_access_token`.
 fn check_metrics_token(
     token: &Secret<String>,
     authorization: Option<&str>,

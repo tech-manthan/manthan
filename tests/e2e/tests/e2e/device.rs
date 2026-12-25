@@ -194,7 +194,7 @@ async fn device_flow_denied_and_unknown_client() {
     server.stop().await;
 }
 
-/// Threat: T-DEV-01 (R4-2). `device_session_rejected_on_admin_routes`: an admin's device session
+/// Threat: T-DEV-01. `device_session_rejected_on_admin_routes`: an admin's device session
 /// gets 403 `device_session_not_allowed` on every `/admin/*` route; with
 /// `auth.device_flow.allow_admin` on, it may read them.
 #[tokio::test]

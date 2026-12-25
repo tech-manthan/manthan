@@ -1,4 +1,4 @@
-//! `/admin/catalog/*` (api.md § Model catalog, rows 80–88, 1.K) and the [`Registrar`] that turns a
+//! `/admin/catalog/*` (api.md § Model catalog) and the [`Registrar`] that turns a
 //! finished catalog job into a model through the `POST /admin/models` checks.
 
 use std::sync::{Arc, OnceLock};
@@ -168,7 +168,7 @@ pub async fn files(
 /// `POST /admin/catalog/downloads`: 202.
 ///
 /// # Errors
-/// api.md row 83.
+/// As api.md for `POST /admin/catalog/downloads`.
 pub async fn start(
     State(state): State<AppState>,
     Admin(caller): Admin,
@@ -196,7 +196,7 @@ pub async fn start(
 
 /// Writes the audit entry of a prepared job, then runs it, so the entry always comes before
 /// any download (review L9). `audit` retries and logs a failed write without failing the
-/// request (request 83), so the job is never left prepared but not run.
+/// request, so the job is never left prepared but not run.
 async fn audited_start(
     state: &AppState,
     caller: &crate::authz::Caller,
@@ -300,7 +300,7 @@ pub async fn ollama(
 /// `POST /admin/catalog/ollama/import`: 202.
 ///
 /// # Errors
-/// api.md row 88.
+/// As api.md for `POST /admin/catalog/ollama/import`.
 pub async fn ollama_import(
     State(state): State<AppState>,
     Admin(caller): Admin,
@@ -368,7 +368,7 @@ pub async fn register_model(
         serde_json::from_value(model.body.clone()).map_err(|e| format!("model body: {e}"))?;
     let mut new = new_model(req, state.clock.now()).map_err(text)?;
     new.settings.origin = Some(model.origin.clone());
-    // The model and its entry are one unit (request 83).
+    // The model and its entry are one unit.
     let row = insert(state, new, |row| {
         let event = manthan_telemetry::AuditEvent {
             actor: job.created_by.map_or(Actor::System, Actor::User),

@@ -1,4 +1,4 @@
-//! `model_downloads` (1.K): catalog download and import jobs.
+//! `model_downloads`: catalog download and import jobs.
 
 use async_trait::async_trait;
 use manthan_protocol::time::UnixMillis;

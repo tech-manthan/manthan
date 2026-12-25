@@ -1,5 +1,5 @@
 //! Every test named in `docs/specs/threat-model.md` exists somewhere in the workspace
-//! (threat-model.md § How Phase 1 uses this file; exit criterion 8).
+//! (threat-model.md § How the server uses this file).
 //!
 //! A test is found as a Rust `fn <name>(`, a vitest `it('<name>'` / `test('<name>'`, or a name
 //! mentioned in a script under `web/admin/scripts` or `scripts/` (the bundle and tooling checks).
@@ -24,8 +24,8 @@ const NOT_TESTS: &[&str] = &[
     "verification_uri_complete",
 ];
 
-/// Named in the threat model, owned by another workstream, not written yet. Each entry names the
-/// request row (`docs/phases/requests.md`) that tracks it. Remove an entry when the test lands;
+/// Named in the threat model, not written yet. Each entry names where the missing
+/// test is tracked. Remove an entry when the test lands;
 /// the test below fails if a listed name exists, so the list cannot go stale.
 const KNOWN_MISSING: &[(&str, &str)] = &[];
 

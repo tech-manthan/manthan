@@ -1,4 +1,4 @@
-//! `~/.manthan/config.toml`. 2.F loads it (file, then `MANTHAN_CLI_*` env, then flags).
+//! `~/.manthan/config.toml`. The CLI loads it (file, then `MANTHAN_CLI_*` env, then flags).
 
 use std::collections::BTreeMap;
 

@@ -1,7 +1,7 @@
 // /signup#invite=mki_…: create an account (with an invite, open sign-up or approval), join the
 // waitlist, or learn that sign-up is closed. Then "check your email" (or straight to the first
 // key when no verification is needed). While the server hides existing accounts (flag
-// auth.signup.hide_existing_accounts, request 10) it answers 202 check_email for a new and a taken
+// auth.signup.hide_existing_accounts) it answers 202 check_email for a new and a taken
 // address alike, with no session, so the page says the same in both cases. The invite code is read from the fragment, never sent
 // in a URL, and removed from the address bar.
 import { useState, type FormEvent } from 'react';

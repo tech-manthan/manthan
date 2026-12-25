@@ -36,7 +36,7 @@ pub trait AuditSink: Send + Sync + 'static {
     async fn record(&self, event: AuditEvent) -> Result<(), RepoError>;
 
     /// The row of `event`, for a caller that writes it in its own transaction together with the
-    /// change it describes ([`manthan_db::UnitOfWork::audit`], request 83). The default is
+    /// change it describes ([`manthan_db::UnitOfWork::audit`]). The default is
     /// [`crate::audit_row`]; test sinks also remember the event.
     fn row(&self, event: AuditEvent, now: UnixMillis) -> NewAuditRow {
         crate::audit_row(event, now)

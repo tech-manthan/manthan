@@ -15,7 +15,7 @@ thiserror = { workspace = true }
 utoipa = { workspace = true, optional = true }
 
 [features]
-# `utoipa::ToSchema` for the wire types, for `/openapi.json` (request 72).
+# `utoipa::ToSchema` for the wire types, for `/openapi.json`.
 openapi = ["dep:utoipa"]
 
 [dev-dependencies]

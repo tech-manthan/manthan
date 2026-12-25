@@ -1,4 +1,4 @@
-//! Deserialization helpers that bound memory while parsing untrusted requests (R1-1).
+//! Deserialization helpers that bound memory while parsing untrusted requests.
 //!
 //! serde's `flatten`, `untagged` and internally tagged derives first copy the input into a
 //! buffer of generic values, which costs many times the body size. Request types therefore use

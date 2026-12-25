@@ -1,4 +1,4 @@
-//! The model catalog (1.K, api.md § Model catalog): search Hugging Face for GGUF models, download
+//! The model catalog (api.md § Model catalog): search Hugging Face for GGUF models, download
 //! one with checksum checks and resume, and import models from the local Ollama store. Finished
 //! jobs are registered through a [`Registrar`], which runs the `POST /admin/models` validation.
 //! Shared by the gateway routes and the `manthan-server models` CLI.
@@ -95,9 +95,9 @@ pub struct Catalog {
     jobs: Mutex<HashMap<Uuid, CancellationToken>>,
     progress: Mutex<HashMap<Uuid, u64>>,
     free_space: FreeSpace,
-    /// `catalog.ollama.hard_link` (review M4: copying is the default).
+    /// `catalog.ollama.hard_link` (copying is the default).
     hard_link: bool,
-    /// This process's runner id (review M3): one per `Catalog`, so per server or CLI process.
+    /// This process's runner id: one per `Catalog`, so per server or CLI process.
     runner: String,
     /// `catalog.job_lease`.
     lease: std::time::Duration,
@@ -734,7 +734,7 @@ impl Catalog {
     /// `DELETE /admin/catalog/downloads/{id}`.
     pub async fn cancel(&self, id: Uuid) -> Result<DownloadRow, CatalogError> {
         // One conditional update decides: a job that reached `registering` is not cancelled,
-        // so a model is never registered for a job that reads `cancelled` (review M2).
+        // so a model is never registered for a job that reads `cancelled`.
         let why = ("cancelled".to_owned(), "Cancelled by an admin.".to_owned());
         let row = self
             .repos
@@ -758,7 +758,7 @@ impl Catalog {
         let mut resumed = 0;
         for row in self.repos.downloads.unfinished().await? {
             // A live lease means another process (a `models` CLI, or a second server) is
-            // running the job: leave it alone (review M3).
+            // running the job: leave it alone.
             let now = self.clock.now();
             if row.runner_id.as_deref().is_some_and(|r| r != self.runner)
                 && row.lease_until.is_some_and(|l| l >= now)

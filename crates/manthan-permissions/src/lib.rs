@@ -1,5 +1,5 @@
-//! Permissions: every tool call is checked here before it runs (workstream 2.C,
-//! ARCHITECTURE-PLAN §11).
+//! Permissions: every tool call is checked here before it runs
+//! (ARCHITECTURE-PLAN §11).
 //!
 //! Order: org policy (server flags) → deny rules → ask rules → allow rules and session
 //! approvals → mode default. Deny always beats allow. Shell commands are parsed and each sub-command of
@@ -34,7 +34,7 @@ pub use engine::{
 pub use settings::{PermissionSettings, SettingsFile, SettingsLayer};
 
 /// The built-in sensitive-path deny rules (`Read(...)` patterns) for this user home and
-/// Manthan home, e.g. for tools that walk directories and want to skip them (request 109).
+/// Manthan home, e.g. for tools that walk directories and want to skip them.
 pub fn builtin_sensitive_rules(
     user_home: Option<&std::path::Path>,
     manthan_home: &std::path::Path,
@@ -51,7 +51,7 @@ pub struct PermissionRequest {
     pub kind: ToolKind,
     /// What it touches.
     pub target: PermissionTarget,
-    /// Raw input (for MCP-style rules in Phase 4; Phase 2 rules match on `target`).
+    /// Raw input (for MCP-style rules later; today's rules match on `target`).
     pub input: serde_json::Value,
     /// Project root (absolute).
     pub project_root: PathBuf,
@@ -196,7 +196,7 @@ pub trait PermissionEngine: Send + Sync + 'static {
     fn remove_rule(&self, rule: &Rule) -> Result<(), PermissionError>;
 }
 
-/// Asks the user. The CLI implements it with its approval prompt; Phase 4 clients do it over
+/// Asks the user. The CLI implements it with its approval prompt; editor clients will do it over
 /// the app-server protocol. Dropping the future (interrupt) abandons the question.
 #[async_trait]
 pub trait ApprovalUi: Send + Sync + 'static {

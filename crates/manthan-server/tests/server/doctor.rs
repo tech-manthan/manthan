@@ -1,4 +1,4 @@
-//! `doctor` (1.I): read-only checks, ok/warn/fail lines with fix hints, JSON, and the SSE check
+//! `doctor`: read-only checks, ok/warn/fail lines with fix hints, JSON, and the SSE check
 //! end to end against the real server and against a mock that cuts the stream.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -429,7 +429,7 @@ async fn doctor_rejects_http_public_url_with_tunnel_provider() {
 }
 
 /// T-NET-03: doctor says where the client IP comes from and who may set it, and warns when any
-/// local process can. (The end-to-end check through the tunnel is GAP-03.)
+/// local process can. (The end-to-end check through the tunnel is not automated.)
 #[tokio::test]
 async fn doctor_reports_who_may_set_the_client_ip() {
     let (tmp, loaded) = config("");

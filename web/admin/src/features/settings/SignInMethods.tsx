@@ -1,6 +1,5 @@
 // /admin/settings/sign-in: the sign-in methods this server has, each a runtime flag. Passkeys,
-// social and company sign-in, email links and two-factor from the design need the server first
-// (requests 123 and 128).
+// social and company sign-in, email links and two-factor from the design need the server first.
 import { Link } from '@tanstack/react-router';
 import { SettingsFrame, Sec } from '../../app/shell/Section';
 import { FlagSetting } from './FlagSetting';

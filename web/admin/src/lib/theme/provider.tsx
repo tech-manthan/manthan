@@ -1,5 +1,5 @@
 // Applies the theme for the whole app: the built-in default at once, then the server's theme
-// from `GET /auth/config` (`theme`, request 120) when it has one. In `system` mode it follows
+// from `GET /auth/config` (`theme`) when it has one. In `system` mode it follows
 // the device's light/dark setting live.
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';

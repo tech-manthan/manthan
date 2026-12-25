@@ -1,6 +1,6 @@
-// /admin/people/plans: plans side by side (rows 61–65), create, edit and delete, and which plan
+// /admin/people/plans: plans side by side, create, edit and delete, and which plan
 // new people get (`plans.invited`, `plans.open_signup`).
-// Not in the API yet (request 128): per-person exceptions, keys per person per plan, queueing at the limit.
+// Not in the API yet: per-person exceptions, keys per person per plan, queueing at the limit.
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';

@@ -25,7 +25,7 @@ impl World {
             .len()
     }
 
-    /// The behaviour before request 10: 201 with a session, 409 for a taken address.
+    /// The behaviour before sign-up hid existing accounts: 201 with a session, 409 for a taken address.
     fn reveal_existing_accounts(&self) {
         self.flags
             .set("auth.signup.hide_existing_accounts", json!(false));
@@ -324,7 +324,7 @@ async fn approved_people_sign_up_with_the_mailed_link() {
     }
 }
 
-/// Request 10, T-AUTH-05: a taken address gets the answer a new one gets, after the same hashing.
+/// T-AUTH-05: a taken address gets the answer a new one gets, after the same hashing.
 #[tokio::test]
 async fn signup_hidden_same_answer_for_new_and_existing_email() {
     for w in worlds().await {
@@ -346,7 +346,7 @@ async fn signup_hidden_same_answer_for_new_and_existing_email() {
     }
 }
 
-/// Request 10: the owner is told, with links from `public_url` and no secret in them.
+/// The owner is told, with links from `public_url` and no secret in them.
 #[tokio::test]
 async fn signup_hidden_notifies_existing_owner() {
     for w in worlds().await {
@@ -371,7 +371,7 @@ async fn signup_hidden_notifies_existing_owner() {
     }
 }
 
-/// Request 10: nothing about the existing account changes, and the audit entry has no password.
+/// Nothing about the existing account changes, and the audit entry has no password.
 #[tokio::test]
 async fn signup_hidden_leaves_existing_account_unchanged() {
     for w in worlds().await {
@@ -405,7 +405,7 @@ async fn signup_hidden_leaves_existing_account_unchanged() {
     }
 }
 
-/// Request 10: the notice cannot be used to flood somebody's inbox.
+/// The notice cannot be used to flood somebody's inbox.
 #[tokio::test]
 async fn signup_hidden_notices_are_rate_limited_per_address() {
     for w in worlds().await {
@@ -424,7 +424,7 @@ async fn signup_hidden_notices_are_rate_limited_per_address() {
     }
 }
 
-/// Request 10: with the flag off, the old answers come back.
+/// With the flag off, the old answers come back.
 #[tokio::test]
 async fn signup_hide_off_restores_email_taken() {
     for w in worlds().await {
@@ -442,7 +442,7 @@ async fn signup_hide_off_restores_email_taken() {
     }
 }
 
-/// Request 10, invite-only mode: a taken address spends the invite like a new one would, so that
+/// Invite-only mode: a taken address spends the invite like a new one would, so that
 /// neither the answer nor the use count tells; the account and the redemptions stay as they are.
 #[tokio::test]
 async fn signup_hidden_invite_for_existing_email() {
@@ -473,7 +473,7 @@ async fn signup_hidden_invite_for_existing_email() {
     }
 }
 
-/// Request 10: a self sign-up logs in only once verified, and until then the answer is the one a
+/// A self sign-up logs in only once verified, and until then the answer is the one a
 /// wrong password gets, so signing up and logging in does not tell whether the address was free.
 #[tokio::test]
 async fn signup_hidden_login_waits_for_verification() {

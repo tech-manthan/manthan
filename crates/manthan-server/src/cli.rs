@@ -32,7 +32,7 @@ pub enum Command {
     /// Read and change feature flags (overrides are audited as `cli`).
     #[command(subcommand)]
     Flags(FlagsCommand),
-    /// Model catalog: Hugging Face GGUF search and install, Ollama import (1.K).
+    /// Model catalog: Hugging Face GGUF search and install, Ollama import.
     #[command(subcommand)]
     Models(ModelsCommand),
     /// Check the setup read-only: config, database, files, models, memory, disk, listener, the

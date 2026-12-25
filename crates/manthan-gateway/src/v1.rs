@@ -169,7 +169,7 @@ fn output_tokens(resolved: &ResolvedModel, ask: &Ask<'_>, prompt_tokens: u32) ->
         .unwrap_or_else(|| ask.default_tokens.unwrap_or(cap).min(cap).min(room))
 }
 
-/// After admission (M3: a refused caller never reaches the tokenizer): the exact prompt count,
+/// After admission (a refused caller never reaches the tokenizer): the exact prompt count,
 /// the final `max_tokens` and the context check.
 async fn measure(
     state: &AppState,
@@ -390,7 +390,7 @@ fn prompt_of(prompt: &TextOrTokens) -> String {
     }
 }
 
-/// The OpenAI `user` field is logged only hashed (row 61 e).
+/// The OpenAI `user` field is logged only hashed.
 fn log_user(user: Option<&String>) {
     if let Some(user) = user {
         let hash = sha2::Sha256::digest(user.as_bytes());

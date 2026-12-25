@@ -1,6 +1,6 @@
 // /keys: your API keys (TanStack Table), create (dialog, with re-authentication when the
 // server asks), the shown-once reveal, revoke, and the connection details for apps.
-// "Everyone's keys" from the design needs an admin endpoint first (request 124).
+// "Everyone's keys" from the design needs an admin endpoint first.
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createColumnHelper, tableFeatures, useTable } from '@tanstack/react-table';

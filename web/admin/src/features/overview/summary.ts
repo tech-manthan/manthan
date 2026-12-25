@@ -68,7 +68,7 @@ export interface SetupInput {
   modelLoaded: boolean;
   online: boolean;
   invited: boolean;
-  /** Whether email delivery is set up; null = the server does not say (request 122). */
+  /** Whether email delivery is set up; null = the server does not say. */
   email: boolean | null;
   themed: boolean;
 }

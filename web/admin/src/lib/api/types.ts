@@ -1,4 +1,4 @@
-// Request and response types, hand-written from docs/specs/api.md (Phase 1 contract) and the
+// Request and response types, hand-written from docs/specs/api.md (the server contract) and the
 // Rust types in `manthan-protocol`. Kept in one file with the same names as the Rust types so it
 // can later be replaced by types generated from `/openapi.json` (`npm run gen:api`).
 
@@ -103,7 +103,7 @@ export interface AuthConfig {
   captcha: { provider: string; site_key: string | null; script_url?: string | null };
   device_flow: boolean;
   /**
-   * The white-label theme (`ui.theme.*`), once the server publishes it (request 120). Untrusted:
+   * The white-label theme (`ui.theme.*`), once the server publishes it. Untrusted:
    * always passed through `parseTheme`.
    */
   theme?: unknown;
@@ -341,7 +341,7 @@ export interface AdminStats {
 /** Why a mail was not delivered (api.md § EmailErrorClass). */
 export type EmailErrorClass = 'connect' | 'timeout' | 'tls' | 'auth' | 'temporary' | 'rejected' | 'invalid';
 
-/** `GET /admin/email/status` (api.md row 90). Never carries the SMTP password. */
+/** `GET /admin/email/status` (api.md). Never carries the SMTP password. */
 export interface EmailStatus {
   mailer: string;
   from: string;
@@ -358,7 +358,7 @@ export interface EmailStatus {
   last_error?: EmailErrorClass | null;
 }
 
-/** `POST /admin/email/test` (api.md row 91). */
+/** `POST /admin/email/test` (api.md). */
 export interface EmailTestResult {
   sent: boolean;
   to: string;
@@ -439,7 +439,7 @@ export interface UsageEvent {
   created_at: Unix;
 }
 
-// Model catalog (api.md § Model catalog, rows 80–88).
+// Model catalog (api.md § Model catalog).
 
 /** `false`, `"auto"` or `"manual"`, as Hugging Face reports it. */
 export type Gated = false | 'auto' | 'manual';
@@ -535,7 +535,7 @@ export interface Download {
   finished_at: Unix | null;
 }
 
-/** The registration fields shared by rows 83 and 88. */
+/** The registration fields shared by catalog downloads and Ollama import. */
 export interface InstallFields {
   name: string;
   display_name?: string;

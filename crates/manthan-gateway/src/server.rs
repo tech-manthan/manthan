@@ -1,5 +1,5 @@
 //! The main listener: TCP or (on Unix) a Unix socket, header and connection limits, HTTP/1 and h2c, the
-//! [`Peer`] extension, and graceful shutdown (config.md § `[server]`, GAP-04, R4-5).
+//! [`Peer`] extension, and graceful shutdown (config.md § `[server]`).
 
 use std::io;
 #[cfg(unix)]

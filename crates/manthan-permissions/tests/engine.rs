@@ -1,5 +1,5 @@
 //! Table-driven tests of the permission engine through its public API: modes, rules, shell
-//! command splitting, and adversarial attempts to get past deny rules (exit criterion 2).
+//! command splitting, and adversarial attempts to get past deny rules.
 //!
 //! Every test runs in a temporary project with a temporary home and Manthan home, so nothing
 //! touches the real home directory.
@@ -1710,7 +1710,7 @@ fn approvals_once_session_always_deny_edit() {
 
 #[test]
 fn always_layer_is_the_contract_target() {
-    // Request 93 is open; until the user decides, the contract (§11.2) holds.
+    // Where "always" rules go is an open decision; until then, the contract (§11.2) holds.
     assert_eq!(ALWAYS_ALLOW_LAYER, SettingsLayer::Project);
 }
 

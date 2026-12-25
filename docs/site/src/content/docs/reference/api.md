@@ -429,7 +429,7 @@ The request and response bodies named above, with their fields. Required fields 
 <tr><th scope="row"><code>model</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Model name or alias.</td></tr>
 <tr><th scope="row"><code>n</code></th><td class="ref-type">integer | null</td><td>Number of choices (only 1).</td></tr>
 <tr><th scope="row"><code>presence_penalty</code></th><td class="ref-type">number | null</td><td>Presence penalty.</td></tr>
-<tr><th scope="row"><code>prompt</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-textortokens">TextOrTokens</a></td><td>Prompt (one input in Phase 1).</td></tr>
+<tr><th scope="row"><code>prompt</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-textortokens">TextOrTokens</a></td><td>Prompt (one input for now).</td></tr>
 <tr><th scope="row"><code>seed</code></th><td class="ref-type">integer | null</td><td>Sampling seed.</td></tr>
 <tr><th scope="row"><code>stop</code></th><td class="ref-type">null | <a href="#schema-stop">Stop</a></td><td></td></tr>
 <tr><th scope="row"><code>stream</code></th><td class="ref-type">boolean | null</td><td>Stream as SSE.</td></tr>
@@ -531,7 +531,7 @@ The request and response bodies named above, with their fields. Required fields 
 
 <div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
 <tr><th scope="row"><code>client_id</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Public client id, e.g. <code>manthan-cli</code>.</td></tr>
-<tr><th scope="row"><code>scope</code></th><td class="ref-type">string | null</td><td>Space-separated scopes (ignored in Phase 1).</td></tr>
+<tr><th scope="row"><code>scope</code></th><td class="ref-type">string | null</td><td>Space-separated scopes (ignored for now).</td></tr>
 </tbody></table></div>
 
 <h3 id="schema-devicecoderesponse" class="ref-schema"><code>DeviceCodeResponse</code></h3>

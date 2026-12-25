@@ -82,7 +82,7 @@ pub struct QueueStats {
     pub active: u32,
 }
 
-/// Counter store behind the limits, so Valkey can replace memory in Phase 3.
+/// Counter store behind the limits, so Valkey can replace memory later (multi-server).
 #[async_trait]
 pub trait RateLimitStore: Send + Sync + 'static {
     /// Takes `cost` from a token bucket. `Ok(remaining)`, or `Err(retry_after)` and takes nothing.

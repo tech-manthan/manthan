@@ -99,7 +99,7 @@ impl PublicUrls {
         self.ui("/device")
     }
 
-    /// OAuth redirect URI of a provider (Phase 3).
+    /// OAuth redirect URI of a provider (social sign-in, not built yet).
     pub fn oauth_redirect(&self, provider: &str) -> String {
         format!("{}/auth/callback/{provider}", self.origin)
     }
@@ -181,7 +181,7 @@ impl Config {
             .unwrap_or_else(|| self.data.dir.join("jwt-ed25519.pem"))
     }
 
-    /// `server.client_ip_header` with `auto` resolved from the exposure provider (GAP-03).
+    /// `server.client_ip_header` with `auto` resolved from the exposure provider.
     pub const fn client_ip_header(&self) -> ClientIpHeader {
         match (self.server.client_ip_header, self.exposure.provider) {
             (ClientIpHeader::Auto, ExposureProvider::None) => ClientIpHeader::None,

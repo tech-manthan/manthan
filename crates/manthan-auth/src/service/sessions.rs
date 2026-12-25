@@ -41,7 +41,7 @@ struct Client {
     ip: String,
 }
 
-/// The answer to a refresh, kept for a client that did not receive it (R4-6). Only in memory.
+/// The answer to a refresh, kept for a client that did not receive it. Only in memory.
 pub(super) struct Replay {
     client: Client,
     /// The successor's `token_hash`.

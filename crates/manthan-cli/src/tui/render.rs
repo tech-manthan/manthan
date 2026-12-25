@@ -1,7 +1,7 @@
 //! Drawing the [`App`]: transcript (markdown, tool calls with diffs), approval prompt, input
 //! box and status line with the mode, model and token meter.
 
-use manthan_agent_protocol::{ApprovalDetail, PermissionMode, TodoStatus};
+use manthan_agent_protocol::{ApprovalDetail, ApprovalPrompt, PermissionMode, TodoStatus};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Position, Rect};
 use ratatui::style::Style;
@@ -249,8 +249,12 @@ pub fn prompt_lines(app: &App, theme: &Theme, width: usize, max_height: u16) -> 
         return Vec::new();
     };
     let prompt = &approval.request.prompt;
-    let mut lines = vec![Line::from(Span::styled(prompt.summary.clone(), theme.tool))];
-    if !prompt.reason.is_empty() {
+    let shown = shown_once(prompt);
+    let mut lines = Vec::new();
+    if shown.summary {
+        lines.push(Line::from(Span::styled(prompt.summary.clone(), theme.tool)));
+    }
+    if shown.reason {
         lines.push(Line::from(Span::styled(prompt.reason.clone(), theme.dim)));
     }
     match &prompt.detail {
@@ -265,7 +269,9 @@ pub fn prompt_lines(app: &App, theme: &Theme, width: usize, max_height: u16) -> 
             )));
         }
         ApprovalDetail::FileChange { path, diff } => {
-            lines.push(Line::from(Span::raw(path.display().to_string())));
+            if shown.path {
+                lines.push(Line::from(Span::raw(path.display().to_string())));
+            }
             lines.extend(diff_lines(diff, theme, usize::MAX, ""));
         }
         ApprovalDetail::Fetch { url } => {
@@ -340,6 +346,73 @@ pub fn prompt_lines(app: &App, theme: &Theme, width: usize, max_height: u16) -> 
         approval.scroll,
         theme,
     )
+}
+
+/// Which parts of an approval prompt to draw, so the path or command appears once: the
+/// summary, the reason and the detail often all name it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShownOnce {
+    /// The summary line ("Edit src/main.rs"). Left out for a command, whose `$ ...` lines
+    /// show it.
+    pub summary: bool,
+    /// The reason, unless it only restates the tool and its target ("edit changes x.rs").
+    pub reason: bool,
+    /// The bare path above a diff, unless the summary already names it.
+    pub path: bool,
+}
+
+/// Decides [`ShownOnce`] for `prompt`.
+pub fn shown_once(prompt: &ApprovalPrompt) -> ShownOnce {
+    let mut targets = Vec::new();
+    let mut summary = true;
+    let mut path = true;
+    match &prompt.detail {
+        ApprovalDetail::Command { command, .. } => {
+            summary = !prompt.summary.contains(command.as_str());
+            targets.push(command.clone());
+        }
+        ApprovalDetail::FileChange { path: p, .. } => {
+            let text = p.display().to_string();
+            path = !prompt.summary.contains(&text);
+            targets.push(text);
+        }
+        ApprovalDetail::Fetch { url } => targets.push(url.clone()),
+        _ => {}
+    }
+    let reason = !prompt.reason.is_empty() && adds_to(&prompt.reason, &prompt.tool, &targets);
+    ShownOnce {
+        summary,
+        reason,
+        path,
+    }
+}
+
+/// Whether `reason` says more than the tool and the targets: what is left once they, quoted
+/// parts of them, and the verbs of the plain reasons ("runs", "changes", "needs approval")
+/// are taken out.
+fn adds_to(reason: &str, tool: &str, targets: &[String]) -> bool {
+    reason.split("; ").any(|part| {
+        let mut rest = String::new();
+        // Even pieces are outside backticks, odd ones inside.
+        let mut inside = false;
+        for piece in part.split('`') {
+            if !(inside && targets.iter().any(|t| t.contains(piece))) {
+                rest.push_str(piece);
+            }
+            inside = !inside;
+        }
+        for t in targets.iter().map(String::as_str).chain([tool]) {
+            if !t.is_empty() {
+                rest = rest.replace(t, " ");
+            }
+        }
+        rest.split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .any(|w| {
+                !(w.eq_ignore_ascii_case(tool)
+                    || ["runs", "changes", "needs", "approval"].contains(&w))
+            })
+    })
 }
 
 /// The approval prompt in `room` lines: all of it when it fits, else a window on `body` from
@@ -493,4 +566,105 @@ pub fn status_line(app: &App, theme: &Theme) -> Line<'static> {
         spans.push(Span::styled("  starting…", theme.dim));
     }
     Line::from(spans)
+}
+
+#[cfg(test)]
+mod tests {
+    use manthan_agent_protocol::{PermissionTarget, ToolKind};
+
+    use super::*;
+
+    fn prompt(tool: &str, summary: &str, reason: &str, detail: ApprovalDetail) -> ApprovalPrompt {
+        ApprovalPrompt {
+            tool: tool.into(),
+            kind: ToolKind::Edit,
+            target: PermissionTarget::None,
+            summary: summary.into(),
+            reason: reason.into(),
+            detail,
+            suggested_rules: Vec::new(),
+        }
+    }
+
+    fn edit(path: &str) -> ApprovalDetail {
+        ApprovalDetail::FileChange {
+            path: path.into(),
+            diff: String::new(),
+        }
+    }
+
+    fn command(text: &str) -> ApprovalDetail {
+        ApprovalDetail::Command {
+            command: text.into(),
+            cwd: "/w".into(),
+        }
+    }
+
+    /// The approval box names the path or command once: the summary, the plain reason and
+    /// the detail used to repeat it three times.
+    #[test]
+    fn approval_prompt_shows_the_target_once() {
+        let p = prompt(
+            "edit",
+            "Edit /w/stats.py",
+            "edit changes /w/stats.py",
+            edit("/w/stats.py"),
+        );
+        assert_eq!(
+            shown_once(&p),
+            ShownOnce {
+                summary: true,
+                reason: false,
+                path: false
+            }
+        );
+        let c = "python3 -m unittest test_stats.py";
+        let p = prompt(
+            "bash",
+            &format!("Run `{c}`"),
+            &format!("runs `{c}`"),
+            command(c),
+        );
+        assert_eq!(
+            shown_once(&p),
+            ShownOnce {
+                summary: false,
+                reason: false,
+                path: true
+            }
+        );
+        // Compound commands: the reason quotes parts of the command, which are shown.
+        let c = "cargo build && cargo test";
+        let p = prompt(
+            "bash",
+            &format!("Run `{c}`"),
+            "runs `cargo build`; runs `cargo test`",
+            command(c),
+        );
+        assert!(!shown_once(&p).reason);
+    }
+
+    /// A reason that says more than the target is kept.
+    #[test]
+    fn approval_prompt_keeps_reasons_that_add_something() {
+        for reason in [
+            "edit changes /x/a.py, outside the project",
+            "/x/a.py is outside the project",
+            "edit changes /w/.git/config, which can change settings or run code later",
+            "Edit(/w/a.py) matches the ask rule Edit(**) in user settings",
+        ] {
+            let p = prompt("edit", "Edit /w/a.py", reason, edit("/w/a.py"));
+            assert!(shown_once(&p).reason, "{reason}");
+        }
+        let p = prompt(
+            "mcp_x",
+            "Use mcp_x",
+            "mcp_x needs approval",
+            ApprovalDetail::Input {
+                input: serde_json::json!({}),
+            },
+        );
+        assert!(!shown_once(&p).reason);
+        assert!(shown_once(&p).summary);
+    }
 }

@@ -67,7 +67,7 @@ async fn owner_only() {
 #[cfg(unix)]
 const UMASK_CHILD: &str = "MANTHAN_SERVER_TEST_UMASK";
 
-/// T-DATA-01 / GAP-17 under permissive umasks (request 74). The umask is per process and the
+/// T-DATA-01: private file modes under permissive umasks. The umask is per process and the
 /// tests share one, so each umask runs [`umask_child`] alone in a new test process.
 #[cfg(unix)]
 #[test]
@@ -180,7 +180,7 @@ async fn cannot_demote_or_delete_last_admin() {
     running.shutdown().await;
 }
 
-/// T-KEY-03 (GAP-19): a key used once (cache warm), revoked, is refused on the very next request.
+/// T-KEY-03: a key used once (cache warm), revoked, is refused on the very next request.
 #[tokio::test]
 async fn api_key_revoke_takes_effect_on_next_request() {
     let (_tmp, loaded) = config("");
@@ -326,7 +326,7 @@ async fn smtp_without_tls_to_a_remote_host_is_refused_at_startup() {
     assert!(error.to_string().contains("tls"), "{error}");
 }
 
-/// M4: a mail server that accepts and never answers does not hold shutdown past its deadline
+/// A mail server that accepts and never answers does not hold shutdown past its deadline
 /// (`shutdown_grace` for streams, as much again for cleanup), and usage is flushed before the
 /// mail wait.
 #[tokio::test]
@@ -390,7 +390,7 @@ async fn shutdown_is_bounded_with_a_hanging_mail_server() {
     db.close().await;
 }
 
-/// Request 76: erasure over HTTP with the real accounts service and repositories.
+/// Erasure over HTTP with the real accounts service and repositories.
 #[tokio::test]
 async fn admin_can_anonymise_a_user_but_not_themselves() {
     let (_tmp, loaded) = config("");

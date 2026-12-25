@@ -1,7 +1,7 @@
 // /admin/models: the models on this server. Memory in use against the budget, one card per model
 // (state in words, load/unload, on/off, keep loaded, remove), the model-unreachable state, aliases,
 // and the "Add a model" form for a file already in the models directory.
-// Not in the API yet (request 128): tokens a second, a restart action, default chat/embedding models.
+// Not in the API yet: tokens a second, a restart action, default chat/embedding models.
 import { useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';

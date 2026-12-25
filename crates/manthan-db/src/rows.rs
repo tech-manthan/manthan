@@ -460,11 +460,11 @@ pub struct ModelSettings {
     pub extra_args: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub api_key_env: Option<String>,
-    /// Catalog provenance (1.K): `{kind, repo, revision, files, license, license_accepted_by,
+    /// Catalog provenance: `{kind, repo, revision, files, license, license_accepted_by,
     /// license_accepted_at, download_id}`. Absent for other models.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub origin: Option<serde_json::Value>,
-    /// Every file of a split model with its SHA-256, first shard first (1.K). `path` and
+    /// Every file of a split model with its SHA-256, first shard first. `path` and
     /// `sha256` of the model name the first shard only. Empty for single-file models.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub shards: Vec<ModelShard>,
@@ -807,7 +807,7 @@ pub struct DeviceCodeRow {
     pub approved_family_id: Option<Uuid>,
 }
 
-// --- model_downloads (1.K) ------------------------------------------------------------------------
+// --- model_downloads ------------------------------------------------------------------------
 
 text_enum! {
     /// `model_downloads.source`.

@@ -1,6 +1,6 @@
 // /account: profile and security. Profile facts and email verification, password change, and
 // the invites you made. Two-factor, passkeys, connected accounts and the session list from the
-// design need server support first (request 123), so they are not shown.
+// design need server support first, so they are not shown.
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';

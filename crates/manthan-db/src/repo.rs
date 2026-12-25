@@ -1,7 +1,7 @@
 //! Repository traits (`docs/specs/interfaces.md` § Repositories).
 //!
 //! Operations that must be atomic are single methods. The one exception is [`UnitOfWork`]: admin
-//! writes and their audit row on one transaction (request 83), handed out by [`AtomicRepo`].
+//! writes and their audit row on one transaction, handed out by [`AtomicRepo`].
 
 // The traits are one-line CRUD operations named after the table; comments mark the exceptions.
 #![allow(missing_docs)]
@@ -141,7 +141,7 @@ pub trait SessionRepo: Send + Sync + 'static {
         now: UnixMillis,
     ) -> Result<u64, RepoError>;
     /// Revokes every live token of the user (but `except_family`'s) and returns the number of
-    /// sessions, i.e. families: the rotated tokens of one session count once (request 43).
+    /// sessions, i.e. families: the rotated tokens of one session count once.
     async fn revoke_all_for_user(
         &self,
         user_id: Uuid,
@@ -195,7 +195,7 @@ pub trait InviteRepo: Send + Sync + 'static {
     async fn revoke(&self, id: Uuid, by: Option<Uuid>, now: UnixMillis) -> Result<(), RepoError>;
     async fn redemptions(&self, id: Uuid) -> Result<Vec<RedemptionRow>, RepoError>;
     /// Counts one use without an account, for a sign-up that found the address taken and must
-    /// not say so (request 10). `Conflict("invite")` once it is used up, revoked or expired.
+    /// not say so. `Conflict("invite")` once it is used up, revoked or expired.
     async fn spend(&self, id: Uuid, now: UnixMillis) -> Result<(), RepoError>;
 }
 
@@ -370,7 +370,7 @@ pub trait DeviceCodeRepo: Send + Sync + 'static {
     async fn expire_before(&self, now: UnixMillis) -> Result<u64, RepoError>;
 }
 
-/// Starts units of work (request 83).
+/// Starts units of work.
 #[async_trait]
 pub trait AtomicRepo: Send + Sync + 'static {
     /// A write transaction. On SQLite it holds the write lock until it ends, so keep it short:
@@ -462,13 +462,13 @@ pub struct Repos {
     pub email_tokens: Arc<dyn EmailTokenRepo>,
     pub device_codes: Arc<dyn DeviceCodeRepo>,
     pub health: Arc<dyn HealthRepo>,
-    /// Catalog jobs (1.K).
+    /// Catalog jobs.
     pub downloads: Arc<dyn DownloadRepo>,
-    /// Units of work: admin writes with their audit rows (request 83).
+    /// Units of work: admin writes with their audit rows.
     pub atomic: Arc<dyn AtomicRepo>,
 }
 
-/// `model_downloads` (1.K): catalog download and import jobs.
+/// `model_downloads`: catalog download and import jobs.
 #[async_trait]
 pub trait DownloadRepo: Send + Sync + 'static {
     async fn create(&self, new: NewDownload) -> Result<DownloadRow, RepoError>;

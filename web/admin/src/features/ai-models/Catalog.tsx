@@ -1,5 +1,5 @@
 // /admin/models/catalog: find a model, check it fits this machine, and install it (api.md § Model
-// catalog, rows 80–88). Picked-for-you list, Hugging Face search, a repo's files with the fit check,
+// catalog). Picked-for-you list, Hugging Face search, a repo's files with the fit check,
 // downloads with progress (polled only while a job moves and the tab is visible), and Ollama import.
 // Each half is behind its flag; when one is off the page names the flag instead of an error.
 import { useState, type FormEvent } from 'react';

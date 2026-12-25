@@ -66,7 +66,7 @@ impl Inner {
         }
         let cx = EvalContext::default();
         // Stored and shown as the /64 for IPv6, so that the cap on pending codes counts the same
-        // client as every other limit (R4-4).
+        // client as every other limit.
         let ip = ip_subject(meta);
         let calls = self.flags.auth_device_flow_per_ip_limit(&cx);
         self.attempt("device_code_ip", ip.clone(), calls, HOUR)?;
@@ -88,7 +88,7 @@ impl Inner {
             device_code_hash: sha256_hex(device_code.expose()),
             user_code: String::new(),
             client_id: req.client_id,
-            scopes: Vec::new(), // Phase 1 ignores `scope`.
+            scopes: Vec::new(), // `scope` is ignored for now.
             interval_secs: u32::try_from(interval).unwrap_or(u32::MAX).max(1),
             ip,
             created_at: now,
@@ -123,7 +123,7 @@ impl Inner {
     }
 
     /// The pending request behind a typed code. Wrong codes count, per user and per IP, over both
-    /// endpoints (GAP-07).
+    /// endpoints.
     async fn pending_device(
         &self,
         who: &Principal,

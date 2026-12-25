@@ -1,4 +1,4 @@
--- Manthan Server: initial schema (Phase 0.C contract; see docs/specs/db-schema.md).
+-- Manthan Server: initial schema (the contract is docs/specs/db-schema.md).
 --
 -- PORTABILITY RULES (ADR-0005): this one file must apply unchanged on SQLite (>= 3.35) and
 -- Postgres (>= 14). Therefore:
@@ -11,7 +11,7 @@
 --   * no AUTOINCREMENT/SERIAL, no COLLATE NOCASE/citext, no ON CONFLICT in DDL, no triggers.
 --   * enumerations are TEXT with CHECK constraints.
 --   * SQLite does not enforce column types, so every time, counter and boolean column has a CHECK
---     that text cannot pass (R2-6). Text sorts after every number in SQLite, so a range with an
+--     that text cannot pass. Text sorts after every number in SQLite, so a range with an
 --     UPPER bound is what rejects it: times are 0..253402300799999 (end of year 9999). Booleans
 --     use IN (TRUE, FALSE). Integer ranges use the 32-bit maximum 2147483647.
 --   * lowercase hex is checked with ltrim(x, '0123456789abcdef') = '' (no regex, no GLOB).

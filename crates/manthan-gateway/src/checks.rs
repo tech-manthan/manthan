@@ -1,5 +1,5 @@
-//! Checks on chat requests that need flags or the model: content parts and images (GAP-13),
-//! tools, schema limits (GAP-12), feature flags. `validate()` in `manthan-protocol` does the rest.
+//! Checks on chat requests that need flags or the model: content parts and images,
+//! tools, schema limits, feature flags. `validate()` in `manthan-protocol` does the rest.
 
 use std::collections::HashSet;
 

@@ -188,7 +188,7 @@ async fn member_invite_always_grants_member_role() {
     }
 }
 
-/// Request 45: a member invite admits at most `auth.invites.member_max_uses` people.
+/// A member invite admits at most `auth.invites.member_max_uses` people.
 #[tokio::test]
 async fn member_invite_max_uses_is_capped_by_a_flag() {
     for w in worlds().await {

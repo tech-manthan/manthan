@@ -1,4 +1,4 @@
-//! Tools the model can call: the [`Tool`] trait and the built-in tools (workstream 2.B).
+//! Tools the model can call: the [`Tool`] trait and the built-in tools.
 //!
 //! Every tool declares its [`ToolKind`] (read-only tools run in parallel; the rest run in
 //! order) and computes a [`PermissionTarget`] from its input, which the permission engine

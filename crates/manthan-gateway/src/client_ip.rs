@@ -1,4 +1,4 @@
-//! The client IP per `docs/specs/config.md` § Client IP (GAP-03, R4-5).
+//! The client IP per `docs/specs/config.md` § Client IP.
 
 use std::net::{IpAddr, SocketAddr};
 
@@ -7,7 +7,7 @@ use ipnet::IpNet;
 use manthan_config::{ClientIpHeader, Config, ExposureProvider, Secret};
 use subtle::ConstantTimeEq as _;
 
-/// Header a trusted proxy sends to prove it is the proxy (R4-5). Removed before handling.
+/// Header a trusted proxy sends to prove it is the proxy. Removed before handling.
 pub const PROXY_SECRET_HEADER: &str = "x-manthan-proxy-secret";
 
 /// How the connection reached the server; set by the listener as a request extension.
@@ -189,7 +189,7 @@ mod tests {
         );
     }
 
-    /// Request 77: with `server.trust_loopback_proxy`, a loopback peer's forwarding header counts
+    /// With `server.trust_loopback_proxy`, a loopback peer's forwarding header counts
     /// without the secret; other trusted peers still need it.
     #[test]
     fn trust_loopback_proxy_believes_loopback_without_the_secret() {
@@ -217,7 +217,7 @@ mod tests {
         );
     }
 
-    /// R4-5: with a proxy secret, a local process without it is a direct connection.
+    /// With a proxy secret, a local process without it is a direct connection.
     #[test]
     fn forwarded_header_ignored_without_proxy_secret() {
         let mut config = Config::default();

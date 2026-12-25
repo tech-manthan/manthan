@@ -117,7 +117,7 @@ impl ManthanHome {
 }
 
 /// Directory name of a project under `projects/`: a readable slug of the root's last path
-/// component plus a hash of the absolute root, e.g. `manthan-apps-3f2a9c1e`. Computed by 2.D
+/// component plus a hash of the absolute root, e.g. `manthan-apps-3f2a9c1e`. Computed by this crate
 /// (`ProjectKey::for_root`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(transparent)]

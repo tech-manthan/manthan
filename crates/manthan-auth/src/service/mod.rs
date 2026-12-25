@@ -249,7 +249,7 @@ impl AuthService {
     }
 }
 
-/// The rule of every `/admin/*` route (R4-2, R4-3). The gateway's admin extractor calls this, and
+/// The rule of every `/admin/*` route. The gateway's admin extractor calls this, and
 /// so does every admin operation of [`crate::Accounts`].
 pub fn require_admin(who: &Principal, flags: &dyn Flags) -> Result<(), AuthError> {
     let AuthMethod::AccessToken { client_kind, .. } = &who.via else {
@@ -293,7 +293,7 @@ fn require_session(who: &Principal) -> Result<Session, AuthError> {
     }
 }
 
-/// Refuses API keys and device-flow sessions (R4-1).
+/// Refuses API keys and device-flow sessions.
 fn require_own_session(who: &Principal) -> Result<Session, AuthError> {
     let session = require_session(who)?;
     if session.kind == ClientKind::Device {

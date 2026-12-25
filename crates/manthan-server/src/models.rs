@@ -57,7 +57,7 @@ impl Registrar for CliRegistrar {
             serde_json::from_value(model.body.clone()).map_err(|e| format!("model body: {e}"))?;
         let mut new = new_model(req, self.clock.now()).map_err(text)?;
         new.settings.origin = Some(model.origin.clone());
-        // The model and its entry are one unit (request 83).
+        // The model and its entry are one unit.
         let mut work = self.repos.atomic.begin().await.map_err(|e| e.to_string())?;
         let row = work.create_model(new).await.map_err(|e| match e {
             RepoError::Conflict(_) => "already_exists: a model or alias has this name".to_owned(),

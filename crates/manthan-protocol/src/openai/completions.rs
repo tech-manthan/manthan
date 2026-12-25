@@ -15,7 +15,7 @@ use crate::{ExtraFields, bounded};
 pub struct CompletionRequest {
     /// Model name or alias.
     pub model: String,
-    /// Prompt (one input in Phase 1).
+    /// Prompt (one input for now).
     pub prompt: TextOrTokens,
     /// Text after the insertion point (infill).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -69,7 +69,7 @@ pub struct CompletionRequest {
     /// End-user identifier.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub user: Option<String>,
-    /// Unknown fields. **Never serialized** (R1-2): the only way to the backend is
+    /// Unknown fields. **Never serialized**: the only way to the backend is
     /// `backend_params()`, which applies the allow-list and checks values.
     #[serde(skip)]
     #[cfg_attr(feature = "openapi", schema(ignore))]

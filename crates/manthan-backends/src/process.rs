@@ -159,7 +159,7 @@ pub(crate) async fn start(
         while backend.health().await != BackendHealth::Ready {
             tokio::time::sleep(START_POLL).await;
         }
-        // `/health` needs no key, so it proves nothing (GAP-01).
+        // `/health` needs no key, so it proves nothing.
         let probe = http.get(format!("{url}props")).send().await;
         match probe {
             Ok(response) if response.status().as_u16() == 401 => Ok(()),

@@ -1,5 +1,5 @@
 //! The commands besides `serve`: `migrate`, `admin`, `flags`, `doctor`, `config show`, `version`.
-//! Each opens what it needs, writes to `out`, and drains mail and usage before returning (row 40 b).
+//! Each opens what it needs, writes to `out`, and drains mail and usage before returning.
 
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -123,7 +123,7 @@ async fn run_admin(
                 plan,
                 password,
                 send_reset_link: Some(send_reset_link),
-                // The operator vouches for the address; admins need a verified one (R4-3).
+                // The operator vouches for the address; admins need a verified one.
                 email_verified: Some(true),
             };
             let user = core
@@ -252,7 +252,7 @@ async fn run_flags(core: &Core, command: FlagsCommand, out: &mut dyn Write) -> R
                 .check_override(&key, &parse_value(&value), &note)
                 .await
                 .map_err(api)?;
-            // The override and its entry are one unit (request 83).
+            // The override and its entry are one unit.
             let mut work = core.repos.atomic.begin().await?;
             let old = FlagStore::set_override(&mut *work, &key, &checked, None, now)
                 .await
@@ -305,7 +305,7 @@ pub fn version(out: &mut dyn Write) -> Result<(), Error> {
     Ok(())
 }
 
-/// `models …` (1.K).
+/// `models …`.
 ///
 /// # Errors
 /// Catalog and database errors.

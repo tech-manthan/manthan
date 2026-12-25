@@ -1,6 +1,6 @@
 //! What reaches the log (its own test binary: the thread-local log capture must not share a
 //! process with tests that log without it, as tracing caches callsite interest per process): generic 500s with the cause under the request id, no proxy secret, no
-//! query tokens (T-EXPO-04, T-LOCAL-03, GAP-08).
+//! query tokens (T-EXPO-04, T-LOCAL-03).
 
 use std::io;
 use std::sync::{Arc, Mutex};
@@ -113,7 +113,7 @@ async fn internal_error_message_is_generic_with_request_id() {
     assert!(line.contains(&id), "under the request id: {line}");
 }
 
-/// R4-5: the proxy secret never reaches the log, right or wrong.
+/// The proxy secret never reaches the log, right or wrong.
 #[tokio::test]
 async fn proxy_secret_header_never_logged() {
     let (logs, _guard) = capture();
@@ -139,7 +139,7 @@ async fn proxy_secret_header_never_logged() {
     assert!(!text.contains("SENTINEL"), "{text}");
 }
 
-/// GAP-08 (row 61d): query strings on SPA routes never reach the log.
+/// Query strings on SPA routes never reach the log.
 #[tokio::test]
 async fn logs_redact_query_tokens_on_ui_routes() {
     let (logs, _guard) = capture();
@@ -161,7 +161,7 @@ async fn logs_redact_query_tokens_on_ui_routes() {
     assert!(!text.contains("SENTINEL"), "{text}");
 }
 
-/// M2: an error in the middle of a stream names the request id, and what the stream task logs
+/// An error in the middle of a stream names the request id, and what the stream task logs
 /// carries it too (the task keeps the request's task-local and span).
 #[tokio::test]
 async fn mid_stream_error_event_and_log_carry_the_request_id() {
@@ -271,7 +271,7 @@ async fn audit_failure_after_an_action_is_retried_then_logged() {
     }
 }
 
-/// Units of work whose audit insert fails, to show that the write goes with it (request 83).
+/// Units of work whose audit insert fails, to show that the write goes with it.
 struct AuditDown(Arc<dyn manthan_db::AtomicRepo>);
 
 struct AuditDownWork(Box<dyn manthan_db::UnitOfWork>);
@@ -383,7 +383,7 @@ impl manthan_db::UnitOfWork for AuditDownWork {
     }
 }
 
-/// Request 83: an admin write and its audit row are one unit, so when the row cannot be
+/// An admin write and its audit row are one unit, so when the row cannot be
 /// written the change is not made either, and the client gets the error (and may retry).
 #[tokio::test]
 async fn an_admin_write_whose_audit_row_fails_changes_nothing() {

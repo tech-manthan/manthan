@@ -216,7 +216,7 @@ async fn a_finished_job_is_registered_like_post_admin_models() {
     assert_eq!(fresh["origin"]["license"], "apache-2.0");
 }
 
-/// Review M1: the flag is checked before the body, path or query is parsed.
+/// The flag is checked before the body, path or query is parsed.
 #[tokio::test]
 async fn catalog_flags_are_checked_before_the_body_is_parsed() {
     let app = app();

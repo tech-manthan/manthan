@@ -143,7 +143,7 @@ impl Inner {
 
     /// Past the failure limit over all IPs: needs a CAPTCHA or, if there is none, lets IPs that
     /// this account does not know share one attempt per `lockout_base`. Never a lockout. Counted
-    /// by email, so unknown accounts behave the same (R4-4).
+    /// by email, so unknown accounts behave the same.
     async fn extra_check(
         &self,
         guess: &Guess,
@@ -248,7 +248,7 @@ impl Inner {
 
     /// While sign-up hides existing accounts, a self sign-up logs in only once its address is
     /// verified: otherwise signing up with a password and logging in with it would tell whether
-    /// the address was free (request 10). The answer is the usual `invalid_credentials`.
+    /// the address was free. The answer is the usual `invalid_credentials`.
     fn must_verify_first(&self, row: &UserRow) -> bool {
         let self_signup = matches!(
             row.signup_source,

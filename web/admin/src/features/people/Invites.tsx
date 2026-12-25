@@ -1,5 +1,5 @@
-// /admin/people/invites: who can make an account (the sign-up flags), invite links (rows 44–47)
-// and the waitlist (rows 48–50). Links are shown in full only when made; the list has a hint.
+// /admin/people/invites: who can make an account (the sign-up flags), invite links
+// and the waitlist. Links are shown in full only when made; the list has a hint.
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';

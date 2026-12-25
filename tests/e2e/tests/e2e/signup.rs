@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 
 /// Unlimited per-IP sign-ups: every request in these tests comes from 127.0.0.1.
 const NO_IP_LIMIT: &str = "\n[flags.auth.signup]\nper_ip_limit = 0\n";
-/// The same, with the answers from before request 10: 201 with a session, 409 `email_taken`.
+/// The same, with the answers from before sign-up hid existing accounts: 201 with a session, 409 `email_taken`.
 const REVEALING: &str = "\n[flags.auth.signup]\nper_ip_limit = 0\nhide_existing_accounts = false\n";
 
 fn signup(email: &str, invite: Option<&str>) -> Value {
@@ -351,7 +351,7 @@ async fn signup_unverified_user_cannot_call_models() {
     server.stop().await;
 }
 
-/// Request 10, T-AUTH-05 (`auth.signup.hide_existing_accounts`, on by default): over HTTP, a new
+/// T-AUTH-05 (`auth.signup.hide_existing_accounts`, on by default): over HTTP, a new
 /// and a taken address get the same status, headers and body, with no session; the owner of the
 /// taken one gets a notice with links built from `public_url`, the new one a verification link,
 /// and the new account logs in only once verified.

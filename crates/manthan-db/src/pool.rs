@@ -50,7 +50,7 @@ impl Database {
     /// migrate: see [`Self::pending_migrations`] and [`Self::migrate`].
     ///
     /// A SQLite file is created if the URL says `mode=rwc`, in a 0700 directory if that is missing
-    /// too. The file and its `-wal`/`-shm` are 0600 whatever the umask (GAP-17).
+    /// too. The file and its `-wal`/`-shm` are 0600 whatever the umask.
     pub async fn connect(config: &DatabaseConfig) -> Result<Self, DbError> {
         let url = config.url.expose().as_str();
         let pool = if url.starts_with("sqlite:") {

@@ -1,7 +1,7 @@
 //! Range checks on requests, and the only path from a request's unknown fields to a backend.
 //!
-//! Parsing checks shapes and counts; `validate()` checks values that need no flags or plan
-//! (R1-5). Plan and flag limits (`max_tokens` caps, context) stay in the gateway.
+//! Parsing checks shapes and counts; `validate()` checks values that need no flags or plan.
+//! Plan and flag limits (`max_tokens` caps, context) stay in the gateway.
 
 use std::collections::BTreeMap;
 
@@ -171,7 +171,7 @@ impl EmbeddingRequest {
 
 /// Every non-OpenAI parameter that can be forwarded at all. The flag `api.extra_params_allowlist`
 /// selects from this list and can never extend it, so llama-server control parameters
-/// (`n_predict`, `id_slot`, `lora`, `grammar`, `samplers`, ...) stay out (R1-2).
+/// (`n_predict`, `id_slot`, `lora`, `grammar`, `samplers`, ...) stay out.
 pub const FORWARDABLE_PARAMS: &[&str] = &[
     "top_k",
     "min_p",
@@ -186,7 +186,7 @@ pub fn is_forwardable(name: &str) -> bool {
     FORWARDABLE_PARAMS.contains(&name)
 }
 
-/// Picks the fields named in `allow` out of `extra`, checking type and range (R1-4). Names that
+/// Picks the fields named in `allow` out of `extra`, checking type and range. Names that
 /// are not in [`FORWARDABLE_PARAMS`] are ignored even when `allow` lists them.
 ///
 /// # Errors

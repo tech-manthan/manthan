@@ -1,6 +1,6 @@
-//! `/admin/models*` and `/admin/model-aliases*` (`docs/specs/api.md` rows 51–60).
+//! `/admin/models*` and `/admin/model-aliases*` (`docs/specs/api.md` § Admin API).
 //!
-//! GAP-02: `settings.extra_args` and `settings.api_key_env` are config-only. SSRF: no
+//! `settings.extra_args` and `settings.api_key_env` are config-only. SSRF: no
 //! `openai_compat` model and no `url` through the API. T-SIDE-05: paths are checked with
 //! [`check_model_path`], and errors never show a resolved path.
 
@@ -263,7 +263,7 @@ pub async fn create(
     Ok((StatusCode::CREATED, Json(one(&state, &row).await?)))
 }
 
-/// The checks of `POST /admin/models`, shared with catalog registration (1.K) and the CLI.
+/// The checks of `POST /admin/models`, shared with catalog registration and the CLI.
 ///
 /// # Errors
 /// 400 `invalid_body`, `invalid_model_path`.
@@ -350,7 +350,7 @@ pub fn new_model(
     Ok(new)
 }
 
-/// Inserts with the audit row that `audit` makes for it, in one unit of work (request 83), then
+/// Inserts with the audit row that `audit` makes for it, in one unit of work, then
 /// reloads the registry.
 pub(crate) async fn insert(
     state: &AppState,
@@ -430,7 +430,7 @@ pub async fn update(
         .is_some()
         .then(|| settings_patch(&row, &extra))
         .transpose()?;
-    // The settings, every override and every entry are one unit (request 83): a failure
+    // The settings, every override and every entry are one unit: a failure
     // half-way leaves the model as it was.
     let mut work = begin(&state).await?;
     if let Some(patch) = patch {

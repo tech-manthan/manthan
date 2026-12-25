@@ -44,6 +44,7 @@ One worktree + branch per workstream: `.worktrees/<branch-slug>` (git-ignored) o
 
 ## Rules
 - Verify before claiming done: run the command and read its output. Report failures plainly.
+- No internal plan labels (phase/workstream/request numbers like 2.F or request 106) in code or code comments; say what is meant in plain words. Labels belong in `docs/phases` and `docs/specs`.
 - **Commits and PRs must appear as the user's own**: plain `git commit` with the configured git identity. No `Co-Authored-By` trailers, no "Generated with ..." lines, no AI attribution, never `--author`. Conventional Commits (see `CONTRIBUTING.md`).
 - Diagrams: the user's Markdown viewer does not render Mermaid. Always render with `scripts/render_diagrams.py` so a PNG sits above the source.
 - Ask the user before outward-facing actions: pushing to a git remote, creating repos, publishing packages or extensions, enabling public exposure (Tailscale Funnel/Cloudflare), sending email to real addresses.

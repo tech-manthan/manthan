@@ -113,7 +113,7 @@ fn capped_member(app: &manthan_gateway::testing::TestApp, max: Priority) -> &'st
     "jwt-capped"
 }
 
-/// M1: a caller who sent no priority header is clamped to the plan's maximum, never refused,
+/// A caller who sent no priority header is clamped to the plan's maximum, never refused,
 /// also while `ops.queue.reject_priority_overreach` is on; a header above it is refused.
 #[tokio::test]
 async fn defaulted_priority_is_clamped_and_only_a_sent_header_is_refused() {
@@ -151,7 +151,7 @@ async fn defaulted_priority_is_clamped_and_only_a_sent_header_is_refused() {
     );
 }
 
-/// M3: a caller refused at admission (here: over the rate limit) never reaches the tokenizer.
+/// A caller refused at admission (here: over the rate limit) never reaches the tokenizer.
 #[tokio::test]
 async fn refused_admission_makes_no_tokenize_call() {
     let mut app = app();
@@ -366,7 +366,7 @@ async fn backend_error_body_not_forwarded_to_client() {
     );
 }
 
-/// T-PRIV-04 (GAP-14).
+/// T-PRIV-04.
 #[tokio::test]
 async fn cached_tokens_not_reported_across_users() {
     let mut app = app();
@@ -382,7 +382,7 @@ async fn cached_tokens_not_reported_across_users() {
     assert!(app.usage.events().iter().all(|e| e.cached_tokens == 100));
 }
 
-/// T-DOS-05 (GAP-12).
+/// T-DOS-05.
 #[tokio::test]
 async fn oversized_response_schema_rejected() {
     let mut app = app();
@@ -420,7 +420,7 @@ async fn json_schema_remote_ref_rejected() {
     assert_eq!(error(response).await.1, "invalid_tools");
 }
 
-/// T-SSRF-01 (GAP-13).
+/// T-SSRF-01.
 #[tokio::test]
 async fn chat_image_url_non_data_scheme_rejected() {
     let mut app = app();
@@ -520,7 +520,7 @@ async fn deeply_nested_json_rejected() {
     assert!(code == "invalid_json" || code == "invalid_body", "{code}");
 }
 
-/// T-DOS-01 (R1-1): bodies are parsed only while holding a permit.
+/// T-DOS-01: bodies are parsed only while holding a permit.
 #[tokio::test]
 async fn concurrent_parses_are_bounded() {
     let mut app = app();
@@ -540,7 +540,7 @@ async fn concurrent_parses_are_bounded() {
     assert_eq!(response.unwrap().status(), StatusCode::UNAUTHORIZED);
 }
 
-/// T-SIDE-05 (R5-4).
+/// T-SIDE-05.
 #[tokio::test]
 async fn sidecar_internal_endpoints_are_not_proxied() {
     let mut app = app();

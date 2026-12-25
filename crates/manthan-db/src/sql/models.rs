@@ -1,4 +1,4 @@
-//! `models` and `model_aliases`, which share one namespace (R2-8).
+//! `models` and `model_aliases`, which share one namespace.
 
 use async_trait::async_trait;
 use manthan_protocol::time::UnixMillis;

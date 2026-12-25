@@ -1,4 +1,4 @@
-// /admin/settings/flags: every runtime setting (row 66) with its value and where it comes from,
+// /admin/settings/flags: every runtime setting with its value and where it comes from,
 // filtered by text, type and "only changed". Each opens its detail page.
 import { useMemo, useState } from 'react';
 import { ErrorText } from '../../components/DocsLink';

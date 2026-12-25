@@ -79,7 +79,7 @@ fn later_layers_win() {
     .env("MANTHAN_AUTH__DEVICE_FLOW__CLIENT_IDS", "[\"a\", \"b\"]")
     .env("MANTHAN_FLAG_AUTH__SIGNUP__MODE", "open")
     .env("MANTHAN_CONFIG", "/elsewhere.toml")
-    // Reserved for tools (request 87): neither a key nor an error.
+    // Reserved for tools: neither a key nor an error.
     .env("MANTHAN_DOCTOR_API_KEY", "mk_live_x")
     .env("MANTHAN_CLI_ANYTHING", "x")
     .env("UNRELATED", "x");
@@ -703,7 +703,7 @@ fn jwt_leeway_is_at_most_five_minutes() {
     leeway("5m1ms").rejects("auth.jwt.leeway");
 }
 
-/// Request 77: a tunnel on a TCP bind needs the proxy secret, or the explicit
+/// A tunnel on a TCP bind needs the proxy secret, or the explicit
 /// `server.trust_loopback_proxy`, which loads with a warning.
 #[test]
 fn tunnel_on_tcp_needs_a_proxy_secret_or_trust_loopback_proxy() {
@@ -736,7 +736,7 @@ fn tunnel_on_tcp_needs_a_proxy_secret_or_trust_loopback_proxy() {
     );
 }
 
-/// Request 73: `ui.dev_proxy` is accepted and checked, but not implemented, so it warns.
+/// `ui.dev_proxy` is accepted and checked, but not implemented, so it warns.
 #[test]
 fn dev_proxy_is_checked_and_warns_that_it_is_ignored() {
     Setup::new("[ui]\ndev_proxy = \"ftp://127.0.0.1:5173\"\n").rejects("ui.dev_proxy");

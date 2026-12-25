@@ -1,6 +1,6 @@
 // /device?user_code=…: approve or deny a device-flow sign-in (RFC 8628, api.md § device).
-// The code is pre-filled for members only; an admin must type the code shown on their device
-// (R4-2). The phishing warning is always shown (GAP-07).
+// The code is pre-filled for members only; an admin must type the code shown on their device.
+// The phishing warning is always shown.
 import { useState, type FormEvent } from 'react';
 import { LearnMore } from '../../components/DocsLink';
 import { DOCS } from '../../lib/docsLinks';

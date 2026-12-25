@@ -1,4 +1,4 @@
-//! Fakes: a thread that replays scripted events, so 2.F can build the TUI without 2.E.
+//! Fakes: a thread that replays scripted events, so the CLI's TUI can be built and tested without the real engine.
 
 use std::sync::{Arc, Mutex, PoisonError};
 

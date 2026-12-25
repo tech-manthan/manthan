@@ -57,7 +57,7 @@ fn valid_domain(domain: &str) -> bool {
     domain.contains('.') && domain.split('.').all(label)
 }
 
-/// Trims a free-text field; refuses control and bidi characters and over-long text (GAP-22).
+/// Trims a free-text field; refuses control and bidi characters and over-long text.
 pub fn free_text(text: &str, max_chars: usize, param: &'static str) -> Result<String, AuthError> {
     let text = text.trim();
     let bidi = |c| matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}');

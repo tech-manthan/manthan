@@ -1,7 +1,7 @@
 //! Passwords, sessions, access/refresh tokens, API keys, invites and sign-up policy.
 //!
 //! The traits are the contract of `docs/specs/interfaces.md` (Auth, Mailer, CaptchaVerifier,
-//! AttemptLimiter, Credential cache) plus [`Accounts`]. Workstream 1.C implements them. Fakes are
+//! AttemptLimiter, Credential cache) plus [`Accounts`]. This crate implements them. Fakes are
 //! in `testing` (feature `test-util`).
 
 mod accounts;

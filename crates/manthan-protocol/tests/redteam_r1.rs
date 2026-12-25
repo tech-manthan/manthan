@@ -1,5 +1,5 @@
-//! Regression tests for the Phase 0 red-team findings R1-1 to R1-6
-//! (`docs/phases/reports/PHASE-0-redteam.md`).
+//! Regression tests for the protocol attacks of the first red-team review: parsing memory,
+//! smuggled backend parameters, SSE framing, type and range checks, and ids.
 
 use manthan_protocol::error::ErrorCode;
 use manthan_protocol::ids::{IdParseError, UserId};
@@ -24,7 +24,7 @@ fn chat(extra: Value) -> ChatCompletionRequest {
     parse(&body).unwrap()
 }
 
-// --- R1-1: parsing memory is bounded by counts, not only by body size ------------------------
+// --- parsing memory is bounded by counts, not only by body size ------------------------
 
 /// Threat: T-DOS-01
 #[test]
@@ -104,7 +104,7 @@ fn token_batches_are_bounded() {
     );
 }
 
-// --- R1-2: backend control parameters cannot be smuggled --------------------------------------
+// --- backend control parameters cannot be smuggled --------------------------------------
 
 /// Threat: T-SIDE-08
 #[test]
@@ -163,7 +163,7 @@ fn duplicate_keys_are_rejected() {
     }
 }
 
-// --- R1-4: allow-listed parameters are type and range checked ---------------------------------
+// --- allow-listed parameters are type and range checked ---------------------------------
 
 /// Threat: T-SIDE-08
 #[test]
@@ -198,7 +198,7 @@ fn forwarded_params_are_validated() {
     }
 }
 
-// --- R1-5: range checks -----------------------------------------------------------------------
+// --- range checks -----------------------------------------------------------------------
 
 #[test]
 fn chat_validate_reports_the_parameter() {
@@ -275,7 +275,7 @@ fn completion_and_embedding_validate() {
     assert_eq!(err.param, "dimensions");
 }
 
-// --- R1-3: SSE framing ------------------------------------------------------------------------
+// --- SSE framing ------------------------------------------------------------------------
 
 /// Threat: T-SIDE-06
 #[test]
@@ -320,7 +320,7 @@ fn sse_parser_sees_what_a_browser_sees() {
     );
 }
 
-// --- R1-6: only v7 UUIDs are ids --------------------------------------------------------------
+// --- only v7 UUIDs are ids --------------------------------------------------------------
 
 #[test]
 fn public_ids_must_be_uuid_v7() {

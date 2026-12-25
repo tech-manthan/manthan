@@ -187,7 +187,7 @@ async fn admin_create_user_invite_and_reset_password() {
     .await
     .unwrap();
     assert!(reset.contains("mail.log"), "{reset}");
-    // The reset mail was drained to the log before the command returned (row 40 b).
+    // The reset mail was drained to the log before the command returned.
     let mail = std::fs::read_to_string(tmp.path().join("data/mail.log")).unwrap();
     assert!(mail.contains("reset-password#token="), "{mail}");
     let missing = admin(
@@ -211,7 +211,7 @@ async fn version_prints() {
     assert!(version.starts_with("manthan-server "));
 }
 
-/// `models …` (1.K): the flags gate it as in the API; nothing is fetched for these commands.
+/// `models …`: the flags gate it as in the API; nothing is fetched for these commands.
 #[tokio::test]
 async fn models_commands_follow_the_catalog_flags() {
     use manthan_server::cli::{InstallArgs, ModelArgs, ModelsCommand};

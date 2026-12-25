@@ -144,11 +144,17 @@ async fn dispatch(cli: Cli, started: Instant) -> Result<i32, CliError> {
             provider,
         }) => {
             let server = ctx.server(url.as_deref())?;
+            let model = ctx
+                .global
+                .model
+                .as_deref()
+                .map(|m| config::login_model(m, &provider))
+                .transpose()?;
             let options = login::LoginOptions {
                 server,
                 client_id,
                 provider,
-                model: ctx.global.model.clone(),
+                model,
                 config_path: ctx.config_path.clone(),
                 slow_down_step: std::time::Duration::from_secs(5),
                 min_interval: std::time::Duration::from_secs(1),

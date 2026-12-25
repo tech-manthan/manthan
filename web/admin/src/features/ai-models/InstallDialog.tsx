@@ -1,4 +1,4 @@
-// The install form for a catalog file (row 83) or an Ollama model (row 88): the model's name and
+// The install form for a catalog file or an Ollama model: the model's name and
 // capabilities, and the licence, which must be accepted before anything downloads
 // (`catalog_download_requires_license_acceptance`). API errors appear on the field they name.
 import { useEffect, useState, type FormEvent } from 'react';

@@ -222,6 +222,50 @@ pub(crate) fn provider_error(e: &ProviderError) -> AgentError {
     error(code, e.to_string())
 }
 
+/// Most model ids an unknown-model error lists.
+const LISTED_MODELS: usize = 10;
+
+/// [`provider_error`], except that an unknown model names the provider and the models it
+/// offers (when it can list them quickly), so the user can fix the choice.
+pub(crate) async fn unknown_model_error(
+    provider: &dyn ModelProvider,
+    model: &ModelRef,
+    e: &ProviderError,
+) -> AgentError {
+    if !matches!(e, ProviderError::UnknownModel(_)) {
+        return provider_error(e);
+    }
+    let offered = match tokio::time::timeout(Duration::from_secs(5), provider.list_models()).await {
+        Ok(Ok(models)) => models.into_iter().map(|m| m.id).collect::<Vec<_>>(),
+        _ => Vec::new(),
+    };
+    let mut message = format!(
+        "unknown model {:?} on provider {:?}",
+        model.model, model.provider
+    );
+    if offered.is_empty() {
+        message.push_str("; check `model` in config.toml");
+    } else {
+        let more = if offered.len() > LISTED_MODELS {
+            ", ..."
+        } else {
+            ""
+        };
+        let listed = offered
+            .iter()
+            .take(LISTED_MODELS)
+            .map(String::as_str)
+            .collect::<Vec<_>>()
+            .join(", ");
+        let _ = write!(
+            message,
+            "; it offers: {listed}{more} (choose one as {}/<model>)",
+            model.provider
+        );
+    }
+    error(AgentErrorCode::ProviderInvalidRequest, message)
+}
+
 fn transient(e: &ProviderError) -> bool {
     matches!(
         e,
@@ -256,10 +300,10 @@ pub(crate) async fn capabilities(
     if let Some(caps) = state.caps.get(model) {
         return Ok(caps.clone());
     }
-    let caps = provider
-        .capabilities(&model.model)
-        .await
-        .map_err(|e| provider_error(&e))?;
+    let caps = match provider.capabilities(&model.model).await {
+        Ok(caps) => caps,
+        Err(e) => return Err(unknown_model_error(provider, model, &e).await),
+    };
     state.caps.insert(model.clone(), caps.clone());
     Ok(caps)
 }
@@ -373,7 +417,7 @@ async fn body(
                         }
                         continue;
                     }
-                    return Err(provider_error(&e));
+                    return Err(unknown_model_error(provider.as_ref(), &turn.model, &e).await);
                 }
                 Step::Interrupted => return Ok(TurnStatus::Interrupted),
                 Step::Done { calls, usage, stop } => {

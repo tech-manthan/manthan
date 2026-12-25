@@ -191,7 +191,7 @@ pub fn router(state: AppState) -> Router {
         .with_state(state)
 }
 
-/// `/admin/*` (api.md rows 35–88, 90–91).
+/// `/admin/*` (api.md § Admin API).
 fn admin_routes() -> Router<AppState> {
     Router::new()
         .route("/admin/users", get(admin::users).post(admin::create_user))

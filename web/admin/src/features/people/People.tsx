@@ -1,4 +1,4 @@
-// /admin/people: everyone with an account (rows 35–43): search and filters, the table, the
+// /admin/people: everyone with an account, with search and filters, the table, the
 // invite dialog, adding an account directly, and the person drawer.
 import { useState, type FormEvent } from 'react';
 import { Link } from '@tanstack/react-router';

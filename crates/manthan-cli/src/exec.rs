@@ -53,6 +53,7 @@ fn write_line(out: &mut dyn Write, text: &str) -> Result<(), CliError> {
 /// Runs `task` as one turn of a new thread (or of `resume`), writing to `out` / `err`.
 /// `interrupt` resolving (Ctrl-C) interrupts the turn; the run still ends with its
 /// `turn_completed`.
+#[allow(clippy::too_many_lines)] // one event loop, then one output per format
 pub async fn run(
     runtime: &Runtime,
     task: &str,
@@ -150,7 +151,10 @@ pub async fn run(
             write_line(out, &value.to_string())?;
         }
         OutputFormat::Text => {
-            if let Some(error) = &error {
+            if let Some(error) = error
+                .as_ref()
+                .filter(|e| !printed_error(&items, &e.message))
+            {
                 write_line(err, &format!("error: {}", error.message))?;
             }
             if status == TurnStatus::Interrupted {
@@ -160,6 +164,14 @@ pub async fn run(
         OutputFormat::StreamJson => {}
     }
     Ok(exit_code(status))
+}
+
+/// Whether `items` has an error item with `message`: [`show_text`] printed it as it came,
+/// so the turn's own error (usually the same) is not printed again.
+fn printed_error(items: &[Item], message: &str) -> bool {
+    items
+        .iter()
+        .any(|item| matches!(&item.kind, ItemKind::Error { error } if error.message == message))
 }
 
 fn show_text(item: &Item, out: &mut dyn Write, err: &mut dyn Write) -> Result<(), CliError> {

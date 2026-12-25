@@ -54,10 +54,10 @@ pub struct AppState {
     pub client_ip: Arc<ClientIpRule>,
     /// Prometheus metrics (installed as the global recorder by `serve`, not by tests).
     pub metrics: Arc<Metrics>,
-    /// `limits.max_concurrent_parses` permits: bodies are parsed only while holding one (R1-1).
+    /// `limits.max_concurrent_parses` permits: bodies are parsed only while holding one.
     pub parses: Arc<Semaphore>,
-    /// The `/readyz` result, cached for 2 s (GAP-21).
+    /// The `/readyz` result, cached for 2 s.
     pub ready: Arc<ReadyCache>,
-    /// The model catalog (1.K).
+    /// The model catalog.
     pub catalog: Arc<manthan_catalog::Catalog>,
 }

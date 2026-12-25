@@ -1,4 +1,4 @@
-// /admin/settings/flags/$key: one flag (rows 67–74): the value in effect and where it comes from,
+// /admin/settings/flags/$key: one flag: the value in effect and where it comes from,
 // an override with a note, rules for roles, plans, people or a share of people, "what does one
 // person get" (explain), and the history. Keys are checked before any request (validFlagKey).
 import { useEffect, useState, type FormEvent } from 'react';

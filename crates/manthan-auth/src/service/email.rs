@@ -1,4 +1,4 @@
-//! `GET /admin/email/status` and `POST /admin/email/test` (request 128).
+//! `GET /admin/email/status` and `POST /admin/email/test`.
 
 use std::sync::Arc;
 use std::time::Duration;

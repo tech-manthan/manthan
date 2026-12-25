@@ -172,7 +172,7 @@ fn is_spa(state: &AppState, path: &str) -> bool {
             .is_some_and(|rest| rest.starts_with('/'))
 }
 
-/// The exact headers of api.md § Security headers (GAP-11).
+/// The exact headers of api.md § Security headers.
 fn secure_headers(state: &AppState, response: &mut Response, page: Page) {
     let headers = response.headers_mut();
     headers.remove(header::SERVER);

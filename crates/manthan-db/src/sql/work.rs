@@ -1,4 +1,4 @@
-//! Units of work (request 83): the admin writes of the repositories and the audit insert on one
+//! Units of work: the admin writes of the repositories and the audit insert on one
 //! [`Tx`], so a change and its audit row are stored together or not at all.
 
 use async_trait::async_trait;

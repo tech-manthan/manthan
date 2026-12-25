@@ -106,7 +106,7 @@ impl UserRepo for SqlRepos {
 
     async fn list(&self, filter: UserFilter, req: PageReq) -> Result<Page<UserRow>> {
         // `lower()` folds only ASCII on SQLite. That is fine for searching names (the second
-        // comparison still finds an exact spelling) and is never used to identify a user (R2-7).
+        // comparison still finds an exact spelling) and is never used to identify a user.
         let rows = self.all(
             r"SELECT * FROM users
             WHERE ($1 IS NULL OR id < $1)
@@ -162,7 +162,7 @@ impl UserRepo for SqlRepos {
             tx.execute(PUT_PASSWORD, args![new.id, phc, now]).await?;
         }
         if let Some(redeem) = invite {
-            // One conditional statement: checking first and writing later over-redeems (R2-4).
+            // One conditional statement: checking first and writing later over-redeems.
             let redeemed = tx
                 .execute(
                     "UPDATE invites SET uses_count = uses_count + 1

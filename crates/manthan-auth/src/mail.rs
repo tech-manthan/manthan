@@ -44,7 +44,7 @@ pub enum EmailKind {
     ApiKeyCreated,
     /// Tells the other admins that someone became admin.
     AdminCreated,
-    /// Tells an account owner that someone tried to sign up with their address (request 10).
+    /// Tells an account owner that someone tried to sign up with their address.
     SignupExisting,
     /// A test message an admin asked for (`POST /admin/email/test`).
     Test,
@@ -159,8 +159,8 @@ pub const fn class_hint(class: EmailErrorClass) -> &'static str {
     }
 }
 
-/// Development mailer: appends each message, with its link, to a file that only the owner can read
-/// (GAP-18). The main log learns only the kind of mail.
+/// Development mailer: appends each message, with its link, to a file that only the owner can read.
+/// The main log learns only the kind of mail.
 #[derive(Debug)]
 pub struct LogMailer {
     path: PathBuf,

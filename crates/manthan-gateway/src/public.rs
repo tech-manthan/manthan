@@ -22,7 +22,7 @@ use crate::authz::Meta;
 use crate::error::ApiError;
 
 /// Requests per client IP per [`WINDOW`]. The front page asks once a minute or so; a constant,
-/// like the other fixed public throttles (request 44).
+/// like the other fixed public throttles.
 pub const PER_IP: u32 = 60;
 /// Window of [`PER_IP`].
 pub const WINDOW: Duration = Duration::from_secs(60);
