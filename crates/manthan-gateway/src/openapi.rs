@@ -39,6 +39,12 @@ pub enum Auth {
     CookieOrBody,
     /// `jwt`, or nothing while `api.openapi.public` is on.
     JwtUnlessPublic,
+    /// An organisation's SCIM token.
+    Scim,
+    /// An inference worker's token.
+    Worker,
+    /// Nothing, or an access JWT where the resource needs a signed-in member.
+    OptionalJwt,
 }
 
 impl Auth {
@@ -50,6 +56,9 @@ impl Auth {
             Self::Admin => "admin",
             Self::CookieOrBody => "cookie|body token",
             Self::JwtUnlessPublic => "jwt (none if api.openapi.public)",
+            Self::Scim => "scim token",
+            Self::Worker => "worker token",
+            Self::OptionalJwt => "none, or jwt for org shares",
         }
     }
 }
@@ -421,6 +430,531 @@ pub const ENDPOINTS: &[(&str, &str, Auth, &str)] = &[
         Auth::Admin,
         "Send a test email",
     ),
+    (
+        "GET",
+        "/auth/providers",
+        Auth::None,
+        "Sign-in methods that are on",
+    ),
+    (
+        "POST",
+        "/auth/mfa/verify",
+        Auth::None,
+        "Complete the second sign-in step",
+    ),
+    (
+        "POST",
+        "/auth/totp/setup",
+        Auth::Jwt,
+        "Start authenticator app setup",
+    ),
+    (
+        "POST",
+        "/auth/totp/enable",
+        Auth::Jwt,
+        "Confirm the authenticator app",
+    ),
+    (
+        "POST",
+        "/auth/totp/disable",
+        Auth::Jwt,
+        "Turn off the authenticator app",
+    ),
+    (
+        "POST",
+        "/auth/recovery-codes/regenerate",
+        Auth::Jwt,
+        "New recovery codes",
+    ),
+    (
+        "POST",
+        "/auth/passkeys/register/start",
+        Auth::Jwt,
+        "Start adding a passkey",
+    ),
+    (
+        "POST",
+        "/auth/passkeys/register/finish",
+        Auth::Jwt,
+        "Finish adding a passkey",
+    ),
+    (
+        "POST",
+        "/auth/passkeys/login/start",
+        Auth::None,
+        "Start a passkey sign-in",
+    ),
+    (
+        "POST",
+        "/auth/passkeys/login/finish",
+        Auth::None,
+        "Finish a passkey sign-in",
+    ),
+    ("GET", "/v1/me/passkeys", Auth::Jwt, "Own passkeys"),
+    (
+        "PATCH",
+        "/v1/me/passkeys/{passkey_id}",
+        Auth::Jwt,
+        "Rename a passkey",
+    ),
+    (
+        "DELETE",
+        "/v1/me/passkeys/{passkey_id}",
+        Auth::Jwt,
+        "Remove a passkey",
+    ),
+    (
+        "POST",
+        "/auth/email-login/start",
+        Auth::None,
+        "Send a sign-in link or code",
+    ),
+    (
+        "POST",
+        "/auth/email-login/finish",
+        Auth::None,
+        "Sign in with the link or code",
+    ),
+    (
+        "GET",
+        "/auth/sso/{provider}/start",
+        Auth::None,
+        "Start company or social sign-in",
+    ),
+    (
+        "GET",
+        "/auth/callback/{provider}",
+        Auth::None,
+        "Return from the provider",
+    ),
+    (
+        "POST",
+        "/auth/callback/{provider}",
+        Auth::None,
+        "Return from the provider (form post)",
+    ),
+    (
+        "GET",
+        "/auth/saml/{provider}/metadata",
+        Auth::None,
+        "SAML service provider metadata",
+    ),
+    (
+        "POST",
+        "/auth/ldap/{provider}/login",
+        Auth::None,
+        "Sign in with a directory password",
+    ),
+    (
+        "GET",
+        "/v1/me/identities",
+        Auth::Jwt,
+        "Linked external sign-ins",
+    ),
+    (
+        "DELETE",
+        "/v1/me/identities/{identity_id}",
+        Auth::Jwt,
+        "Unlink an external sign-in",
+    ),
+    (
+        "GET",
+        "/admin/identity-providers",
+        Auth::Admin,
+        "List identity providers",
+    ),
+    (
+        "POST",
+        "/admin/identity-providers",
+        Auth::Admin,
+        "Add an identity provider",
+    ),
+    (
+        "GET",
+        "/admin/identity-providers/{idp_id}",
+        Auth::Admin,
+        "One identity provider",
+    ),
+    (
+        "PATCH",
+        "/admin/identity-providers/{idp_id}",
+        Auth::Admin,
+        "Change an identity provider",
+    ),
+    (
+        "DELETE",
+        "/admin/identity-providers/{idp_id}",
+        Auth::Admin,
+        "Remove an identity provider",
+    ),
+    ("GET", "/v1/orgs", Auth::Jwt, "Own organisations"),
+    ("POST", "/v1/orgs", Auth::Jwt, "Create an organisation"),
+    ("GET", "/v1/orgs/{org_id}", Auth::Jwt, "One organisation"),
+    (
+        "PATCH",
+        "/v1/orgs/{org_id}",
+        Auth::Jwt,
+        "Change an organisation",
+    ),
+    (
+        "DELETE",
+        "/v1/orgs/{org_id}",
+        Auth::Jwt,
+        "Delete an organisation",
+    ),
+    ("GET", "/v1/orgs/{org_id}/members", Auth::Jwt, "Members"),
+    (
+        "POST",
+        "/v1/orgs/{org_id}/members",
+        Auth::Jwt,
+        "Add a member",
+    ),
+    (
+        "PATCH",
+        "/v1/orgs/{org_id}/members/{user_id}",
+        Auth::Jwt,
+        "Change a member's role",
+    ),
+    (
+        "DELETE",
+        "/v1/orgs/{org_id}/members/{user_id}",
+        Auth::Jwt,
+        "Remove a member",
+    ),
+    ("GET", "/v1/orgs/{org_id}/teams", Auth::Jwt, "Teams"),
+    (
+        "POST",
+        "/v1/orgs/{org_id}/teams",
+        Auth::Jwt,
+        "Create a team",
+    ),
+    (
+        "PATCH",
+        "/v1/orgs/{org_id}/teams/{team_id}",
+        Auth::Jwt,
+        "Change a team",
+    ),
+    (
+        "DELETE",
+        "/v1/orgs/{org_id}/teams/{team_id}",
+        Auth::Jwt,
+        "Delete a team",
+    ),
+    (
+        "GET",
+        "/v1/orgs/{org_id}/teams/{team_id}/members",
+        Auth::Jwt,
+        "Team members",
+    ),
+    (
+        "POST",
+        "/v1/orgs/{org_id}/teams/{team_id}/members",
+        Auth::Jwt,
+        "Add a team member",
+    ),
+    (
+        "DELETE",
+        "/v1/orgs/{org_id}/teams/{team_id}/members/{user_id}",
+        Auth::Jwt,
+        "Remove a team member",
+    ),
+    (
+        "GET",
+        "/v1/orgs/{org_id}/usage",
+        Auth::Jwt,
+        "Organisation usage",
+    ),
+    (
+        "GET",
+        "/v1/orgs/{org_id}/scim-tokens",
+        Auth::Jwt,
+        "SCIM tokens",
+    ),
+    (
+        "POST",
+        "/v1/orgs/{org_id}/scim-tokens",
+        Auth::Jwt,
+        "Create a SCIM token",
+    ),
+    (
+        "DELETE",
+        "/v1/orgs/{org_id}/scim-tokens/{token_id}",
+        Auth::Jwt,
+        "Revoke a SCIM token",
+    ),
+    ("GET", "/admin/orgs", Auth::Admin, "All organisations"),
+    (
+        "POST",
+        "/admin/orgs",
+        Auth::Admin,
+        "Create an organisation for someone",
+    ),
+    (
+        "GET",
+        "/scim/v2/ServiceProviderConfig",
+        Auth::Scim,
+        "SCIM capabilities",
+    ),
+    (
+        "GET",
+        "/scim/v2/ResourceTypes",
+        Auth::Scim,
+        "SCIM resource types",
+    ),
+    ("GET", "/scim/v2/Schemas", Auth::Scim, "SCIM schemas"),
+    ("GET", "/scim/v2/Users", Auth::Scim, "SCIM users of the org"),
+    ("POST", "/scim/v2/Users", Auth::Scim, "Provision a user"),
+    (
+        "GET",
+        "/scim/v2/Users/{scim_id}",
+        Auth::Scim,
+        "One SCIM user",
+    ),
+    (
+        "PUT",
+        "/scim/v2/Users/{scim_id}",
+        Auth::Scim,
+        "Replace a SCIM user",
+    ),
+    (
+        "PATCH",
+        "/scim/v2/Users/{scim_id}",
+        Auth::Scim,
+        "Change a SCIM user",
+    ),
+    (
+        "DELETE",
+        "/scim/v2/Users/{scim_id}",
+        Auth::Scim,
+        "Deprovision a user",
+    ),
+    ("GET", "/scim/v2/Groups", Auth::Scim, "SCIM groups (teams)"),
+    (
+        "POST",
+        "/scim/v2/Groups",
+        Auth::Scim,
+        "Create a team from a group",
+    ),
+    (
+        "GET",
+        "/scim/v2/Groups/{scim_id}",
+        Auth::Scim,
+        "One SCIM group",
+    ),
+    (
+        "PATCH",
+        "/scim/v2/Groups/{scim_id}",
+        Auth::Scim,
+        "Change a group's members",
+    ),
+    (
+        "DELETE",
+        "/scim/v2/Groups/{scim_id}",
+        Auth::Scim,
+        "Delete a team",
+    ),
+    ("GET", "/v1/conversations", Auth::Jwt, "Own conversations"),
+    (
+        "POST",
+        "/v1/conversations",
+        Auth::Jwt,
+        "Start a conversation",
+    ),
+    (
+        "GET",
+        "/v1/conversations/{conversation_id}",
+        Auth::Jwt,
+        "A conversation and its messages",
+    ),
+    (
+        "PATCH",
+        "/v1/conversations/{conversation_id}",
+        Auth::Jwt,
+        "Rename, pin, archive, move",
+    ),
+    (
+        "DELETE",
+        "/v1/conversations/{conversation_id}",
+        Auth::Jwt,
+        "Delete a conversation",
+    ),
+    (
+        "POST",
+        "/v1/conversations/{conversation_id}/messages",
+        Auth::Jwt,
+        "Send a message and get the answer",
+    ),
+    (
+        "POST",
+        "/v1/conversations/{conversation_id}/messages/{message_id}/regenerate",
+        Auth::Jwt,
+        "Answer again (a new branch)",
+    ),
+    (
+        "POST",
+        "/v1/conversations/{conversation_id}/stop",
+        Auth::Jwt,
+        "Stop the answer being written",
+    ),
+    (
+        "GET",
+        "/v1/conversations/{conversation_id}/export",
+        Auth::Jwt,
+        "Export a conversation",
+    ),
+    (
+        "GET",
+        "/v1/conversations/{conversation_id}/artifacts",
+        Auth::Jwt,
+        "Artifacts of a conversation",
+    ),
+    (
+        "GET",
+        "/v1/conversations/{conversation_id}/shares",
+        Auth::Jwt,
+        "Share links of a conversation",
+    ),
+    (
+        "POST",
+        "/v1/conversations/{conversation_id}/shares",
+        Auth::Jwt,
+        "Share a conversation",
+    ),
+    (
+        "DELETE",
+        "/v1/shares/{share_id}",
+        Auth::Jwt,
+        "Revoke a share link",
+    ),
+    (
+        "GET",
+        "/public/shares/{token}",
+        Auth::OptionalJwt,
+        "Open a shared conversation",
+    ),
+    ("GET", "/v1/projects", Auth::Jwt, "Own projects"),
+    ("POST", "/v1/projects", Auth::Jwt, "Create a project"),
+    ("GET", "/v1/projects/{project_id}", Auth::Jwt, "One project"),
+    (
+        "PATCH",
+        "/v1/projects/{project_id}",
+        Auth::Jwt,
+        "Change a project",
+    ),
+    (
+        "DELETE",
+        "/v1/projects/{project_id}",
+        Auth::Jwt,
+        "Delete a project",
+    ),
+    (
+        "POST",
+        "/v1/projects/{project_id}/files",
+        Auth::Jwt,
+        "Attach a file to a project",
+    ),
+    (
+        "DELETE",
+        "/v1/projects/{project_id}/files/{file_id}",
+        Auth::Jwt,
+        "Detach a file from a project",
+    ),
+    ("GET", "/v1/me/memory", Auth::Jwt, "What the chat remembers"),
+    ("POST", "/v1/me/memory", Auth::Jwt, "Add a memory"),
+    ("DELETE", "/v1/me/memory", Auth::Jwt, "Forget everything"),
+    (
+        "DELETE",
+        "/v1/me/memory/{memory_id}",
+        Auth::Jwt,
+        "Forget one memory",
+    ),
+    (
+        "GET",
+        "/v1/me/chat-settings",
+        Auth::Jwt,
+        "Own chat settings",
+    ),
+    (
+        "PATCH",
+        "/v1/me/chat-settings",
+        Auth::Jwt,
+        "Change own chat settings",
+    ),
+    ("POST", "/v1/rerank", Auth::KeyOrJwt, "Rerank documents"),
+    (
+        "POST",
+        "/v1/audio/transcriptions",
+        Auth::KeyOrJwt,
+        "Transcribe audio",
+    ),
+    ("POST", "/v1/files", Auth::KeyOrJwt, "Upload a file"),
+    ("GET", "/v1/files", Auth::KeyOrJwt, "Own files"),
+    ("GET", "/v1/files/{file_id}", Auth::KeyOrJwt, "One file"),
+    (
+        "DELETE",
+        "/v1/files/{file_id}",
+        Auth::KeyOrJwt,
+        "Delete a file",
+    ),
+    (
+        "GET",
+        "/v1/files/{file_id}/content",
+        Auth::KeyOrJwt,
+        "Download a file",
+    ),
+    ("POST", "/v1/responses", Auth::KeyOrJwt, "Create a response"),
+    (
+        "GET",
+        "/v1/responses/{response_id}",
+        Auth::KeyOrJwt,
+        "A stored response",
+    ),
+    (
+        "DELETE",
+        "/v1/responses/{response_id}",
+        Auth::KeyOrJwt,
+        "Delete a stored response",
+    ),
+    (
+        "POST",
+        "/v1/messages",
+        Auth::KeyOrJwt,
+        "Anthropic-style messages",
+    ),
+    (
+        "POST",
+        "/internal/workers/register",
+        Auth::Worker,
+        "Register an inference worker",
+    ),
+    (
+        "POST",
+        "/internal/workers/heartbeat",
+        Auth::Worker,
+        "Worker heartbeat",
+    ),
+    ("GET", "/admin/workers", Auth::Admin, "Inference workers"),
+    (
+        "DELETE",
+        "/admin/workers/{worker_id}",
+        Auth::Admin,
+        "Remove a worker",
+    ),
+    (
+        "GET",
+        "/admin/cluster",
+        Auth::Admin,
+        "Replicas and the shared store",
+    ),
+    ("POST", "/v1/reports", Auth::Jwt, "Report abuse"),
+    ("GET", "/admin/reports", Auth::Admin, "Abuse reports"),
+    (
+        "POST",
+        "/admin/reports/{report_id}/resolve",
+        Auth::Admin,
+        "Resolve a report",
+    ),
+    ("GET", "/public/status", Auth::None, "Public service status"),
 ];
 
 fn method(name: &str) -> HttpMethod {
@@ -475,12 +1009,20 @@ impl Schemas {
 #[derive(Default)]
 struct Bodies {
     request: Option<RefOr<Schema>>,
+    /// `multipart/form-data` instead of JSON.
+    multipart: bool,
     responses: Vec<(&'static str, &'static str, RefOr<Schema>)>,
 }
 
 impl Bodies {
     fn request(mut self, schema: RefOr<Schema>) -> Self {
         self.request = Some(schema);
+        self
+    }
+
+    fn form(mut self, schema: RefOr<Schema>) -> Self {
+        self.request = Some(schema);
+        self.multipart = true;
         self
     }
 
@@ -634,6 +1176,227 @@ fn bodies(verb: &str, path: &str, s: &mut Schemas) -> Bodies {
         ("POST", "/admin/email/test") => b
             .request(s.of::<EmailTestRequest>())
             .json("200", s.of::<EmailTestResult>()),
+        _ => planned_bodies(verb, path, s, b),
+    }
+}
+
+/// Bodies of the routes in [`crate::planned::GATES`] (`docs/specs/server-v1.md`).
+#[allow(clippy::too_many_lines)] // one arm per endpoint
+fn planned_bodies(verb: &str, path: &str, s: &mut Schemas, b: Bodies) -> Bodies {
+    use manthan_protocol::anthropic::{MessagesRequest, MessagesResponse, MessagesStreamEvent};
+    use manthan_protocol::manthan::auth::TokenResponse;
+    use manthan_protocol::manthan::chat::{
+        AddProjectFile, Artifact, ChatSettings, Conversation, ConversationDetail,
+        ConversationEvent, ConversationExport, CreateConversation, CreateMemory, CreateProject,
+        CreateShare, CreatedShare, MemoryItem, Project, RegenerateMessage, SendMessage, Share,
+        SharedConversation, UpdateChatSettings, UpdateConversation, UpdateProject,
+    };
+    use manthan_protocol::manthan::cluster::{
+        ClusterStatus, RegisterWorker, RegisteredWorker, Worker, WorkerHeartbeat,
+    };
+    use manthan_protocol::manthan::orgs::{
+        AddOrgMember, AddTeamMember, CreateOrganization, CreateScimToken, CreateTeam,
+        CreatedScimToken, OrgMember, OrgUsage, Organization, ScimToken, Team, TeamMember,
+        UpdateOrgMember, UpdateOrganization, UpdateTeam,
+    };
+    use manthan_protocol::manthan::reports::{CreateReport, PublicStatus, Report, ResolveReport};
+    use manthan_protocol::manthan::scim::{
+        ScimGroup, ScimListResponse, ScimPatchRequest, ScimUser,
+    };
+    use manthan_protocol::manthan::signin::{
+        CreateIdentityProvider, EmailLoginFinish, EmailLoginStart, EmailLoginStarted,
+        IdentityProvider, LdapLoginRequest, LinkedIdentity, MfaRequired, MfaVerifyRequest, Passkey,
+        PasskeyLoginFinish, PasskeyLoginStart, PasskeyOptions, PasskeyRegisterFinish,
+        RecoveryCodes, RenamePasskey, SignInMethods, TotpCodeRequest, TotpDisableRequest,
+        TotpSetup, UpdateIdentityProvider,
+    };
+    use manthan_protocol::openai::audio::{Transcription, TranscriptionUpload};
+    use manthan_protocol::openai::files::{FileDeleted, FileObject, FileUpload};
+    use manthan_protocol::openai::rerank::{RerankRequest, RerankResponse};
+    use manthan_protocol::openai::responses::{
+        CreateResponse, ResponseDeleted, ResponseObject, ResponseStreamEvent,
+    };
+
+    let signed_in = |b: Bodies, s: &mut Schemas| {
+        b.json("200", s.of::<TokenResponse>())
+            .json("202", s.of::<MfaRequired>())
+    };
+    match (verb, path) {
+        ("GET", "/auth/providers") => b.json("200", s.of::<SignInMethods>()),
+        ("POST", "/auth/mfa/verify") => b
+            .request(s.of::<MfaVerifyRequest>())
+            .json("200", s.of::<TokenResponse>()),
+        ("POST", "/auth/totp/setup") => b.json("200", s.of::<TotpSetup>()),
+        ("POST", "/auth/totp/enable" | "/auth/recovery-codes/regenerate") => b
+            .request(s.of::<TotpCodeRequest>())
+            .json("200", s.of::<RecoveryCodes>()),
+        ("POST", "/auth/totp/disable") => b.request(s.of::<TotpDisableRequest>()),
+        ("POST", "/auth/passkeys/register/start") => b.json("200", s.of::<PasskeyOptions>()),
+        ("POST", "/auth/passkeys/register/finish") => b
+            .request(s.of::<PasskeyRegisterFinish>())
+            .json("201", s.of::<Passkey>()),
+        ("POST", "/auth/passkeys/login/start") => b
+            .request(s.of::<PasskeyLoginStart>())
+            .json("200", s.of::<PasskeyOptions>()),
+        ("POST", "/auth/passkeys/login/finish") => b
+            .request(s.of::<PasskeyLoginFinish>())
+            .json("200", s.of::<TokenResponse>()),
+        ("GET", "/v1/me/passkeys") => b.json("200", s.page::<Passkey>()),
+        ("PATCH", "/v1/me/passkeys/{passkey_id}") => b
+            .request(s.of::<RenamePasskey>())
+            .json("200", s.of::<Passkey>()),
+        ("POST", "/auth/email-login/start") => b
+            .request(s.of::<EmailLoginStart>())
+            .json("202", s.of::<EmailLoginStarted>()),
+        ("POST", "/auth/email-login/finish") => signed_in(b.request(s.of::<EmailLoginFinish>()), s),
+        ("GET" | "POST", "/auth/callback/{provider}") => signed_in(b, s),
+        ("POST", "/auth/ldap/{provider}/login") => {
+            signed_in(b.request(s.of::<LdapLoginRequest>()), s)
+        }
+        ("GET", "/v1/me/identities") => b.json("200", s.page::<LinkedIdentity>()),
+        ("GET", "/admin/identity-providers") => b.json("200", s.page::<IdentityProvider>()),
+        ("POST", "/admin/identity-providers") => b
+            .request(s.of::<CreateIdentityProvider>())
+            .json("201", s.of::<IdentityProvider>()),
+        ("GET", "/admin/identity-providers/{idp_id}") => b.json("200", s.of::<IdentityProvider>()),
+        ("PATCH", "/admin/identity-providers/{idp_id}") => b
+            .request(s.of::<UpdateIdentityProvider>())
+            .json("200", s.of::<IdentityProvider>()),
+        ("GET", "/v1/orgs" | "/admin/orgs") => b.json("200", s.page::<Organization>()),
+        ("POST", "/v1/orgs" | "/admin/orgs") => b
+            .request(s.of::<CreateOrganization>())
+            .json("201", s.of::<Organization>()),
+        ("GET", "/v1/orgs/{org_id}") => b.json("200", s.of::<Organization>()),
+        ("PATCH", "/v1/orgs/{org_id}") => b
+            .request(s.of::<UpdateOrganization>())
+            .json("200", s.of::<Organization>()),
+        ("GET", "/v1/orgs/{org_id}/members") => b.json("200", s.page::<OrgMember>()),
+        ("POST", "/v1/orgs/{org_id}/members") => b
+            .request(s.of::<AddOrgMember>())
+            .json("201", s.of::<OrgMember>()),
+        ("PATCH", "/v1/orgs/{org_id}/members/{user_id}") => b
+            .request(s.of::<UpdateOrgMember>())
+            .json("200", s.of::<OrgMember>()),
+        ("GET", "/v1/orgs/{org_id}/teams") => b.json("200", s.page::<Team>()),
+        ("POST", "/v1/orgs/{org_id}/teams") => {
+            b.request(s.of::<CreateTeam>()).json("201", s.of::<Team>())
+        }
+        ("PATCH", "/v1/orgs/{org_id}/teams/{team_id}") => {
+            b.request(s.of::<UpdateTeam>()).json("200", s.of::<Team>())
+        }
+        ("GET", "/v1/orgs/{org_id}/teams/{team_id}/members") => {
+            b.json("200", s.page::<TeamMember>())
+        }
+        ("POST", "/v1/orgs/{org_id}/teams/{team_id}/members") => b
+            .request(s.of::<AddTeamMember>())
+            .json("201", s.of::<TeamMember>()),
+        ("GET", "/v1/orgs/{org_id}/usage") => b.json("200", s.of::<OrgUsage>()),
+        ("GET", "/v1/orgs/{org_id}/scim-tokens") => b.json("200", s.page::<ScimToken>()),
+        ("POST", "/v1/orgs/{org_id}/scim-tokens") => b
+            .request(s.of::<CreateScimToken>())
+            .json("201", s.of::<CreatedScimToken>()),
+        ("GET", "/scim/v2/Users" | "/scim/v2/Groups") => b.json("200", s.of::<ScimListResponse>()),
+        ("POST", "/scim/v2/Users") => b
+            .request(s.of::<ScimUser>())
+            .json("201", s.of::<ScimUser>()),
+        ("PUT", "/scim/v2/Users/{scim_id}") => b
+            .request(s.of::<ScimUser>())
+            .json("200", s.of::<ScimUser>()),
+        ("GET", "/scim/v2/Users/{scim_id}") => b.json("200", s.of::<ScimUser>()),
+        ("PATCH", "/scim/v2/Users/{scim_id}") => b
+            .request(s.of::<ScimPatchRequest>())
+            .json("200", s.of::<ScimUser>()),
+        ("POST", "/scim/v2/Groups") => b
+            .request(s.of::<ScimGroup>())
+            .json("201", s.of::<ScimGroup>()),
+        ("GET", "/scim/v2/Groups/{scim_id}") => b.json("200", s.of::<ScimGroup>()),
+        ("PATCH", "/scim/v2/Groups/{scim_id}") => b
+            .request(s.of::<ScimPatchRequest>())
+            .json("200", s.of::<ScimGroup>()),
+        ("GET", "/v1/conversations") => b.json("200", s.page::<Conversation>()),
+        ("POST", "/v1/conversations") => b
+            .request(s.of::<CreateConversation>())
+            .json("201", s.of::<Conversation>()),
+        ("GET", "/v1/conversations/{conversation_id}") => {
+            b.json("200", s.of::<ConversationDetail>())
+        }
+        ("PATCH", "/v1/conversations/{conversation_id}") => b
+            .request(s.of::<UpdateConversation>())
+            .json("200", s.of::<Conversation>()),
+        ("POST", "/v1/conversations/{conversation_id}/messages") => b
+            .request(s.of::<SendMessage>())
+            .json("200", s.of::<ConversationDetail>())
+            .stream(s.of::<ConversationEvent>()),
+        ("POST", "/v1/conversations/{conversation_id}/messages/{message_id}/regenerate") => b
+            .request(s.of::<RegenerateMessage>())
+            .json("200", s.of::<ConversationDetail>())
+            .stream(s.of::<ConversationEvent>()),
+        ("GET", "/v1/conversations/{conversation_id}/export") => {
+            b.json("200", s.of::<ConversationExport>())
+        }
+        ("GET", "/v1/conversations/{conversation_id}/artifacts") => {
+            b.json("200", s.page::<Artifact>())
+        }
+        ("GET", "/v1/conversations/{conversation_id}/shares") => b.json("200", s.page::<Share>()),
+        ("POST", "/v1/conversations/{conversation_id}/shares") => b
+            .request(s.of::<CreateShare>())
+            .json("201", s.of::<CreatedShare>()),
+        ("GET", "/public/shares/{token}") => b.json("200", s.of::<SharedConversation>()),
+        ("GET", "/v1/projects") => b.json("200", s.page::<Project>()),
+        ("POST", "/v1/projects") => b
+            .request(s.of::<CreateProject>())
+            .json("201", s.of::<Project>()),
+        ("GET", "/v1/projects/{project_id}") => b.json("200", s.of::<Project>()),
+        ("PATCH", "/v1/projects/{project_id}") => b
+            .request(s.of::<UpdateProject>())
+            .json("200", s.of::<Project>()),
+        ("POST", "/v1/projects/{project_id}/files") => b
+            .request(s.of::<AddProjectFile>())
+            .json("200", s.of::<Project>()),
+        ("GET", "/v1/me/memory") => b.json("200", s.page::<MemoryItem>()),
+        ("POST", "/v1/me/memory") => b
+            .request(s.of::<CreateMemory>())
+            .json("201", s.of::<MemoryItem>()),
+        ("GET", "/v1/me/chat-settings") => b.json("200", s.of::<ChatSettings>()),
+        ("PATCH", "/v1/me/chat-settings") => b
+            .request(s.of::<UpdateChatSettings>())
+            .json("200", s.of::<ChatSettings>()),
+        ("POST", "/v1/rerank") => b
+            .request(s.of::<RerankRequest>())
+            .json("200", s.of::<RerankResponse>()),
+        ("POST", "/v1/audio/transcriptions") => b
+            .form(s.of::<TranscriptionUpload>())
+            .json("200", s.of::<Transcription>()),
+        ("POST", "/v1/files") => b
+            .form(s.of::<FileUpload>())
+            .json("200", s.of::<FileObject>()),
+        ("GET", "/v1/files") => b.json("200", s.page::<FileObject>()),
+        ("GET", "/v1/files/{file_id}") => b.json("200", s.of::<FileObject>()),
+        ("DELETE", "/v1/files/{file_id}") => b.json("200", s.of::<FileDeleted>()),
+        ("POST", "/v1/responses") => b
+            .request(s.of::<CreateResponse>())
+            .json("200", s.of::<ResponseObject>())
+            .stream(s.of::<ResponseStreamEvent>()),
+        ("GET", "/v1/responses/{response_id}") => b.json("200", s.of::<ResponseObject>()),
+        ("DELETE", "/v1/responses/{response_id}") => b.json("200", s.of::<ResponseDeleted>()),
+        ("POST", "/v1/messages") => b
+            .request(s.of::<MessagesRequest>())
+            .json("200", s.of::<MessagesResponse>())
+            .stream(s.of::<MessagesStreamEvent>()),
+        ("POST", "/internal/workers/register") => b
+            .request(s.of::<RegisterWorker>())
+            .json("200", s.of::<RegisteredWorker>()),
+        ("POST", "/internal/workers/heartbeat") => b.request(s.of::<WorkerHeartbeat>()),
+        ("GET", "/admin/workers") => b.json("200", s.page::<Worker>()),
+        ("GET", "/admin/cluster") => b.json("200", s.of::<ClusterStatus>()),
+        ("POST", "/v1/reports") => b
+            .request(s.of::<CreateReport>())
+            .json("201", s.of::<Report>()),
+        ("GET", "/admin/reports") => b.json("200", s.page::<Report>()),
+        ("POST", "/admin/reports/{report_id}/resolve") => b
+            .request(s.of::<ResolveReport>())
+            .json("200", s.of::<Report>()),
+        ("GET", "/public/status") => b.json("200", s.of::<PublicStatus>()),
         _ => b,
     }
 }
@@ -672,8 +1435,13 @@ pub fn document(ui_base: &str) -> OpenApi {
             );
         let io = bodies(verb, template, &mut schemas);
         if let Some(request) = io.request {
+            let media = if io.multipart {
+                "multipart/form-data"
+            } else {
+                JSON
+            };
             let body = RequestBodyBuilder::new()
-                .content(JSON, Content::new(Some(request)))
+                .content(media, Content::new(Some(request)))
                 .required(Some(Required::True));
             op = op.request_body(Some(body.build()));
         }

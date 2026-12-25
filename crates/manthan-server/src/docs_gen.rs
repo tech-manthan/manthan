@@ -179,7 +179,7 @@ fn front(title: &str, description: &str, extra: &str) -> String {
 const FLAG_GROUPS: &[(&str, &str)] = &[
     (
         "auth",
-        "Sign-up, invites, passwords, sessions, sign-in, device login, API keys",
+        "Sign-up, invites, passwords, sessions, sign-in methods, two-step sign-in, device login, API keys",
     ),
     ("plans", "Which plan new people get"),
     ("limits", "Request size, output and time limits"),
@@ -195,6 +195,18 @@ const FLAG_GROUPS: &[(&str, &str)] = &[
     ("streaming", "Server-sent event streams"),
     ("ops", "Maintenance, queues, logging"),
     ("privacy", "Prompt logging and data retention"),
+    (
+        "orgs",
+        "Organisations, teams, SCIM provisioning and budgets",
+    ),
+    ("files", "Uploads: size, storage per person and lifetime"),
+    (
+        "chat",
+        "The web chat: projects, search, artifacts, memory, tools and sharing",
+    ),
+    ("web_search", "The web search provider used by chat tools"),
+    ("routing", "Choosing a worker or a fallback model"),
+    ("abuse", "Reports and moderation"),
 ];
 
 fn type_name(t: FlagType) -> &'static str {

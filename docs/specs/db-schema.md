@@ -1,6 +1,6 @@
-# Database schema (Phase 1 contract)
+# Database schema (Phase 1 contract, extended by Server v1)
 
-Source of truth: the migrations in [`crates/manthan-db/migrations/`](../../crates/manthan-db/migrations/), [`0001_init.sql`](../../crates/manthan-db/migrations/0001_init.sql) and the files after it (`0002_device_approving_family.sql` adds `device_codes.approved_family_id`).
+Source of truth: the migrations in [`crates/manthan-db/migrations/`](../../crates/manthan-db/migrations/), [`0001_init.sql`](../../crates/manthan-db/migrations/0001_init.sql) and the files after it (`0002_device_approving_family.sql` adds `device_codes.approved_family_id`; `0003` model downloads; `0004_orgs_identity_chat.sql` and `0005_usage_events_endpoints.sql` the Server v1 tables, see [§ Server v1 tables](#server-v1-tables-migrations-0004-and-0005)).
 This document explains it. If the two disagree, the SQL wins and this file gets fixed.
 
 ## Conventions (portable SQL, ADR-0005)
@@ -48,7 +48,15 @@ Encoding (ADR-0006, TypeID style): the 128-bit UUID is written as 26 characters 
 | `wl_` | waitlist | `aud_` | audit_log |
 | `dev_` | device_codes | `req_` | request ids (`x-request-id`, `usage_events.request_id`) |
 | `rul_` | flag_rules | `use_` | usage_events |
-| `dl_` | model_downloads (migration 0003) | | |
+| `dl_` | model_downloads (migration 0003) | `org_` | organizations |
+| `team_` | teams | `sct_` | scim_tokens |
+| `idp_` | identity_providers | `idn_` | user_identities |
+| `pky_` | passkeys | `chl_` | auth_challenges |
+| `prj_` | projects | `cnv_` | conversations |
+| `msg_` | messages | `art_` | artifacts |
+| `file_` | files | `shr_` | share_links |
+| `mem_` | memory_items | `resp_` | stored_responses |
+| `wrk_` | workers | `rpt_` | abuse_reports |
 
 `rul_` and `use_` are added by this spec: flag rules need an addressable id in `/admin/flags/{key}/rules/{id}`, and usage events need one for `GET /admin/usage/events` (`id` and the `after` cursor). File rules from `manthan.toml` have no row; their ids are `rul_file_<n>` (`manthan_protocol::manthan::flags::RuleRef`).
 
@@ -62,6 +70,14 @@ Encoding (ADR-0006, TypeID style): the 128-bit UUID is written as 26 characters 
 | Email token (verify/reset) | base64url(32 random bytes) | `email_tokens.token_hash` |
 | Device code | base64url(32 random bytes) | `device_codes.device_code_hash` |
 | User code (device flow) | 8 chars from `BCDFGHJKLMNPQRSTVWXZ`, shown as `WDJB-MJHT` (about 34.6 bits; RFC 8628 §6.1) | `device_codes.user_code`: uppercase, no dash. Valid only while `pending` and unexpired. Brute force is limited by expiry and rate limits (threat model) |
+
+| SCIM token | `mks_` + base62(32 random bytes) | `scim_tokens.prefix` = first 12 chars (unique), `token_hash` = SHA-256 of the whole token |
+| Worker token | from config `cluster.workers.tokens` | `workers.token_hash` |
+| Share link token | base64url(32 random bytes) | `share_links.token_hash` |
+| Email sign-in link | base64url(32 random bytes) | `auth_challenges.token_hash` = SHA-256 of the token |
+| Email sign-in code | 6 digits | `auth_challenges.token_hash` = SHA-256 of `"<challenge uuid>:<code>"`, so equal codes of different people never collide; the client sends the challenge id with the code |
+| Recovery code | `xxxx-xxxx-xxxx` (base32, 60 bits) | `recovery_codes.code_hash`, unique per user |
+| TOTP secret, provider client secret, LDAP bind password, PKCE verifier | must be read back | **sealed** (`*_sealed` columns, `auth_challenges.data`): `v1:<key id>:<base64url(nonce ‖ ciphertext ‖ tag)>` from `SecretSealer` with the config key `secrets.sealing_key`, bound to the row by a context string ([server-v1.md](server-v1.md) § Sign-in methods). Never plain text |
 
 A lookup by hash is an exact-match index lookup on the SHA-256 of a high-entropy secret. API keys are looked up by `prefix`, then the hash is compared in constant time (`subtle`).
 
@@ -186,6 +202,91 @@ Catalog download and Ollama import jobs (api.md § Model catalog), kept so a res
 | `lease_until` | BIGINT NULL | the runner holds the job until then (`catalog.job_lease`); it renews every third of the lease |
 
 Index `(status)`. Partial unique index `model_downloads_live_name` on `(model_name)` where `status` is `queued`, `running`, `verifying` or `registering`: one live job per model name. A runner takes a job with a conditional `UPDATE` (`claim`: unfinished, and no runner, the same runner or an expired lease) and keeps it with `renew`; cancelling is a conditional `UPDATE` that matches only `queued`, `running` and `verifying`. `DownloadRepo` (interfaces.md) writes progress at most once a second per job. Rows are never deleted by the server.
+
+## Server v1 tables (migrations 0004 and 0005)
+
+Contract: [server-v1.md](server-v1.md). The rules above apply unchanged. Each table has a
+repository trait and an in-memory fake in `manthan-db` (`tenancy`, `identity`, `chat`, `files`,
+`cluster`, `reports`; fakes in `manthan_db::testing::MemoryAppDb`); SQL implementations come with
+each feature.
+
+![db-schema diagram 2](img/db-schema-2.png)
+
+<details><summary>Mermaid source</summary>
+
+```mermaid
+erDiagram
+    organizations ||--o{ org_memberships : "org_id"
+    users ||--o{ org_memberships : "user_id"
+    organizations ||--o{ teams : "org_id"
+    teams ||--o{ team_memberships : "team_id, org_id"
+    org_memberships ||--o{ team_memberships : "org_id, user_id"
+    organizations ||--o{ scim_tokens : "org_id"
+    plans |o--o{ organizations : "plan_id"
+    organizations |o--o{ api_keys : "org_id"
+    organizations |o--o{ identity_providers : "org_id"
+    identity_providers ||--o{ user_identities : "provider_id"
+    users ||--o{ user_identities : "user_id"
+    users ||--o{ passkeys : "user_id"
+    users ||--o| user_totp : "user_id"
+    users ||--o{ recovery_codes : "user_id"
+    users |o--o{ auth_challenges : "user_id"
+    users ||--o{ projects : "user_id"
+    users ||--o{ conversations : "user_id"
+    projects |o--o{ conversations : "project_id"
+    conversations ||--o{ messages : "conversation_id"
+    messages |o--o{ messages : "parent_id"
+    conversations ||--o{ artifacts : "conversation_id"
+    users ||--o{ files : "user_id"
+    projects ||--o{ project_files : "project_id"
+    files ||--o{ project_files : "file_id"
+    conversations ||--o{ share_links : "conversation_id"
+    users ||--o{ memory_items : "user_id"
+    users ||--o| chat_settings : "user_id"
+    users ||--o{ stored_responses : "user_id"
+    users ||--o{ abuse_reports : "reporter_id"
+    organizations |o--o{ usage_events : "org_id"
+    teams |o--o{ usage_events : "team_id"
+```
+
+</details>
+
+`leader_leases` and `workers` stand alone. Every `org_id` above is ON DELETE CASCADE except in
+`usage_events` (SET NULL); `organizations`, `teams` and `identity_providers` are soft-deleted
+(`deleted_at`, partial unique slugs).
+
+| Table | Purpose and rules |
+|---|---|
+| `organizations` | Tenants. `slug` lowercase, unique among live rows; `plan_id` (NULL = members' own plans); `require_mfa`; `budget_tokens_per_month` (0 = none), `budget_alert_percent` 1–100 (default 80), `budget_alerted_at`; `settings` JSON; `created_by` |
+| `org_memberships` | `(org_id, user_id)` unique; `role` owner/admin/member/viewer; `source` manual/invite/sso/scim |
+| `teams` | Inside one org; `(id, org_id)` unique as the target of `team_memberships`; slug unique per org; `external_id` for SCIM |
+| `team_memberships` | PK `(team_id, user_id)`; composite FKs to `teams (id, org_id)` and `org_memberships (org_id, user_id)`, so a team member is always an org member and leaving the org leaves its teams |
+| `scim_tokens` | Per org; `prefix` (12 chars) and `token_hash`; `last_used_at`, `revoked_at` |
+| `plans.tokens_per_month` | New column, default 0 = no monthly cap |
+| `api_keys.org_id` | New nullable column: the org a key acts in |
+| `identity_providers` | `kind` oidc/oauth/saml/ldap; `preset`; `source` config/admin; `enabled` default FALSE; `settings` JSON; `secret_sealed` (never for config rows); `jit_provisioning`; `org_id` for an org's own SSO |
+| `user_identities` | `(provider_id, subject)` unique; `email`, `email_verified`, `groups` JSON from the last sign-in |
+| `passkeys` | `credential_id` unique (base64url); COSE `public_key`; `sign_count`; `rp_id` (the host at registration); `aaguid`, `transports`, `backup_eligible`, `name` |
+| `user_totp` | PK `user_id`; `secret_sealed`; `confirmed_at` NULL while setup is pending; `last_step` stops replays |
+| `recovery_codes` | `(user_id, code_hash)` unique; `used_at` |
+| `auth_challenges` | `purpose` magic_link/email_code/mfa/passkey_register/passkey_login/sso; `token_hash` unique; `user_id` or `email_normalized`; `data` JSON (secrets in it sealed); `attempts` 0–1000; `expires_at` > `created_at`; `used_at`; indexed by expiry for the purge job |
+| `projects`, `project_files` | Per person, optional `org_id`; files attached by id |
+| `conversations` | Per person; `project_id` ON DELETE SET NULL; `pinned`, `archived_at`, `current_leaf_id`; hard delete |
+| `messages` | `role` system/user/assistant/tool; `content` JSON array; `status` complete/streaming/stopped/error; `parent_id` with FK `(parent_id, conversation_id)` → `messages (id, conversation_id)`, so a branch never crosses conversations |
+| `artifacts` | `(conversation_id, artifact_key, version)` unique; `kind` code/document/html/svg/diagram |
+| `files` | `purpose` chat/project/vision/audio/user_data; `status` uploaded/processed/error; `storage_key` unique (random, never the file name); `media_type`, `bytes`, `expires_at` |
+| `share_links` | `visibility` org/public, with CHECK `(visibility = 'org') = (org_id IS NOT NULL)`; `token_hash` unique; `upto_message_id`; `revoked_at` |
+| `memory_items` | Per person; `source` user/assistant |
+| `chat_settings` | PK `user_id`; `memory_enabled` default FALSE; `custom_instructions`; `settings` JSON |
+| `stored_responses` | `/v1/responses` objects for `previous_response_id`; `body` JSON; `expires_at` |
+| `leader_leases` | PK `name` (the job); `holder`, `lease_until` |
+| `workers` | `engine` llama_server/vllm/sglang; `status` ready/draining/down; `name` and `token_hash` unique; `models` JSON; `last_heartbeat_at` |
+| `abuse_reports` | `target_kind` conversation/message/share_link/user; `reason` spam/harassment/illegal/sexual/other; `status` open/resolved/dismissed |
+
+**Migration 0005** rebuilds `usage_events` (create the new table, copy, drop, rename, recreate the
+indexes: the one portable way to change a CHECK) so that `endpoint` also allows `rerank`,
+`transcriptions`, `responses`, `messages` and `web_chat`, and adds `org_id` and `team_id`
+(nullable, ON DELETE SET NULL, indexed). Existing rows keep their values with both NULL.
 
 ## Migration policy
 - Files are named `NNNN_name.sql`, are forward-only, and are applied by `sqlx migrate run` or `manthan-server migrate` (embedded with `sqlx::migrate!`).

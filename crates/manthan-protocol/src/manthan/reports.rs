@@ -1,0 +1,157 @@
+//! Abuse reports and the public status summary (`docs/specs/server-v1.md` § Abuse and status).
+
+use serde::{Deserialize, Serialize};
+
+use crate::ids::{ReportId, UserId};
+
+wire_enum! {
+    /// What is reported.
+    pub enum ReportTarget {
+        /// A conversation (`cnv_…`).
+        Conversation,
+        /// A message (`msg_…`).
+        Message,
+        /// A share link (`shr_…`).
+        ShareLink,
+        /// A person (`usr_…`).
+        User,
+    }
+}
+
+wire_enum! {
+    /// Why.
+    pub enum ReportReason {
+        /// Spam.
+        Spam,
+        /// Harassment.
+        Harassment,
+        /// Illegal content.
+        Illegal,
+        /// Sexual content.
+        Sexual,
+        /// Something else; say what in `details`.
+        Other,
+    }
+}
+
+wire_enum! {
+    /// Where a report is.
+    pub enum ReportStatus {
+        /// Waiting for an admin.
+        Open,
+        /// Acted on.
+        Resolved,
+        /// No action.
+        Dismissed,
+    }
+}
+
+wire_enum! {
+    /// What the admin did on resolving.
+    pub enum ReportAction {
+        /// Nothing beyond closing it.
+        None,
+        /// Revoked the share link.
+        RevokeShare,
+        /// Disabled the account.
+        DisableUser,
+    }
+}
+
+/// `POST /v1/reports`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct CreateReport {
+    /// What.
+    pub target_kind: ReportTarget,
+    /// Its public id (or a share token's id).
+    pub target_id: String,
+    /// Why.
+    pub reason: ReportReason,
+    /// At most 2000 characters.
+    #[serde(default)]
+    pub details: Option<String>,
+}
+
+/// A report.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct Report {
+    /// `rpt_…`.
+    pub id: ReportId,
+    /// Always `report`.
+    pub object: String,
+    /// Who reported; admins only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reporter_id: Option<UserId>,
+    /// What.
+    pub target_kind: ReportTarget,
+    /// Its id.
+    pub target_id: String,
+    /// Why.
+    pub reason: ReportReason,
+    /// Details.
+    pub details: String,
+    /// State.
+    pub status: ReportStatus,
+    /// Admin's note.
+    #[serde(default)]
+    pub note: Option<String>,
+    /// Unix seconds.
+    pub created_at: i64,
+    /// Unix seconds.
+    #[serde(default)]
+    pub decided_at: Option<i64>,
+}
+
+/// `POST /admin/reports/{report_id}/resolve`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ResolveReport {
+    /// `resolved` or `dismissed`.
+    pub status: ReportStatus,
+    /// Done together with it.
+    #[serde(default)]
+    pub action: Option<ReportAction>,
+    /// Note for the record.
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
+wire_enum! {
+    /// Overall or per-model state on the status page.
+    pub enum ServiceState {
+        /// Working.
+        Operational,
+        /// Slow or partly down.
+        Degraded,
+        /// Not answering.
+        Down,
+        /// Maintenance mode.
+        Maintenance,
+    }
+}
+
+/// A model on the status page.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ModelStatus {
+    /// Public model name.
+    pub name: String,
+    /// State.
+    pub state: ServiceState,
+}
+
+/// `GET /public/status`: nothing internal (no hosts, no queue numbers, no errors).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PublicStatus {
+    /// Always `status`.
+    pub object: String,
+    /// Overall.
+    pub state: ServiceState,
+    /// Models listed in the catalog.
+    pub models: Vec<ModelStatus>,
+    /// Unix seconds.
+    pub updated_at: i64,
+}

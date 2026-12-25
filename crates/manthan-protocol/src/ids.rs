@@ -237,6 +237,40 @@ id_kinds! {
     UsageKind, UsageEventId, "use";
     /// Marker: catalog download job (`dl_`).
     DownloadKind, DownloadId, "dl";
+    /// Marker: organisation (`org_`).
+    OrgKind, OrgId, "org";
+    /// Marker: team (`team_`).
+    TeamKind, TeamId, "team";
+    /// Marker: SCIM token (`sct_`).
+    ScimTokenKind, ScimTokenId, "sct";
+    /// Marker: identity provider (`idp_`).
+    IdpKind, IdpId, "idp";
+    /// Marker: linked external identity (`idn_`).
+    IdentityKind, IdentityId, "idn";
+    /// Marker: passkey (`pky_`).
+    PasskeyKind, PasskeyId, "pky";
+    /// Marker: sign-in challenge (email link or code, second step, passkey ceremony, SSO round trip) (`chl_`).
+    ChallengeKind, ChallengeId, "chl";
+    /// Marker: project (`prj_`).
+    ProjectKind, ProjectId, "prj";
+    /// Marker: conversation (`cnv_`).
+    ConversationKind, ConversationId, "cnv";
+    /// Marker: message (`msg_`).
+    MessageKind, MessageId, "msg";
+    /// Marker: artifact version (`art_`).
+    ArtifactKind, ArtifactId, "art";
+    /// Marker: uploaded file (`file_`).
+    FileKind, FileId, "file";
+    /// Marker: share link (`shr_`).
+    ShareKind, ShareId, "shr";
+    /// Marker: memory item (`mem_`).
+    MemoryKind, MemoryId, "mem";
+    /// Marker: stored response (`resp_`).
+    ResponseKind, ResponseId, "resp";
+    /// Marker: inference worker (`wrk_`).
+    WorkerKind, WorkerId, "wrk";
+    /// Marker: abuse report (`rpt_`).
+    ReportKind, ReportId, "rpt";
 }
 
 #[cfg(test)]

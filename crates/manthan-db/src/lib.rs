@@ -3,12 +3,24 @@
 //! [`Database`] owns the pool, applies the embedded migrations and hands out the sqlx repositories
 //! as [`Repos`]; [`UsageWriter`] batches usage events. The traits ([`repo`]) and rows ([`rows`])
 //! mirror `docs/specs/db-schema.md`; `testing` (feature `test-util`) has the in-memory fakes.
+//!
+//! [`tenancy`], [`identity`], [`chat`], [`files`], [`cluster`] and [`reports`] hold the traits of
+//! organisations, sign-in methods, web chat, uploads, cluster state and abuse reports
+//! (`docs/specs/server-v1.md`). They have in-memory fakes in `testing` and no SQL implementation
+//! yet, so they are not part of [`Repos`].
 //! No other crate writes SQL.
 
+#[macro_use]
+pub mod rows;
+pub mod chat;
+pub mod cluster;
+pub mod files;
+pub mod identity;
 mod pool;
 pub mod repo;
-pub mod rows;
+pub mod reports;
 mod sql;
+pub mod tenancy;
 #[cfg(any(test, feature = "test-util"))]
 pub mod testing;
 #[cfg(test)]
@@ -18,4 +30,11 @@ mod usage_writer;
 pub use pool::{Database, DbError};
 pub use repo::*;
 pub use rows::*;
+
+pub use chat::*;
+pub use cluster::*;
+pub use files::*;
+pub use identity::*;
+pub use reports::*;
+pub use tenancy::*;
 pub use usage_writer::{UsageWriter, UsageWriterOptions};

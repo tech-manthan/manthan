@@ -83,7 +83,7 @@ The gateway calls the sidecar's `/health`, `/props`, `/slots`, `/metrics`, `/tok
 
 ## Endpoint index
 
-**92 endpoints** in total (8 health/meta/UI/docs/public + 5 OpenAI + 1 flags + 7 me + 15 auth + 56 admin).
+**202 endpoints** in total: 92 served since Phase 1 (8 health/meta/UI/docs/public + 5 OpenAI + 1 flags + 7 me + 15 auth + 56 admin), and rows 93–202, the Server v1 contract ([server-v1.md](server-v1.md)). Until its feature lands, each of rows 93–202 checks the caller as its auth column says and then answers 403 `feature_disabled` (`param` = its first flag) while all its flags are off and 501 `not_implemented` once one is on; rows without a flag answer 501. New auth kinds: `scim token` (an organisation's SCIM bearer token), `worker token` (an inference worker's bearer token, config `cluster.workers`), and `none, or jwt for org shares`.
 
 | # | Method | Path | Auth | Notes |
 |---|---|---|---|---|
@@ -136,8 +136,118 @@ The gateway calls the sidecar's `/health`, `/props`, `/slots`, `/metrics`, `/tok
 | 90 | GET | `/admin/email/status` | admin | mailer in use and delivery health (request 128) |
 | 91 | POST | `/admin/email/test` | admin | send a test mail; flag `email.test.per_hour` |
 | 92 | GET | `/public/info` | none | what the front page shows; flag `features.front_page`. See § Public info |
+| 93 | GET | `/auth/providers` | none | sign-in methods that are on; password, passkey, email and external providers for the sign-in page; answers 501 until built |
+| 94 | POST | `/auth/mfa/verify` | none | complete the second sign-in step; after 202 `mfa_required` from any sign-in route; flag `auth.mfa.totp.enabled` |
+| 95 | POST | `/auth/totp/setup` | jwt | start authenticator app setup; flag `auth.mfa.totp.enabled` |
+| 96 | POST | `/auth/totp/enable` | jwt | confirm the authenticator app; answers recovery codes, shown once; flag `auth.mfa.totp.enabled` |
+| 97 | POST | `/auth/totp/disable` | jwt | turn off the authenticator app; needs a code or the password; refused while `auth.mfa.required` applies; flag `auth.mfa.totp.enabled` |
+| 98 | POST | `/auth/recovery-codes/regenerate` | jwt | new recovery codes; flag `auth.mfa.totp.enabled` |
+| 99 | POST | `/auth/passkeys/register/start` | jwt | start adding a passkey; flag `auth.providers.passkey.enabled` |
+| 100 | POST | `/auth/passkeys/register/finish` | jwt | finish adding a passkey; flag `auth.providers.passkey.enabled` |
+| 101 | POST | `/auth/passkeys/login/start` | none | start a passkey sign-in; also a second step; flag `auth.providers.passkey.enabled` |
+| 102 | POST | `/auth/passkeys/login/finish` | none | finish a passkey sign-in; flag `auth.providers.passkey.enabled` |
+| 103 | GET | `/v1/me/passkeys` | jwt | own passkeys; flag `auth.providers.passkey.enabled` |
+| 104 | PATCH | `/v1/me/passkeys/{passkey_id}` | jwt | rename a passkey; flag `auth.providers.passkey.enabled` |
+| 105 | DELETE | `/v1/me/passkeys/{passkey_id}` | jwt | remove a passkey; refused for the last sign-in method; flag `auth.providers.passkey.enabled` |
+| 106 | POST | `/auth/email-login/start` | none | send a sign-in link or code; always 202, whether or not the address has an account; flag `auth.providers.magic_link.enabled`, `auth.providers.email_code.enabled` |
+| 107 | POST | `/auth/email-login/finish` | none | sign in with the link or code; flag `auth.providers.magic_link.enabled`, `auth.providers.email_code.enabled` |
+| 108 | GET | `/auth/sso/{provider}/start` | none | start company or social sign-in; 302 to the provider; flag `auth.providers.social.enabled`, `auth.providers.oidc.enabled`, `auth.providers.saml.enabled` |
+| 109 | GET | `/auth/callback/{provider}` | none | return from the provider; OIDC and OAuth; 302 to the web UI; flag `auth.providers.social.enabled`, `auth.providers.oidc.enabled`, `auth.providers.saml.enabled` |
+| 110 | POST | `/auth/callback/{provider}` | none | return from the provider (form post); SAML POST binding and `response_mode=form_post`; flag `auth.providers.social.enabled`, `auth.providers.oidc.enabled`, `auth.providers.saml.enabled` |
+| 111 | GET | `/auth/saml/{provider}/metadata` | none | sAML service provider metadata; XML; flag `auth.providers.saml.enabled` |
+| 112 | POST | `/auth/ldap/{provider}/login` | none | sign in with a directory password; flag `auth.providers.ldap.enabled` |
+| 113 | GET | `/v1/me/identities` | jwt | linked external sign-ins; flag `auth.providers.social.enabled`, `auth.providers.oidc.enabled`, `auth.providers.saml.enabled`, `auth.providers.ldap.enabled` |
+| 114 | DELETE | `/v1/me/identities/{identity_id}` | jwt | unlink an external sign-in; refused for the last sign-in method; flag `auth.providers.social.enabled`, `auth.providers.oidc.enabled`, `auth.providers.saml.enabled`, `auth.providers.ldap.enabled` |
+| 115 | GET | `/admin/identity-providers` | admin | list identity providers; answers 501 until built |
+| 116 | POST | `/admin/identity-providers` | admin | add an identity provider; secret stored sealed; answers 501 until built |
+| 117 | GET | `/admin/identity-providers/{idp_id}` | admin | one identity provider; answers 501 until built |
+| 118 | PATCH | `/admin/identity-providers/{idp_id}` | admin | change an identity provider; config providers: only `enabled`; answers 501 until built |
+| 119 | DELETE | `/admin/identity-providers/{idp_id}` | admin | remove an identity provider; 409 `read_only_resource` for config providers; answers 501 until built |
+| 120 | GET | `/v1/orgs` | jwt | own organisations; flag `orgs.enabled` |
+| 121 | POST | `/v1/orgs` | jwt | create an organisation; flag `orgs.self_create` unless admin; flag `orgs.enabled` |
+| 122 | GET | `/v1/orgs/{org_id}` | jwt | one organisation; viewer; flag `orgs.enabled` |
+| 123 | PATCH | `/v1/orgs/{org_id}` | jwt | change an organisation; admin of the org; flag `orgs.enabled` |
+| 124 | DELETE | `/v1/orgs/{org_id}` | jwt | delete an organisation; owner; flag `orgs.enabled` |
+| 125 | GET | `/v1/orgs/{org_id}/members` | jwt | members; viewer; flag `orgs.enabled` |
+| 126 | POST | `/v1/orgs/{org_id}/members` | jwt | add a member; admin; flag `orgs.enabled` |
+| 127 | PATCH | `/v1/orgs/{org_id}/members/{user_id}` | jwt | change a member's role; admin; owners by owners; flag `orgs.enabled` |
+| 128 | DELETE | `/v1/orgs/{org_id}/members/{user_id}` | jwt | remove a member; admin, or the member; 409 for the last owner; flag `orgs.enabled` |
+| 129 | GET | `/v1/orgs/{org_id}/teams` | jwt | teams; flag `orgs.enabled` |
+| 130 | POST | `/v1/orgs/{org_id}/teams` | jwt | create a team; admin; flag `orgs.enabled` |
+| 131 | PATCH | `/v1/orgs/{org_id}/teams/{team_id}` | jwt | change a team; admin; flag `orgs.enabled` |
+| 132 | DELETE | `/v1/orgs/{org_id}/teams/{team_id}` | jwt | delete a team; admin; flag `orgs.enabled` |
+| 133 | GET | `/v1/orgs/{org_id}/teams/{team_id}/members` | jwt | team members; flag `orgs.enabled` |
+| 134 | POST | `/v1/orgs/{org_id}/teams/{team_id}/members` | jwt | add a team member; admin; must be in the org; flag `orgs.enabled` |
+| 135 | DELETE | `/v1/orgs/{org_id}/teams/{team_id}/members/{user_id}` | jwt | remove a team member; admin; flag `orgs.enabled` |
+| 136 | GET | `/v1/orgs/{org_id}/usage` | jwt | organisation usage; admin; per team; flag `orgs.enabled` |
+| 137 | GET | `/v1/orgs/{org_id}/scim-tokens` | jwt | sCIM tokens; admin; flag `orgs.scim.enabled` |
+| 138 | POST | `/v1/orgs/{org_id}/scim-tokens` | jwt | create a SCIM token; admin; token shown once; flag `orgs.scim.enabled` |
+| 139 | DELETE | `/v1/orgs/{org_id}/scim-tokens/{token_id}` | jwt | revoke a SCIM token; admin; flag `orgs.scim.enabled` |
+| 140 | GET | `/admin/orgs` | admin | all organisations; flag `orgs.enabled` |
+| 141 | POST | `/admin/orgs` | admin | create an organisation for someone; `owner_email` required; flag `orgs.enabled` |
+| 142 | GET | `/scim/v2/ServiceProviderConfig` | scim token | sCIM capabilities; SCIM bodies and errors; flag `orgs.scim.enabled` |
+| 143 | GET | `/scim/v2/ResourceTypes` | scim token | sCIM resource types; flag `orgs.scim.enabled` |
+| 144 | GET | `/scim/v2/Schemas` | scim token | sCIM schemas; flag `orgs.scim.enabled` |
+| 145 | GET | `/scim/v2/Users` | scim token | sCIM users of the org; `filter=userName eq "…"`; flag `orgs.scim.enabled` |
+| 146 | POST | `/scim/v2/Users` | scim token | provision a user; flag `orgs.scim.enabled` |
+| 147 | GET | `/scim/v2/Users/{scim_id}` | scim token | one SCIM user; flag `orgs.scim.enabled` |
+| 148 | PUT | `/scim/v2/Users/{scim_id}` | scim token | replace a SCIM user; flag `orgs.scim.enabled` |
+| 149 | PATCH | `/scim/v2/Users/{scim_id}` | scim token | change a SCIM user; `active: false` removes the membership; flag `orgs.scim.enabled` |
+| 150 | DELETE | `/scim/v2/Users/{scim_id}` | scim token | deprovision a user; removes the membership, keeps the account; flag `orgs.scim.enabled` |
+| 151 | GET | `/scim/v2/Groups` | scim token | sCIM groups (teams); flag `orgs.scim.enabled` |
+| 152 | POST | `/scim/v2/Groups` | scim token | create a team from a group; flag `orgs.scim.enabled` |
+| 153 | GET | `/scim/v2/Groups/{scim_id}` | scim token | one SCIM group; flag `orgs.scim.enabled` |
+| 154 | PATCH | `/scim/v2/Groups/{scim_id}` | scim token | change a group's members; flag `orgs.scim.enabled` |
+| 155 | DELETE | `/scim/v2/Groups/{scim_id}` | scim token | delete a team; flag `orgs.scim.enabled` |
+| 156 | GET | `/v1/conversations` | jwt | own conversations; `q` needs `chat.search.enabled`; flag `features.web_chat_ui` |
+| 157 | POST | `/v1/conversations` | jwt | start a conversation; flag `features.web_chat_ui` |
+| 158 | GET | `/v1/conversations/{conversation_id}` | jwt | a conversation and its messages; flag `features.web_chat_ui` |
+| 159 | PATCH | `/v1/conversations/{conversation_id}` | jwt | rename, pin, archive, move; flag `features.web_chat_ui` |
+| 160 | DELETE | `/v1/conversations/{conversation_id}` | jwt | delete a conversation; also its shares and artifacts; flag `features.web_chat_ui` |
+| 161 | POST | `/v1/conversations/{conversation_id}/messages` | jwt | send a message and get the answer; SSE `conversation` events; usage endpoint `web_chat`; flag `features.web_chat_ui` |
+| 162 | POST | `/v1/conversations/{conversation_id}/messages/{message_id}/regenerate` | jwt | answer again (a new branch); flag `chat.branches.enabled` |
+| 163 | POST | `/v1/conversations/{conversation_id}/stop` | jwt | stop the answer being written; flag `features.web_chat_ui` |
+| 164 | GET | `/v1/conversations/{conversation_id}/export` | jwt | export a conversation; `format=markdown|json`; flag `chat.export.enabled` |
+| 165 | GET | `/v1/conversations/{conversation_id}/artifacts` | jwt | artifacts of a conversation; every version; flag `chat.artifacts.enabled` |
+| 166 | GET | `/v1/conversations/{conversation_id}/shares` | jwt | share links of a conversation; flag `chat.share.org.enabled`, `chat.share.public.enabled` |
+| 167 | POST | `/v1/conversations/{conversation_id}/shares` | jwt | share a conversation; token shown once; flag `chat.share.org.enabled`, `chat.share.public.enabled` |
+| 168 | DELETE | `/v1/shares/{share_id}` | jwt | revoke a share link; flag `chat.share.org.enabled`, `chat.share.public.enabled` |
+| 169 | GET | `/public/shares/{token}` | none, or jwt for org shares | open a shared conversation; org shares need a member's JWT; 404 when revoked; flag `chat.share.org.enabled`, `chat.share.public.enabled` |
+| 170 | GET | `/v1/projects` | jwt | own projects; flag `chat.projects.enabled` |
+| 171 | POST | `/v1/projects` | jwt | create a project; flag `chat.projects.enabled` |
+| 172 | GET | `/v1/projects/{project_id}` | jwt | one project; flag `chat.projects.enabled` |
+| 173 | PATCH | `/v1/projects/{project_id}` | jwt | change a project; flag `chat.projects.enabled` |
+| 174 | DELETE | `/v1/projects/{project_id}` | jwt | delete a project; its chats stay, outside any project; flag `chat.projects.enabled` |
+| 175 | POST | `/v1/projects/{project_id}/files` | jwt | attach a file to a project; flag `chat.projects.enabled` |
+| 176 | DELETE | `/v1/projects/{project_id}/files/{file_id}` | jwt | detach a file from a project; flag `chat.projects.enabled` |
+| 177 | GET | `/v1/me/memory` | jwt | what the chat remembers; flag `chat.memory.enabled` |
+| 178 | POST | `/v1/me/memory` | jwt | add a memory; flag `chat.memory.enabled` |
+| 179 | DELETE | `/v1/me/memory` | jwt | forget everything; flag `chat.memory.enabled` |
+| 180 | DELETE | `/v1/me/memory/{memory_id}` | jwt | forget one memory; flag `chat.memory.enabled` |
+| 181 | GET | `/v1/me/chat-settings` | jwt | own chat settings; flag `features.web_chat_ui` |
+| 182 | PATCH | `/v1/me/chat-settings` | jwt | change own chat settings; flag `features.web_chat_ui` |
+| 183 | POST | `/v1/rerank` | key[inference]\|jwt | rerank documents; scope `inference`; usage endpoint `rerank`; flag `features.rerank` |
+| 184 | POST | `/v1/audio/transcriptions` | key[inference]\|jwt | transcribe audio; multipart; usage endpoint `transcriptions`; flag `features.audio_transcriptions` |
+| 185 | POST | `/v1/files` | key[inference]\|jwt | upload a file; multipart; `files.max_bytes`, `files.storage_per_user_mb`; flag `features.files` |
+| 186 | GET | `/v1/files` | key[inference]\|jwt | own files; flag `features.files` |
+| 187 | GET | `/v1/files/{file_id}` | key[inference]\|jwt | one file; flag `features.files` |
+| 188 | DELETE | `/v1/files/{file_id}` | key[inference]\|jwt | delete a file; flag `features.files` |
+| 189 | GET | `/v1/files/{file_id}/content` | key[inference]\|jwt | download a file; `Content-Disposition: attachment`, never rendered inline; flag `features.files` |
+| 190 | POST | `/v1/responses` | key[inference]\|jwt | create a response; usage endpoint `responses`; flag `features.responses_api` |
+| 191 | GET | `/v1/responses/{response_id}` | key[inference]\|jwt | a stored response; flag `features.responses_api` |
+| 192 | DELETE | `/v1/responses/{response_id}` | key[inference]\|jwt | delete a stored response; flag `features.responses_api` |
+| 193 | POST | `/v1/messages` | key[inference]\|jwt | anthropic-style messages; Anthropic error body; usage endpoint `messages`; flag `features.anthropic_messages` |
+| 194 | POST | `/internal/workers/register` | worker token | register an inference worker; worker token; flag `ops.workers.registration` |
+| 195 | POST | `/internal/workers/heartbeat` | worker token | worker heartbeat; flag `ops.workers.registration` |
+| 196 | GET | `/admin/workers` | admin | inference workers; answers 501 until built |
+| 197 | DELETE | `/admin/workers/{worker_id}` | admin | remove a worker; answers 501 until built |
+| 198 | GET | `/admin/cluster` | admin | replicas and the shared store; answers 501 until built |
+| 199 | POST | `/v1/reports` | jwt | report abuse; `abuse.reports.per_day`; flag `abuse.reports.enabled` |
+| 200 | GET | `/admin/reports` | admin | abuse reports; flag `abuse.reports.enabled` |
+| 201 | POST | `/admin/reports/{report_id}/resolve` | admin | resolve a report; audited; flag `abuse.reports.enabled` |
+| 202 | GET | `/public/status` | none | public service status; flag `ops.status_page.enabled` |
 
-Not in Phase 1 (deliberately): session listing, organisations, `/v1/messages` (Anthropic), Files/Batch APIs.
+Still not planned: session listing, the Batch API.
 
 ---
 

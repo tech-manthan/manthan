@@ -222,6 +222,8 @@ error_codes! {
     UpstreamError => "upstream_error", 502, Server;
     /// Not enough free disk space for a download.
     InsufficientStorage => "insufficient_storage", 507, Server;
+    /// The route is defined and switched on but not built yet.
+    NotImplemented => "not_implemented", 501, Server;
     /// Maintenance mode.
     Maintenance => "maintenance", 503, ServiceUnavailable;
     /// Model cannot be served right now.
@@ -311,7 +313,7 @@ mod tests {
                 409 => ErrorType::Conflict,
                 429 => ErrorType::RateLimit,
                 503 => ErrorType::ServiceUnavailable,
-                500 | 502 | 504 | 507 => ErrorType::Server,
+                500..=502 | 504 | 507 => ErrorType::Server,
                 _ => ErrorType::InvalidRequest,
             };
             assert_eq!(code.error_type(), expected, "{}", code.as_str());

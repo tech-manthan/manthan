@@ -3,6 +3,9 @@
 //! The traits are the contract of `docs/specs/interfaces.md` (Auth, Mailer, CaptchaVerifier,
 //! AttemptLimiter, Credential cache) plus [`Accounts`]. This crate implements them. Fakes are
 //! in `testing` (feature `test-util`).
+//!
+//! [`identity`] holds the contract of external sign-in (OIDC, social OAuth, SAML, LDAP) and of
+//! the secret sealer; [`org_authz`] the organisation role table (`docs/specs/server-v1.md`).
 
 mod accounts;
 mod auth;
@@ -12,9 +15,11 @@ mod cache;
 mod captcha;
 mod credentials;
 mod emails;
+pub mod identity;
 mod jwt;
 mod limiter;
 mod mail;
+pub mod org_authz;
 mod outbox;
 mod password;
 mod secrets;

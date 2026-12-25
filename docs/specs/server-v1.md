@@ -1,0 +1,366 @@
+# Server v1 contract (Phase 3)
+
+This is the binding contract of the Phase 3 workstreams (3.A–3.H). It fixes the data, traits,
+routes, flags and behaviour they build against. The plan and checklist are in
+[`docs/phases/PHASE-3-server-v1.md`](../phases/PHASE-3-server-v1.md) and
+[`PHASE-3-status.md`](../phases/PHASE-3-status.md). The decisions behind it are
+[ADR-0020](../adr/0020-organisations-tenancy.md) (organisations and tenancy) and
+[ADR-0021](../adr/0021-identity-providers.md) (identity providers).
+
+What the contract step delivered, and where:
+
+| Part | Where |
+|---|---|
+| Schema | migrations `0004_orgs_identity_chat.sql`, `0005_usage_events_endpoints.sql`; [db-schema.md](db-schema.md) § Server v1 tables |
+| Repository traits and fakes | `manthan-db`: `tenancy`, `identity`, `chat`, `files`, `cluster`, `reports`; fakes in `manthan_db::testing` (`MemoryAppDb`, `MemoryFileStore`, `MemoryLeader`) |
+| Other traits | `manthan-auth::identity` (`IdentityProvider`, `IdentityProviders`, `SecretSealer`), `manthan-auth::org_authz` (role table), `manthan-router::RateLimitStore` (window counters, slots), `manthan-flags::FlagChangeFeed`, `manthan-tools::web_search::WebSearchProvider` |
+| Wire types | `manthan-protocol`: `manthan::{signin, orgs, scim, chat, cluster, reports}`, `openai::{files, rerank, audio, responses}`, `anthropic` |
+| Routes | [api.md](api.md) rows 93–202; `manthan-gateway::planned` answers them until each feature lands |
+| Flags | [flags.md](flags.md) § Organisations, sign-in methods, web chat, extra APIs and cluster |
+| New error code | `not_implemented` (501), [errors.md](errors.md) |
+
+## 1. Placeholder routes
+
+Every route in api.md rows 93–202 exists in the router, the OpenAPI document and the metrics
+labels from now on, so client libraries (3.H) can be generated before the features are built.
+
+- First the caller is checked as the route's auth says (`admin`, `jwt`, `key[inference]|jwt`), with
+  the usual 401/403 errors. SCIM and worker tokens are not checked until those features land.
+- Then, while every flag in the route's gate is off, it answers **403 `feature_disabled`** with `param`
+  = the first flag of the gate (the gates are `manthan_gateway::planned::GATES`).
+- Once one of them is on, it answers **501 `not_implemented`** (`type: server_error`).
+- Routes without a flag (admin identity providers, workers, cluster, `GET /auth/providers`) answer
+  501 until built.
+
+A workstream that builds a feature moves its routes out of `planned::GATES` into real handlers. It
+keeps the method, path, auth and bodies of api.md and the OpenAPI document, or changes them
+through a change request.
+
+## 2. Organisations and tenancy
+
+![server-v1 diagram 1](img/server-v1-1.png)
+
+<details><summary>Mermaid source</summary>
+
+```mermaid
+erDiagram
+    users ||--o{ org_memberships : "member of"
+    organizations ||--o{ org_memberships : "has"
+    organizations ||--o{ teams : "has"
+    teams ||--o{ team_memberships : "has"
+    org_memberships ||--o{ team_memberships : "must exist first"
+    organizations |o--o{ api_keys : "key acts in"
+    organizations |o--o{ conversations : "chat acts in"
+    organizations |o--o{ files : "upload acts in"
+    organizations |o--o{ usage_events : "billed to"
+    teams |o--o{ usage_events : "billed to"
+    organizations ||--o{ scim_tokens : "provisioning"
+    organizations |o--o{ identity_providers : "own SSO"
+    plans |o--o{ organizations : "org plan"
+```
+
+</details>
+
+- A person has one account and may be in **several organisations**. Personal use needs no
+  organisation: everything without an `org_id` is the person's own (ADR-0020).
+- Roles: `owner`, `admin`, `member`, `viewer`. What each may do is the table
+  `manthan_auth::org_authz::org_allows`:
+
+| Action | viewer | member | admin | owner |
+|---|---|---|---|---|
+| Read the org, its members and teams | yes | yes | yes | yes |
+| Use the org's models and plan; create keys that act in the org | | yes | yes | yes |
+| See org usage; change name, plan budget, MFA rule; manage members (up to admin), teams, SSO and SCIM | | | yes | yes |
+| Make or remove owners; delete the org | | | | yes |
+
+- Nobody gives a role above their own (`may_assign`). The last owner cannot leave, be removed or
+  be demoted (`Conflict("last_owner")`).
+- **Isolation.** Every repository method that reads org data takes the `org_id`, and every chat,
+  file and response method takes the owner's `user_id`. A row of another org or person is
+  `NotFound`, and so 404 on the wire, never 403, so ids cannot be probed. The isolation test of the
+  checklist ("two orgs fully isolated, tests over every route") runs every org route as a member of
+  another org and expects 404.
+- **Acting in an org.** An API key with `org_id` always acts in that org. A JWT acts in the
+  personal context unless the request names an org: the `X-Manthan-Org: org_…` header on model
+  routes, or `org_id` in chat bodies. The caller must be a member, otherwise 404.
+- **Plans and quotas.** An org may have its own `plan_id`. Requests acting in the org use the org
+  plan when one is set, otherwise the member's own plan. Plans gain `tokens_per_month` (0 = no
+  monthly cap), enforced when `plans.monthly_quota.enabled` is on. Monthly counters use
+  `RateLimitStore::add_window` with a key that names the UTC month
+  (`month:<yyyy-mm>:user:<id>`), so a new month starts at zero.
+- **Budgets.** `organizations.budget_tokens_per_month` (0 = none), `budget_alert_percent`
+  (default 80) and `budget_alerted_at`. With `orgs.budgets.enabled`, a request that would pass the
+  budget gets 429 `tokens_per_day_exceeded`. Owners get one email per month at the alert
+  percentage; the leader replica sends it (§ 8).
+- **Usage.** `usage_events` gains `org_id` and `team_id` (migration 0005). Both stay NULL until
+  the org workstream writes them; `NewUsageEvent` is unchanged so far. A request names its team
+  with `X-Manthan-Team: team_…` (must be a team of the acting org that the caller is in).
+- **Deleting an org** soft-deletes it (`deleted_at`): it disappears from every route at once.
+  When a later job purges the row, the database removes everything bound to it (ON DELETE
+  CASCADE): memberships, teams, SCIM tokens, org API keys, its own identity providers, and the
+  projects, conversations, files, share links and stored responses that acted in it. Usage events
+  stay, with `org_id` and `team_id` cleared (ON DELETE SET NULL), so totals remain correct.
+- **Leaving an org** removes the membership and team memberships only. Conversations the person
+  made in the org stay theirs but can no longer act in the org (no new answers in it until they
+  are moved to the personal context).
+
+## 3. Sign-in methods
+
+![server-v1 diagram 2](img/server-v1-2.png)
+
+<details><summary>Mermaid source</summary>
+
+```mermaid
+sequenceDiagram
+    participant B as Browser
+    participant S as Manthan server
+    participant P as Provider
+    B->>S: GET /auth/sso/{provider}/start
+    S->>S: IdentityProvider::start, store challenge (purpose sso, state hashed, PKCE sealed)
+    S-->>B: 302 to the provider
+    B->>P: sign in
+    P-->>B: 302 to {public_url}/auth/callback/{provider}?code&state
+    B->>S: GET /auth/callback/{provider}
+    S->>S: consume challenge by state, IdentityProvider::finish
+    S->>S: link or create the account, map groups to org roles
+    alt second step due
+        S-->>B: 202 mfa_required with challenge_id
+        B->>S: POST /auth/mfa/verify
+    end
+    S-->>B: tokens (cookie mode) and 302 to the web UI
+```
+
+</details>
+
+All methods end in the existing `TokenResponse` (or the refresh cookie), so sessions, refresh and
+logout stay as in Phase 1. Every method has its own flag (`auth.providers.*`, `auth.mfa.*`), off by
+default, and every sign-in is audited (`auth.login` with `method`).
+
+**Challenges.** Every multi-step flow keeps its state in one `auth_challenges` row: `purpose` is
+`magic_link`, `email_code`, `mfa`, `passkey_register`, `passkey_login` or `sso`. Rows are single use
+(`used_at`), expire (`expires_at`), and count failed attempts (`attempts`). Only a SHA-256 of the
+secret part is stored (`token_hash`), and anything secret in `data` is sealed.
+
+- Email link token: base64url(32 random bytes); `token_hash = sha256(token)`.
+- Email code: 6 digits; `token_hash = sha256("<challenge uuid>:<code>")`, so two people's codes
+  never collide and the client must send `{challenge_id, code}`. After
+  `auth.providers.email_code.max_attempts` wrong codes the challenge is used up.
+- A second step after a password or external sign-in: a challenge with purpose `mfa` that names
+  the user. `POST /auth/login` (and every other sign-in route) answers **202 `mfa_required`**
+  instead of tokens when the account has TOTP or a passkey, or when `auth.mfa.required` or the
+  org's `require_mfa` applies. In the last case without a second step set up yet, the response
+  has `setup_required: true`, and the tokens issued after setup are normal ones.
+- `POST /auth/email-login/start` always answers 202 with the same body, whether or not the
+  address has an account, and is limited per address (`auth.providers.email_login.per_address_per_hour`)
+  and per IP.
+
+**TOTP.** RFC 6238, SHA-1, 6 digits, 30 s, ±1 step. The secret is sealed in `user_totp`
+(`secret_sealed`, sealed with the context `totp:<user uuid>`). `last_step` stops a code from being
+used twice. Setup stores a pending secret (`confirmed_at` NULL); `enable` checks a code, confirms it
+and answers new recovery codes (`auth.mfa.recovery_codes`, each `xxxx-xxxx-xxxx` base32, stored as
+SHA-256, used once).
+
+**Passkeys.** WebAuthn Level 3. The relying-party id is the host of `public_url`, never the
+request's `Host`. `passkeys` keeps the credential id (base64url), the COSE public key, the sign
+counter (a counter that goes backwards is refused: `Conflict("sign_count")`), the AAGUID,
+transports and the backup flag. After a `public_url` change old passkeys no longer match the
+relying party: people sign in another way and register again; `doctor` reports passkeys whose
+`rp_id` differs from the current host.
+
+**External providers.** One `IdentityProvider` per provider (ADR-0021): OIDC for Google,
+Microsoft, Apple, GitLab, Keycloak, Zitadel, Authentik, Entra and any other issuer; plain OAuth 2.0
+for GitHub; SAML 2.0; LDAP. The redirect URI is always `{public_url}/auth/callback/{slug}`. Identities
+are linked by `(provider_id, subject)`, never by email alone.
+
+- Just-in-time accounts: only with `auth.sso.jit_provisioning` **and** the provider's
+  `jit_provisioning`. Otherwise an unknown person needs an account or an invite first. Sign-up mode
+  (`auth.signup.mode`) still applies to accounts made this way, except for providers bound to an
+  org.
+- Linking by email: only with `auth.account_linking.by_verified_email`, only when the provider says
+  the address is verified, and only to an account whose own address is verified. Otherwise a
+  signed-in person links a provider from their account page.
+- Groups to roles: the provider's `settings.group_roles` is a list of
+  `{group, org, role}` (`manthan_auth::identity::GroupRoleRule`). At each sign-in the strongest
+  matching role per org is applied (`roles_from_groups`); memberships with `source = 'sso'` that no
+  longer match are removed. Manual memberships are never touched.
+- An org's own SSO (`identity_providers.org_id` set) can only make memberships of that org.
+- Unlinking or removing the last way to sign in is refused (`Conflict("last_method")`).
+
+**Provider settings** (`identity_providers.settings`, JSON, checked when saved):
+
+| Kind | Settings |
+|---|---|
+| `oidc` | `issuer` (https), `client_id`, `scopes` (default `openid email profile`), `claims` (`email`, `name`, `groups`), `allowed_email_domains` |
+| `oauth` | preset `github` only for now: `client_id`, `allowed_orgs` (GitHub organisations), `allowed_email_domains` |
+| `saml` | `idp_metadata_xml` or `idp_entity_id` + `idp_sso_url` + `idp_certificate`, `sp_entity_id` (default `{public_url}/auth/saml/{slug}/metadata`), `attributes` (`email`, `name`, `groups`), `name_id_format` |
+| `ldap` | `url` (`ldaps://` or `ldap://` + StartTLS required), `bind_dn`, `search_base`, `user_filter` (default `(&(objectClass=person)(uid={username}))`), `group_attribute`, `email_attribute`, `tls_ca_pem` |
+
+Client secrets and bind passwords are never in `settings`: they come from config
+(`[auth.identity_providers.<slug>]`, source `config`) or are entered by an admin and stored in
+`secret_sealed` (source `admin`). Config rows are read-only in the API except `enabled`
+(`Conflict("read_only")` → 409 `read_only_resource`).
+
+**Sealed secrets.** `SecretSealer::seal(plain, context)` returns text like
+`v1:<key id>:<base64url(nonce ‖ ciphertext ‖ tag)>` with an AEAD (XChaCha20-Poly1305 or AES-256-GCM;
+the crate is a change request). The key comes from config `secrets.sealing_key` (32 bytes,
+base64; a list allows rotation, the first seals). Without a key, every feature that needs sealing
+stays off and `doctor` says why (`SealError::NoKey`). `context` binds a sealed value to its row,
+so a value copied to another row does not open.
+
+## 4. SCIM 2.0
+
+`/scim/v2/*` (RFC 7643/7644) with an org's SCIM token as bearer (`mks_` + base62(32 bytes);
+`scim_tokens.prefix` = the first 12 characters, `token_hash` = SHA-256 of the whole token). The
+token decides the org; there is no org in the path.
+
+- Users are org memberships: `POST /Users` finds the account by email or creates it (no password;
+  the person signs in through the org's SSO, a magic link or a password reset), and adds an
+  `org_memberships` row with `source = 'scim'`. `active: false` or `DELETE` removes the membership
+  (and team memberships), never the account. The SCIM `id` is the user's public id.
+- Groups are teams of the org (`teams.external_id` = the directory's id); membership changes
+  through `PATCH` with `members` operations.
+- `filter` supports `userName eq`, `externalId eq` and `displayName eq`; anything else is 400 with
+  `scimType: invalidFilter`. Errors on these routes use the SCIM error body
+  (`manthan_protocol::manthan::scim::ScimError`), not the usual one.
+
+## 5. Web chat
+
+The chat UI (`web/chat`, flag `features.web_chat_ui`) talks to `/v1/conversations*`, `/v1/projects*`,
+`/v1/me/memory*`, `/v1/me/chat-settings` and `/public/shares/{token}`, with the access JWT. Every
+row belongs to one person; another person's id is 404.
+
+- **Message tree.** `messages.parent_id` (same conversation, enforced by a composite foreign key)
+  makes a tree. Sending a message with another `parent_id` edits (a new branch); regenerating adds a
+  sibling answer. `conversations.current_leaf_id` is the branch on screen.
+- **Answers** run through the normal router and quotas with usage endpoint `web_chat`. While
+  streaming, the assistant message has `status = 'streaming'`; it becomes `complete`, `stopped`
+  (`POST …/stop`) or `error`. At startup, streams left `streaming` by a crash become `error`
+  (`ConversationRepo::stop_stale_streams`).
+- **SSE**: `event: conversation` with a `ConversationEvent` JSON per event (`message`, `delta`,
+  `tool`, `artifact`, `done`, `error`), keep-alives as in [streaming.md](streaming.md).
+- **Artifacts**: versions under a stable `artifact_key`. HTML and SVG are shown only in a sandboxed
+  iframe without same-origin and with a CSP that forbids network access.
+- **Share links**: the token (base64url(32 bytes)) is shown once; only its SHA-256 is stored. A
+  share shows the path from the first message to `upto_message_id`, never later messages, files,
+  memory or the owner's ids. `org` shares need a signed-in member of that org; `public` shares need
+  nothing. Each visibility has its own flag. Revoking is immediate (404 after).
+- **Memory** is off by default twice: the flag `chat.memory.enabled` and the person's own switch
+  `chat_settings.memory_enabled`. The person sees every item and can delete one or all.
+- **Retention**: with `chat.retention` > 0, the leader deletes conversations not updated for that
+  long (`delete_older_than`).
+- **Tools**: `web_search` (through `WebSearchProvider`; the default provider is a self-hosted
+  SearXNG at config `web_search.searxng.base_url`, nothing searches while `web_search.provider =
+  off`), `fetch_page` (public pages only, robots.txt respected, no private, loopback or link-local
+  addresses after DNS resolution, size and time limits), `run_code` (a sandbox outside the server
+  process), MCP connectors registered by an admin.
+- Per-plan chat features are these flags with `plan` rules.
+
+## 6. Files, rerank, transcription, Responses and Messages
+
+- **Files.** `POST /v1/files` is multipart (`file`, `purpose`, optional `expires_after_seconds`).
+  Bytes go through `FileStore` (local directory under the data dir by default, S3-compatible
+  later), keyed by a random `storage_key`, never by the file name; the SHA-256 is computed while
+  streaming. Limits: `files.max_bytes` per upload and `files.storage_per_user_mb` per person
+  (`FileRepo::bytes_used`); both answer 413 `request_too_large` with `param` = the flag.
+  Content is served with `Content-Disposition: attachment` and `X-Content-Type-Options: nosniff`.
+- **Rerank.** `POST /v1/rerank`: models with the `rerank` capability (llama-server `--reranking`,
+  vLLM and SGLang score APIs). Usage endpoint `rerank`.
+- **Transcription.** `POST /v1/audio/transcriptions`: a whisper.cpp sidecar managed like
+  `llama-server`. Usage endpoint `transcriptions`; usage counts seconds of audio as prompt tokens
+  (1 s = 1 token) so quotas apply.
+- **Responses.** `POST /v1/responses` translates to chat completions and back; stored responses
+  (`stored_responses`, body JSON, owner, `expires_at` = now + `api.responses.store_ttl`) make
+  `previous_response_id` work for the same caller only.
+- **Messages.** `POST /v1/messages` translates the Anthropic shape. Errors on this route use the
+  Anthropic error body (`manthan_protocol::anthropic::MessagesError`), with the Manthan code in the
+  `x-manthan-error-code` header. Usage endpoint `messages`.
+
+## 7. Engines and workers
+
+- `WorkerEngine`: `llama_server`, `vllm`, `sglang`. A worker registers with
+  `POST /internal/workers/register` and a worker token (config `cluster.workers.tokens`, stored as
+  SHA-256 in `workers.token_hash`), sends heartbeats, and is marked `down` after
+  `ops.workers.heartbeat_timeout` (`WorkerRepo::mark_silent_down`, run by the leader).
+- The `base_url` a worker announces must match config `cluster.workers.allowed_base_urls`; the
+  server never connects to an address that is not on that list.
+- `routing.prefix_affinity`, `routing.kv_admission`, `routing.lora_adapters`,
+  `routing.fallbacks.enabled` and `api.tool_call_normalisation` switch the smarter routing on.
+
+## 8. Cluster mode
+
+- One server needs nothing new. A cluster is several replicas on one Postgres plus Valkey, selected
+  by config `cluster.mode = "cluster"` and `cluster.valkey_url` (secret).
+- `RateLimitStore` now has window counters (`add_window`, `get_window`) and concurrency slots
+  (`acquire_slot`, `release_slot`) and `check`. The in-memory store keeps its behaviour; a Valkey
+  store implements the same trait. Its default methods keep the existing test stores compiling. A
+  shared store that cannot be reached fails closed for `take` and reads counters as 0, and
+  `/readyz` reports it.
+- `FlagChangeFeed`: the replica that changes a flag publishes the keys; every replica reloads at
+  once. The 2 s database poll stays, so a lost message only delays a change. One server uses
+  `LocalFlagChangeFeed`.
+- `LeaderElection` (`manthan-db::cluster`): background jobs (usage retention, budget alerts, chat
+  retention, challenge purge, worker sweep, expired files and responses) run on one replica per
+  job. The lease is a `leader_leases` row (`acquire`, `renew`, `release`); `SingleNodeLeader`
+  always leads.
+
+## 9. Abuse reports and status
+
+- `POST /v1/reports` (flag `abuse.reports.enabled`, `abuse.reports.per_day`). Admins list and
+  resolve reports (`ReportRepo::decide`, `Conflict("already_decided")`); resolving can revoke a share
+  or disable the account. Audited `report.resolve`.
+- `GET /public/status` (flag `ops.status_page.enabled`): overall state and each catalog model's
+  state, nothing internal.
+- `abuse.moderation.enabled`: prompts are checked by the moderation model named in config before
+  answering.
+
+## 10. Config keys planned for these features
+
+Infrastructure stays in config, not flags (fixed decision: no URLs or hosts in flags). Each
+workstream adds its keys to [config.md](config.md) with its feature:
+
+| Key | For |
+|---|---|
+| `secrets.sealing_key` (secret, list) | `SecretSealer` |
+| `[auth.identity_providers.<slug>]` | config providers: kind, preset, display name, settings, `client_secret` / `bind_password` (secret) |
+| `cluster.mode`, `cluster.node_id`, `cluster.valkey_url` (secret) | cluster mode |
+| `cluster.workers.tokens` (secret list), `cluster.workers.allowed_base_urls` | worker registration |
+| `files.store` (`local` or `s3`), `files.dir`, `files.s3.*` | `FileStore` |
+| `web_search.searxng.base_url` | the SearXNG provider |
+| `backends.whisper.*` | the transcription sidecar |
+| `abuse.moderation.model` | moderation |
+
+## 11. Traits
+
+| Trait | Crate | Fake or local implementation | Notes |
+|---|---|---|---|
+| `OrgRepo` | `manthan-db::tenancy` | `testing::MemoryAppDb` | orgs, memberships, teams, SCIM tokens; last-owner rule |
+| `IdentityRepo` | `manthan-db::identity` | `MemoryAppDb` | providers, linked identities, passkeys, TOTP, recovery codes, challenges |
+| `ConversationRepo`, `ResponseRepo` | `manthan-db::chat` | `MemoryAppDb` | projects, conversations, messages, artifacts, shares, memory, settings; stored responses |
+| `FileRepo`, `FileStore` | `manthan-db::files` | `MemoryAppDb`, `MemoryFileStore` | metadata and bytes; `FileStore::put` streams and enforces `max_bytes` |
+| `LeaderElection`, `WorkerRepo` | `manthan-db::cluster` | `SingleNodeLeader`, `MemoryLeader`, `MemoryAppDb` | |
+| `ReportRepo` | `manthan-db::reports` | `MemoryAppDb` | |
+| `IdentityProvider`, `IdentityProviders` | `manthan-auth::identity` | `testing::FakeIdentityProvider`, `StaticIdentityProviders` | OIDC, OAuth, SAML and LDAP in one shape |
+| `SecretSealer` | `manthan-auth::identity` | `testing::FakeSealer` (labels only, not secret) | |
+| `RateLimitStore` | `manthan-router` | `MemoryRateLimitStore`, `testing::SimpleRateLimitStore` | new methods have defaults |
+| `FlagChangeFeed` | `manthan-flags::change_feed` | `LocalFlagChangeFeed` | |
+| `WebSearchProvider` | `manthan-tools::web_search` | `testing::FakeWebSearch` | |
+
+The new repositories are **not yet in `manthan_db::Repos`**: there is no SQL implementation yet
+(the contract adds no SQL stubs, like Phase 1). The workstream that writes a repository's SQL adds
+it to `Repos` and the shared db test suite, so the suite runs on SQLite and Postgres
+(request row in [requests.md](../phases/requests.md)).
+
+## 12. Open questions
+
+Recorded for the coordinator and the user; none blocks the workstreams.
+
+1. The AEAD crate for `SecretSealer` and the crates for OIDC, SAML, LDAP, WebAuthn, TOTP and Valkey
+   are not chosen. Candidates are listed in requests.md; all must pass `cargo deny`.
+2. Ownership of the SQL repositories: `manthan-db` belongs to 3.D, but 3.A, 3.B and 3.F need their
+   repositories. Proposal: each writes its own module's SQL in `manthan-db` under 3.D's review.
+3. `usage_events.org_id` and `team_id` exist but nothing writes them yet; 3.B extends
+   `NewUsageEvent`.
+4. Whether an org should be able to keep (or export) the chats of a member who leaves, instead of
+   them staying with the person, is a product decision for the user; the schema allows both.
+5. A Valkey `RateLimitStore` can fail; the trait stays infallible and the store fails closed. If
+   3.D wants errors in the signature, that is a change request against this contract.

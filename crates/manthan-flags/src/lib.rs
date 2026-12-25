@@ -23,6 +23,7 @@ use tokio::sync::watch;
 
 mod accessors;
 pub mod catalogue;
+pub mod change_feed;
 mod models;
 mod openfeature;
 mod service;
@@ -33,6 +34,7 @@ pub mod theme;
 mod value;
 
 pub use catalogue::FlagsExt;
+pub use change_feed::{FeedError, FlagChange, FlagChangeFeed, LocalFlagChangeFeed};
 pub use models::{estimate_memory_mb, models_from_config};
 pub use openfeature::OpenFeatureProvider;
 pub use service::{FlagService, FlagServiceOptions, FlagStartError};
@@ -196,6 +198,14 @@ flag_enum! {
 flag_enum! {
     /// Values of `auth.login.backoff_scope`.
     BackoffScope { AccountIp, Account }
+}
+flag_enum! {
+    /// Values of `chat.voice.mode`.
+    VoiceInput { Off, Server, Browser }
+}
+flag_enum! {
+    /// Values of `web_search.provider`.
+    WebSearchKind { Off, Searxng }
 }
 
 /// Finds a key's definition: a fixed flag, or the template of `models.<name>.<leaf>`. Does not

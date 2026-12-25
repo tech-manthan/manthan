@@ -82,7 +82,9 @@ pub struct QueueStats {
     pub active: u32,
 }
 
-/// Counter store behind the limits, so Valkey can replace memory later (multi-server).
+/// Counter store behind the limits: in memory for one server, Valkey for a cluster
+/// (`docs/specs/server-v1.md` § Cluster mode). A shared store that cannot be reached fails
+/// closed for `take` (an `Err` with a short retry) and logs; counters read as 0.
 #[async_trait]
 pub trait RateLimitStore: Send + Sync + 'static {
     /// Takes `cost` from a token bucket. `Ok(remaining)`, or `Err(retry_after)` and takes nothing.
@@ -99,4 +101,39 @@ pub trait RateLimitStore: Send + Sync + 'static {
 
     /// Reads a daily counter.
     async fn get_daily(&self, key: &str) -> u64;
+
+    /// Adds to a counter that lives for `ttl` after its first write and returns the new total.
+    /// The key names its period (for example the UTC month of a monthly token quota or an org
+    /// budget), so a new period starts at zero. The default keeps it like a daily counter, which
+    /// is right for stores that never forget a key.
+    async fn add_window(&self, key: &str, amount: u64, ttl: Duration) -> u64 {
+        let _ = ttl;
+        self.add_daily(key, amount).await
+    }
+
+    /// Reads a counter of [`Self::add_window`].
+    async fn get_window(&self, key: &str) -> u64 {
+        self.get_daily(key).await
+    }
+
+    /// Takes one of `limit` concurrent slots under `key` (concurrent streams per user or key
+    /// across every replica), held at most `lease` unless released first. `false`: all taken.
+    ///
+    /// A single server already counts streams in process, so the default always grants; a
+    /// shared store (Valkey) counts for real and drops slots whose holder died with the lease.
+    async fn acquire_slot(&self, key: &str, holder: &str, limit: u32, lease: Duration) -> bool {
+        let _ = (key, holder, limit, lease);
+        true
+    }
+
+    /// Gives back a slot of [`Self::acquire_slot`].
+    async fn release_slot(&self, key: &str, holder: &str) {
+        let _ = (key, holder);
+    }
+
+    /// For `/readyz` and `doctor`: `Err` with a message (no credentials) when the store cannot
+    /// be reached. Memory stores are always fine.
+    async fn check(&self) -> Result<(), String> {
+        Ok(())
+    }
 }

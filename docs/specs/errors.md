@@ -139,6 +139,7 @@ All carry `Retry-After`.
 | 500 | server_error | `internal_error` | Bug or unexpected failure; details only in logs under the request id |
 | 502 | server_error | `upstream_error` | Hugging Face (or a download host) failed, answered with something unexpected, or redirected to a host outside `catalog.hf.download_hosts` |
 | 507 | server_error | `insufficient_storage` | A catalog download would leave less than flag `models.catalog.min_free_disk_mb` free in `backends.models_dir` |
+| 501 | server_error | `not_implemented` | The route is in the API and its flag is on, but this server version does not do it yet. Routes of the Server v1 contract answer this until their feature lands ([server-v1.md](server-v1.md)); with the flag off they answer 403 `feature_disabled` |
 | 502 | server_error | `backend_error` | Backend returned an error or malformed data, or the sidecar crashed mid-request |
 | 503 | service_unavailable_error | `maintenance` | `ops.maintenance.enabled = true`; `message` = `ops.maintenance.message`. Admin and health routes still work |
 | 503 | service_unavailable_error | `model_unavailable` | Model failed to load, is unloading, or the memory budget cannot fit it right now; `Retry-After` set |

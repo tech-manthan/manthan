@@ -26,6 +26,8 @@ async fn migrations_are_pending_once_and_the_check_writes_nothing() {
         "0001_init",
         "0002_device_approving_family",
         "0003_model_downloads",
+        "0004_orgs_identity_chat",
+        "0005_usage_events_endpoints",
     ];
     assert_eq!(db.pending_migrations().await.unwrap(), all);
     assert_eq!(db.pending_migrations().await.unwrap(), all);
