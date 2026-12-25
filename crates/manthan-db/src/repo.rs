@@ -464,6 +464,8 @@ pub struct Repos {
     pub health: Arc<dyn HealthRepo>,
     /// Catalog jobs.
     pub downloads: Arc<dyn DownloadRepo>,
+    /// Sign-in methods beyond the password (`identity`).
+    pub identity: Arc<dyn crate::identity::IdentityRepo>,
     /// Units of work: admin writes with their audit rows.
     pub atomic: Arc<dyn AtomicRepo>,
 }

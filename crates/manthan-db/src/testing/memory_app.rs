@@ -86,6 +86,13 @@ impl MemoryAppDb {
         .unwrap_or(());
     }
 
+    /// Replaces what this fake knows about users: who may not sign in, and who has a password.
+    pub(crate) fn sync_users(&self, inactive: BTreeSet<Uuid>, with_password: BTreeSet<Uuid>) {
+        let mut state = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        state.inactive_users = inactive;
+        state.users_with_password = with_password;
+    }
+
     fn read<T>(&self, f: impl FnOnce(&State) -> Result<T>) -> Result<T> {
         f(&self.0.lock().unwrap_or_else(PoisonError::into_inner))
     }
@@ -1093,6 +1100,28 @@ impl IdentityRepo for MemoryAppDb {
                 .ok_or(RepoError::NotFound)?;
             c.used_at = Some(now);
             Ok(c.clone())
+        })
+    }
+
+    async fn challenge(&self, id: Uuid, now: UnixMillis) -> Result<AuthChallengeRow> {
+        self.read(|s| {
+            let live = s
+                .challenges
+                .iter()
+                .find(|c| c.id == id && c.used_at.is_none() && c.expires_at > now);
+            found(live.cloned())
+        })
+    }
+
+    async fn set_challenge_data(&self, id: Uuid, data: Value, now: UnixMillis) -> Result<()> {
+        self.write(|s| {
+            let c = s
+                .challenges
+                .iter_mut()
+                .find(|c| c.id == id && c.used_at.is_none() && c.expires_at > now)
+                .ok_or(RepoError::NotFound)?;
+            c.data = data;
+            Ok(())
         })
     }
 

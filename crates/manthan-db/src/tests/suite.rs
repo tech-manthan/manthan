@@ -2001,3 +2001,453 @@ pub async fn revoke_all_counts_sessions_not_rotated_tokens(r: Repos) {
         .await;
     assert_eq!(again, Ok(1), "only the kept session was left");
 }
+
+// --- sign-in methods -----------------------------------------------------------------------------
+
+fn idp(slug: &str, source: crate::IdpSource) -> crate::NewIdentityProvider {
+    crate::NewIdentityProvider {
+        id: Uuid::now_v7(),
+        slug: slug.to_owned(),
+        kind: crate::IdpKind::Oidc,
+        preset: Some(crate::IdpPreset::Google),
+        display_name: slug.to_owned(),
+        org_id: None,
+        source,
+        enabled: false,
+        settings: serde_json::json!({"issuer": "https://issuer.test", "client_id": "c"}),
+        secret_sealed: (source == crate::IdpSource::Admin).then(|| "v1:k:sealed".to_owned()),
+        jit_provisioning: false,
+        created_at: T0,
+    }
+}
+
+fn identity_row(user_id: Uuid, provider_id: Uuid, subject: &str) -> crate::UserIdentityRow {
+    crate::UserIdentityRow {
+        id: Uuid::now_v7(),
+        user_id,
+        provider_id,
+        subject: subject.to_owned(),
+        email: "a@x.test".to_owned(),
+        email_verified: true,
+        groups: vec!["devs".to_owned()],
+        created_at: T0,
+        last_login_at: None,
+    }
+}
+
+fn passkey_row(user_id: Uuid, credential: &str) -> crate::PasskeyRow {
+    crate::PasskeyRow {
+        id: Uuid::now_v7(),
+        user_id,
+        credential_id: credential.to_owned(),
+        public_key: "cose".to_owned(),
+        sign_count: 0,
+        rp_id: "example.test".to_owned(),
+        name: "laptop".to_owned(),
+        aaguid: String::new(),
+        transports: vec!["internal".to_owned()],
+        backup_eligible: true,
+        created_at: T0,
+        last_used_at: None,
+    }
+}
+
+async fn passwordless_user(r: &Repos, email: &str) -> Uuid {
+    let row = r.users.create(new_user(email), None, None).await.unwrap();
+    row.id
+}
+
+pub async fn identity_providers_keep_slugs_and_config_rows(r: Repos) {
+    use crate::{IdentityProviderPatch, IdpSource};
+    let admin = r
+        .identity
+        .create_provider(idp("google", IdpSource::Admin))
+        .await
+        .unwrap();
+    assert_eq!(admin.settings["client_id"], "c");
+    assert_eq!(
+        r.identity
+            .create_provider(idp("google", IdpSource::Admin))
+            .await,
+        conflict("slug")
+    );
+    let patch = IdentityProviderPatch {
+        enabled: Some(true),
+        secret_sealed: Some(None),
+        ..IdentityProviderPatch::default()
+    };
+    let changed = r
+        .identity
+        .update_provider(admin.id, patch, at(1))
+        .await
+        .unwrap();
+    assert!(changed.enabled && changed.secret_sealed.is_none());
+    assert_eq!(changed.display_name, "google");
+
+    // Config rows: upserted by slug, `enabled` kept, read-only otherwise, dropped when gone.
+    let synced = r
+        .identity
+        .sync_config_providers(vec![idp("corp", IdpSource::Config)], at(2))
+        .await
+        .unwrap();
+    let corp = synced[0].clone();
+    let on = IdentityProviderPatch {
+        enabled: Some(true),
+        ..IdentityProviderPatch::default()
+    };
+    r.identity
+        .update_provider(corp.id, on, at(3))
+        .await
+        .unwrap();
+    let rename = IdentityProviderPatch {
+        display_name: Some("x".to_owned()),
+        ..IdentityProviderPatch::default()
+    };
+    assert_eq!(
+        r.identity.update_provider(corp.id, rename, at(3)).await,
+        conflict("read_only")
+    );
+    assert_eq!(
+        r.identity.delete_provider(corp.id, at(3)).await,
+        conflict("read_only")
+    );
+    let mut again = idp("corp", IdpSource::Config);
+    again.display_name = "Corp SSO".to_owned();
+    let synced = r
+        .identity
+        .sync_config_providers(vec![again], at(4))
+        .await
+        .unwrap();
+    assert_eq!(synced[0].id, corp.id);
+    assert!(synced[0].enabled);
+    assert_eq!(synced[0].display_name, "Corp SSO");
+    assert_eq!(
+        r.identity
+            .sync_config_providers(vec![idp("google", IdpSource::Config)], at(5))
+            .await,
+        conflict("slug")
+    );
+    r.identity
+        .sync_config_providers(vec![], at(5))
+        .await
+        .unwrap();
+    assert_eq!(r.identity.provider(corp.id).await, Err(RepoError::NotFound));
+    let slugs: Vec<String> = r
+        .identity
+        .providers(None)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|p| p.slug)
+        .collect();
+    assert_eq!(slugs, ["google"]);
+
+    // A deleted slug can be used again.
+    r.identity.delete_provider(admin.id, at(6)).await.unwrap();
+    r.identity
+        .create_provider(idp("google", IdpSource::Admin))
+        .await
+        .unwrap();
+}
+
+pub async fn identities_link_by_subject_and_keep_a_way_in(r: Repos) {
+    use crate::IdpSource;
+    let p = r
+        .identity
+        .create_provider(idp("gitlab", IdpSource::Admin))
+        .await
+        .unwrap();
+    let ada = passwordless_user(&r, "ada@x.test").await;
+    let bob = user(&r, "bob@x.test").await;
+    let linked = r
+        .identity
+        .link_identity(identity_row(ada, p.id, "sub-1"))
+        .await
+        .unwrap();
+    assert_eq!(linked.groups, ["devs"]);
+    assert_eq!(
+        r.identity
+            .link_identity(identity_row(bob, p.id, "sub-1"))
+            .await,
+        conflict("identity")
+    );
+    let unknown = identity_row(bob, Uuid::now_v7(), "sub-2");
+    assert!(matches!(
+        r.identity.link_identity(unknown).await,
+        Err(RepoError::ForeignKey(_))
+    ));
+    assert_eq!(
+        r.identity.identity(p.id, "sub-1").await.unwrap().id,
+        linked.id
+    );
+    r.identity
+        .touch_identity(linked.id, "new@x.test", false, vec![], at(1))
+        .await
+        .unwrap();
+    let seen = r.identity.identity(p.id, "sub-1").await.unwrap();
+    assert_eq!(
+        (seen.email.as_str(), seen.email_verified, seen.last_login_at),
+        ("new@x.test", false, Some(at(1)))
+    );
+
+    // Ada has nothing else: the identity stays. Bob's password is another way in.
+    assert_eq!(
+        r.identity.unlink_identity(ada, linked.id).await,
+        conflict("last_method")
+    );
+    assert_eq!(
+        r.identity.unlink_identity(bob, linked.id).await,
+        Err(RepoError::NotFound)
+    );
+    let bobs = r
+        .identity
+        .link_identity(identity_row(bob, p.id, "sub-3"))
+        .await
+        .unwrap();
+    r.identity.unlink_identity(bob, bobs.id).await.unwrap();
+    assert!(r.identity.identities_of(bob).await.unwrap().is_empty());
+
+    // A passkey is another way in too.
+    r.identity
+        .add_passkey(passkey_row(ada, "cred-a"))
+        .await
+        .unwrap();
+    r.identity.unlink_identity(ada, linked.id).await.unwrap();
+
+    // Disabled users' identities do not resolve.
+    let again = r
+        .identity
+        .link_identity(identity_row(ada, p.id, "sub-4"))
+        .await
+        .unwrap();
+    r.users
+        .update(ada, set_status(UserStatus::Disabled), at(2))
+        .await
+        .unwrap();
+    assert_eq!(
+        r.identity.identity(p.id, "sub-4").await,
+        Err(RepoError::NotFound)
+    );
+    assert_eq!(r.identity.identities_of(ada).await.unwrap()[0].id, again.id);
+}
+
+pub async fn passkeys_count_up_and_keep_a_way_in(r: Repos) {
+    let ada = passwordless_user(&r, "ada@x.test").await;
+    let key = r
+        .identity
+        .add_passkey(passkey_row(ada, "cred-1"))
+        .await
+        .unwrap();
+    assert_eq!(key.transports, ["internal"]);
+    assert_eq!(
+        r.identity.add_passkey(passkey_row(ada, "cred-1")).await,
+        conflict("credential")
+    );
+    // Authenticators that do not count stay at 0.
+    r.identity.use_passkey(key.id, 0, at(1)).await.unwrap();
+    r.identity.use_passkey(key.id, 5, at(2)).await.unwrap();
+    assert_eq!(
+        r.identity.use_passkey(key.id, 5, at(3)).await,
+        conflict("sign_count")
+    );
+    assert_eq!(
+        r.identity.use_passkey(key.id, 0, at(3)).await,
+        conflict("sign_count")
+    );
+    let found = r.identity.passkey_by_credential("cred-1").await.unwrap();
+    assert_eq!((found.sign_count, found.last_used_at), (5, Some(at(2))));
+    r.identity
+        .rename_passkey(ada, key.id, "phone")
+        .await
+        .unwrap();
+    let other = Uuid::now_v7();
+    assert_eq!(
+        r.identity.rename_passkey(other, key.id, "x").await,
+        Err(RepoError::NotFound)
+    );
+    assert_eq!(
+        r.identity.delete_passkey(ada, key.id).await,
+        conflict("last_method")
+    );
+    let second = r
+        .identity
+        .add_passkey(passkey_row(ada, "cred-2"))
+        .await
+        .unwrap();
+    r.identity.delete_passkey(ada, key.id).await.unwrap();
+    let left = r.identity.passkeys_of(ada).await.unwrap();
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].id, second.id);
+    assert_eq!(left[0].name, "laptop");
+}
+
+pub async fn totp_enrols_once_and_steps_only_forward(r: Repos) {
+    let ada = user(&r, "ada@x.test").await;
+    assert_eq!(r.identity.totp(ada).await, Err(RepoError::NotFound));
+    r.identity
+        .put_pending_totp(ada, "v1:k:one", T0)
+        .await
+        .unwrap();
+    r.identity
+        .put_pending_totp(ada, "v1:k:two", at(1))
+        .await
+        .unwrap();
+    assert_eq!(
+        r.identity.totp(ada).await.unwrap().secret_sealed,
+        "v1:k:two"
+    );
+    let codes = vec![hash(1), hash(2)];
+    r.identity
+        .confirm_totp(ada, 100, codes, at(2))
+        .await
+        .unwrap();
+    assert_eq!(
+        r.identity.confirm_totp(ada, 101, vec![], at(2)).await,
+        conflict("confirmed")
+    );
+    assert_eq!(
+        r.identity.put_pending_totp(ada, "v1:k:three", at(3)).await,
+        conflict("confirmed")
+    );
+    let row = r.identity.totp(ada).await.unwrap();
+    assert_eq!((row.confirmed_at, row.last_step), (Some(at(2)), 100));
+    assert!(!r.identity.advance_totp_step(ada, 100, at(3)).await.unwrap());
+    assert!(r.identity.advance_totp_step(ada, 101, at(3)).await.unwrap());
+    assert!(!r.identity.advance_totp_step(ada, 99, at(3)).await.unwrap());
+
+    assert_eq!(r.identity.unused_recovery_codes(ada).await.unwrap(), 2);
+    assert!(
+        r.identity
+            .use_recovery_code(ada, &hash(1), at(4))
+            .await
+            .unwrap()
+    );
+    assert!(
+        !r.identity
+            .use_recovery_code(ada, &hash(1), at(4))
+            .await
+            .unwrap()
+    );
+    let bob = user(&r, "bob@x.test").await;
+    assert!(
+        !r.identity
+            .use_recovery_code(bob, &hash(2), at(4))
+            .await
+            .unwrap()
+    );
+    assert_eq!(r.identity.unused_recovery_codes(ada).await.unwrap(), 1);
+    r.identity
+        .replace_recovery_codes(ada, vec![hash(3), hash(4), hash(5)], at(5))
+        .await
+        .unwrap();
+    assert!(
+        !r.identity
+            .use_recovery_code(ada, &hash(2), at(6))
+            .await
+            .unwrap()
+    );
+    assert_eq!(r.identity.unused_recovery_codes(ada).await.unwrap(), 3);
+    r.identity.delete_totp(ada).await.unwrap();
+    assert_eq!(r.identity.totp(ada).await, Err(RepoError::NotFound));
+    assert_eq!(r.identity.unused_recovery_codes(ada).await.unwrap(), 0);
+}
+
+pub async fn sign_in_challenges_are_single_use_and_count_attempts(r: Repos) {
+    use crate::{ChallengePurpose, NewAuthChallenge};
+    let ada = user(&r, "ada@x.test").await;
+    let new = |n: u32, purpose| NewAuthChallenge {
+        id: Uuid::now_v7(),
+        purpose,
+        token_hash: hash(n),
+        user_id: Some(ada),
+        email_normalized: Some("ada@x.test".to_owned()),
+        data: serde_json::json!({"k": n}),
+        ip: "192.0.2.1".to_owned(),
+        created_at: T0,
+        expires_at: at(1000),
+    };
+    let link = r
+        .identity
+        .create_challenge(new(1, ChallengePurpose::MagicLink))
+        .await
+        .unwrap();
+    assert_eq!(link.data["k"], 1);
+    assert_eq!(
+        r.identity
+            .create_challenge(new(1, ChallengePurpose::EmailCode))
+            .await,
+        conflict("token_hash")
+    );
+    let code = r
+        .identity
+        .create_challenge(new(2, ChallengePurpose::EmailCode))
+        .await
+        .unwrap();
+    let live = |p| r.identity.count_live_challenges(p, "ada@x.test", at(1));
+    assert_eq!(live(ChallengePurpose::MagicLink).await.unwrap(), 1);
+
+    // Wrong purpose, then the right one once.
+    let consume = |p, n: u32, t| {
+        let id = r.identity.clone();
+        async move { id.consume_challenge(p, &hash(n), t).await }
+    };
+    assert_eq!(
+        consume(ChallengePurpose::EmailCode, 1, at(1)).await,
+        Err(RepoError::NotFound)
+    );
+    let used = consume(ChallengePurpose::MagicLink, 1, at(1))
+        .await
+        .unwrap();
+    assert_eq!(used.used_at, Some(at(1)));
+    assert_eq!(
+        consume(ChallengePurpose::MagicLink, 1, at(2)).await,
+        Err(RepoError::NotFound)
+    );
+    assert_eq!(live(ChallengePurpose::MagicLink).await.unwrap(), 0);
+
+    // Reading and updating does not use it up; attempts do, at the limit.
+    let read = r.identity.challenge(code.id, at(2)).await.unwrap();
+    assert_eq!(read.attempts, 0);
+    r.identity
+        .set_challenge_data(code.id, serde_json::json!({"done": true}), at(2))
+        .await
+        .unwrap();
+    assert_eq!(
+        r.identity.challenge(code.id, at(2)).await.unwrap().data["done"],
+        true
+    );
+    assert_eq!(
+        r.identity.fail_challenge(code.id, 2, at(3)).await.unwrap(),
+        1
+    );
+    assert!(r.identity.challenge(code.id, at(3)).await.is_ok());
+    assert_eq!(
+        r.identity.fail_challenge(code.id, 2, at(4)).await.unwrap(),
+        2
+    );
+    assert_eq!(
+        r.identity.challenge(code.id, at(4)).await,
+        Err(RepoError::NotFound)
+    );
+    assert_eq!(
+        consume(ChallengePurpose::EmailCode, 2, at(5)).await,
+        Err(RepoError::NotFound)
+    );
+
+    // Expired ones do not count and are purged.
+    let late = r
+        .identity
+        .create_challenge(new(3, ChallengePurpose::Mfa))
+        .await
+        .unwrap();
+    assert_eq!(
+        r.identity.challenge(late.id, at(1000)).await,
+        Err(RepoError::NotFound)
+    );
+    assert_eq!(
+        consume(ChallengePurpose::Mfa, 3, at(1000)).await,
+        Err(RepoError::NotFound)
+    );
+    assert_eq!(r.identity.purge_challenges(at(1001)).await.unwrap(), 3);
+    assert_eq!(r.identity.purge_challenges(at(1001)).await.unwrap(), 0);
+}

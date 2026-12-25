@@ -32,6 +32,7 @@ use crate::rows::{Page, PageReq};
 mod access;
 mod admin;
 mod downloads;
+mod identity;
 mod models;
 mod usage;
 mod users;
@@ -62,6 +63,7 @@ impl Database {
             device_codes: db.clone(),
             health: db.clone(),
             downloads: db.clone(),
+            identity: db.clone(),
             atomic: db,
         }
     }
@@ -508,6 +510,21 @@ const CONFLICTS: &[(&str, &str, &str)] = &[
         "device_codes_user_code_pending_uq",
         "device_codes.user_code",
         "user_code",
+    ),
+    (
+        "auth_challenges_hash_uq",
+        "auth_challenges.token_hash",
+        "token_hash",
+    ),
+    (
+        "passkeys_credential_uq",
+        "passkeys.credential_id",
+        "credential",
+    ),
+    (
+        "identity_providers_slug_uq",
+        "identity_providers.slug",
+        "slug",
     ),
 ];
 

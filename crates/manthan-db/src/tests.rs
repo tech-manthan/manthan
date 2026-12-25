@@ -153,6 +153,11 @@ suite!(
     suite::unit_of_work_commits_writes_with_their_audit_rows,
     suite::unit_of_work_without_commit_changes_nothing,
     suite::revoke_all_counts_sessions_not_rotated_tokens,
+    suite::identity_providers_keep_slugs_and_config_rows,
+    suite::identities_link_by_subject_and_keep_a_way_in,
+    suite::passkeys_count_up_and_keep_a_way_in,
+    suite::totp_enrols_once_and_steps_only_forward,
+    suite::sign_in_challenges_are_single_use_and_count_attempts,
 );
 
 mod concurrent {
