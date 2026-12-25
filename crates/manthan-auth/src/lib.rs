@@ -30,6 +30,8 @@ mod smtp;
 #[cfg(any(test, feature = "test-util"))]
 pub mod testing;
 mod text;
+pub mod totp;
+pub mod webauthn;
 
 pub use accounts::{Accounts, Caller};
 pub use auth::{
