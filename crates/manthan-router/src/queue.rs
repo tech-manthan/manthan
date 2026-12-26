@@ -198,14 +198,18 @@ async fn seed_daily(deps: &RouterDeps) -> Result<(), RepoError> {
         status: None,
     };
     for bucket in deps.usage.aggregate(today).await? {
+        let spent = bucket
+            .prompt_tokens
+            .saturating_add(bucket.completion_tokens);
+        // Refused requests counted without a user spend no tokens.
+        if spent == 0 {
+            continue;
+        }
         let Ok(user) = bucket.bucket.parse::<Uuid>() else {
             tracing::warn!("usage of an unreadable user id is not counted");
             continue;
         };
         let key = daily_key(UserId::from_uuid(user), now);
-        let spent = bucket
-            .prompt_tokens
-            .saturating_add(bucket.completion_tokens);
         // A shared store kept its counters.
         if spent > 0 && deps.store.get_daily(&key).await == 0 {
             deps.store.add_daily(&key, spent).await;
