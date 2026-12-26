@@ -395,6 +395,7 @@ fn admin_routes() -> Router<AppState> {
         .route("/internal/workers/register", post(workers::register))
         .route("/internal/workers/heartbeat", post(workers::heartbeat))
         .route("/admin/workers", get(workers::list))
+        .route("/admin/cluster", get(crate::cluster::status))
         .route("/admin/workers/{worker_id}", delete(workers::remove))
         .route("/admin/users", get(admin::users).post(admin::create_user))
         .route(

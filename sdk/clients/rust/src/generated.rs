@@ -46,7 +46,7 @@ pub const OPERATIONS: &[Operation] = &[
     Operation { id: "get_admin_catalog_ollama", method: "GET", path: "/admin/catalog/ollama", auth: "admin", summary: "Models in the local Ollama store", available: true, flags: &[] },
     Operation { id: "get_admin_catalog_repos__owner___repo__files", method: "GET", path: "/admin/catalog/repos/{owner}/{repo}/files", auth: "admin", summary: "Installable files of a repo", available: true, flags: &[] },
     Operation { id: "get_admin_catalog_search", method: "GET", path: "/admin/catalog/search", auth: "admin", summary: "Search Hugging Face GGUF models", available: true, flags: &[] },
-    Operation { id: "get_admin_cluster", method: "GET", path: "/admin/cluster", auth: "admin", summary: "Replicas and the shared store", available: false, flags: &[] },
+    Operation { id: "get_admin_cluster", method: "GET", path: "/admin/cluster", auth: "admin", summary: "Replicas and the shared store", available: true, flags: &[] },
     Operation { id: "get_admin_email_status", method: "GET", path: "/admin/email/status", auth: "admin", summary: "Mailer in use and delivery health", available: true, flags: &[] },
     Operation { id: "get_admin_flags", method: "GET", path: "/admin/flags", auth: "admin", summary: "List flags", available: true, flags: &[] },
     Operation { id: "get_admin_flags__key_", method: "GET", path: "/admin/flags/{key}", auth: "admin", summary: "One flag", available: true, flags: &[] },

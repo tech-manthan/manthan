@@ -315,6 +315,11 @@ fn check_cluster(c: &Config, f: &mut Findings) {
         "must be at least 2s",
     );
     f.require(
+        cluster.stream_slot_lease >= Duration::from_secs(2),
+        "cluster.stream_slot_lease",
+        "must be at least 2s",
+    );
+    f.require(
         !cluster.key_prefix.is_empty()
             && cluster
                 .key_prefix

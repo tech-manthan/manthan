@@ -27,7 +27,6 @@ pub const GATES: &[(&str, &str, &[&str])] = &[
         "/auth/saml/{provider}/metadata",
         &["auth.providers.saml.enabled"],
     ),
-    ("GET", "/admin/cluster", &[]),
     ("POST", "/v1/reports", &["abuse.reports.enabled"]),
     ("GET", "/admin/reports", &["abuse.reports.enabled"]),
     (

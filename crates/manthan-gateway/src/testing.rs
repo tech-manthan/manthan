@@ -116,6 +116,7 @@ impl TestApp {
                 flags.clone(),
                 clock.clone(),
             )),
+            cluster: None,
         };
         registrar.bind(state.clone());
         Self {

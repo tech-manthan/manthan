@@ -6,6 +6,7 @@
 //! - [`AuthBus`], [`SharedCredentialCache`], [`SharedAttemptLimiter`]: revocations, cache
 //!   invalidations and login-throttle counts told to every replica at once.
 //! - [`ValkeyFlagChangeFeed`]: flag changes applied on every replica within a second.
+//! - [`ChatStops`]: "stop" on a web chat answer reaches the replica writing it.
 //! - [`Cluster::announce`] and [`Cluster::nodes`]: which replicas run, and whether they share the
 //!   signing and sealing keys (for `doctor`).
 //! - [`S3FileStore`]: uploads in an S3-compatible bucket, the same for every replica.
@@ -13,6 +14,7 @@
 //! One server uses none of it.
 
 pub mod bus;
+pub mod chat;
 mod nodes;
 pub mod rate_limit;
 pub mod s3;
@@ -33,6 +35,7 @@ pub use bus::{
     AuthBus, AuthEvent, AuthTargets, SharedAttemptLimiter, SharedCredentialCache,
     ValkeyFlagChangeFeed, listen_auth,
 };
+pub use chat::{ChatStops, listen_chat_stops};
 pub use nodes::NodeInfo;
 pub use rate_limit::ValkeyRateLimitStore;
 pub use s3::{S3FileStore, S3Settings};
@@ -80,7 +83,10 @@ impl Cluster {
             config.node_id.clone()
         };
         let stop = CancellationToken::new();
-        let subscription = valkey.subscribe(&[bus::AUTH_CHANNEL, bus::FLAGS_CHANNEL], stop.clone());
+        let subscription = valkey.subscribe(
+            &[bus::AUTH_CHANNEL, bus::FLAGS_CHANNEL, chat::CHAT_CHANNEL],
+            stop.clone(),
+        );
         // Messages sent before the subscription is confirmed would be lost; wait for it briefly.
         let deadline = tokio::time::Instant::now() + config.valkey_timeout;
         while !subscription.is_connected() && tokio::time::Instant::now() < deadline {
@@ -94,6 +100,12 @@ impl Cluster {
             bus,
             stop,
         })
+    }
+
+    /// Chat stops of this replica (see [`listen_chat_stops`] for the receiving side).
+    #[must_use]
+    pub fn chat_stops(&self) -> ChatStops {
+        ChatStops::new(self.valkey.clone(), self.node_id.clone())
     }
 
     /// The flag feed over the subscription.

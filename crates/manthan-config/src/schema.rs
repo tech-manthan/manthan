@@ -61,6 +61,11 @@ pub struct ClusterConfig {
     pub job_interval: Duration,
     #[serde(with = "crate::duration")]
     pub flags_poll_interval: Duration,
+    /// How long a request's place in the shared concurrency counts lasts without renewal (it is
+    /// renewed every third of it while the request runs): the longest the streams of a replica
+    /// that died still count.
+    #[serde(with = "crate::duration")]
+    pub stream_slot_lease: Duration,
     /// `[cluster.workers]`: inference workers that register themselves.
     pub workers: WorkersConfig,
 }
@@ -78,6 +83,7 @@ impl Default for ClusterConfig {
             leader_lease: Duration::from_secs(30),
             job_interval: Duration::from_mins(5),
             flags_poll_interval: Duration::from_secs(2),
+            stream_slot_lease: Duration::from_secs(60),
             workers: WorkersConfig::default(),
         }
     }

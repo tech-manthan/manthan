@@ -145,6 +145,7 @@ One table per provider; `<slug>` is lowercase letters, digits and dashes and is 
 | `cluster.leader_lease` | duration | `"30s"` | `MANTHAN_CLUSTER__LEADER_LEASE` | Lease of a background job's leader (at least 2s); renewed every third of it. If the leader dies, another replica takes over after at most this long |
 | `cluster.job_interval` | duration | `"5m"` | `MANTHAN_CLUSTER__JOB_INTERVAL` | How often the leader runs each background job (expired uploads, sign-in challenges, usage and audit retention). Used in single mode too |
 | `cluster.flags_poll_interval` | duration | `"2s"` | `MANTHAN_CLUSTER__FLAGS_POLL_INTERVAL` | How often each replica re-reads flag overrides from the database. In cluster mode a change also arrives through Valkey at once; the poll only catches a lost message |
+| `cluster.stream_slot_lease` | duration | `"60s"` | `MANTHAN_CLUSTER__STREAM_SLOT_LEASE` | Cluster mode: each request holds a slot of its user's (plan `concurrent_streams`) and its API key's (`limits.max_concurrent_per_key`) concurrency count in Valkey, so the limits hold across every replica. The slot is renewed every third of this while the request runs and given back when it ends; a slot of a replica that died comes back after at most this long (at least 2s) |
 
 ### `[secrets]`
 

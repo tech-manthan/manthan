@@ -5,8 +5,8 @@ sidebar:
   order: 25
 ---
 
-Several replicas share their rate limits, login throttles, sign-outs, revoked keys and flag
-changes through [Valkey](https://valkey.io), the open-source fork of Redis. One server does not
+Several replicas share their rate limits, concurrent-stream counts, login throttles, sign-outs,
+revoked keys, flag changes and chat "stop" requests through [Valkey](https://valkey.io), the open-source fork of Redis. One server does not
 need it. Redis 7 works the same way.
 
 Manthan keeps nothing in Valkey that it cannot rebuild: every key expires on its own, and the
@@ -112,6 +112,8 @@ valkey-cli --user manthan --pass 'a-long-random-password' PING     # PONG
 manthan-server --config /etc/manthan/manthan.toml doctor
 ```
 
-`doctor`'s **valkey** line says whether Valkey answers and which replicas are running. While
+`doctor`'s **valkey** line says whether Valkey answers and which replicas are running;
+`GET /admin/cluster` shows the same with the jobs each replica leads
+([Run several servers](../several-servers/#step-5-check)). While
 Valkey is down `/readyz` answers 503 `valkey`; see
 [When Valkey is down](../several-servers/#when-valkey-is-down).

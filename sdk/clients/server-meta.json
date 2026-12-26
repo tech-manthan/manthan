@@ -390,11 +390,6 @@
       "path": "/auth/saml/{provider}/metadata"
     },
     {
-      "flags": [],
-      "method": "GET",
-      "path": "/admin/cluster"
-    },
-    {
       "flags": [
         "abuse.reports.enabled"
       ],

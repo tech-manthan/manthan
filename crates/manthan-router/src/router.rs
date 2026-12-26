@@ -154,6 +154,14 @@ pub trait RateLimitStore: Send + Sync + 'static {
         let _ = (key, holder);
     }
 
+    /// `Some(lease)` when this store counts concurrent streams across replicas: the router then
+    /// takes a slot here for each request, held at most `lease` unless renewed (every third of
+    /// it while the request runs) or released. `None` (the default): the router counts in
+    /// process only, as one server needs.
+    fn slot_lease(&self) -> Option<Duration> {
+        None
+    }
+
     /// For `/readyz` and `doctor`: `Err` with a message (no credentials) when the store cannot
     /// be reached. Memory stores are always fine.
     async fn check(&self) -> Result<(), String> {

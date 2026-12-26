@@ -199,6 +199,8 @@ mod tests {
             jwt_kid: jwt.into(),
             sealing_key_id: sealing.into(),
             started_at: 0,
+            seen_at: 0,
+            leads: vec![],
         }
     }
 

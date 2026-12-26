@@ -1087,3 +1087,67 @@ async fn an_answer_cut_at_the_length_limit_is_marked_truncated() {
     assert_eq!(answer["status"], "complete", "{answer}");
     assert_eq!(answer["finish_reason"], "stop");
 }
+
+#[tokio::test]
+async fn stop_ends_an_answer_while_it_streams() {
+    let mut app = TestApp::new();
+    let spy = Spy::new(MockBehaviour {
+        tokens: (0..400).map(|i| format!("tok{i} ")).collect(),
+        latency: std::time::Duration::from_millis(25),
+        ..MockBehaviour::default()
+    });
+    with_spy(&mut app, &spy);
+    app.flags.set("features.web_chat_ui", json!(true));
+    person(&app, "ann", Role::Member).await;
+    let chat = new_chat(&app, "ann", None).await;
+    let state = app.state.clone();
+    let path = format!("/v1/conversations/{chat}/messages");
+    let started = std::time::Instant::now();
+    let streaming = tokio::spawn(async move {
+        let request = json_req(
+            "POST",
+            &path,
+            Some("ann"),
+            &json!({"content": "Count", "stream": true, "max_tokens": 1000}),
+        );
+        text(send(&state, request).await).await
+    });
+    // Let it write a few tokens (the whole answer would take 10 s).
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    let stop = format!("/v1/conversations/{chat}/stop");
+    let (status, body) = call(&app, "POST", &stop, "ann", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["stopped"], true, "{body}");
+    let body = tokio::time::timeout(std::time::Duration::from_secs(3), streaming)
+        .await
+        .expect("the stream ended soon after the stop")
+        .unwrap();
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    let events: Vec<Value> = body
+        .lines()
+        .filter_map(|l| l.strip_prefix("data: "))
+        .map(|d| serde_json::from_str(d).unwrap())
+        .collect();
+    let written: String = events.iter().filter_map(|e| e["delta"].as_str()).collect();
+    assert!(written.starts_with("tok0 "), "{written}");
+    assert!(!written.contains("tok399"), "cut short: {written}");
+
+    let (_, detail) = call(
+        &app,
+        "GET",
+        &format!("/v1/conversations/{chat}"),
+        "ann",
+        None,
+    )
+    .await;
+    let answer = last(&detail);
+    assert_eq!(answer["status"], "stopped", "{answer}");
+    let kept = answer["content"][0]["text"].as_str().unwrap();
+    assert!(
+        kept.starts_with("tok0 "),
+        "what was written is kept: {kept}"
+    );
+    // Nothing is left to stop.
+    let (_, again) = call(&app, "POST", &stop, "ann", None).await;
+    assert_eq!(again["stopped"], false);
+}

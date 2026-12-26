@@ -94,11 +94,97 @@ struct UserLoad {
 }
 
 /// What one request holds of its user's limits.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Claim {
     user: UserId,
     key: Option<ApiKeyId>,
     tokens: u64,
+    /// Its slots in the shared counts of a cluster; given back when the last copy is dropped.
+    _shared: Option<Arc<SharedSlots>>,
+}
+
+/// A request's slots in the concurrency counts every replica shares
+/// ([`RateLimitStore::slot_lease`]): renewed while held, given back when dropped. A replica that
+/// dies cannot give them back; they come back when their lease runs out.
+struct SharedSlots {
+    store: Arc<dyn RateLimitStore>,
+    holder: String,
+    /// Each count's key and limit.
+    slots: Vec<(String, u32)>,
+    renew: tokio::task::JoinHandle<()>,
+    runtime: Handle,
+}
+
+impl SharedSlots {
+    /// Takes a slot of the user's (the plan's `concurrent_streams`) and of the API key's
+    /// (`per_key`, 0 = none) counts. `Ok(None)` when the store does not share them.
+    async fn take(
+        store: &Arc<dyn RateLimitStore>,
+        a: &Admission,
+        per_key: u32,
+    ) -> Result<Option<Arc<Self>>, AdmissionError> {
+        let Some(lease) = store.slot_lease() else {
+            return Ok(None);
+        };
+        let holder = Uuid::now_v7().simple().to_string();
+        let mut wanted = vec![(user_slots_key(a.user_id), a.plan.concurrent_streams)];
+        if let Some(key) = a.api_key_id.filter(|_| per_key > 0) {
+            wanted.push((key_slots_key(key), per_key));
+        }
+        let mut slots: Vec<(String, u32)> = Vec::with_capacity(wanted.len());
+        for (key, limit) in wanted {
+            if !store.acquire_slot(&key, &holder, limit, lease).await {
+                for (taken, _) in &slots {
+                    store.release_slot(taken, &holder).await;
+                }
+                return Err(AdmissionError::Concurrency);
+            }
+            slots.push((key, limit));
+        }
+        let renew = {
+            let (store, holder, slots) = (store.clone(), holder.clone(), slots.clone());
+            tokio::spawn(async move {
+                let every = (lease / 3).max(Duration::from_millis(100));
+                loop {
+                    tokio::time::sleep(every).await;
+                    for (key, limit) in &slots {
+                        // Its own slot is renewed whatever the count; one lost meanwhile (Valkey
+                        // was down past the lease) is taken again if there is room.
+                        store.acquire_slot(key, &holder, *limit, lease).await;
+                    }
+                }
+            })
+        };
+        Ok(Some(Arc::new(Self {
+            store: store.clone(),
+            holder,
+            slots,
+            renew,
+            runtime: Handle::current(),
+        })))
+    }
+}
+
+impl Drop for SharedSlots {
+    fn drop(&mut self) {
+        self.renew.abort();
+        let store = self.store.clone();
+        let holder = std::mem::take(&mut self.holder);
+        let slots = std::mem::take(&mut self.slots);
+        self.runtime.spawn(async move {
+            for (key, _) in &slots {
+                store.release_slot(key, &holder).await;
+            }
+        });
+    }
+}
+
+fn user_slots_key(user: UserId) -> String {
+    format!("streams:user:{user}")
+}
+
+fn key_slots_key(key: ApiKeyId) -> String {
+    format!("streams:key:{key}")
 }
 
 #[derive(Default)]
@@ -237,12 +323,16 @@ impl Router for QueueRouter {
             let retry_after = wait.min(DAY);
             return Err(AdmissionError::RateLimited { retry_after });
         }
+        // In a cluster, the counts every replica shares come first; this process's count below
+        // still holds (it is the only one on a single server).
+        let per_key = deps.flags.limits_max_concurrent_per_key(&context(&a));
+        let shared = SharedSlots::take(&deps.store, &a, per_key).await?;
         loop {
             let settled = self.inner.lock().settled;
             let key = daily_key(a.user_id, deps.clock.now());
             let spent = deps.store.get_daily(&key).await;
             // `None`: a request ended meanwhile, so `spent` may be old.
-            if let Some(result) = self.inner.try_enqueue(&a, spent, settled) {
+            if let Some(result) = self.inner.try_enqueue(&a, spent, settled, shared.as_ref()) {
                 return result;
             }
         }
@@ -378,7 +468,7 @@ impl Router for QueueRouter {
 }
 
 impl State {
-    fn release(&mut self, claim: Claim) {
+    fn release(&mut self, claim: &Claim) {
         self.settled += 1;
         if let Some(user) = self.users.get_mut(&claim.user) {
             user.requests -= 1;
@@ -453,6 +543,7 @@ impl Inner {
         a: &Admission,
         spent: u64,
         settled: u64,
+        shared: Option<&Arc<SharedSlots>>,
     ) -> Option<Result<QueueTicket, AdmissionError>> {
         let (flags, global) = (&self.deps.flags, EvalContext::default());
         let per_key = flags.limits_max_concurrent_per_key(&context(a));
@@ -492,6 +583,7 @@ impl Inner {
             user: a.user_id,
             key: a.api_key_id,
             tokens: wanted,
+            _shared: shared.cloned(),
         };
         let user = state.users.entry(claim.user).or_default();
         user.requests += 1;
@@ -639,7 +731,7 @@ impl Inner {
         let waiters = std::mem::take(&mut queue.waiters);
         queue.publish(model, true);
         for waiter in waiters.values() {
-            state.release(waiter.claim);
+            state.release(&waiter.claim);
         }
         drop(state);
         for waiter in waiters.into_values() {
@@ -686,7 +778,7 @@ impl Drop for Place {
         };
         queue.schedule.remove(self.id);
         queue.publish(&self.model, fair);
-        state.release(waiter.claim);
+        state.release(&waiter.claim);
     }
 }
 
@@ -721,7 +813,7 @@ impl LeaseGuard for Held {
 impl Drop for Held {
     fn drop(&mut self) {
         let mut state = self.inner.lock();
-        state.release(self.claim);
+        state.release(&self.claim);
         if let Some(queue) = state.queues.get_mut(&self.model) {
             queue.active -= 1;
             let held = self.since.elapsed();

@@ -69,6 +69,8 @@ redis.call('PEXPIRE', KEYS[1], lease)
 return 1
 ";
 
+/// How long a concurrency slot lasts without renewal, by default.
+pub const DEFAULT_SLOT_LEASE: Duration = Duration::from_secs(60);
 /// A daily counter is kept two days, like the in-memory store.
 const DAILY_TTL: Duration = Duration::from_hours(48);
 /// What `take` answers while Valkey is down and the store fails closed.
@@ -80,6 +82,7 @@ const WARN_EVERY_MS: i64 = 10_000;
 pub struct ValkeyRateLimitStore {
     valkey: Valkey,
     fail: FailMode,
+    slot_lease: Duration,
     last_warning: AtomicI64,
 }
 
@@ -87,6 +90,7 @@ impl std::fmt::Debug for ValkeyRateLimitStore {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ValkeyRateLimitStore")
             .field("fail", &self.fail)
+            .field("slot_lease", &self.slot_lease)
             .finish_non_exhaustive()
     }
 }
@@ -108,14 +112,24 @@ fn wait_from_secs(secs: f64) -> Duration {
 }
 
 impl ValkeyRateLimitStore {
-    /// A store on `valkey`; `fail` says what happens while it cannot be reached.
+    /// A store on `valkey`; `fail` says what happens while it cannot be reached. Concurrency
+    /// slots last [`DEFAULT_SLOT_LEASE`] unless renewed ([`Self::with_slot_lease`]).
     #[must_use]
     pub fn new(valkey: Valkey, fail: FailMode) -> Self {
         Self {
             valkey,
             fail,
+            slot_lease: DEFAULT_SLOT_LEASE,
             last_warning: AtomicI64::new(i64::MIN),
         }
+    }
+
+    /// How long a concurrency slot lasts without renewal (`cluster.stream_slot_lease`): the
+    /// longest a dead replica's streams still count.
+    #[must_use]
+    pub fn with_slot_lease(mut self, lease: Duration) -> Self {
+        self.slot_lease = lease.max(Duration::from_secs(1));
+        self
     }
 
     fn key(&self, key: &str) -> String {
@@ -256,6 +270,10 @@ impl RateLimitStore for ValkeyRateLimitStore {
         {
             self.down(&error);
         }
+    }
+
+    fn slot_lease(&self) -> Option<Duration> {
+        Some(self.slot_lease)
     }
 
     async fn check(&self) -> Result<(), String> {
