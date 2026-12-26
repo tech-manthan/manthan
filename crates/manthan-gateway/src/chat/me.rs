@@ -31,6 +31,7 @@ fn settings_view(
     caller: &Caller,
     row: &ChatSettingsRow,
     theme: Option<ThemeChoice>,
+    available: super::answer::Available,
 ) -> ChatSettings {
     let who = caller.who();
     ChatSettings {
@@ -42,7 +43,8 @@ fn settings_view(
             .get("default_model")
             .and_then(Value::as_str)
             .map(str::to_owned),
-        available_tools: super::answer::available_tools(state, &who),
+        available_tools: available.tools,
+        connectors: available.connectors,
         retention_seconds: state.flags.chat_retention(&who).as_secs(),
         theme: theme.unwrap_or(ThemeChoice::System).as_str().to_owned(),
     }
@@ -63,7 +65,8 @@ pub async fn settings(
         .settings(caller.user_id().uuid(), state.clock.now())
         .await?;
     let theme = crate::me::saved_theme(&state, caller.user_id()).await?;
-    Ok(Json(settings_view(&state, &caller, &row, theme)))
+    let available = super::answer::available_tools(&state, &caller.who()).await;
+    Ok(Json(settings_view(&state, &caller, &row, theme, available)))
 }
 
 /// `PATCH /v1/me/chat-settings`.
@@ -126,7 +129,8 @@ pub async fn update_settings(
         state.repos.users.set_theme(user, theme.as_str()).await?;
     }
     let theme = crate::me::saved_theme(&state, caller.user_id()).await?;
-    Ok(Json(settings_view(&state, &caller, &row, theme)))
+    let available = super::answer::available_tools(&state, &caller.who()).await;
+    Ok(Json(settings_view(&state, &caller, &row, theme, available)))
 }
 
 /// `GET /v1/me/memory` (`chat.memory.enabled`): newest first.

@@ -1,6 +1,6 @@
 //! The chat's server-side tools: `web_search` (through a [`WebSearchProvider`], SearXNG by
 //! default) and `fetch_page` (one public web page as text, through the same address checks as
-//! remote images).
+//! remote images). `run_code` is in [`super::run_code`], MCP connectors in [`super::mcp`].
 
 use std::time::Duration;
 
@@ -252,6 +252,7 @@ pub fn definition(name: &str) -> Option<Tool> {
                 "required": ["url"]
             }),
         ),
+        super::run_code::RUN_CODE => super::run_code::definition(),
         _ => return None,
     };
     Some(Tool {
@@ -328,6 +329,7 @@ mod tests {
     fn tools_have_definitions() {
         assert!(definition(WEB_SEARCH).is_some());
         assert!(definition(FETCH_PAGE).is_some());
-        assert!(definition("run_code").is_none());
+        assert!(definition("run_code").is_some());
+        assert!(definition("mcp").is_none());
     }
 }

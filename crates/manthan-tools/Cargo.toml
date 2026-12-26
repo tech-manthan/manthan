@@ -1,6 +1,6 @@
 [package]
 name = "manthan-tools"
-description = "The Tool trait and the built-in tools: read, write, edit, glob, grep, bash, web_fetch, todo."
+description = "The Tool trait and the built-in tools: read, write, edit, glob, grep, bash, web_fetch, todo; the web chat's code runner."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -31,6 +31,8 @@ url = { workspace = true }
 htmd = { workspace = true }
 schemars = { workspace = true }
 similar = { workspace = true }
+base64 = { workspace = true }
+uuid = { workspace = true }
 
 [dev-dependencies]
 manthan-tools = { workspace = true, features = ["test-util"] }

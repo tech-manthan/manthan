@@ -159,3 +159,72 @@ impl crate::web_search::WebSearchProvider for FakeWebSearch {
             .collect())
     }
 }
+
+/// A [`crate::code_runner::CodeRunner`] that runs nothing: it records each request and answers
+/// with the output set by [`FakeCodeRunner::answer`] (an empty success by default). An optional
+/// delay keeps runs busy, for concurrency tests.
+#[derive(Default)]
+pub struct FakeCodeRunner {
+    answer: Mutex<Option<Result<crate::code_runner::RunOutput, crate::code_runner::RunError>>>,
+    requests: Mutex<Vec<crate::code_runner::RunRequest>>,
+    delay: Mutex<std::time::Duration>,
+}
+
+impl FakeCodeRunner {
+    /// The next runs answer `answer`.
+    pub fn answer(
+        &self,
+        answer: Result<crate::code_runner::RunOutput, crate::code_runner::RunError>,
+    ) {
+        *self.answer.lock().unwrap_or_else(PoisonError::into_inner) = Some(answer);
+    }
+
+    /// Each run takes this long (or until cancelled).
+    pub fn delay(&self, delay: std::time::Duration) {
+        *self.delay.lock().unwrap_or_else(PoisonError::into_inner) = delay;
+    }
+
+    /// The requests received so far.
+    pub fn requests(&self) -> Vec<crate::code_runner::RunRequest> {
+        self.requests
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+}
+
+#[async_trait]
+impl crate::code_runner::CodeRunner for FakeCodeRunner {
+    fn name(&self) -> &'static str {
+        "fake"
+    }
+
+    async fn run(
+        &self,
+        request: &crate::code_runner::RunRequest,
+        cancel: &CancellationToken,
+    ) -> Result<crate::code_runner::RunOutput, crate::code_runner::RunError> {
+        crate::code_runner::validate(request, &crate::code_runner::SandboxSettings::default())?;
+        self.requests
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(request.clone());
+        let delay = *self.delay.lock().unwrap_or_else(PoisonError::into_inner);
+        if !delay.is_zero() {
+            tokio::select! {
+                () = cancel.cancelled() => return Err(crate::code_runner::RunError::Cancelled),
+                () = tokio::time::sleep(delay) => {}
+            }
+        }
+        self.answer
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+            .unwrap_or_else(|| {
+                Ok(crate::code_runner::RunOutput {
+                    exit_code: Some(0),
+                    ..crate::code_runner::RunOutput::default()
+                })
+            })
+    }
+}

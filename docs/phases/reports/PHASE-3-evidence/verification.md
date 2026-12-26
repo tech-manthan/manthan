@@ -27,9 +27,11 @@ The gaps that matter most:
    `GET /admin/reports` and `POST /admin/reports/{report_id}/resolve` answer 403/501 from
    `crates/manthan-gateway/src/planned.rs` lines 24–38. Nothing reads `abuse.moderation.enabled`
    or `abuse.reports.per_day`. The security review calls this a blocker for open sign-up.
-2. **Web chat tools `run_code` and MCP connectors are not built** (3.F). Their flags exist and do
-   nothing (`crates/manthan-gateway/src/chat/tools.rs` line 331 checks that `run_code` has no
-   definition).
+2. **Web chat tools `run_code` and MCP connectors**: built since this check (requests 340–349).
+   `run_code` runs in a throwaway container (`crates/manthan-tools/src/code_runner.rs`, image
+   `deploy/docker/sandbox`); connectors are an admin registry with sealed tokens
+   (`crates/manthan-gateway/src/connectors.rs`, `chat/mcp.rs`). Left open: OAuth
+   authorization code for connectors, and Allow once reaching another replica.
 3. **SAML 2.0 is not built** (3.A). No XML-signature library passes `cargo deny`
    (`crates/manthan-auth/src/signin.rs` lines 127–129).
 4. **Per-key and per-plan concurrency is counted per replica** (3.D). With N replicas the real
@@ -129,7 +131,7 @@ The gaps that matter most:
 | Conversations in the database, model picker, streaming, markdown and code, history, settings | Done | migration 0009; `a_chat_is_made_answered_renamed_and_deleted`, `answers_stream_as_server_sent_events`; web tests `markdown.test.ts`, `stream.test.ts`; `web/chat/src/chat/ModelPicker.tsx` | |
 | Projects, search, pin/rename/archive/delete/export, edit and regenerate with branches, stop | Done | `projects_hold_chats_and_instructions`, `export_settings_memory_and_search`, `edits_and_regenerations_make_branches`; stop route `chat/answer.rs:301` | No test that "stop" ends a running stream (only its access check, `chat.rs:787`); archive has no test |
 | Custom instructions, artifacts, slash commands, quota meter | Done | `artifacts_keep_versions`, custom instructions in `export_settings_memory_and_search`; `web/chat/src/chat/commands.ts` (+ `commands.test.ts`); quota meter `Sidebar.tsx:166` | Slash commands and the quota meter are client-side flags only |
-| Tools: web search, fetch page, run code, MCP | Partly done | `web_search_runs_through_the_provider` (`chat.rs:514`), `fetch_page_refuses_local_addresses` (`chat/tools.rs:314`); guide `admin/web-search-searxng.md` | **`run_code` and MCP connectors not built** (`tools.rs:331`, request 194); `admin/web-chat.md` line 76 says so |
+| Tools: web search, fetch page, run code, MCP | Done | `web_search_runs_through_the_provider` (`chat.rs:514`), `fetch_page_refuses_local_addresses` (`chat/tools.rs`), `tests/gateway/chat_tools.rs` (6 tests: run code with a fake runner, busy and unavailable, connector registry with sealed tokens, address guard, read-only and confirmed connector calls), `code_runner::real_container_runs_and_is_locked_down` (opt-in, real Docker); guides `admin/web-search-searxng.md`, `admin/run-code.md`, `admin/mcp-connectors.md` | OAuth authorization code for connectors not built; Allow once is not forwarded between replicas (requests 340–349) |
 | Memory (off by default), voice (server or browser), share links (org and public) | Done | memory on and off in `export_settings_memory_and_search` (line 398); `public_links_show_the_chat_up_to_the_link_only` (public flag off and on, 454–457), org shares in the org tests; voice in `web/chat/src/chat/Composer.tsx` lines 35–128 | Voice has no automated test in either mode |
 | Admin: per-plan chat features, `chat.retention`, prompt-logging notice | Partly done | per-plan through flag rules (`admin/web-chat.md` lines 33–68); retention job `crates/manthan-server/src/cluster.rs:175`, test `the_retention_sweep_deletes_old_chats_only_when_set`; notice `Sidebar.tsx:144` | No console page for the chat settings (request 197) |
 | Phone and desktop layouts; docs pages | Done | `web/chat/src/index.css` lines 1422 and 1485 (820 px breakpoint); docs `chat/index.md`, `projects.md`, `sharing.md`, `tools.md`, `voice-and-memory.md`, `admin/web-chat.md` | Layouts are not checked by any test |
@@ -193,7 +195,7 @@ The gaps that matter most:
 | Fake-provider sign-in runs for the Apple (form post with name) and Microsoft (tenant issuer) paths | small |
 | Update the `auth.signup.per_ip_limit` description and regenerate the reference (request 239) | small |
 | Budget alert by email, not only the audit log | small |
-| `run_code` sandbox and MCP connectors (request 194): needs a design review; decide whether they stay in Phase 3 | large |
+| ~~`run_code` sandbox and MCP connectors (request 194)~~ built (requests 340–349) | done |
 | SAML: waits for an XML-signature library that passes `cargo deny` (request 155); decide to move it out of Phase 3 | large (blocked) |
 
 Waiting for the user, not counted as gaps: publishing images and client packages, legal review,

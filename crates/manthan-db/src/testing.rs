@@ -23,6 +23,7 @@ mod memory_orgs;
 pub use memory_app::{MemoryAppDb, MemoryFileStore, MemoryLeader, MemoryLeases};
 pub use memory_orgs::MemoryOrgs;
 
+use crate::connectors::{ConnectorRepo, ConnectorRow};
 use crate::pool::Pool;
 use crate::reports::{
     AbuseReportRow, ReportDecision, ReportFilter, ReportRepo, ReportSubject, ReportTarget, cut,
@@ -97,6 +98,7 @@ impl MemoryDb {
             workers: app.clone(),
             responses: app,
             reports: Arc::new(MemoryReports(self.clone())),
+            connectors: Arc::new(MemoryConnectors(self.clone())),
             atomic: Arc::new(MemoryAtomic(self)),
         }
     }
@@ -2122,6 +2124,61 @@ impl ReportRepo for MemoryReports {
             });
         }
         self.app().report_subject(kind, id)
+    }
+}
+
+/// What `Repos::connectors` holds for a [`MemoryDb`]: the rows are in the other fake, the audit
+/// log here.
+struct MemoryConnectors(Arc<MemoryDb>);
+
+impl MemoryConnectors {
+    fn app(&self) -> Arc<MemoryAppDb> {
+        self.0
+            .read(|s| Ok(Arc::clone(&s.identity)))
+            .unwrap_or_default()
+    }
+
+    fn check(audit: &NewAuditRow) -> Result<()> {
+        if audit.details.is_object() {
+            Ok(())
+        } else {
+            Err(RepoError::Constraint("audit_log.details".into()))
+        }
+    }
+}
+
+#[async_trait]
+impl ConnectorRepo for MemoryConnectors {
+    async fn create(&self, row: ConnectorRow, audit: NewAuditRow) -> Result<ConnectorRow> {
+        Self::check(&audit)?;
+        let row = self.app().connector_put(row, true)?;
+        AuditRepo::insert(&*self.0, audit).await?;
+        Ok(row)
+    }
+
+    async fn get(&self, id: Uuid) -> Result<ConnectorRow> {
+        self.app().connector_get(id)
+    }
+
+    async fn list(&self) -> Result<Vec<ConnectorRow>> {
+        self.app().connector_list()
+    }
+
+    async fn update(&self, row: ConnectorRow, audit: NewAuditRow) -> Result<ConnectorRow> {
+        Self::check(&audit)?;
+        let row = self.app().connector_put(row, false)?;
+        AuditRepo::insert(&*self.0, audit).await?;
+        Ok(row)
+    }
+
+    async fn set_tools(&self, id: Uuid, tools: Value, now: UnixMillis) -> Result<ConnectorRow> {
+        self.app().connector_tools(id, tools, now)
+    }
+
+    async fn delete(&self, id: Uuid, audit: NewAuditRow) -> Result<()> {
+        Self::check(&audit)?;
+        self.app().connector_delete(id)?;
+        AuditRepo::insert(&*self.0, audit).await
     }
 }
 

@@ -8,6 +8,7 @@ pub mod auth;
 pub mod chat;
 pub mod cluster;
 pub mod common;
+pub mod connectors;
 pub mod flags;
 pub mod me;
 pub mod orgs;

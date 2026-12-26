@@ -496,6 +496,8 @@ pub struct Repos {
     pub responses: Arc<dyn crate::chat::ResponseRepo>,
     /// Abuse reports.
     pub reports: Arc<dyn crate::reports::ReportRepo>,
+    /// MCP connectors of the web chat.
+    pub connectors: Arc<dyn crate::connectors::ConnectorRepo>,
     /// Units of work: admin writes with their audit rows.
     pub atomic: Arc<dyn AtomicRepo>,
 }

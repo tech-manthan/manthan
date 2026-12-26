@@ -111,6 +111,19 @@ export interface Part {
   summary?: string;
   /** For `reasoning` parts: seconds from the first to the last piece of thinking. */
   seconds?: number;
+  /** `run_code`: the program's output and the files it wrote. */
+  language?: string;
+  exit_code?: number | null;
+  stdout?: string;
+  stderr?: string;
+  stdout_truncated?: boolean;
+  stderr_truncated?: boolean;
+  timed_out?: boolean;
+  files?: { name: string; size: number; media_type: string; data_base64: string | null }[];
+  /** MCP connector tools: the connector and the tool's own name. */
+  connector?: string;
+  connector_title?: string;
+  tool?: string;
 }
 
 export interface StoredMessage {
@@ -234,6 +247,8 @@ export interface ChatSettings {
   custom_instructions: string;
   default_model: string | null;
   available_tools: string[];
+  /** The MCP connectors among `available_tools` (`mcp:<name>`). */
+  connectors?: { name: string; title: string; tools: number }[];
   retention_seconds: number;
   /** Deprecated: the account's choice, read with `/v1/me/preferences` instead. */
   theme: 'light' | 'dark' | 'system';

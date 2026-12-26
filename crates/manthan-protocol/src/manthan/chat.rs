@@ -519,10 +519,13 @@ pub struct ChatSettings {
     /// Model for new chats.
     #[serde(default)]
     pub default_model: Option<String>,
-    /// Chat tools this person can turn on now (`web_search`, `fetch_page`): their flag is on and
-    /// the server is set up for them.
+    /// Chat tools this person can turn on now (`web_search`, `fetch_page`, `run_code`, and
+    /// `mcp:<name>` per connector): their flag is on and the server is set up for them.
     #[serde(default)]
     pub available_tools: Vec<String>,
+    /// The MCP connectors in `available_tools`, with their titles.
+    #[serde(default)]
+    pub connectors: Vec<crate::manthan::connectors::ChatConnector>,
     /// Chats not changed for this many seconds are deleted (`chat.retention`); 0 = kept until
     /// deleted.
     #[serde(default)]

@@ -4,6 +4,7 @@ mod admin;
 mod auth;
 mod catalog;
 mod chat;
+mod chat_tools;
 mod common;
 mod docs;
 mod edge;

@@ -132,6 +132,25 @@ pub(crate) async fn guarded_get(
     accept: &str,
     what: &str,
 ) -> Result<reqwest::Response, String> {
+    guarded_client(networks, url, what)
+        .await?
+        .get(url.clone())
+        .header(http::header::ACCEPT, accept)
+        .send()
+        .await
+        .map_err(|_| format!("The {what} could not be fetched."))
+}
+
+/// A client for requests to `url` only, after the checks of [`guarded_get`]: the host's
+/// addresses are resolved and checked here, and the client connects to the checked address.
+///
+/// # Errors
+/// A message for the person, without upstream details.
+pub(crate) async fn guarded_client(
+    networks: &[ipnet::IpNet],
+    url: &url::Url,
+    what: &str,
+) -> Result<reqwest::Client, String> {
     if !matches!(url.scheme(), "http" | "https") {
         return Err(format!("The {what} URL must be http or https."));
     }
@@ -176,15 +195,9 @@ pub(crate) async fn guarded_get(
             builder = builder.resolve(name, first);
         }
     }
-    let client = builder
+    builder
         .build()
-        .map_err(|_| format!("The {what} could not be fetched."))?;
-    client
-        .get(url.clone())
-        .header(http::header::ACCEPT, accept)
-        .send()
-        .await
-        .map_err(|_| format!("The {what} could not be fetched."))
+        .map_err(|_| format!("The {what} could not be reached."))
 }
 
 fn allowed(networks: &[ipnet::IpNet], ip: IpAddr) -> bool {

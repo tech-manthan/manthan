@@ -249,6 +249,13 @@ The gateway calls the sidecar's `/health`, `/props`, `/slots`, `/metrics`, `/tok
 | 203 | DELETE | `/v1/conversations` | jwt | delete all own personal conversations (not org ones); answers the count; flag `features.web_chat_ui` |
 | 204 | GET | `/v1/me/preferences` | jwt | own preferences: `{"object":"preferences","theme":"light"\|"dark"\|"system"\|null}`; `null` until chosen (pages follow `ui.theme.mode`) |
 | 205 | PATCH | `/v1/me/preferences` | jwt | change own preferences: `{"theme":"light"\|"dark"\|"system"}`; fields left out stay; anything else 400 `invalid_body`; answers like 204 |
+| 206 | GET | `/admin/connectors` | admin | MCP connectors of the web chat (`Connector`), by name; secrets never returned (`has_secret`) |
+| 207 | POST | `/admin/connectors` | admin | add a connector: `name`, `title`, `url` (Streamable HTTP), `auth` none/bearer/oauth_client_credentials, write-only `secret` (sealed; 403 `feature_disabled` `secrets.sealing_key` without a key), `oauth`, `allowed_plans`, `allowed_roles`, `read_only_tools`, `log_arguments`; audited `connector.create`; 409 `already_exists` for a taken name |
+| 208 | GET | `/admin/connectors/{connector_id}` | admin | one connector |
+| 209 | PATCH | `/admin/connectors/{connector_id}` | admin | change the given fields; a new `url` forgets the listed tools; `auth: none` removes the secret; audited `connector.update` |
+| 210 | DELETE | `/admin/connectors/{connector_id}` | admin | remove; 204; audited `connector.delete` |
+| 211 | POST | `/admin/connectors/{connector_id}/test` | admin | `initialize` + `tools/list` through the address guard; stores the tools; `ConnectorTest` with `ok` and `error` (an unreachable server is not an HTTP error); audited `connector.test` |
+| 212 | POST | `/v1/conversations/{conversation_id}/tool-calls/{call_id}/approval` | jwt | `{"decision":"allow"\|"deny"}` for a connector tool call that waits (event `tool` with `status: waiting`); `{"object":"tool_call.approval","accepted":bool}`, false when none waits on this replica; flag `features.web_chat_ui` |
 
 Still not planned: session listing, the Batch API.
 

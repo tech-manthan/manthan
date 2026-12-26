@@ -8,6 +8,7 @@
 //! Contract: `docs/specs/agent-interfaces.md` § Tools.
 
 pub mod bash;
+pub mod code_runner;
 pub mod config;
 pub mod edit;
 pub mod glob;

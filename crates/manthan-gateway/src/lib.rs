@@ -15,6 +15,7 @@ pub mod chat_ui;
 pub mod checks;
 pub mod client_ip;
 pub mod cluster;
+pub mod connectors;
 pub mod docs;
 pub mod edge;
 pub mod error;

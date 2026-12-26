@@ -271,6 +271,8 @@ id_kinds! {
     WorkerKind, WorkerId, "wrk";
     /// Marker: abuse report (`rpt_`).
     ReportKind, ReportId, "rpt";
+    /// Marker: MCP connector (`con_`).
+    ConnectorKind, ConnectorId, "con";
 }
 
 #[cfg(test)]

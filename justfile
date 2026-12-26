@@ -142,6 +142,10 @@ clients-live *ARGS:
 image TARGET="server" TAG="manthan-server:local":
     docker buildx build -f deploy/docker/Dockerfile --target "$1" -t "$2" --load .
 
+# Build the sandbox image of the web chat's run_code tool (set the same tag in chat.run_code.image).
+sandbox-image TAG="manthan-sandbox:latest":
+    docker build -t "$1" deploy/docker/sandbox
+
 # Packaging checks without building (Dockerfile lint, bake plan, compose file, Helm chart); needs docker and helm.
 deploy-check:
     docker buildx build --check -f deploy/docker/Dockerfile .

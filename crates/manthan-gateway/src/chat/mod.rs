@@ -15,9 +15,11 @@ mod access;
 mod answer;
 mod conversations;
 mod files;
+pub mod mcp;
 mod me;
 mod projects;
 mod retention;
+pub mod run_code;
 mod shares;
 pub mod tools;
 mod views;
@@ -54,6 +56,16 @@ pub struct ChatRuntime {
     next: std::sync::atomic::AtomicU64,
     search: Option<Arc<dyn manthan_tools::web_search::WebSearchProvider>>,
     fetch: FetchSettings,
+    /// The `run_code` sandbox; `None` = not set up.
+    code: Option<run_code::CodeRuns>,
+    /// Opens the secrets of MCP connectors.
+    sealer: Arc<dyn manthan_auth::identity::SecretSealer>,
+    /// `[chat.mcp]`.
+    mcp: manthan_config::McpConfig,
+    /// OAuth tokens of MCP connectors.
+    tokens: mcp::TokenCache,
+    /// Tool calls waiting for the person: (conversation, call id) → the answer.
+    approvals: Mutex<HashMap<(Uuid, String), tokio::sync::oneshot::Sender<bool>>>,
 }
 
 /// One running answer: its conversation, its number and its stop token.
@@ -72,7 +84,88 @@ impl ChatRuntime {
             next: std::sync::atomic::AtomicU64::new(1),
             search: None,
             fetch,
+            code: None,
+            sealer: Arc::new(manthan_auth::sealer::NoSealer),
+            mcp: manthan_config::McpConfig::default(),
+            tokens: mcp::TokenCache::default(),
+            approvals: Mutex::default(),
         }
+    }
+
+    /// With a code runner for `run_code`: `max_concurrent` runs at once, `per_user` per person.
+    #[must_use]
+    pub fn with_code_runner(
+        mut self,
+        runner: Arc<dyn manthan_tools::code_runner::CodeRunner>,
+        max_concurrent: u32,
+        per_user: u32,
+    ) -> Self {
+        self.code = Some(run_code::CodeRuns::new(runner, max_concurrent, per_user));
+        self
+    }
+
+    /// With the sealer that opens MCP connector secrets (and seals new ones).
+    #[must_use]
+    pub fn with_sealer(mut self, sealer: Arc<dyn manthan_auth::identity::SecretSealer>) -> Self {
+        self.sealer = sealer;
+        self
+    }
+
+    /// With `[chat.mcp]`.
+    #[must_use]
+    pub fn with_mcp(mut self, config: manthan_config::McpConfig) -> Self {
+        self.mcp = config;
+        self
+    }
+
+    /// The sealer of connector secrets.
+    pub(crate) fn sealer(&self) -> &dyn manthan_auth::identity::SecretSealer {
+        &*self.sealer
+    }
+
+    /// The limits of one exchange with a connector.
+    pub(crate) fn mcp_limits(&self) -> mcp::Limits {
+        mcp::Limits::from_config(&self.mcp)
+    }
+
+    /// The endpoint of a connector, with its credentials.
+    pub(crate) async fn mcp_endpoint(
+        &self,
+        row: &manthan_db::ConnectorRow,
+    ) -> Result<mcp::Endpoint, String> {
+        mcp::endpoint(row, &*self.sealer, &self.tokens, &self.mcp_limits()).await
+    }
+
+    /// Registers a tool call that waits for the person's answer.
+    pub(crate) fn wait_for_approval(
+        &self,
+        conversation: Uuid,
+        call: &str,
+    ) -> tokio::sync::oneshot::Receiver<bool> {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        self.approvals
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert((conversation, call.to_owned()), tx);
+        rx
+    }
+
+    /// The person's answer to a waiting call; false when none waits here.
+    pub fn approve(&self, conversation: Uuid, call: &str, allow: bool) -> bool {
+        let tx = self
+            .approvals
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&(conversation, call.to_owned()));
+        tx.is_some_and(|tx| tx.send(allow).is_ok())
+    }
+
+    /// Forgets a waiting call (answered elsewhere, timed out, stopped).
+    pub(crate) fn forget_approval(&self, conversation: Uuid, call: &str) {
+        self.approvals
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&(conversation, call.to_owned()));
     }
 
     /// With a web search provider (used while `web_search.provider` is not `off`).
@@ -88,7 +181,16 @@ impl ChatRuntime {
     /// Settings from the server config.
     #[must_use]
     pub fn from_config(config: &manthan_config::Config) -> Self {
-        let runtime = Self::new(FetchSettings::from_config(&config.chat));
+        let c = &config.chat.run_code;
+        let runner =
+            manthan_tools::code_runner::ContainerRunner::new(run_code::sandbox_settings(c));
+        let runtime = Self::new(FetchSettings::from_config(&config.chat))
+            .with_code_runner(
+                Arc::new(runner),
+                c.max_concurrent,
+                c.max_concurrent_per_user,
+            )
+            .with_mcp(config.chat.mcp.clone());
         match SearxngSearch::from_config(&config.web_search.searxng) {
             Some(search) => runtime.with_search(Arc::new(search)),
             None => runtime,
@@ -140,6 +242,7 @@ impl std::fmt::Debug for ChatRuntime {
         f.debug_struct("ChatRuntime")
             .field("running", &self.lock().len())
             .field("search", &self.search.as_ref().map(|s| s.name().to_owned()))
+            .field("code", &self.code)
             .finish_non_exhaustive()
     }
 }
@@ -244,6 +347,10 @@ pub fn routes() -> Router<AppState> {
             get(me::memory).post(me::remember).delete(me::forget_all),
         )
         .route("/v1/me/memory/{memory_id}", delete(me::forget))
+        .route(
+            "/v1/conversations/{conversation_id}/tool-calls/{call_id}/approval",
+            post(answer::approve),
+        )
         .route(
             "/v1/me/chat-settings",
             get(me::settings).patch(me::update_settings),

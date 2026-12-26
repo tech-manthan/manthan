@@ -330,6 +330,16 @@ export interface ChatCompletionRequest {
   user?: string | null;
 }
 
+/** A connector the person may use, in `GET /v1/me/chat-settings`. */
+export interface ChatConnector {
+  /** Name; the tool to ask for in `tools` is `mcp:<name>`. */
+  name: string;
+  /** Title. */
+  title: string;
+  /** Tools it offers. */
+  tools: number;
+}
+
 /** Incremental assistant message. */
 export interface ChatDelta {
   /** Text piece. */
@@ -353,10 +363,12 @@ export type ChatRole = "system" | "user" | "assistant" | "tool";
 /** `GET /v1/me/chat-settings`. */
 export interface ChatSettings {
   /**
-   * Chat tools this person can turn on now (`web_search`, `fetch_page`): their flag is on and
-   * the server is set up for them.
+   * Chat tools this person can turn on now (`web_search`, `fetch_page`, `run_code`, and
+   * `mcp:<name>` per connector): their flag is on and the server is set up for them.
    */
   available_tools?: Array<string>;
+  /** The MCP connectors in `available_tools`, with their titles. */
+  connectors?: Array<ChatConnector>;
   /** Added to every chat. */
   custom_instructions: string;
   /** Model for new chats. */
@@ -494,6 +506,87 @@ export interface CompletionTokensDetails {
   rejected_prediction_tokens?: number | null;
 }
 
+/** A connector, as admins see it. Secrets are never returned. */
+export interface Connector {
+  /** Plans whose people may use it; empty = every plan. */
+  allowed_plans: Array<string>;
+  /** Roles that may use it; empty = every role. */
+  allowed_roles: Array<Role>;
+  /** How the server signs in. */
+  auth: ConnectorAuthKind;
+  /** Created. */
+  created_at: number;
+  /** Offered in the chat. */
+  enabled: boolean;
+  /** A token or client secret is stored (sealed). */
+  has_secret: boolean;
+  /** `con_…`. */
+  id: Id_con;
+  /** Write small arguments (up to 1 KB) of each call to the audit log. */
+  log_arguments: boolean;
+  /** Lowercase name, 1–32 of `a-z 0-9 _ -`; the model sees tools as `<name>__<tool>`. */
+  name: string;
+  oauth?: null | ConnectorOauth;
+  /** Always `connector`. */
+  object: string;
+  /** Tools that run without asking the person. Every other tool asks first. */
+  read_only_tools: Array<string>;
+  /** Shown in the chat's tools menu. */
+  title: string;
+  /** The tools listed at the last test. */
+  tools: Array<ConnectorTool>;
+  /** When the tools were last listed. */
+  tools_checked_at?: number | null;
+  /** Last changed. */
+  updated_at: number;
+  /** The MCP endpoint (Streamable HTTP). */
+  url: string;
+}
+
+/** How the server signs in to the connector. */
+export type ConnectorAuthKind = "none" | "bearer" | "oauth_client_credentials";
+
+/** The OAuth client of `oauth_client_credentials` (the secret is write-only, in `secret`). */
+export interface ConnectorOauth {
+  /** Client id. */
+  client_id: string;
+  /** Space-separated scopes; empty = none asked. */
+  scope?: string;
+  /** Token endpoint (http or https; checked like the connector URL). */
+  token_url: string;
+}
+
+/**
+ * `POST /admin/connectors/{connector_id}/test`: the server was reached and listed its tools,
+ * or why not. The tools are stored on the connector either way only when `ok`.
+ */
+export interface ConnectorTest {
+  /** The connector after the test. */
+  connector: Connector;
+  /** Why not, for the admin (no secrets, no answer bodies). */
+  error?: string | null;
+  /** Always `connector.test`. */
+  object: string;
+  /** It answered `initialize` and `tools/list`. */
+  ok: boolean;
+  /** The server's own name from `initialize`. */
+  server_name?: string | null;
+}
+
+/** A tool a connector offers, as its server listed it at the last test. */
+export interface ConnectorTool {
+  /** What it does, from the server. */
+  description?: string;
+  /** The server says it may destroy things (a hint, not trusted). */
+  destructive_hint?: boolean | null;
+  /** JSON Schema of its arguments. */
+  input_schema?: unknown;
+  /** The tool's own name. */
+  name: string;
+  /** The server says it only reads (a hint, not trusted). */
+  read_only_hint?: boolean | null;
+}
+
 /**
  * A content part. A part of any other type keeps only its type name, so the gateway can answer
  * `unsupported_content_part` without holding on to its data.
@@ -583,6 +676,30 @@ export interface CreateApiKeyRequest {
   priority?: null | Priority;
   /** Scopes (default: all). */
   scopes?: Array<ApiKeyScope> | null;
+}
+
+/** `POST /admin/connectors`. */
+export interface CreateConnector {
+  /** Empty = every plan. */
+  allowed_plans?: Array<string>;
+  /** Empty = every role. */
+  allowed_roles?: Array<Role>;
+  auth?: null | ConnectorAuthKind;
+  /** Default `false`: test it first. */
+  enabled?: boolean;
+  /** Default `false`. */
+  log_arguments?: boolean;
+  /** Lowercase name, 1–32 of `a-z 0-9 _ -`, unique. */
+  name: string;
+  oauth?: null | ConnectorOauth;
+  /** Tools that run without asking. */
+  read_only_tools?: Array<string>;
+  /** The bearer token, or the OAuth client secret. Write-only; sealed. */
+  secret?: string | null;
+  /** 1–80 characters; default = the name. */
+  title?: string | null;
+  /** http or https URL of the MCP endpoint. */
+  url: string;
 }
 
 /** `POST /v1/conversations`. */
@@ -1188,6 +1305,9 @@ export type Id_chl = string;
 
 /** Public id with prefix `cnv_` */
 export type Id_cnv = string;
+
+/** Public id with prefix `con_` */
+export type Id_con = string;
 
 /** Public id with prefix `file_` */
 export type Id_file = string;
@@ -2623,6 +2743,23 @@ export interface Tool {
   type: string;
 }
 
+/** `POST /v1/conversations/{conversation_id}/tool-calls/{call_id}/approval`. */
+export interface ToolApproval {
+  /** Allow once or deny. */
+  decision: ToolDecision;
+}
+
+/** The answer to a [`ToolApproval`]. */
+export interface ToolApprovalResult {
+  /**
+   * `false` when no call of that id waits (answered, timed out, or written on another
+   * replica).
+   */
+  accepted: boolean;
+  /** Always `tool_call.approval`. */
+  object: string;
+}
+
 /** A complete tool call (response message or request history). */
 export interface ToolCall {
   /** Function and JSON-encoded arguments. */
@@ -2649,6 +2786,9 @@ export type ToolChoice = ToolChoiceMode | NamedToolChoice;
 
 /** Known values: `none`, `auto`, `required`; other strings are kept. */
 export type ToolChoiceMode = string;
+
+/** The person's answer to a tool call that waits. */
+export type ToolDecision = "allow" | "deny";
 
 /** Tool result message. */
 export interface ToolMessage {
@@ -2758,6 +2898,30 @@ export interface UpdateChatSettings {
    * `dark` or `system`.
    */
   theme?: string | null;
+}
+
+/** `PATCH /admin/connectors/{connector_id}`: only the fields given change. */
+export interface UpdateConnector {
+  /** Plans allowed. */
+  allowed_plans?: Array<string> | null;
+  /** Roles allowed. */
+  allowed_roles?: Array<Role> | null;
+  auth?: null | ConnectorAuthKind;
+  /** On or off. */
+  enabled?: boolean | null;
+  /** Argument logging. */
+  log_arguments?: boolean | null;
+  /** New name. */
+  name?: string | null;
+  oauth?: null | ConnectorOauth;
+  /** Tools that run without asking. */
+  read_only_tools?: Array<string> | null;
+  /** A new token or client secret (write-only). */
+  secret?: string | null;
+  /** New title. */
+  title?: string | null;
+  /** New URL. */
+  url?: string | null;
 }
 
 /** `PATCH /v1/conversations/{conversation_id}`. */

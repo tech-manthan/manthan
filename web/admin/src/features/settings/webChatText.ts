@@ -24,6 +24,8 @@ export const CHAT_FEATURES: ChatFeature[] = [
   { key: 'chat.share.public.enabled', label: 'Public share links' },
   { key: 'chat.tools.web_search.enabled', label: 'Web search' },
   { key: 'chat.tools.fetch_page.enabled', label: 'Read a web page' },
+  { key: 'chat.tools.run_code.enabled', label: 'Run code in a sandbox' },
+  { key: 'chat.tools.mcp.enabled', label: 'Connectors (MCP)' },
   { key: 'chat.artifacts.enabled', label: 'Side panel for code and documents' },
   { key: 'chat.voice.mode', label: 'Voice input' },
   { key: 'chat.memory.enabled', label: 'Memory' },

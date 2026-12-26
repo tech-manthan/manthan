@@ -849,3 +849,64 @@ export interface Worker {
   registered_at: number;
   last_seen_at: number | null;
 }
+
+/** A remote MCP server whose tools the web chat may use. Its secret is never returned. */
+export type ConnectorAuth = 'none' | 'bearer' | 'oauth_client_credentials';
+
+export interface ConnectorOauth {
+  token_url: string;
+  client_id: string;
+  scope?: string;
+}
+
+export interface ConnectorTool {
+  name: string;
+  description: string;
+  input_schema: unknown;
+  read_only_hint?: boolean | null;
+  destructive_hint?: boolean | null;
+}
+
+export interface Connector {
+  id: string;
+  object: 'connector';
+  name: string;
+  title: string;
+  url: string;
+  enabled: boolean;
+  auth: ConnectorAuth;
+  has_secret: boolean;
+  oauth?: ConnectorOauth | null;
+  allowed_plans: string[];
+  allowed_roles: Role[];
+  read_only_tools: string[];
+  log_arguments: boolean;
+  tools: ConnectorTool[];
+  tools_checked_at: number | null;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface CreateConnector {
+  name: string;
+  title?: string;
+  url: string;
+  enabled?: boolean;
+  auth?: ConnectorAuth;
+  secret?: string;
+  oauth?: ConnectorOauth;
+  allowed_plans?: string[];
+  allowed_roles?: Role[];
+  read_only_tools?: string[];
+  log_arguments?: boolean;
+}
+
+export type UpdateConnector = Partial<CreateConnector>;
+
+export interface ConnectorTest {
+  object: 'connector.test';
+  ok: boolean;
+  error?: string | null;
+  server_name?: string | null;
+  connector: Connector;
+}

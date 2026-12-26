@@ -184,3 +184,9 @@ VALUES (U(75), 'req', U(9), U(43), U(47), 'qwen3-4b', 'fast', 'web_chat', TRUE, 
 INSERT INTO usage_rejections (id, created_at, user_id, api_key_id, org_id, team_id, model_name,
     error_code, requests)
 VALUES (U(76), 1800000000000, U(9), NULL, NULL, NULL, 'm', 'rate_limited', 9007199254740991);
+INSERT INTO mcp_connectors (id, name, title, url, enabled, auth_kind, secret_sealed, settings,
+    tools, tools_checked_at, created_by, created_at, updated_at)
+VALUES (U(80), 'docs', 'Docs', 'https://mcp.example.com/mcp', TRUE, 'bearer', 'sealed',
+        '{"read_only_tools":["search"]}', '[{"name":"search"}]', $T, U(9), $T, $T),
+       (U(81), 'plain', 'Plain', 'https://mcp.example.com/plain', FALSE, 'none', NULL, '{}', '[]',
+        NULL, NULL, $T, $T);

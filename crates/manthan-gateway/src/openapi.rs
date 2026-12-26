@@ -967,6 +967,43 @@ pub const ENDPOINTS: &[(&str, &str, Auth, &str)] = &[
         Auth::Admin,
         "Resolve a report",
     ),
+    ("GET", "/admin/connectors", Auth::Admin, "MCP connectors"),
+    (
+        "POST",
+        "/admin/connectors",
+        Auth::Admin,
+        "Add an MCP connector",
+    ),
+    (
+        "GET",
+        "/admin/connectors/{connector_id}",
+        Auth::Admin,
+        "An MCP connector",
+    ),
+    (
+        "PATCH",
+        "/admin/connectors/{connector_id}",
+        Auth::Admin,
+        "Change an MCP connector",
+    ),
+    (
+        "DELETE",
+        "/admin/connectors/{connector_id}",
+        Auth::Admin,
+        "Remove an MCP connector",
+    ),
+    (
+        "POST",
+        "/admin/connectors/{connector_id}/test",
+        Auth::Admin,
+        "Test an MCP connector and list its tools",
+    ),
+    (
+        "POST",
+        "/v1/conversations/{conversation_id}/tool-calls/{call_id}/approval",
+        Auth::Jwt,
+        "Allow or deny a waiting tool call",
+    ),
     ("GET", "/public/status", Auth::None, "Public service status"),
 ];
 
@@ -1246,6 +1283,10 @@ fn planned_bodies(verb: &str, path: &str, s: &mut Schemas, b: Bodies) -> Bodies 
     use manthan_protocol::manthan::cluster::{
         ClusterStatus, RegisterWorker, RegisteredWorker, Worker, WorkerHeartbeat,
     };
+    use manthan_protocol::manthan::connectors::{
+        Connector, ConnectorTest, CreateConnector, ToolApproval, ToolApprovalResult,
+        UpdateConnector,
+    };
     use manthan_protocol::manthan::orgs::{
         AddOrgMember, AddTeamMember, CreateOrganization, CreateScimToken, CreateTeam,
         CreatedScimToken, OrgMember, OrgUsage, Organization, ScimToken, Team, TeamMember,
@@ -1436,6 +1477,18 @@ fn planned_bodies(verb: &str, path: &str, s: &mut Schemas, b: Bodies) -> Bodies 
         ("POST", "/admin/reports/{report_id}/resolve") => b
             .request(s.of::<ResolveReport>())
             .json("200", s.of::<Report>()),
+        ("GET", "/admin/connectors") => b.json("200", s.page::<Connector>()),
+        ("POST", "/admin/connectors") => b
+            .request(s.of::<CreateConnector>())
+            .json("201", s.of::<Connector>()),
+        ("GET", "/admin/connectors/{connector_id}") => b.json("200", s.of::<Connector>()),
+        ("PATCH", "/admin/connectors/{connector_id}") => b
+            .request(s.of::<UpdateConnector>())
+            .json("200", s.of::<Connector>()),
+        ("POST", "/admin/connectors/{connector_id}/test") => b.json("200", s.of::<ConnectorTest>()),
+        ("POST", "/v1/conversations/{conversation_id}/tool-calls/{call_id}/approval") => b
+            .request(s.of::<ToolApproval>())
+            .json("200", s.of::<ToolApprovalResult>()),
         ("GET", "/public/status") => b.json("200", s.of::<PublicStatus>()),
         _ => b,
     }

@@ -1094,6 +1094,31 @@
         ],
         "type": "object"
       },
+      "ChatConnector": {
+        "description": "A connector the person may use, in `GET /v1/me/chat-settings`.",
+        "properties": {
+          "name": {
+            "description": "Name; the tool to ask for in `tools` is `mcp:<name>`.",
+            "type": "string"
+          },
+          "title": {
+            "description": "Title.",
+            "type": "string"
+          },
+          "tools": {
+            "description": "Tools it offers.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "title",
+          "tools"
+        ],
+        "type": "object"
+      },
       "ChatDelta": {
         "description": "Incremental assistant message.",
         "properties": {
@@ -1272,9 +1297,16 @@
         "description": "`GET /v1/me/chat-settings`.",
         "properties": {
           "available_tools": {
-            "description": "Chat tools this person can turn on now (`web_search`, `fetch_page`): their flag is on and\nthe server is set up for them.",
+            "description": "Chat tools this person can turn on now (`web_search`, `fetch_page`, `run_code`, and\n`mcp:<name>` per connector): their flag is on and the server is set up for them.",
             "items": {
               "type": "string"
+            },
+            "type": "array"
+          },
+          "connectors": {
+            "description": "The MCP connectors in `available_tools`, with their titles.",
+            "items": {
+              "$ref": "#/components/schemas/ChatConnector"
             },
             "type": "array"
           },
@@ -1717,6 +1749,224 @@
         },
         "type": "object"
       },
+      "Connector": {
+        "description": "A connector, as admins see it. Secrets are never returned.",
+        "properties": {
+          "allowed_plans": {
+            "description": "Plans whose people may use it; empty = every plan.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "allowed_roles": {
+            "description": "Roles that may use it; empty = every role.",
+            "items": {
+              "$ref": "#/components/schemas/Role"
+            },
+            "type": "array"
+          },
+          "auth": {
+            "$ref": "#/components/schemas/ConnectorAuthKind",
+            "description": "How the server signs in."
+          },
+          "created_at": {
+            "description": "Created.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "enabled": {
+            "description": "Offered in the chat.",
+            "type": "boolean"
+          },
+          "has_secret": {
+            "description": "A token or client secret is stored (sealed).",
+            "type": "boolean"
+          },
+          "id": {
+            "$ref": "#/components/schemas/Id_con",
+            "description": "`con_…`."
+          },
+          "log_arguments": {
+            "description": "Write small arguments (up to 1 KB) of each call to the audit log.",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "Lowercase name, 1–32 of `a-z 0-9 _ -`; the model sees tools as `<name>__<tool>`.",
+            "type": "string"
+          },
+          "oauth": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ConnectorOauth",
+                "description": "The OAuth client, for `oauth_client_credentials`."
+              }
+            ]
+          },
+          "object": {
+            "description": "Always `connector`.",
+            "type": "string"
+          },
+          "read_only_tools": {
+            "description": "Tools that run without asking the person. Every other tool asks first.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": {
+            "description": "Shown in the chat's tools menu.",
+            "type": "string"
+          },
+          "tools": {
+            "description": "The tools listed at the last test.",
+            "items": {
+              "$ref": "#/components/schemas/ConnectorTool"
+            },
+            "type": "array"
+          },
+          "tools_checked_at": {
+            "description": "When the tools were last listed.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "updated_at": {
+            "description": "Last changed.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "url": {
+            "description": "The MCP endpoint (Streamable HTTP).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "object",
+          "name",
+          "title",
+          "url",
+          "enabled",
+          "auth",
+          "has_secret",
+          "allowed_plans",
+          "allowed_roles",
+          "read_only_tools",
+          "log_arguments",
+          "tools",
+          "created_at",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "ConnectorAuthKind": {
+        "description": "How the server signs in to the connector.",
+        "enum": [
+          "none",
+          "bearer",
+          "oauth_client_credentials"
+        ],
+        "type": "string"
+      },
+      "ConnectorOauth": {
+        "description": "The OAuth client of `oauth_client_credentials` (the secret is write-only, in `secret`).",
+        "properties": {
+          "client_id": {
+            "description": "Client id.",
+            "type": "string"
+          },
+          "scope": {
+            "description": "Space-separated scopes; empty = none asked.",
+            "type": "string"
+          },
+          "token_url": {
+            "description": "Token endpoint (http or https; checked like the connector URL).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token_url",
+          "client_id"
+        ],
+        "type": "object"
+      },
+      "ConnectorTest": {
+        "description": "`POST /admin/connectors/{connector_id}/test`: the server was reached and listed its tools,\nor why not. The tools are stored on the connector either way only when `ok`.",
+        "properties": {
+          "connector": {
+            "$ref": "#/components/schemas/Connector",
+            "description": "The connector after the test."
+          },
+          "error": {
+            "description": "Why not, for the admin (no secrets, no answer bodies).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "object": {
+            "description": "Always `connector.test`.",
+            "type": "string"
+          },
+          "ok": {
+            "description": "It answered `initialize` and `tools/list`.",
+            "type": "boolean"
+          },
+          "server_name": {
+            "description": "The server's own name from `initialize`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "object",
+          "ok",
+          "connector"
+        ],
+        "type": "object"
+      },
+      "ConnectorTool": {
+        "description": "A tool a connector offers, as its server listed it at the last test.",
+        "properties": {
+          "description": {
+            "description": "What it does, from the server.",
+            "type": "string"
+          },
+          "destructive_hint": {
+            "description": "The server says it may destroy things (a hint, not trusted).",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "input_schema": {
+            "description": "JSON Schema of its arguments."
+          },
+          "name": {
+            "description": "The tool's own name.",
+            "type": "string"
+          },
+          "read_only_hint": {
+            "description": "The server says it only reads (a hint, not trusted).",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
       "ContentPart": {
         "description": "A content part. A part of any other type keeps only its type name, so the gateway can answer\n`unsupported_content_part` without holding on to its data.",
         "oneOf": [
@@ -2036,6 +2286,89 @@
         },
         "required": [
           "name"
+        ],
+        "type": "object"
+      },
+      "CreateConnector": {
+        "description": "`POST /admin/connectors`.",
+        "properties": {
+          "allowed_plans": {
+            "description": "Empty = every plan.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "allowed_roles": {
+            "description": "Empty = every role.",
+            "items": {
+              "$ref": "#/components/schemas/Role"
+            },
+            "type": "array"
+          },
+          "auth": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ConnectorAuthKind",
+                "description": "Default `none`."
+              }
+            ]
+          },
+          "enabled": {
+            "description": "Default `false`: test it first.",
+            "type": "boolean"
+          },
+          "log_arguments": {
+            "description": "Default `false`.",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "Lowercase name, 1–32 of `a-z 0-9 _ -`, unique.",
+            "type": "string"
+          },
+          "oauth": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ConnectorOauth",
+                "description": "For `oauth_client_credentials`."
+              }
+            ]
+          },
+          "read_only_tools": {
+            "description": "Tools that run without asking.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "secret": {
+            "description": "The bearer token, or the OAuth client secret. Write-only; sealed.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "description": "1–80 characters; default = the name.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "url": {
+            "description": "http or https URL of the MCP endpoint.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "url"
         ],
         "type": "object"
       },
@@ -3768,6 +4101,11 @@
       "Id_cnv": {
         "description": "Public id with prefix `cnv_`",
         "pattern": "^cnv_[0-9a-hjkmnp-tv-z]{26}$",
+        "type": "string"
+      },
+      "Id_con": {
+        "description": "Public id with prefix `con_`",
+        "pattern": "^con_[0-9a-hjkmnp-tv-z]{26}$",
         "type": "string"
       },
       "Id_file": {
@@ -7926,6 +8264,37 @@
         ],
         "type": "object"
       },
+      "ToolApproval": {
+        "description": "`POST /v1/conversations/{conversation_id}/tool-calls/{call_id}/approval`.",
+        "properties": {
+          "decision": {
+            "$ref": "#/components/schemas/ToolDecision",
+            "description": "Allow once or deny."
+          }
+        },
+        "required": [
+          "decision"
+        ],
+        "type": "object"
+      },
+      "ToolApprovalResult": {
+        "description": "The answer to a [`ToolApproval`].",
+        "properties": {
+          "accepted": {
+            "description": "`false` when no call of that id waits (answered, timed out, or written on another\nreplica).",
+            "type": "boolean"
+          },
+          "object": {
+            "description": "Always `tool_call.approval`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "object",
+          "accepted"
+        ],
+        "type": "object"
+      },
       "ToolCall": {
         "description": "A complete tool call (response message or request history).",
         "properties": {
@@ -8008,6 +8377,14 @@
           "none",
           "auto",
           "required"
+        ],
+        "type": "string"
+      },
+      "ToolDecision": {
+        "description": "The person's answer to a tool call that waits.",
+        "enum": [
+          "allow",
+          "deny"
         ],
         "type": "string"
       },
@@ -8312,6 +8689,106 @@
           },
           "theme": {
             "description": "Deprecated: sets the account's choice, as `PATCH /v1/me/preferences` does. `light`,\n`dark` or `system`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "UpdateConnector": {
+        "description": "`PATCH /admin/connectors/{connector_id}`: only the fields given change.",
+        "properties": {
+          "allowed_plans": {
+            "description": "Plans allowed.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "allowed_roles": {
+            "description": "Roles allowed.",
+            "items": {
+              "$ref": "#/components/schemas/Role"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "auth": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ConnectorAuthKind",
+                "description": "New sign-in kind; `none` removes the stored secret."
+              }
+            ]
+          },
+          "enabled": {
+            "description": "On or off.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "log_arguments": {
+            "description": "Argument logging.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "New name.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "oauth": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ConnectorOauth",
+                "description": "The OAuth client."
+              }
+            ]
+          },
+          "read_only_tools": {
+            "description": "Tools that run without asking.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "secret": {
+            "description": "A new token or client secret (write-only).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "description": "New title.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "url": {
+            "description": "New URL.",
             "type": [
               "string",
               "null"
@@ -9824,6 +10301,285 @@
           }
         ],
         "summary": "Replicas and the shared store",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/connectors": {
+      "get": {
+        "description": "Auth: admin. See docs/specs/api.md.",
+        "operationId": "get_admin_connectors",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "items": {
+                        "$ref": "#/components/schemas/Connector"
+                      },
+                      "type": "array"
+                    },
+                    "has_more": {
+                      "type": "boolean"
+                    },
+                    "last_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "object": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "object",
+                    "data",
+                    "has_more"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "See docs/specs/api.md"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "An error (errors.md); see docs/specs/api.md"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "MCP connectors",
+        "tags": [
+          "admin"
+        ]
+      },
+      "post": {
+        "description": "Auth: admin. See docs/specs/api.md.",
+        "operationId": "post_admin_connectors",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateConnector"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Connector"
+                }
+              }
+            },
+            "description": "See docs/specs/api.md"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "An error (errors.md); see docs/specs/api.md"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Add an MCP connector",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/connectors/{connector_id}": {
+      "delete": {
+        "description": "Auth: admin. See docs/specs/api.md.",
+        "operationId": "delete_admin_connectors__connector_id_",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connector_id",
+            "required": true
+          }
+        ],
+        "responses": {
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "An error (errors.md); see docs/specs/api.md"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Remove an MCP connector",
+        "tags": [
+          "admin"
+        ]
+      },
+      "get": {
+        "description": "Auth: admin. See docs/specs/api.md.",
+        "operationId": "get_admin_connectors__connector_id_",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connector_id",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Connector"
+                }
+              }
+            },
+            "description": "See docs/specs/api.md"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "An error (errors.md); see docs/specs/api.md"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "An MCP connector",
+        "tags": [
+          "admin"
+        ]
+      },
+      "patch": {
+        "description": "Auth: admin. See docs/specs/api.md.",
+        "operationId": "patch_admin_connectors__connector_id_",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connector_id",
+            "required": true
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateConnector"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Connector"
+                }
+              }
+            },
+            "description": "See docs/specs/api.md"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "An error (errors.md); see docs/specs/api.md"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Change an MCP connector",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/connectors/{connector_id}/test": {
+      "post": {
+        "description": "Auth: admin. See docs/specs/api.md.",
+        "operationId": "post_admin_connectors__connector_id__test",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connector_id",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorTest"
+                }
+              }
+            },
+            "description": "See docs/specs/api.md"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "An error (errors.md); see docs/specs/api.md"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Test an MCP connector and list its tools",
         "tags": [
           "admin"
         ]
@@ -15553,6 +16309,65 @@
           }
         ],
         "summary": "Stop the answer being written",
+        "tags": [
+          "v1"
+        ]
+      }
+    },
+    "/v1/conversations/{conversation_id}/tool-calls/{call_id}/approval": {
+      "post": {
+        "description": "Auth: jwt. See docs/specs/api.md.",
+        "operationId": "post_v1_conversations__conversation_id__tool_calls__call_id__approval",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true
+          },
+          {
+            "in": "path",
+            "name": "call_id",
+            "required": true
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ToolApproval"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToolApprovalResult"
+                }
+              }
+            },
+            "description": "See docs/specs/api.md"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "An error (errors.md); see docs/specs/api.md"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Allow or deny a waiting tool call",
         "tags": [
           "v1"
         ]
