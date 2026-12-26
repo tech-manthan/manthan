@@ -1,0 +1,39 @@
+# Caddy in front of Manthan Server: TLS (automatic certificates for MANTHAN_SITE_ADDRESS),
+# streaming-friendly proxying, and the shared secret that lets the server believe the client
+# address Caddy forwards. Every value comes from the environment (see .env.example).
+{
+	# Nothing in the stack uses Caddy's admin API.
+	admin off
+}
+
+(manthan) {
+	# Worker registration is for workers inside the stack, which reach the server directly.
+	@internal path /internal/*
+	handle @internal {
+		respond 404
+	}
+	handle {
+		reverse_proxy {$MANTHAN_UPSTREAM:manthan:8080} {
+			header_up X-Manthan-Proxy-Secret {file./run/secrets/proxy_secret}
+			# Send each streamed token at once (server-sent events), never buffer.
+			flush_interval -1
+			transport http {
+				dial_timeout 5s
+			}
+		}
+	}
+}
+
+# Public site: a domain name gets a certificate from Let's Encrypt; "localhost" gets one from
+# Caddy's own local authority; ":80" serves plain HTTP (only behind another TLS proxy).
+{$MANTHAN_SITE_ADDRESS:localhost} {
+	# A client must not choose the address the server sees: only Cloudflare sets this header.
+	request_header -CF-Connecting-IP
+	import manthan
+}
+
+# Plain-HTTP listener for the Cloudflare Tunnel connector. It is not published on the host, so
+# only containers on the stack's network (cloudflared) reach it.
+http://:{$MANTHAN_TUNNEL_LISTEN_PORT:8081} {
+	import manthan
+}

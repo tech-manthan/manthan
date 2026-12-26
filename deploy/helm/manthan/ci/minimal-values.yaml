@@ -1,0 +1,10 @@
+# Smallest install: one gateway, external Postgres and Valkey from the Secret.
+config:
+  publicUrl: https://llm.example.com
+  clusterMode: single
+secrets:
+  existingSecret: manthan-secrets
+gateway:
+  replicas: 1
+  autoscaling: { enabled: false }
+  pdb: { enabled: false }

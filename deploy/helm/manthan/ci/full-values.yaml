@@ -1,0 +1,38 @@
+# Everything on: CloudNativePG, Valkey, GPU workers with KEDA, Ingress with cert-manager and
+# external-dns, metrics, dashboard, network policies.
+image: { repository: registry.example.com/manthan/manthan-server, tag: "1.2.3-slim" }
+config:
+  publicUrl: https://llm.example.com
+  trustedProxies: [10.244.0.0/16]
+  toml: |
+    [[models]]
+    name = "gpu-chat"
+    backend = "openai_compat"
+    engine = "vllm"
+    capabilities = ["chat", "completions", "tools"]
+    max_context = 16384
+
+    [flags.ops.workers]
+    registration = true
+secrets: { existingSecret: manthan-secrets }
+postgres: { cnpg: { enabled: true, instances: 3, storageSize: 20Gi } }
+valkey: { enabled: true }
+workers:
+  enabled: true
+  image: { repository: registry.example.com/manthan/manthan-worker }
+  model: Qwen/Qwen3-8B
+  modelName: gpu-chat
+  engineArgs: --max-model-len 16384 --gpu-memory-utilization 0.90
+  nodeSelector: { nvidia.com/gpu.present: "true" }
+  keda: { enabled: true, prometheusAddress: "http://prometheus-operated.monitoring:9090", maxReplicas: 3 }
+ingress:
+  enabled: true
+  className: nginx
+  host: llm.example.com
+  externalDns: { enabled: true }
+  certManager: { mode: certificate, issuerName: letsencrypt-prod }
+metrics:
+  enabled: true
+  serviceMonitor: { enabled: true, labels: { release: kube-prometheus-stack } }
+  grafanaDashboard: { enabled: true }
+networkPolicy: { enabled: true }

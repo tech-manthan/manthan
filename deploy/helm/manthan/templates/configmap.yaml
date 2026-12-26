@@ -1,0 +1,45 @@
+{{- include "manthan.validate" . }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "manthan.fullname" . }}
+  labels:
+    {{- include "manthan.labels" . | nindent 4 }}
+data:
+  manthan.toml: |
+    {{- .Values.config.toml | nindent 4 }}
+  Caddyfile: |
+    {
+    	admin off
+    	servers {
+    		# Keep the X-Forwarded-For of the Ingress controller (or cloudflared) and append to it.
+    		trusted_proxies static {{ join " " .Values.config.trustedProxies }}
+    	}
+    }
+
+    (server) {
+    	reverse_proxy 127.0.0.1:{{ .Values.gateway.serverPort }} {
+    		header_up X-Manthan-Proxy-Secret {file./run/manthan/secrets/{{ .Values.secrets.keys.proxySecret }}}
+    		# Send each streamed token at once (server-sent events).
+    		flush_interval -1
+    	}
+    }
+
+    # Public port: the Service, Ingress and cloudflared. Worker registration is not here.
+    :{{ .Values.gateway.port }} {
+    	{{- if ne .Values.config.clientIpHeader "cf-connecting-ip" }}
+    	request_header -CF-Connecting-IP
+    	{{- end }}
+    	@internal path /internal/*
+    	handle @internal {
+    		respond 404
+    	}
+    	handle {
+    		import server
+    	}
+    }
+
+    # Cluster-internal port: workers and probes.
+    :{{ .Values.gateway.internalPort }} {
+    	import server
+    }
