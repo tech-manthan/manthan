@@ -179,6 +179,12 @@ export function AnswerMessage({
           <span className="sr-only">Writing the answer</span>
         </p>
       ) : null}
+      {message.status === 'streaming' && !streaming ? (
+        <p className="mu" role="status">
+          <span className="cursor" aria-hidden="true" />
+          Still writing this answer…
+        </p>
+      ) : null}
       {message.status === 'stopped' && !streaming ? <p className="mu">Stopped.</p> : null}
       {message.status === 'truncated' && !streaming ? (
         <p className="cutline" role="note">

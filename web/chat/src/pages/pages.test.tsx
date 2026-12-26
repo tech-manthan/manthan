@@ -183,6 +183,28 @@ describe('a chat', () => {
     expect(await screen.findByRole('button', { name: 'Send' })).toBeTruthy();
   });
 
+  it('keeps checking an answer that was still writing when the chat opened, and shows it when done', async () => {
+    const c1 = chat('c_1', { title: 'Trip plan' });
+    const user = message('m1', 'user', 'Where to go?', null);
+    const writing = message('m2', 'assistant', '', 'm1', { status: 'streaming', content: [] });
+    const done = message('m2', 'assistant', 'Try Porto', 'm1');
+    let loads = 0;
+    await renderChat('/c/c_1', {
+      chats: [c1],
+      handler: (c) => {
+        if (c.path === '/v1/conversations/c_1' && c.method === 'GET') {
+          loads += 1;
+          return [200, { conversation: { ...c1, current_leaf_id: 'm2' }, messages: [user, loads === 1 ? writing : done] }];
+        }
+        return undefined;
+      },
+    });
+    expect(await screen.findByText('Still writing this answer…')).toBeTruthy();
+    expect(await screen.findByText('Try Porto', {}, { timeout: 4000 })).toBeTruthy();
+    expect(screen.queryByText('Still writing this answer…')).toBeNull();
+    expect(loads).toBe(2);
+  });
+
   it('says when a chat cannot be opened', async () => {
     await renderChat('/c/c_9', { handler: (c) => (c.path === '/v1/conversations/c_9' ? apiError(404, 'not_found', 'Not found.') : undefined) });
     expect((await screen.findByRole('alert')).textContent).toBe('This chat does not exist, or you can no longer open it.');

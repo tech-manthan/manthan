@@ -188,11 +188,20 @@ export function ChatPage() {
   const flags = useFlags();
   const cfg = useComposerConfig();
   const models = useModels();
-  const detail = useQuery({ queryKey: qk.chat(chatId), queryFn: () => ep.chat(chatId) });
+  // An answer can still be writing when this page opens (the person left and came back, or another
+  // tab sent it). This page is not reading that stream, so it checks again until the answer is done.
+  const busyRef = useRef(false);
+  const detail = useQuery({
+    queryKey: qk.chat(chatId),
+    queryFn: () => ep.chat(chatId),
+    refetchInterval: (q) =>
+      !busyRef.current && q.state.data?.messages.some((m) => m.role === 'assistant' && m.status === 'streaming') ? 2000 : false,
+  });
   const artifactsOn = flags.on('chat.artifacts.enabled');
   const artifacts = useQuery({ queryKey: qk.artifacts(chatId), queryFn: () => ep.artifacts(chatId), enabled: artifactsOn });
   const [live, setLive] = useState<Live | null>(null);
   const [busy, setBusy] = useState(false);
+  busyRef.current = busy;
   const [error, setError] = useState<string | null>(null);
   const [sharing, setSharing] = useState(false);
   const [canvas, setCanvas] = useState<{ key: string; version: number } | null>(null);
