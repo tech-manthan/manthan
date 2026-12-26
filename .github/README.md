@@ -8,7 +8,12 @@ same branch cancels the older run.
 | Job | Runs on | Steps |
 |---|---|---|
 | `check` | macOS arm64, Linux x86_64, Windows x86_64 | `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo test --workspace --locked`, `cargo build --workspace --release --locked` |
+| `postgres` | Linux | `cargo test -p manthan-db --features pg-tests` on a Postgres 16 service |
+| `cluster` | Linux | `just test-cluster`: the Valkey and S3 tests of `manthan-cluster` and the two-replica server test, on a Postgres 16 service and a `valkey-server` copied out of the `valkey/valkey` Debian image |
 | `cargo-deny` | Linux | `cargo deny check --all-features` (licences, advisories, bans, sources; policy in `/deny.toml`) |
+| `clients` | Linux | Python client unit tests; TypeScript client `npm ci --ignore-scripts && npm run ci` (typecheck, unit tests, build, licences) |
+| `deploy` | Linux | `just deploy-check`: Dockerfile lint, bake plan, compose config for every profile, `helm lint --strict` and `helm template` with each file in `deploy/helm/manthan/ci/` (Helm from `azure/setup-helm`) |
+| `web`, `chat`, `docs`, `site` | Linux | the web apps' and sites' own checks (`npm run ci` or its steps) |
 | `actionlint` | Linux | lints the workflow files |
 
 - The Rust toolchain comes from `/rust-toolchain.toml` (a pinned version + rustfmt + clippy).
