@@ -17,6 +17,7 @@ import type {
   FlagView, Invite, Json, ListPage, LoadMode, Plan, PublicInfo, Role, RuleRequest, TokenResponse, User, UserStatus,
   WaitlistEntry, SignInMethods, TotpSetup, RecoveryCodes, PasskeyOptions, Passkey, EmailLoginStarted,
   LinkedIdentity, IdentityProvider, CreateIdentityProvider, UpdateIdentityProvider, Worker,
+  Report, ResolveReport,
 } from './types';
 
 /**
@@ -168,6 +169,10 @@ export function endpoints(c: ApiClient = api) {
     // Admin: inference workers
     workers: () => get<ListPage<Worker>>('/admin/workers'),
     removeWorker: (id: string) => del(`/admin/workers/${enc(id)}`),
+
+    // Admin: abuse reports (199–201)
+    reports: (q: { status?: string; kind?: string } & Page = {}) => get<ListPage<Report>>('/admin/reports', q),
+    resolveReport: (id: string, body: ResolveReport) => post<Report>(`/admin/reports/${enc(id)}/resolve`, body),
 
     // Admin: plans (61–65)
     plans: () => get<ListPage<Plan>>('/admin/plans'),

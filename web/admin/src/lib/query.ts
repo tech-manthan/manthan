@@ -49,6 +49,7 @@ export const qk = {
   users: ['admin', 'users'] as const,
   invites: ['admin', 'invites'] as const,
   waitlist: ['admin', 'waitlist'] as const,
+  reports: ['admin', 'reports'] as const,
   flags: ['admin', 'flags'] as const,
   flag: (key: string) => ['admin', 'flags', key] as const,
   audit: ['admin', 'audit'] as const,

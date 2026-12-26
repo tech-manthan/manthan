@@ -187,12 +187,37 @@ export interface CreatedShare {
 
 export interface SharedConversation {
   object: 'shared_conversation';
+  /** The link's id, for reporting it. */
+  share_id?: string;
   title: string;
   shared_by: string;
   model: string | null;
   visibility: ShareVisibility;
   messages: StoredMessage[];
   shared_at: Unix;
+}
+
+export type ReportTarget = 'conversation' | 'message' | 'share_link' | 'user';
+export type ReportReason = 'spam' | 'harassment' | 'illegal' | 'sexual' | 'other';
+
+/** `POST /v1/reports`. */
+export interface CreateReport {
+  target_kind: ReportTarget;
+  target_id: string;
+  reason: ReportReason;
+  details?: string;
+}
+
+/** A filed report, as its reporter sees it. */
+export interface Report {
+  id: string;
+  object: 'report';
+  target_kind: ReportTarget;
+  target_id: string;
+  reason: ReportReason;
+  details: string;
+  status: 'open' | 'resolved' | 'dismissed';
+  created_at: Unix;
 }
 
 export interface MemoryItem {

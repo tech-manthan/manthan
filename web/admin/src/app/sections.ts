@@ -12,6 +12,7 @@ export const PEOPLE_TABS: TabLink[] = [
   { to: '/admin/people', label: 'People' },
   { to: '/admin/people/invites', label: 'Invites and waitlist' },
   { to: '/admin/people/plans', label: 'Plans and quotas' },
+  { to: '/admin/people/reports', label: 'Reports' },
 ];
 
 export const SETTINGS_SIDE: TabLink[] = [

@@ -1,4 +1,6 @@
 // A shared chat, read only. The token is in the URL fragment, so it never reaches a server log.
+// While reports are on, a signed-in reader can report the shared chat or one of its messages.
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ep } from '../lib/api/endpoints';
 import { ApiError } from '../lib/api/client';
@@ -8,6 +10,10 @@ import { useSession } from '../lib/session';
 import { Mark } from '../components/Mark';
 import { Markdown } from '../components/Markdown';
 import { textOf } from '../lib/tree';
+import { qk } from '../lib/query';
+import { ReportButton } from '../chat/Message';
+import { ReportDialog } from '../chat/ReportDialog';
+import type { ReportTarget } from '../lib/api/types';
 
 export function SharedPage() {
   const { theme } = useTheme();
@@ -20,6 +26,9 @@ export function SharedPage() {
     retry: false,
   });
   const s = shared.data;
+  const flags = useQuery({ queryKey: qk.flags, queryFn: () => ep.flags(), enabled: session.user !== null, staleTime: 60_000 });
+  const canReport = session.user !== null && flags.data?.flags['abuse.reports.enabled'] === true;
+  const [reporting, setReporting] = useState<{ kind: ReportTarget; id: string } | null>(null);
   return (
     <div className="col" style={{ height: '100dvh' }}>
       <header className="shared-top">
@@ -29,6 +38,11 @@ export function SharedPage() {
         <span style={{ fontWeight: 600 }}>{theme.productName}</span>
         <span className="tg">Shared chat · read only</span>
         <span className="grow" />
+        {canReport && s?.share_id ? (
+          <button type="button" className="btn" onClick={() => setReporting({ kind: 'share_link', id: s.share_id! })}>
+            Report this chat
+          </button>
+        ) : null}
         {session.user ? (
           <a className="btn pri" href={`${base()}/`}>
             Start your own chat
@@ -68,10 +82,20 @@ export function SharedPage() {
                 m.role === 'user' ? (
                   <div key={m.id} className="umsg">
                     <div className="ub">{textOf(m)}</div>
+                    {canReport ? (
+                      <div className="row mu" style={{ gap: 2 }}>
+                        <ReportButton onReport={() => setReporting({ kind: 'message', id: m.id })} />
+                      </div>
+                    ) : null}
                   </div>
                 ) : (
                   <div key={m.id} className="ans">
                     <Markdown text={textOf(m)} />
+                    {canReport ? (
+                      <div className="acts2">
+                        <ReportButton onReport={() => setReporting({ kind: 'message', id: m.id })} />
+                      </div>
+                    ) : null}
                   </div>
                 ),
               )}
@@ -86,6 +110,7 @@ export function SharedPage() {
           ) : null}
         </div>
       </main>
+      {reporting ? <ReportDialog kind={reporting.kind} id={reporting.id} onClose={() => setReporting(null)} /> : null}
     </div>
   );
 }

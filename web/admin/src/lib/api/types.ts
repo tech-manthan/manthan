@@ -721,6 +721,40 @@ export interface UpdateIdentityProvider {
   jit_provisioning?: boolean;
 }
 
+export type ReportTarget = 'conversation' | 'message' | 'share_link' | 'user';
+export type ReportReason = 'spam' | 'harassment' | 'illegal' | 'sexual' | 'other';
+export type ReportStatus = 'open' | 'resolved' | 'dismissed';
+export type ReportAction = 'none' | 'revoke_share' | 'disable_user';
+
+/** An abuse report (`GET /admin/reports`). Times are Unix seconds. */
+export interface Report {
+  id: string;
+  object: 'report';
+  /** Who filed it; null once that account was erased. */
+  reporter_id?: string | null;
+  target_kind: ReportTarget;
+  target_id: string;
+  reason: ReportReason;
+  details: string;
+  status: ReportStatus;
+  action: ReportAction;
+  note?: string | null;
+  created_at: number;
+  decided_at?: number | null;
+  decided_by?: string | null;
+  /** The person behind the target, while it exists. */
+  target_user_id?: string | null;
+  /** A short text of the target; absent once it is gone. */
+  excerpt?: string | null;
+}
+
+/** `POST /admin/reports/{report_id}/resolve`. */
+export interface ResolveReport {
+  status: 'resolved' | 'dismissed';
+  action?: ReportAction;
+  note?: string;
+}
+
 /** One inference worker (`GET /admin/workers`). Times are Unix seconds. */
 export interface Worker {
   id: string;

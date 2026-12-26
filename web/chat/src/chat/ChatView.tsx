@@ -16,6 +16,7 @@ import { AnswerMessage, UserMessage, errorText } from './Message';
 import { Composer, type Outgoing } from './Composer';
 import { ModelPicker } from './ModelPicker';
 import { ShareDialog } from './ShareDialog';
+import { ReportDialog } from './ReportDialog';
 import { Canvas } from './Canvas';
 import type { Artifact, ConversationDetail, ConversationEvent, Part, StoredMessage } from '../lib/api/types';
 import { LEVELS, effortOf, sawThinking, thinks, type Level } from '../lib/thinking';
@@ -195,6 +196,7 @@ export function ChatPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sharing, setSharing] = useState(false);
+  const [reporting, setReporting] = useState<string | null>(null);
   const [canvas, setCanvas] = useState<{ key: string; version: number } | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
@@ -281,6 +283,7 @@ export function ChatPage() {
   const conv = detail.data?.conversation;
   const path = useMemo(() => pathTo(messages, conv?.current_leaf_id ?? null), [messages, conv?.current_leaf_id]);
   const branches = flags.on('chat.branches.enabled');
+  const reports = flags.on('abuse.reports.enabled');
   const showThinking = flags.on('features.reasoning_content');
   const chatModel = models.data?.find((m) => m.id === conv?.model);
   const levelShown = showThinking && thinks(chatModel, messages);
@@ -417,6 +420,7 @@ export function ChatPage() {
                   artifacts={allArtifacts}
                   onOpenArtifact={(a) => setCanvas({ key: a.key, version: a.version })}
                   versions={versionsOf(m)}
+                  onReport={reports && m.status !== 'streaming' && live?.id !== m.id ? () => setReporting(m.id) : undefined}
                   onRegenerate={
                     branches && !busy && i === path.length - 1
                       ? () => void run(`/v1/conversations/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(m.id)}/regenerate`, effortRef.current ? { reasoning_effort: effortRef.current } : {})
@@ -447,6 +451,7 @@ export function ChatPage() {
         </div>
       </div>
       {canvas && openVersions.length ? <Canvas key={canvas.key} versions={openVersions} initial={canvas.version} onClose={() => setCanvas(null)} /> : null}
+      {reporting ? <ReportDialog kind="message" id={reporting} onClose={() => setReporting(null)} /> : null}
       {sharing && conv ? <ShareDialog chat={conv} orgOn={shareOrg} publicOn={sharePublic} onClose={() => setSharing(false)} /> : null}
     </div>
   );
