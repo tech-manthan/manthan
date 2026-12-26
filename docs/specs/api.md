@@ -887,7 +887,7 @@ Served from `/docs` (a fixed path: the site is built for it), public, no sign-in
 
 ## Browser pages (SPA, not JSON)
 
-Served from `{ui.base_path}` (default `/ui`; ADR-0013, flag `features.admin_ui`). The base path keeps the SPA apart from the `/admin/*` JSON API. Routes: `/` (the front page, § Public info), `/ui/welcome` (the same page as a preview), `/ui/login`, `/ui/signup#invite=`, `/ui/verify-email#token=`, `/ui/reset-password#token=`, `/ui/device?user_code=`, `/ui/account` (own keys, own invites), `/ui/admin/…` (dashboard, users, invites, waitlist, models, flags, audit). Unknown paths under the base serve `index.html`. Email links and `verification_uri` point here.
+Served from `{ui.base_path}` (default `/ui`; ADR-0013, flag `features.admin_ui`). The base path keeps the SPA apart from the `/admin/*` JSON API. Routes: `/` (the front page, § Public info), `/ui/welcome` (the same page as a preview), `/ui/login`, `/ui/signup#invite=`, `/ui/verify-email#token=`, `/ui/reset-password#token=`, `/ui/device?user_code=`, `/ui/account` (own keys, own invites), `/ui/keys`, `/ui/orgs` (your organisations), `/ui/orgs/{org_id}` (members) with `…/teams`, `…/scim` and `…/settings` (shown while `orgs.enabled` is on; what a person can change follows their role in the organisation), `/ui/admin/…` (dashboard, users, invites, waitlist, models, flags, audit, every organisation, settings including `settings/web-chat`). Unknown paths under the base serve `index.html`. Email links and `verification_uri` point here.
 
 What the SPA does (request 71):
 - **After login** it goes to the query parameter of `{base}/login?next=<path>`, but only to a same-origin path under the base; anything else goes to `{base}/`.
