@@ -134,6 +134,7 @@ The Phase 1 and Phase 2 rules apply (see `PHASE-1-status.md`, `PHASE-2-status.md
 
 ## Pending until the end of the whole work (the user, 2026-12-27)
 The user decided to do these at the end of all the work, not in Phase 3. They do not block the Phase 3 report.
+- [ ] Turn on Cloudflare Turnstile on the live server: the widget is created in Cloudflare; the user saves its secret key to the file the config names, then the coordinator adds the `[auth.turnstile]` section and `captcha = "turnstile"` back (a copy of that config is kept outside the repository), restarts and checks sign-up. Guide: `admin/sign-in.md`.
 - [ ] Publish the Docker images to Docker Hub: the user creates the repositories, an access token and the GitHub variables and secret; then a version tag runs the image workflow.
 - [ ] Set up monitoring and alerts on this Mac (`deploy/monitoring/`): needs the address for alert emails and an SMTP password file from the user.
 - [ ] Decide on SAML sign-in. Advice given: not needed now; it waits for an XML-signature library that passes `cargo deny` (request 155).
