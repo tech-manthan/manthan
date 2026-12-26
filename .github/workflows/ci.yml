@@ -127,6 +127,8 @@ jobs:
           cache: false
       - name: test
         run: cargo test -p manthan-db --features pg-tests --locked
+      - name: move a server from SQLite with db copy
+        run: cargo test -p manthan-server --features pg-tests --test db_copy --locked
 
   cluster:
     name: cluster mode (Valkey, Postgres)

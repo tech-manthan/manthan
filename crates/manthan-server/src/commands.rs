@@ -1,4 +1,4 @@
-//! The commands besides `serve`: `migrate`, `admin`, `flags`, `doctor`, `config show`, `version`.
+//! The commands besides `serve`: `migrate`, `db copy`, `admin`, `flags`, `doctor`, `config show`, `version`.
 //! Each opens what it needs, writes to `out`, and drains mail and usage before returning.
 
 use std::collections::BTreeMap;
@@ -59,6 +59,102 @@ pub async fn migrate(loaded: &Loaded, out: &mut dyn Write) -> Result<(), Error> 
     }
     for name in applied {
         writeln!(out, "applied {name}")?;
+    }
+    Ok(())
+}
+
+/// The first line of a file that holds a database URL.
+fn url_from_file(path: &Path, flag: &str) -> Result<String, Error> {
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| fail(format!("{flag} {}: {e}", path.display())))?;
+    let line = text.lines().next().unwrap_or("").trim();
+    if line.is_empty() {
+        return Err(fail(format!(
+            "{flag} {}: the file is empty",
+            path.display()
+        )));
+    }
+    Ok(line.to_owned())
+}
+
+/// `db copy`: copies a SQLite database into an empty PostgreSQL database and prints a line per
+/// table. `configured` is `database.url` of the config, the source when `--from` is not given.
+///
+/// # Errors
+/// What the copy refuses or what fails ([`manthan_db::CopyError`]); nothing is committed then.
+pub async fn db_copy(
+    args: &crate::cli::DbCopyArgs,
+    configured: Option<manthan_config::Secret<String>>,
+    out: &mut dyn Write,
+) -> Result<(), Error> {
+    let from = match (&args.from, &args.from_file, configured) {
+        (Some(from), _, _) => from.clone(),
+        (None, Some(file), _) => url_from_file(file, "--from-file")?,
+        (None, None, Some(url)) => url.expose().clone(),
+        (None, None, None) => return Err(fail("give --from or --from-file")),
+    };
+    let to = match (&args.to, &args.to_file) {
+        (Some(to), _) => to.clone(),
+        (None, Some(file)) => url_from_file(file, "--to-file")?,
+        (None, None) => return Err(fail("give --to or --to-file")),
+    };
+    let options = manthan_db::CopyOptions {
+        dry_run: args.dry_run,
+        batch_rows: usize::try_from(args.batch_rows).unwrap_or(1000),
+    };
+    let report = manthan_db::copy_sqlite_to_postgres(&from, &to, options)
+        .await
+        .map_err(|e| fail(format!("db copy: {e}")))?;
+    writeln!(
+        out,
+        "source: SQLite, {} migrations applied, held for writing during the copy",
+        report.source_migrations
+    )?;
+    let migrations = report.target_migrations.len();
+    match (report.dry_run, migrations) {
+        (_, 0) => writeln!(out, "target: PostgreSQL, already migrated, no rows")?,
+        (true, n) => writeln!(
+            out,
+            "target: PostgreSQL, empty; {n} migrations would be applied"
+        )?,
+        (false, n) => writeln!(out, "target: PostgreSQL, {n} migrations applied")?,
+    }
+    let width = report
+        .tables
+        .iter()
+        .map(|t| t.table.len())
+        .max()
+        .unwrap_or(5)
+        .max(5);
+    writeln!(out, "{:<width$}  {:>10}  check", "table", "rows")?;
+    for table in &report.tables {
+        let check = if report.dry_run {
+            "-"
+        } else if table.verified {
+            "same"
+        } else {
+            "DIFFERENT"
+        };
+        writeln!(out, "{:<width$}  {:>10}  {check}", table.table, table.rows)?;
+    }
+    let (rows, tables) = (report.rows(), report.tables.len());
+    if report.dry_run {
+        writeln!(
+            out,
+            "dry run: would copy {rows} rows in {tables} tables; nothing was written"
+        )?;
+    } else {
+        if report.sequences_reset > 0 {
+            writeln!(
+                out,
+                "{} sequences moved past the copied values",
+                report.sequences_reset
+            )?;
+        }
+        writeln!(
+            out,
+            "copied {rows} rows in {tables} tables; every row count and checksum matches"
+        )?;
     }
     Ok(())
 }

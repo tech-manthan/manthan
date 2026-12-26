@@ -8,12 +8,14 @@
 //! organisations, sign-in methods, web chat, uploads, cluster state and abuse reports
 //! (`docs/specs/server-v1.md`). They have in-memory fakes in `testing` and SQL implementations
 //! in [`Repos`] (for example [`Repos::orgs`] and [`Repos::reports`]).
+//! [`copy`] moves a SQLite database into PostgreSQL (`manthan-server db copy`).
 //! No other crate writes SQL.
 
 #[macro_use]
 pub mod rows;
 pub mod chat;
 pub mod cluster;
+pub mod copy;
 pub mod files;
 mod files_local;
 pub mod identity;
@@ -34,6 +36,7 @@ pub use rows::*;
 
 pub use chat::*;
 pub use cluster::*;
+pub use copy::{CopyError, CopyOptions, CopyReport, TableCopy, copy_sqlite_to_postgres};
 pub use files::*;
 pub use files_local::LocalFileStore;
 pub use identity::*;

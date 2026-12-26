@@ -1,10 +1,10 @@
-//! The `manthan-server` binary: serve, service, migrate, admin, flags, doctor.
+//! The `manthan-server` binary: serve, service, migrate, db, admin, flags, doctor.
 
 use std::process::ExitCode;
 
 use clap::Parser as _;
 use manthan_server::boot::Error;
-use manthan_server::cli::{Cli, Command, ConfigCommand, DocsCommand, ServiceCommand};
+use manthan_server::cli::{Cli, Command, ConfigCommand, DbCommand, DocsCommand, ServiceCommand};
 use manthan_server::{commands, load, overrides, serve};
 use manthan_telemetry::Telemetry;
 
@@ -63,6 +63,16 @@ async fn run(cli: Cli) -> Result<(), Error> {
         Command::Migrate(db) => {
             let (loaded, _) = load(path, overrides(None, None, db.database_url, None))?;
             commands::migrate(&loaded, &mut out).await
+        }
+        Command::Db(DbCommand::Copy(args)) => {
+            // The configured database is the default source.
+            let configured = if args.from.is_none() && args.from_file.is_none() {
+                let (loaded, _) = load(path, overrides(None, None, None, None))?;
+                Some(loaded.config.database.url)
+            } else {
+                None
+            };
+            commands::db_copy(&args, configured, &mut out).await
         }
         Command::Doctor(args) => {
             let database_url = args.db.database_url.clone();

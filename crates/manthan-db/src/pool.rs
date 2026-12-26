@@ -86,21 +86,7 @@ impl Database {
             Err(e) if is_missing_table(&e) => Vec::new(),
             other => other?,
         };
-        for (version, checksum, success) in &applied {
-            let known = MIGRATOR.iter().find(|m| m.version == *version);
-            let known = known.ok_or(MigrateError::VersionMissing(*version))?;
-            if !success {
-                return Err(MigrateError::Dirty(*version).into());
-            }
-            if *known.checksum != **checksum {
-                return Err(MigrateError::VersionMismatch(*version).into());
-            }
-        }
-        let pending = MIGRATOR
-            .iter()
-            .filter(|m| applied.iter().all(|(version, ..)| *version != m.version))
-            .map(|m| format!("{:04}_{}", m.version, m.description.replace(' ', "_")));
-        Ok(pending.collect())
+        pending_of(&applied)
     }
 
     /// Applies every pending migration and returns their names. Does nothing when up to date.
@@ -127,7 +113,27 @@ fn nonzero(d: Duration) -> Option<Duration> {
     (!d.is_zero()).then_some(d)
 }
 
-fn is_missing_table(error: &sqlx::Error) -> bool {
+/// The embedded migrations missing from `applied` (rows of `_sqlx_migrations`: version,
+/// checksum, success), oldest first. Fails on a changed, half-applied or unknown migration.
+pub(crate) fn pending_of(applied: &[(i64, Vec<u8>, bool)]) -> Result<Vec<String>, DbError> {
+    for (version, checksum, success) in applied {
+        let known = MIGRATOR.iter().find(|m| m.version == *version);
+        let known = known.ok_or(MigrateError::VersionMissing(*version))?;
+        if !success {
+            return Err(MigrateError::Dirty(*version).into());
+        }
+        if *known.checksum != **checksum {
+            return Err(MigrateError::VersionMismatch(*version).into());
+        }
+    }
+    let pending = MIGRATOR
+        .iter()
+        .filter(|m| applied.iter().all(|(version, ..)| *version != m.version))
+        .map(|m| format!("{:04}_{}", m.version, m.description.replace(' ', "_")));
+    Ok(pending.collect())
+}
+
+pub(crate) fn is_missing_table(error: &sqlx::Error) -> bool {
     error.as_database_error().is_some_and(|e| {
         e.code().as_deref() == Some("42P01") || e.message().starts_with("no such table")
     })

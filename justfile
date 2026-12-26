@@ -21,9 +21,11 @@ clippy:
 test:
     cargo test --workspace
 
-# manthan-db tests against Postgres. Needs MANTHAN_TEST_POSTGRES_URL: a throwaway server, role with CREATEDB.
+# manthan-db tests against Postgres, then a server moved from SQLite to Postgres with `db copy`.
+# Needs MANTHAN_TEST_POSTGRES_URL: a throwaway server, role with CREATEDB.
 test-pg:
     cargo test -p manthan-db --features pg-tests
+    cargo test -p manthan-server --features pg-tests --test db_copy
 
 # Cluster mode: the Valkey client and the S3 store against a local valkey-server, then two server
 # replicas on one Postgres and one Valkey. Needs MANTHAN_TEST_POSTGRES_URL (as test-pg) and
