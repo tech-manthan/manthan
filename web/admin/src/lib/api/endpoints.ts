@@ -98,6 +98,8 @@ export function endpoints(c: ApiClient = api) {
 
     // Me (13–19)
     me: () => get<User>('/v1/me'),
+    /** Keeps the web chat's saved theme the same as the one picked here (182). */
+    updateChatTheme: (theme: 'light' | 'dark' | 'system') => patch<unknown>('/v1/me/chat-settings', { theme }),
     myKeys: (p: Page = {}) => get<ListPage<ApiKey>>('/v1/me/api-keys', { ...p }),
     createKey: (body: CreateApiKeyRequest) => post<CreatedApiKey>('/v1/me/api-keys', body),
     revokeKey: (id: string) => del(`/v1/me/api-keys/${enc(id)}`),

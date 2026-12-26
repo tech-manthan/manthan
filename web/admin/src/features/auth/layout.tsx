@@ -8,6 +8,7 @@ import { Lamp } from '../../components/ui/lamp';
 import { ep } from '../../lib/api/endpoints';
 import { useTheme } from '../../lib/theme/provider';
 import { SignOutNotice } from '../../app/shell/SignOutNotice';
+import { ThemeMenu } from '../../components/ThemeMenu';
 
 /** Whether the server answers `/healthz`, polled while a sign-in page is open. */
 export function useOnline(): boolean | null {
@@ -41,7 +42,10 @@ export function SplitLayout({ panel, label, top, children, footer = true }: { pa
       </section>
       <main id="main" className="split-side" tabIndex={-1}>
         <SignOutNotice />
-        <div className="split-top">{top}</div>
+        <div className="split-top">
+          {top}
+          <ThemeMenu />
+        </div>
         <div className="split-center">{children}</div>
         {footer ? <SiteFooter /> : null}
       </main>
@@ -71,6 +75,7 @@ export function CenteredLayout({ children }: { children: ReactNode }) {
           <span className="sr-only">{online === false ? 'Server not answering:' : 'Server online:'}</span>
           {window.location.host}
         </span>
+        <ThemeMenu />
       </div>
       <main id="main" className="centered-mid" tabIndex={-1}>
         {children}

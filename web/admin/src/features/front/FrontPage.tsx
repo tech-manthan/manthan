@@ -17,6 +17,7 @@ import { useSession } from '../../lib/session';
 import { useTheme } from '../../lib/theme/provider';
 import { useScrolledFlag } from '../../lib/sticky';
 import { Mark } from '../../components/Mark';
+import { ThemeMenu } from '../../components/ThemeMenu';
 import { Button } from '../../components/ui/button';
 import { CopyButton } from '../../components/ui/copy-button';
 import { Field, Input } from '../../components/ui/field';
@@ -315,6 +316,7 @@ export function FrontPage({ standalone = false }: { standalone?: boolean }) {
           <a className="fp-l" href="#status">
             Status
           </a>
+          <ThemeMenu />
           {user ? (
             <a className="btn" href={`${b}/`}>
               Open the console
