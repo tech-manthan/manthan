@@ -479,3 +479,159 @@ pub async fn usage_events_carry_org_and_team(r: Repos) {
         .unwrap();
     assert_eq!(events.items, [in_team]);
 }
+
+/// Refused requests counted per minute (`usage_rejections`) add to every usage total, next to the
+/// `rejected` rows that older servers wrote one by one.
+#[allow(clippy::too_many_lines)] // Every reader on one data set.
+pub async fn counted_refusals_add_to_every_total(r: Repos) {
+    use manthan_protocol::error::ErrorCode;
+    use manthan_protocol::time::UnixMillis;
+
+    use crate::rows::{DAY_MS, RejectionBucket, RejectionCount, UsageStatus};
+
+    let alice = user(&r, "alice@x").await;
+    let bob = user(&r, "bob@x").await;
+    let key = r
+        .api_keys
+        .create(new_key(alice, 1), NO_GUARD)
+        .await
+        .unwrap()
+        .id;
+    let org = org_with_owner(&r, "acme", alice).await;
+    let team = r.orgs.create_team(new_team(org.id, "eng")).await.unwrap();
+    let ok = crate::NewUsageEvent {
+        prompt_tokens: 10,
+        completion_tokens: 2,
+        ..new_usage(alice, T0)
+    };
+    let old_row = crate::NewUsageEvent {
+        status: UsageStatus::Rejected,
+        error_code: Some(ErrorCode::QueueFull),
+        prompt_tokens: 0,
+        completion_tokens: 0,
+        ..new_usage(bob, at(1))
+    };
+    r.usage
+        .insert_batch(vec![ok.clone(), old_row.clone()])
+        .await
+        .unwrap();
+    let mine = RejectionBucket {
+        minute: T0,
+        user_id: Some(alice),
+        api_key_id: Some(key),
+        org_id: Some(org.id),
+        team_id: Some(team.id),
+        model_name: "m".to_owned(),
+        error_code: Some(ErrorCode::QueueFull),
+    };
+    let next_day = RejectionBucket {
+        minute: UnixMillis(T0.0 + DAY_MS),
+        user_id: Some(bob),
+        api_key_id: None,
+        org_id: None,
+        team_id: None,
+        model_name: "m2".to_owned(),
+        error_code: Some(ErrorCode::RateLimitExceeded),
+    };
+    let count = |bucket: &RejectionBucket, requests| RejectionCount {
+        bucket: bucket.clone(),
+        requests,
+    };
+    let first = vec![
+        count(&mine, 3),
+        count(&next_day, 4),
+        count(&mine.other(), 6),
+    ];
+    r.usage.add_rejections(first).await.unwrap();
+    // A second write adds to the same row.
+    r.usage.add_rejections(vec![count(&mine, 2)]).await.unwrap();
+    // A count of nothing, or a minute that is not one, is refused and changes nothing.
+    let bad = vec![count(&mine, 1), count(&next_day, 0)];
+    assert!(r.usage.add_rejections(bad).await.is_err());
+    let odd = RejectionBucket {
+        minute: at(1),
+        ..mine.clone()
+    };
+    assert!(r.usage.add_rejections(vec![count(&odd, 1)]).await.is_err());
+
+    let q = |group_by| UsageQuery {
+        from: UnixMillis(0),
+        to: UnixMillis(i64::MAX),
+        group_by,
+        user_id: None,
+        model_name: None,
+        status: None,
+        org_id: None,
+        team_id: None,
+    };
+    let totals = |buckets: Vec<manthan_protocol::manthan::admin::UsageBucket>| -> Vec<_> {
+        buckets
+            .into_iter()
+            .map(|b| (b.bucket, b.requests, b.rejected, b.prompt_tokens))
+            .collect()
+    };
+    let by_model = r.usage.aggregate(q(UsageGroupBy::Model)).await.unwrap();
+    assert_eq!(
+        totals(by_model),
+        [("m".to_owned(), 13, 12, 10), ("m2".to_owned(), 4, 4, 0)]
+    );
+    let by_user = totals(r.usage.aggregate(q(UsageGroupBy::User)).await.unwrap());
+    let mut expected = vec![
+        (String::new(), 6, 6, 0),
+        (alice.to_string(), 6, 5, 10),
+        (bob.to_string(), 5, 5, 0),
+    ];
+    expected.sort();
+    assert_eq!(by_user, expected);
+    let by_day = totals(r.usage.aggregate(q(UsageGroupBy::Day)).await.unwrap());
+    assert_eq!(
+        by_day,
+        [
+            (crate::rows::utc_date(T0), 13, 12, 10),
+            (crate::rows::utc_date(next_day.minute), 4, 4, 0)
+        ]
+    );
+    let by_key = totals(r.usage.aggregate(q(UsageGroupBy::ApiKey)).await.unwrap());
+    assert_eq!(
+        by_key,
+        [(String::new(), 12, 11, 10), (key.to_string(), 5, 5, 0)]
+    );
+    let teams = UsageQuery {
+        org_id: Some(org.id),
+        ..q(UsageGroupBy::Team)
+    };
+    let teams = totals(r.usage.aggregate(teams).await.unwrap());
+    assert_eq!(teams, [(team.id.to_string(), 5, 5, 0)]);
+    // The status filter: rejected counts them, any other status does not.
+    let refused = UsageQuery {
+        user_id: Some(alice),
+        status: Some(UsageStatus::Rejected),
+        ..q(UsageGroupBy::Model)
+    };
+    let refused = totals(r.usage.aggregate(refused).await.unwrap());
+    assert_eq!(refused, [("m".to_owned(), 5, 5, 0)]);
+    let only_ok = UsageQuery {
+        status: Some(UsageStatus::Ok),
+        ..q(UsageGroupBy::Model)
+    };
+    let only_ok = totals(r.usage.aggregate(only_ok).await.unwrap());
+    assert_eq!(only_ok, [("m".to_owned(), 1, 0, 10)]);
+    // The range: half-open, by the start of the minute.
+    let later = UsageQuery {
+        from: UnixMillis(T0.0 + 1),
+        ..q(UsageGroupBy::Model)
+    };
+    let later = totals(r.usage.aggregate(later).await.unwrap());
+    assert_eq!(
+        later,
+        [("m".to_owned(), 1, 1, 0), ("m2".to_owned(), 4, 4, 0)]
+    );
+    assert_eq!(r.usage.totals_since(T0).await, Ok((17, 12)));
+    // Not listed as events.
+    let events = r.usage.events(q(UsageGroupBy::Day), FIRST).await.unwrap();
+    assert_eq!(events.items, [old_row, ok]);
+    // Retention prunes them with the events: two events and two rows of the first day.
+    let pruned = r.usage.delete_before(UnixMillis(T0.0 + DAY_MS)).await;
+    assert_eq!(pruned, Ok(4));
+    assert_eq!(r.usage.totals_since(UnixMillis(0)).await, Ok((4, 0)));
+}

@@ -134,6 +134,8 @@ struct State {
     overrides: Vec<FlagOverrideRow>,
     rules: Vec<FlagRuleRow>,
     usage: Vec<UsageEventRow>,
+    /// `usage_rejections`, by row id.
+    rejections: BTreeMap<Uuid, RejectionCount>,
     audit: Vec<AuditRow>,
     email_tokens: Vec<EmailTokenRow>,
     device_codes: Vec<DeviceCodeRow>,
@@ -1470,6 +1472,33 @@ impl UsageQuery {
             && self.org_id.is_none_or(|o| e.org_id == Some(o))
             && self.team_id.is_none_or(|t| e.team_id == Some(t))
     }
+
+    /// A `usage_rejections` row this query counts (all of them are `rejected`).
+    fn counts(&self, b: &RejectionBucket) -> bool {
+        self.status.is_none_or(|x| x == UsageStatus::Rejected)
+            && self.from <= b.minute
+            && b.minute < self.to
+            && self.user_id.is_none_or(|u| b.user_id == Some(u))
+            && self.model_name.as_ref().is_none_or(|m| b.model_name == *m)
+            && self.org_id.is_none_or(|o| b.org_id == Some(o))
+            && self.team_id.is_none_or(|t| b.team_id == Some(t))
+    }
+}
+
+fn text_of(id: Option<Uuid>) -> String {
+    id.map(|k| k.to_string()).unwrap_or_default()
+}
+
+fn empty_bucket(bucket: String) -> UsageBucket {
+    UsageBucket {
+        bucket,
+        requests: 0,
+        prompt_tokens: 0,
+        completion_tokens: 0,
+        errors: 0,
+        cancelled: 0,
+        rejected: 0,
+    }
 }
 
 #[async_trait]
@@ -1481,6 +1510,31 @@ impl UsageRepo for MemoryDb {
                 refers(&s.api_keys, e.api_key_id, "usage_events.api_key_id")?;
                 refers(&s.models, e.model_id, "usage_events.model_id")?;
                 insert(&mut s.usage, e)?;
+            }
+            Ok(())
+        })
+    }
+
+    async fn add_rejections(&self, counts: Vec<RejectionCount>) -> Result<()> {
+        self.write(|s| {
+            for c in &counts {
+                check(c.requests >= 1, "usage_rejections.requests")?;
+                check(
+                    c.bucket.minute.0 % MINUTE_MS == 0,
+                    "usage_rejections.created_at",
+                )?;
+                refers(&s.users, c.bucket.user_id, "usage_rejections.user_id")?;
+                refers(
+                    &s.api_keys,
+                    c.bucket.api_key_id,
+                    "usage_rejections.api_key_id",
+                )?;
+            }
+            for c in counts {
+                s.rejections
+                    .entry(c.bucket.id())
+                    .and_modify(|row| row.requests += c.requests)
+                    .or_insert(c);
             }
             Ok(())
         })
@@ -1507,21 +1561,13 @@ impl UsageRepo for MemoryDb {
                     UsageGroupBy::Day => utc_date(e.created_at),
                     UsageGroupBy::User => e.user_id.to_string(),
                     UsageGroupBy::Model => e.model_name.clone(),
-                    UsageGroupBy::ApiKey => e.api_key_id.map(|k| k.to_string()).unwrap_or_default(),
-                    UsageGroupBy::Org => e.org_id.map(|k| k.to_string()).unwrap_or_default(),
-                    UsageGroupBy::Team => e.team_id.map(|k| k.to_string()).unwrap_or_default(),
+                    UsageGroupBy::ApiKey => text_of(e.api_key_id),
+                    UsageGroupBy::Org => text_of(e.org_id),
+                    UsageGroupBy::Team => text_of(e.team_id),
                 };
                 let b = buckets
                     .entry(bucket.clone())
-                    .or_insert_with(|| UsageBucket {
-                        bucket,
-                        requests: 0,
-                        prompt_tokens: 0,
-                        completion_tokens: 0,
-                        errors: 0,
-                        cancelled: 0,
-                        rejected: 0,
-                    });
+                    .or_insert_with(|| empty_bucket(bucket));
                 b.requests += 1;
                 b.prompt_tokens += u64::from(e.prompt_tokens);
                 b.completion_tokens += u64::from(e.completion_tokens);
@@ -1531,6 +1577,22 @@ impl UsageRepo for MemoryDb {
                     UsageStatus::Cancelled => b.cancelled += 1,
                     UsageStatus::Rejected => b.rejected += 1,
                 }
+            }
+            for c in s.rejections.values().filter(|c| q.counts(&c.bucket)) {
+                let r = &c.bucket;
+                let bucket = match q.group_by {
+                    UsageGroupBy::Day => utc_date(r.minute),
+                    UsageGroupBy::User => text_of(r.user_id),
+                    UsageGroupBy::Model => r.model_name.clone(),
+                    UsageGroupBy::ApiKey => text_of(r.api_key_id),
+                    UsageGroupBy::Org => text_of(r.org_id),
+                    UsageGroupBy::Team => text_of(r.team_id),
+                };
+                let b = buckets
+                    .entry(bucket.clone())
+                    .or_insert_with(|| empty_bucket(bucket));
+                b.requests += c.requests;
+                b.rejected += c.requests;
             }
             Ok(buckets.into_values().collect())
         })
@@ -1543,18 +1605,21 @@ impl UsageRepo for MemoryDb {
     async fn totals_since(&self, since: UnixMillis) -> Result<(u64, u64)> {
         self.read(|s| {
             let recent = s.usage.iter().filter(|e| e.created_at >= since);
-            Ok(recent.fold((0, 0), |(requests, tokens), e| {
+            let (requests, tokens) = recent.fold((0, 0), |(requests, tokens), e| {
                 let used = u64::from(e.prompt_tokens) + u64::from(e.completion_tokens);
                 (requests + 1, tokens + used)
-            }))
+            });
+            let counted = s.rejections.values().filter(|c| c.bucket.minute >= since);
+            Ok((requests + counted.map(|c| c.requests).sum::<u64>(), tokens))
         })
     }
 
     async fn delete_before(&self, before: UnixMillis) -> Result<u64> {
         self.write(|s| {
-            let rows = s.usage.len();
+            let rows = s.usage.len() + s.rejections.len();
             s.usage.retain(|e| e.created_at >= before);
-            Ok((rows - s.usage.len()) as u64)
+            s.rejections.retain(|_, c| c.bucket.minute >= before);
+            Ok((rows - s.usage.len() - s.rejections.len()) as u64)
         })
     }
 }

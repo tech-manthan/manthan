@@ -331,6 +331,12 @@ Reports and moderation.
 <tr data-cv="0" data-rr="0" data-target="0"><th scope="row"><a class="ref-key" id="ui.theme.dark.hl" href="#ui.theme.dark.hl">ui.theme.dark.hl</a></th><td class="ref-type">string</td><td><code class="ref-default"></code></td><td class="ref-muted">global</td><td><span class="ref-no">No</span></td><td><span class="ref-no">No</span></td><td>Dark colour scheme: code and highlight backgrounds, as #rgb or #rrggbb. Empty: the built-in colour</td></tr>
 </tbody></table></div>
 
+## `usage.*`
+
+<div class="ref-scroll"><table class="ref-table" data-ref="flags"><thead><tr><th scope="col">Key</th><th scope="col">Type</th><th scope="col">Default</th><th scope="col">Targeting</th><th scope="col">Clients</th><th scope="col">Restart</th><th scope="col">Description</th></tr></thead><tbody>
+<tr data-cv="0" data-rr="0" data-target="0"><th scope="row"><a class="ref-key" id="usage.rejections.aggregate" href="#usage.rejections.aggregate">usage.rejections.aggregate</a></th><td class="ref-type">bool</td><td><code class="ref-default">true</code></td><td class="ref-muted">global</td><td><span class="ref-no">No</span></td><td><span class="ref-no">No</span></td><td>Count refused requests (rate limits, full queues, quotas: status rejected) per person, key, model, error and minute instead of storing one usage row each. A fix, so on by default: a flood of refusals can no longer fill the disk. Totals stay exact. Off: one usage_events row per refused request, as before</td></tr>
+</tbody></table></div>
+
 ## Per-model flags
 
 Every registered model gets these keys, with `<name>` its model name, for example `models.my-model.enabled`. Their default is the model's own definition.

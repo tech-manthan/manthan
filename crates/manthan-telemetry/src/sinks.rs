@@ -48,4 +48,11 @@ pub trait UsageSink: Send + Sync + 'static {
     /// Never blocks: pushes into a bounded channel. When it is full, the event is counted in a
     /// metric and dropped.
     fn record(&self, event: NewUsageEvent);
+
+    /// A refused request (status `rejected`) that is counted per bucket instead of stored as a
+    /// row of its own. Same contract as [`Self::record`]; by default it is recorded like any
+    /// other event.
+    fn record_rejection(&self, event: NewUsageEvent) {
+        self.record(event);
+    }
 }

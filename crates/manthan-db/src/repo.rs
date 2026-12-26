@@ -316,6 +316,10 @@ pub trait FlagRepo: Send + Sync + 'static {
 #[async_trait]
 pub trait UsageRepo: Send + Sync + 'static {
     async fn insert_batch(&self, events: Vec<NewUsageEvent>) -> Result<(), RepoError>;
+    /// Adds each count to its bucket's `usage_rejections` row (created if missing), all or none.
+    /// `aggregate` and `totals_since` count them as `rejected` requests; `delete_before` prunes
+    /// them; `events` does not list them.
+    async fn add_rejections(&self, counts: Vec<RejectionCount>) -> Result<(), RepoError>;
     async fn tokens_since(
         &self,
         user_id: Uuid,
