@@ -86,10 +86,40 @@ with `aliases = [...]` in a config model. `/v1/models` lists aliases too (flag
 ## Capabilities
 
 `capabilities` says what a model can do: `chat`, `completions`, `embeddings`, `tools`, `vision`,
-`json_schema`. Requests that need a missing one are refused. Vision models need a projector
+`json_schema`, `reasoning`. Requests that need a missing one are refused. Vision models need a projector
 (`mmproj_path`). The flags `features.tools`, `features.json_schema`, `features.vision`,
 `features.embeddings`, `features.legacy_completions` and `features.reasoning_content` turn
 those features on or off for everyone, or for some roles, plans or users.
+
+### Thinking models
+
+Give a thinking model (Qwen3, DeepSeek-R1 and similar) the `reasoning` capability (**Thinking** in
+**Add a model**). `/v1/models` then lists it, so clients know the model can think. The `manthan`
+CLI sends a reasoning effort only to such models: `/thinking low`, `/thinking medium` or
+`/thinking high` adds `reasoning_effort` to its requests, `/thinking default` leaves it out.
+
+The server passes `reasoning_effort` to the engine unchanged. What happens next depends on the
+engine and the model's chat template, not on Manthan:
+
+| Engine | What it does with `reasoning_effort` |
+|---|---|
+| llama.cpp `llama-server` | Builds that support gpt-oss hand it to the chat template; other templates, such as Qwen3's, ignore it. Thinking text comes back separated as `reasoning_content`. |
+| vLLM | Hands it to models whose template reads it (gpt-oss). Qwen3 ignores it. Thinking is separated only with `--reasoning-parser` (`qwen3`, `deepseek_r1`, …). |
+| SGLang | As vLLM: the template decides; `--reasoning-parser` separates the thinking. |
+| Any other OpenAI-compatible server | Whatever that server does; OpenAI itself honours it for its reasoning models. |
+
+Qwen3 is switched off thinking with `chat_template_kwargs: {"enable_thinking": false}`, but
+the server never passes `chat_template_kwargs` from clients (it could change how the engine
+builds prompts), so on Manthan a Qwen3 model thinks whenever its template does. With the original Qwen3
+releases (not the 2507 ones), `/no_think` at the end of the user message skips the thinking.
+
+When an OpenAI-compatible engine (a remote server, a vLLM or SGLang sidecar, or a GPU worker)
+runs without a reasoning parser, it leaves the thinking as `<think>…</think>` at the start of
+`content`. The server moves that block to `reasoning_content` itself, streamed or not, also when
+the answer stops at its length limit before `</think>` (flag `api.think_tag_split`, on by
+default). Answers that already carry `reasoning_content` are not touched, and llama-server
+separates thinking on its own. `features.reasoning_content` decides whether clients see the
+thinking at all.
 
 ## Checksums
 
