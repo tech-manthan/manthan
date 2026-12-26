@@ -28,13 +28,6 @@ pub const GATES: &[(&str, &str, &[&str])] = &[
         &["auth.providers.saml.enabled"],
     ),
     ("GET", "/admin/cluster", &[]),
-    ("POST", "/v1/reports", &["abuse.reports.enabled"]),
-    ("GET", "/admin/reports", &["abuse.reports.enabled"]),
-    (
-        "POST",
-        "/admin/reports/{report_id}/resolve",
-        &["abuse.reports.enabled"],
-    ),
     ("GET", "/public/status", &["ops.status_page.enabled"]),
 ];
 

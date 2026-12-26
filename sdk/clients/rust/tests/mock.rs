@@ -293,7 +293,7 @@ async fn call_by_operation_id_and_list_all() {
         .collect();
     assert_eq!(seen[0], "/v1/orgs/org%201");
     assert!(
-        !manthan_client::operation("post_v1_reports")
+        !manthan_client::operation("get_public_status")
             .unwrap()
             .available
     );

@@ -466,6 +466,9 @@ impl Server {
             files: core.files.clone(),
             chat: Arc::new(manthan_gateway::chat::ChatRuntime::from_config(&config)),
             workers,
+            moderation: Arc::new(manthan_gateway::moderation::Moderator::from_config(
+                &config.abuse.moderation,
+            )),
             config,
         };
         manthan_gateway::body::watch_parse_limit(&state);

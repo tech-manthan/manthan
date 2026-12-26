@@ -64,7 +64,8 @@ wire_enum! {
 pub struct CreateReport {
     /// What.
     pub target_kind: ReportTarget,
-    /// Its public id (or a share token's id).
+    /// Its public id: `cnv_…`, `msg_…`, `shr_…` (the share link's id, never its token) or
+    /// `usr_…`.
     pub target_id: String,
     /// Why.
     pub reason: ReportReason,
@@ -94,6 +95,9 @@ pub struct Report {
     pub details: String,
     /// State.
     pub status: ReportStatus,
+    /// What the admin did on deciding (`none` while open).
+    #[serde(default = "no_action")]
+    pub action: ReportAction,
     /// Admin's note.
     #[serde(default)]
     pub note: Option<String>,
@@ -102,6 +106,21 @@ pub struct Report {
     /// Unix seconds.
     #[serde(default)]
     pub decided_at: Option<i64>,
+    /// The admin who decided; admins only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decided_by: Option<UserId>,
+    /// The person behind the target (the account itself, the chat's owner, the link's maker);
+    /// admins only, and only while the target exists.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_user_id: Option<UserId>,
+    /// A short text of the target (at most 500 characters): a message's text, a chat's title, a
+    /// person's display name. Admins only; null once the target is gone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub excerpt: Option<String>,
+}
+
+const fn no_action() -> ReportAction {
+    ReportAction::None
 }
 
 /// `POST /admin/reports/{report_id}/resolve`.

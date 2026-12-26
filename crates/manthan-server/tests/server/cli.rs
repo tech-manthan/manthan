@@ -202,6 +202,97 @@ async fn admin_create_user_invite_and_reset_password() {
 }
 
 #[tokio::test]
+async fn admin_disable_enable_sign_out_and_revoke_keys_by_email() {
+    let (tmp, _) = config("");
+    let file = tmp.path().join("manthan.toml");
+    let admin = |command| {
+        let loaded = reload(&file);
+        async move {
+            let mut out = Vec::new();
+            let mut input = "correct-horse-battery-9\n".as_bytes();
+            Box::pin(commands::admin(
+                loaded,
+                BTreeMap::new(),
+                command,
+                &mut input,
+                &mut out,
+            ))
+            .await
+            .map(|()| String::from_utf8(out).unwrap())
+            .map_err(|e| e.to_string())
+        }
+    };
+    for (email, is_admin) in [("root@example.test", true), ("ann@example.test", false)] {
+        admin(AdminCommand::CreateUser {
+            email: email.into(),
+            name: None,
+            admin: is_admin,
+            plan: None,
+            password_stdin: true,
+        })
+        .await
+        .unwrap();
+    }
+    let email = || "Ann@Example.test".to_owned();
+    let out = admin(AdminCommand::DisableUser { email: email() })
+        .await
+        .unwrap();
+    assert!(out.contains("disabled"), "{out}");
+    let out = admin(AdminCommand::EnableUser { email: email() })
+        .await
+        .unwrap();
+    assert!(out.contains("enabled"), "{out}");
+    let out = admin(AdminCommand::SignOut { email: email() })
+        .await
+        .unwrap();
+    assert!(out.contains("sessions of ann@example.test ended"), "{out}");
+    let out = admin(AdminCommand::RevokeKeys { email: email() })
+        .await
+        .unwrap();
+    assert_eq!(out, "0 API keys of ann@example.test revoked\n");
+    let missing = admin(AdminCommand::DisableUser {
+        email: "nobody@example.test".into(),
+    })
+    .await
+    .unwrap_err();
+    assert!(missing.contains("no user"), "{missing}");
+    // The only admin cannot be disabled.
+    let last = admin(AdminCommand::DisableUser {
+        email: "root@example.test".into(),
+    })
+    .await
+    .unwrap_err();
+    assert!(last.contains("invalid_state_change"), "{last}");
+
+    let loaded = reload(&file);
+    let db = Database::connect(&loaded.config.database).await.unwrap();
+    let audit = db
+        .repos()
+        .audit
+        .list(
+            AuditQuery::default(),
+            PageReq {
+                limit: 50,
+                after: None,
+            },
+        )
+        .await
+        .unwrap();
+    let cli_updates = audit
+        .items
+        .iter()
+        .filter(|a| a.action == "user.update" && a.actor.kind() == "cli")
+        .count();
+    assert_eq!(
+        cli_updates,
+        2,
+        "{:?}",
+        audit.items.iter().map(|a| &a.action).collect::<Vec<_>>()
+    );
+    db.close().await;
+}
+
+#[tokio::test]
 async fn version_prints() {
     let version = out_of(|mut v| async move {
         commands::version(&mut v).unwrap();

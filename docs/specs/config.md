@@ -362,6 +362,15 @@ With `s3`, objects are written with one `PUT` up to 8 MiB and as a multipart upl
 | `web_search.searxng.base_url` | URL | `""` | `MANTHAN_WEB_SEARCH__SEARXNG__BASE_URL` | The SearXNG instance the `web_search` tool asks (its JSON format must be on). Empty = no provider: the tool is not offered even when `web_search.provider` is `searxng` |
 | `web_search.searxng.timeout` | duration | `"8s"` | `MANTHAN_WEB_SEARCH__SEARXNG__TIMEOUT` | Time for one search |
 
+### `[abuse.moderation]` (the moderation hook, flag `abuse.moderation.enabled`)
+
+| Key | Type | Default | Env | Description |
+|---|---|---|---|---|
+| `abuse.moderation.url` | URL | `""` | `MANTHAN_ABUSE__MODERATION__URL` | Full URL of an OpenAI-compatible moderation endpoint, e.g. `http://127.0.0.1:8090/v1/moderations`. It gets `{"input": [texts], "model"}` and answers `{"results": [{"flagged", "categories"}]}`. Empty = not set up: while the flag is on, every check counts as failed (see `abuse.moderation.fail_open`) |
+| `abuse.moderation.api_key_env` | env var name | — | `MANTHAN_ABUSE__MODERATION__API_KEY_ENV` | Name of the environment variable that holds the endpoint's API key, sent as `Authorization: Bearer`. `doctor` and `config check` warn when it is not set |
+| `abuse.moderation.model` | string | `""` | `MANTHAN_ABUSE__MODERATION__MODEL` | Sent as `model`; empty = left out |
+| `abuse.moderation.timeout` | duration | `"3s"` | `MANTHAN_ABUSE__MODERATION__TIMEOUT` | Time for one check; past it the check counts as failed |
+
 ### `[images]` (image URLs in chat, api.md § Images)
 
 | Key | Type | Default | Env | Description |

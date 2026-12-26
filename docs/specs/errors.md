@@ -71,6 +71,7 @@ Every error response on `/v1/*`, `/auth/*`, `/admin/*` and the health routes use
 | 422 | invalid_request_error | `download_too_large` | The files of a catalog download add up to more than flag `models.catalog.max_download_bytes` |
 | 422 | invalid_request_error | `incompatible_model_file` | An Ollama blob is not GGUF, or has a GGUF version llama.cpp cannot read |
 | 422 | invalid_request_error | `invalid_state_change` | Semantically invalid admin change: demoting the last admin, disabling yourself, alias equals a model name |
+| 400 | invalid_request_error | `content_flagged` | The moderation check (flag `abuse.moderation.enabled`) flagged the newest user turn; the model was not asked |
 
 ### Authentication (401)
 
@@ -133,7 +134,7 @@ All carry `Retry-After`.
 | 429 | rate_limit_error | `tokens_per_day_exceeded` | Plan `tokens_per_day` used up; `Retry-After` = seconds to next UTC midnight. Also, with `param` = `tokens_per_month`, the plan's monthly tokens (flag `plans.monthly_quota.enabled`), and with `param` = `budget_tokens_per_month`, the organisation's monthly budget (flag `orgs.budgets.enabled`); then `Retry-After` = seconds to the next UTC month |
 | 429 | rate_limit_error | `concurrency_limit_exceeded` | Plan `concurrent_streams` or flag `limits.max_concurrent_per_key` reached |
 | 429 | rate_limit_error | `queue_full` | Model queue has `ops.queue.max_depth` waiting requests |
-| 429 | rate_limit_error | `too_many_attempts` | Login, sign-up, waitlist, password-forgot, verify-resend, device-code or device-approve throttles (`auth.login.*`, `auth.signup.per_ip_*`, `auth.device_flow.*`), or the password-hash queue waited longer than `auth.password.hash_queue_timeout` |
+| 429 | rate_limit_error | `too_many_attempts` | Login, sign-up, waitlist, password-forgot, verify-resend, device-code or device-approve throttles (`auth.login.*`, `auth.signup.per_ip_*`, `auth.device_flow.*`), abuse reports past `abuse.reports.per_day` (`param` = that flag), or the password-hash queue waited longer than `auth.password.hash_queue_timeout` |
 
 ### Server and availability
 
@@ -148,6 +149,7 @@ All carry `Retry-After`.
 | 503 | service_unavailable_error | `model_unavailable` | Model failed to load, is unloading, or the memory budget cannot fit it right now; `Retry-After` set |
 | 503 | service_unavailable_error | `not_ready` | `/readyz` failing checks; also any route during startup before the DB is reachable |
 | 503 | service_unavailable_error | `shutting_down` | Server is draining for shutdown; new requests are refused |
+| 503 | service_unavailable_error | `moderation_unavailable` | The moderation check could not be made (endpoint not set up, unreachable, too slow, or answered an error) and `abuse.moderation.fail_open` is off; `Retry-After` set |
 | 504 | server_error | `queue_timeout` | Waited longer than `ops.queue.max_wait` in the queue |
 | 504 | server_error | `backend_timeout` | Backend sent nothing for `limits.upstream_idle_timeout`, or the request ran past `limits.request_timeout` |
 

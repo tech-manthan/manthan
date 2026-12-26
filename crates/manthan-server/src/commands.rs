@@ -7,13 +7,13 @@ use std::path::Path;
 
 use manthan_auth::{Accounts as _, Caller, RequestMeta};
 use manthan_config::{Loaded, MailerKind};
-use manthan_db::{Actor, Database, Outcome};
+use manthan_db::{Actor, Database, Outcome, PageReq};
 use manthan_gateway::ApiError;
 use manthan_gateway::admin_flags::FlagStore;
-use manthan_protocol::ids::{RequestId, UserId};
-use manthan_protocol::manthan::Role;
-use manthan_protocol::manthan::admin::CreateUserRequest;
+use manthan_protocol::ids::{ApiKeyId, RequestId, UserId};
+use manthan_protocol::manthan::admin::{CreateUserRequest, UpdateUserRequest};
 use manthan_protocol::manthan::me::CreateInviteRequest;
+use manthan_protocol::manthan::{Role, UserStatus};
 use manthan_telemetry::{AuditEvent, AuditSink as _};
 use serde_json::{Value, json};
 
@@ -77,7 +77,13 @@ pub async fn admin(
     let mail_log = matches!(loaded.config.email.mailer, MailerKind::Log)
         .then(|| loaded.config.data.dir.join("mail.log"));
     let core = Box::pin(core(loaded, env)).await?;
-    let result = run_admin(&core, command, stdin, out, mail_log.as_deref()).await;
+    let result = match command {
+        ban @ (AdminCommand::DisableUser { .. }
+        | AdminCommand::EnableUser { .. }
+        | AdminCommand::SignOut { .. }
+        | AdminCommand::RevokeKeys { .. }) => ban_tools(&core, ban, &cli_meta(), out).await,
+        other => run_admin(&core, other, stdin, out, mail_log.as_deref()).await,
+    };
     core.finish().await;
     result
 }
@@ -183,8 +189,98 @@ async fn run_admin(
             writeln!(out, "a password reset link was sent to {}", row.email)?;
             mailed(out)?;
         }
+        _ => unreachable!("the incident tools run in `ban_tools`"),
     }
     Ok(())
+}
+
+/// `admin disable-user`, `enable-user`, `sign-out`, `revoke-keys`: the incident tools for when
+/// the console cannot be reached. Each goes through the accounts service, audited as `cli`.
+async fn ban_tools(
+    core: &Core,
+    command: AdminCommand,
+    meta: &RequestMeta,
+    out: &mut dyn Write,
+) -> Result<(), Error> {
+    let meta = meta.clone();
+    match command {
+        AdminCommand::DisableUser { email } => {
+            set_status(core, &email, UserStatus::Disabled, &meta).await?;
+            writeln!(
+                out,
+                "{email} disabled: its sessions ended and its API keys no longer work"
+            )?;
+        }
+        AdminCommand::EnableUser { email } => {
+            set_status(core, &email, UserStatus::Active, &meta).await?;
+            writeln!(out, "{email} enabled")?;
+        }
+        AdminCommand::SignOut { email } => {
+            let row = user_by_email(core, &email).await?;
+            let n = core
+                .auth
+                .revoke_sessions(&Caller::Cli, UserId::from_uuid(row.id), &meta)
+                .await
+                .map_err(auth)?;
+            writeln!(out, "{} sessions of {} ended", n, row.email)?;
+        }
+        AdminCommand::RevokeKeys { email } => {
+            let row = user_by_email(core, &email).await?;
+            let mut revoked = 0_u32;
+            let mut after = None;
+            loop {
+                let page = PageReq { limit: 200, after };
+                let keys = core
+                    .repos
+                    .api_keys
+                    .list_for_user(row.id, page)
+                    .await
+                    .map_err(|e| fail(format!("listing API keys: {e}")))?;
+                for key in keys.items.iter().filter(|k| k.revoked_at.is_none()) {
+                    core.auth
+                        .revoke_api_key(&Caller::Cli, None, ApiKeyId::from_uuid(key.id), &meta)
+                        .await
+                        .map_err(auth)?;
+                    revoked += 1;
+                }
+                if !keys.has_more {
+                    break;
+                }
+                after = keys.items.last().map(|k| k.id);
+            }
+            writeln!(out, "{revoked} API keys of {} revoked", row.email)?;
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// Disables or enables an account through the accounts service (sessions revoked, audited).
+async fn set_status(
+    core: &Core,
+    email: &str,
+    status: UserStatus,
+    meta: &RequestMeta,
+) -> Result<(), Error> {
+    let row = user_by_email(core, email).await?;
+    let req = UpdateUserRequest {
+        status: Some(status),
+        ..UpdateUserRequest::default()
+    };
+    core.auth
+        .update_user(&Caller::Cli, UserId::from_uuid(row.id), req, meta)
+        .await
+        .map_err(auth)?;
+    Ok(())
+}
+
+/// The account with this email address (case does not matter).
+async fn user_by_email(core: &Core, email: &str) -> Result<manthan_db::UserRow, Error> {
+    core.repos
+        .users
+        .get_by_email(&email.trim().to_lowercase())
+        .await
+        .map_err(|_| fail(format!("no user with the email {email:?}")))
 }
 
 /// A command-line value: JSON if it parses, else a string (`open`, `30s`).

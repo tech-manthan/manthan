@@ -253,6 +253,7 @@ pub async fn open(
         .and_then(|m| m.model.clone());
     Ok(Json(SharedConversation {
         object: "shared_conversation".to_owned(),
+        share_id: Some(ShareId::from_uuid(link.id)),
         title: conv.title,
         shared_by,
         model,

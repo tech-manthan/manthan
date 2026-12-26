@@ -554,6 +554,13 @@ async fn answer(
         Ok(ticket) => ticket,
         Err(response) => return Ok(response),
     };
+    let newest = crate::moderation::newest_turn_of(&messages);
+    if let Err(response) =
+        crate::moderation::screen_response(&state, &caller, &newest, &mut recorder, &prep.headers)
+            .await
+    {
+        return Ok(response);
+    }
     if let Err(response) = v1::measure(&state, &mut prep, &ask, &mut recorder).await {
         return Ok(response);
     }

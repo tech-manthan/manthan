@@ -450,6 +450,9 @@ redacted_debug!(CreatedShare { share } secret { token, path });
 pub struct SharedConversation {
     /// Always `shared_conversation`.
     pub object: String,
+    /// The link's id (`shr_…`), so a signed-in reader can report it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub share_id: Option<ShareId>,
     /// Title.
     pub title: String,
     /// Owner's display name, or empty when the sharer chose to hide it.

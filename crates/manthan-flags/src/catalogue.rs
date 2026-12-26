@@ -2323,7 +2323,19 @@ pub static FIXED: &[FlagDef] = &[
         scopes: &[FlagScope::Global],
         client_visible: false,
         restart_required: false,
-        description: "Check prompts with the moderation model from config before answering",
+        description: "Check prompts with the moderation service set in config abuse.moderation before they reach a model. Flagged prompts are refused with content_flagged",
+    },
+    FlagDef {
+        key: "abuse.moderation.fail_open",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Global],
+        client_visible: false,
+        restart_required: false,
+        description: "When the moderation service cannot be reached, times out or answers with an error, let the prompt through (logged) instead of refusing it with moderation_unavailable",
     },
     FlagDef {
         key: "api.tool_call_normalisation",
@@ -3255,6 +3267,11 @@ pub trait FlagsExt: Flags {
     /// `abuse.moderation.enabled`
     fn abuse_moderation_enabled(&self, ctx: &EvalContext) -> bool {
         truth(self, "abuse.moderation.enabled", ctx)
+    }
+
+    /// `abuse.moderation.fail_open`
+    fn abuse_moderation_fail_open(&self, ctx: &EvalContext) -> bool {
+        truth(self, "abuse.moderation.fail_open", ctx)
     }
 
     /// `api.tool_call_normalisation`

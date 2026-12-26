@@ -591,6 +591,9 @@ pub(crate) async fn run_chat(
     let event = event(&caller, &prep, &scope, endpoint, stream);
     let mut recorder = Recorder::new(state, event, prep.prompt_tokens, log);
     let ticket = admit(state, &caller, &scope, &mut prep, &mut recorder).await?;
+    let newest = crate::moderation::newest_turn(&req);
+    crate::moderation::screen_response(state, &caller, &newest, &mut recorder, &prep.headers)
+        .await?;
     measure(state, &mut prep, &ask, &mut recorder).await?;
     if let Err(error) = crate::images::inline_remote(state, &who, &mut req).await {
         recorder.rejected(error.code);

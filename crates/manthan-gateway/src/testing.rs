@@ -116,6 +116,7 @@ impl TestApp {
                 flags.clone(),
                 clock.clone(),
             )),
+            moderation: Arc::new(crate::moderation::Moderator::none()),
         };
         registrar.bind(state.clone());
         Self {

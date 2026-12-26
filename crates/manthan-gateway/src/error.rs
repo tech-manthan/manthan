@@ -239,6 +239,12 @@ pub fn default_message(code: ErrorCode) -> &'static str {
         C::BackendError => "The model backend failed.",
         C::InternalError => "Internal error.",
         C::NotImplemented => "This feature is not available on this server yet.",
+        C::ContentFlagged => {
+            "The message was flagged by the content check and not sent to the model."
+        }
+        C::ModerationUnavailable => {
+            "The content check is not available right now. Try again shortly."
+        }
         _ => "The request failed.",
     }
 }

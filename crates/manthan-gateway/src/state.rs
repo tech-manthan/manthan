@@ -70,4 +70,7 @@ pub struct AppState {
     pub chat: Arc<crate::chat::ChatRuntime>,
     /// Registered inference workers, shared with the model manager.
     pub workers: Arc<manthan_backends::WorkerDirectory>,
+    /// The moderation endpoint of config `abuse.moderation` (used while
+    /// `abuse.moderation.enabled` is on).
+    pub moderation: Arc<crate::moderation::Moderator>,
 }
