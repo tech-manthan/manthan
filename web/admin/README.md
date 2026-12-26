@@ -41,8 +41,12 @@ src/
     usage/            Usage: periods, totals, day chart, by model / by person, events, CSV
     people/           People, person drawer, add account, invite dialog, invites and
                       waitlist, plans
-    settings/         General, Sign-in methods, Email, Appearance, Feature flags (list and
-                      detail), Audit log; FlagSetting renders one flag as a plain control
+    orgs/             Organisations (for anyone signed in while orgs.enabled is on): list and
+                      create, members, teams, SCIM tokens, settings; controls follow the
+                      caller's role in the organisation
+    settings/         General, Sign-in methods, Email, Appearance, Web chat (features per
+                      plan, written as flag rules), Feature flags (list and detail), Audit
+                      log; FlagSetting renders one flag as a plain control
   components/         Mark/Brand, Captcha, ui/ primitives
   lib/                API client (cookie mode, CSRF, single-flight refresh, reauth), endpoints,
                       types, session store, query client, theme, formatting and validation

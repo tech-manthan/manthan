@@ -26,7 +26,7 @@ export function CheckRow({ checked, onCheckedChange, children, id, disabled }: C
   );
 }
 
-export function Switch(props: { checked: boolean; onCheckedChange: (on: boolean) => void; 'aria-label'?: string; id?: string }) {
+export function Switch(props: { checked: boolean; onCheckedChange: (on: boolean) => void; 'aria-label'?: string; id?: string; disabled?: boolean }) {
   return (
     <SwitchPrimitive.Root className="switch" {...props}>
       <SwitchPrimitive.Thumb asChild>

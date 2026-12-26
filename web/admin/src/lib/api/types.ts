@@ -428,6 +428,78 @@ export interface Organization {
   updated_at: Unix;
 }
 
+/** `POST /v1/orgs`, `POST /admin/orgs` (admins name the first owner). */
+export interface CreateOrganization {
+  slug: string;
+  name: string;
+  owner_email?: string;
+}
+
+/** `PATCH /v1/orgs/{org_id}`. */
+export interface UpdateOrganization {
+  slug?: string;
+  name?: string;
+  require_mfa?: boolean;
+  /** 0 = none. */
+  budget_tokens_per_month?: number;
+  /** 1–100. */
+  budget_alert_percent?: number;
+}
+
+export type MembershipSource = 'manual' | 'invite' | 'sso' | 'scim';
+
+/** `GET /v1/orgs/{org_id}/members`. */
+export interface OrgMember {
+  user_id: string;
+  object: 'org_member';
+  email: string;
+  display_name: string;
+  role: OrgRole;
+  source: MembershipSource;
+  joined_at: Unix;
+}
+
+/** `GET /v1/orgs/{org_id}/teams`. */
+export interface Team {
+  id: string;
+  object: 'team';
+  org_id: string;
+  slug: string;
+  name: string;
+  description: string;
+  members_count: number;
+  /** Set when the team is managed over SCIM. */
+  external_id?: string | null;
+  created_at: Unix;
+}
+
+/** `GET /v1/orgs/{org_id}/teams/{team_id}/members`. */
+export interface TeamMember {
+  user_id: string;
+  object: 'team_member';
+  email: string;
+  display_name: string;
+  source: MembershipSource;
+  added_at: Unix;
+}
+
+/** `GET /v1/orgs/{org_id}/scim-tokens`. */
+export interface ScimToken {
+  id: string;
+  object: 'scim_token';
+  name: string;
+  /** First characters, to recognise it. */
+  prefix: string;
+  created_at: Unix;
+  last_used_at?: Unix | null;
+}
+
+/** 201 from `POST /v1/orgs/{org_id}/scim-tokens`: the secret is shown only now. */
+export interface CreatedScimToken {
+  token: string;
+  scim_token: ScimToken;
+}
+
 export interface UsageBucket {
   bucket: string;
   requests: number;

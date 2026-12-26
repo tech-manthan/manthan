@@ -54,6 +54,12 @@ export const qk = {
   audit: ['admin', 'audit'] as const,
   usage: ['admin', 'usage'] as const,
   orgs: ['admin', 'orgs'] as const,
+  myOrgs: ['v1', 'orgs'] as const,
+  org: (id: string) => ['v1', 'orgs', id] as const,
+  orgMembers: (id: string) => ['v1', 'orgs', id, 'members'] as const,
+  teams: (id: string) => ['v1', 'orgs', id, 'teams'] as const,
+  teamMembers: (id: string, team: string) => ['v1', 'orgs', id, 'teams', team, 'members'] as const,
+  scimTokens: (id: string) => ['v1', 'orgs', id, 'scim-tokens'] as const,
   catalog: ['admin', 'catalog'] as const,
   downloads: ['admin', 'catalog', 'downloads'] as const,
 };

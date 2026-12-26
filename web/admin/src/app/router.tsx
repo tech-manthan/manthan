@@ -25,6 +25,11 @@ const page = {
   account: lazyRouteComponent(() => import('../features/account/Account'), 'Account'),
   keys: lazyRouteComponent(() => import('../features/keys/Keys'), 'Keys'),
   front: lazyRouteComponent(() => import('../features/front/FrontPage'), 'FrontPage'),
+  orgs: lazyRouteComponent(() => import('../features/orgs/Orgs'), 'Orgs'),
+  orgMembers: lazyRouteComponent(() => import('../features/orgs/Members'), 'OrgMembers'),
+  orgTeams: lazyRouteComponent(() => import('../features/orgs/Teams'), 'OrgTeams'),
+  orgScim: lazyRouteComponent(() => import('../features/orgs/Scim'), 'OrgScim'),
+  orgSettings: lazyRouteComponent(() => import('../features/orgs/OrgSettings'), 'OrgSettings'),
 };
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : typeof v === 'number' ? String(v) : undefined);
@@ -116,6 +121,12 @@ const accountRoute = createRoute({
   component: page.account,
 });
 const keysRoute = createRoute({ getParentRoute: () => shellRoute, path: 'keys', component: page.keys });
+// Organisations: for anyone signed in; what each page offers follows the caller's role in the org.
+const orgsRoute = createRoute({ getParentRoute: () => shellRoute, path: 'orgs', component: page.orgs });
+const orgRoute = createRoute({ getParentRoute: () => shellRoute, path: 'orgs/$orgId', component: page.orgMembers });
+const orgTeamsRoute = createRoute({ getParentRoute: () => shellRoute, path: 'orgs/$orgId/teams', component: page.orgTeams });
+const orgScimRoute = createRoute({ getParentRoute: () => shellRoute, path: 'orgs/$orgId/scim', component: page.orgScim });
+const orgSettingsRoute = createRoute({ getParentRoute: () => shellRoute, path: 'orgs/$orgId/settings', component: page.orgSettings });
 
 function AdminLayout() {
   const { user } = useSession();
@@ -139,6 +150,7 @@ const lazy = {
   flags: lazyRouteComponent(() => import('../features/settings/Flags'), 'Flags'),
   flag: lazyRouteComponent(() => import('../features/settings/FlagDetail'), 'FlagDetail'),
   audit: lazyRouteComponent(() => import('../features/settings/Audit'), 'Audit'),
+  webChat: lazyRouteComponent(() => import('../features/settings/WebChat'), 'WebChat'),
 };
 
 const admin = <P extends string>(path: P, component: Parameters<typeof createRoute>[0]['component']) =>
@@ -178,6 +190,7 @@ const adminChildren = [
   admin('settings/flags', lazy.flags),
   flagRoute,
   admin('settings/audit', lazy.audit),
+  admin('settings/web-chat', lazy.webChat),
   // Paths of the admin UI (docs/specs/api.md § Browser pages).
   moved('users', '/admin/people'),
   moved('invites', '/admin/people/invites'),
@@ -199,7 +212,7 @@ const routeTree = rootRoute.addChildren([
   resetRoute,
   emailLoginRoute,
   deviceRoute,
-  shellRoute.addChildren([accountRoute, keysRoute, adminRoute.addChildren(adminChildren)]),
+  shellRoute.addChildren([accountRoute, keysRoute, orgsRoute, orgRoute, orgTeamsRoute, orgScimRoute, orgSettingsRoute, adminRoute.addChildren(adminChildren)]),
 ]);
 
 export function createAppRouter(history?: RouterHistory) {

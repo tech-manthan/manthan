@@ -21,6 +21,8 @@ export const DOCS = {
   email: '/docs/admin/email/',
   appearance: '/docs/admin/appearance/',
   flags: '/docs/admin/feature-flags/',
+  orgs: '/docs/admin/organisations/',
+  webChat: '/docs/admin/web-chat/',
   flagReference: '/docs/reference/flags/',
   device: '/docs/cli/sign-in/',
   errors: '/docs/troubleshooting/#clients-get-errors',
@@ -44,8 +46,10 @@ const BY_PATH: [string, string][] = [
   ['/admin/settings/email', DOCS.email],
   ['/admin/settings/appearance', DOCS.appearance],
   ['/admin/settings/flags', DOCS.flags],
+  ['/admin/settings/web-chat', DOCS.webChat],
   ['/admin/settings/audit', DOCS.usage],
   ['/keys', DOCS.keys],
+  ['/orgs', DOCS.orgs],
   ['/device', DOCS.device],
 ];
 

@@ -19,6 +19,7 @@ export const SETTINGS_SIDE: TabLink[] = [
   { to: '/admin/settings/sign-in', label: 'Sign-in methods' },
   { to: '/admin/settings/email', label: 'Email' },
   { to: '/admin/settings/appearance', label: 'Appearance' },
+  { to: '/admin/settings/web-chat', label: 'Web chat' },
   { to: '/admin/settings/flags', label: 'Feature flags', exact: false },
   { to: '/admin/settings/audit', label: 'Audit log' },
 ];

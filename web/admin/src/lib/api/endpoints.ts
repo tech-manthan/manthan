@@ -17,6 +17,7 @@ import type {
   FlagView, Invite, Json, ListPage, LoadMode, Plan, PublicInfo, Role, RuleRequest, TokenResponse, User, UserStatus,
   WaitlistEntry, SignInMethods, TotpSetup, RecoveryCodes, PasskeyOptions, Passkey, EmailLoginStarted,
   LinkedIdentity, IdentityProvider, CreateIdentityProvider, UpdateIdentityProvider, Worker,
+  CreateOrganization, UpdateOrganization, OrgMember, OrgRole, Team, TeamMember, ScimToken, CreatedScimToken,
 } from './types';
 
 /**
@@ -179,8 +180,31 @@ export function endpoints(c: ApiClient = api) {
     usage: (q: UsageQuery) => get<ListPage<UsageBucket>>('/admin/usage', q),
     usageEvents: (q: Omit<UsageQuery, 'group_by'> & { status?: string } & Page) =>
       get<ListPage<UsageEvent>>('/admin/usage/events', q),
-    // Admin: organisations
+    // Admin: organisations (140–141)
     orgs: (q: Page = {}) => get<ListPage<Organization>>('/admin/orgs', q),
+    adminCreateOrg: (body: CreateOrganization) => post<Organization>('/admin/orgs', body),
+
+    // Organisations, as a member (120–135, 137–139). The caller's role in the org decides.
+    myOrgs: () => get<ListPage<Organization>>('/v1/orgs'),
+    createOrg: (body: CreateOrganization) => post<Organization>('/v1/orgs', body),
+    org: (id: string) => get<Organization>(`/v1/orgs/${enc(id)}`),
+    updateOrg: (id: string, body: UpdateOrganization) => patch<Organization>(`/v1/orgs/${enc(id)}`, body),
+    deleteOrg: (id: string) => del(`/v1/orgs/${enc(id)}`),
+    orgMembers: (id: string, p: Page = {}) => get<ListPage<OrgMember>>(`/v1/orgs/${enc(id)}/members`, { ...p }),
+    addOrgMember: (id: string, body: { email: string; role?: OrgRole }) => post<OrgMember>(`/v1/orgs/${enc(id)}/members`, body),
+    updateOrgMember: (id: string, user: string, role: OrgRole) => patch<OrgMember>(`/v1/orgs/${enc(id)}/members/${enc(user)}`, { role }),
+    removeOrgMember: (id: string, user: string) => del(`/v1/orgs/${enc(id)}/members/${enc(user)}`),
+    teams: (id: string) => get<ListPage<Team>>(`/v1/orgs/${enc(id)}/teams`),
+    createTeam: (id: string, body: { slug: string; name: string; description?: string }) => post<Team>(`/v1/orgs/${enc(id)}/teams`, body),
+    updateTeam: (id: string, team: string, body: { slug?: string; name?: string; description?: string }) =>
+      patch<Team>(`/v1/orgs/${enc(id)}/teams/${enc(team)}`, body),
+    deleteTeam: (id: string, team: string) => del(`/v1/orgs/${enc(id)}/teams/${enc(team)}`),
+    teamMembers: (id: string, team: string) => get<ListPage<TeamMember>>(`/v1/orgs/${enc(id)}/teams/${enc(team)}/members`),
+    addTeamMember: (id: string, team: string, user_id: string) => post<void>(`/v1/orgs/${enc(id)}/teams/${enc(team)}/members`, { user_id }),
+    removeTeamMember: (id: string, team: string, user: string) => del(`/v1/orgs/${enc(id)}/teams/${enc(team)}/members/${enc(user)}`),
+    scimTokens: (id: string) => get<ListPage<ScimToken>>(`/v1/orgs/${enc(id)}/scim-tokens`),
+    createScimToken: (id: string, name: string) => post<CreatedScimToken>(`/v1/orgs/${enc(id)}/scim-tokens`, { name }),
+    revokeScimToken: (id: string, token: string) => del(`/v1/orgs/${enc(id)}/scim-tokens/${enc(token)}`),
 
     // Admin: flags (66–74)
     flags: (prefix?: string) => get<ListPage<FlagView>>('/admin/flags', { prefix }),
