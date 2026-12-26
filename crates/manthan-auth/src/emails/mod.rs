@@ -242,6 +242,34 @@ impl<'a> Composer<'a> {
         self.finish(to, EmailKind::SignInCode, &letter)
     }
 
+    /// An organisation passed `percent` % of its monthly token budget.
+    pub fn budget_alert(
+        &self,
+        to: &str,
+        org_name: &str,
+        used: u64,
+        budget: u64,
+        percent: u8,
+        when: &str,
+    ) -> EmailMessage {
+        let letter = Letter::new(format!(
+            "{org_name} has used {percent}% of its token budget"
+        ))
+        .text(format!(
+            "The organisation {org_name} on {} has passed {percent}% of its monthly token \
+                 budget. Requests in the organisation stop when the budget is used up, until the \
+                 next month (UTC) or until an owner or admin raises the budget.",
+            self.name()
+        ))
+        .facts(vec![
+            ("Used", format!("{} tokens", grouped(used))),
+            ("Budget", format!("{} tokens a month", grouped(budget))),
+            ("Time", when.to_owned()),
+        ])
+        .text("You get this message once a month, as an owner or admin of the organisation.");
+        self.finish(to, EmailKind::BudgetAlert, &letter)
+    }
+
     /// `POST /admin/email/test`.
     pub fn test(&self, to: &str, by: &str, when: &str) -> EmailMessage {
         let name = self.name();
@@ -253,6 +281,19 @@ impl<'a> Composer<'a> {
             .text("Nothing else needs to be done. You can delete this message.");
         self.finish(to, EmailKind::Test, &letter)
     }
+}
+
+/// `4100000` as `4,100,000`.
+fn grouped(n: u64) -> String {
+    let digits = n.to_string();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
 }
 
 #[cfg(test)]

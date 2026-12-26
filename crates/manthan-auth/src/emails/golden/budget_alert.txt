@@ -1,0 +1,7 @@
+The organisation Acme <Labs> on Manthan has passed 80% of its monthly token budget. Requests in the organisation stop when the budget is used up, until the next month (UTC) or until an owner or admin raises the budget.
+
+Used: 4,100,000 tokens
+Budget: 5,000,000 tokens a month
+Time: 2026-12-19 08:00 UTC
+
+You get this message once a month, as an owner or admin of the organisation.

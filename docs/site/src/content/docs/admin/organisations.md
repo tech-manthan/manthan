@@ -22,6 +22,7 @@ Organisations are off by default. In the admin console, **Settings** → **Featu
 | `orgs.self_create` | off | Lets any signed-in person create an organisation (server admins always can) |
 | `orgs.max_owned` | 5 | Most organisations one person may own (does not limit server admins) |
 | `orgs.budgets.enabled` | off | Enforces each organisation's monthly token budget ([Plans and quotas](../plans-and-quotas/#organisation-budgets)) |
+| `orgs.budgets.alert_email` | off | Also emails the owners and admins when the budget alert fires |
 | `orgs.scim.enabled` | off | Lets identity providers add and remove members ([SCIM provisioning](../scim/)) |
 
 While `orgs.enabled` is off, every organisation route answers 403 `feature_disabled`, the

@@ -34,6 +34,21 @@ impl Caller {
     }
 }
 
+/// The mail to an organisation's owners and admins when it passes its budget alert threshold.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BudgetAlertMail {
+    /// The organisation's display name.
+    pub org_name: String,
+    /// Tokens used this month.
+    pub used: u64,
+    /// The monthly budget in tokens.
+    pub budget: u64,
+    /// The alert threshold, in percent of the budget.
+    pub percent: u8,
+    /// The addresses to tell: the owners and admins with a verified address.
+    pub to: Vec<String>,
+}
+
 /// Account operations that generate secrets, write the audit log or send mail. The gateway and the
 /// CLI share this one implementation. Rules and error codes are those of the
 /// matching endpoints in `docs/specs/api.md`.
@@ -159,4 +174,8 @@ pub trait Accounts: Send + Sync + 'static {
 
     /// The same user as admins see it, soft-deleted users included.
     async fn admin_user_view(&self, id: UserId) -> Result<AdminUser, AuthError>;
+
+    /// Queues the budget alert mail to each address of `alert.to` and returns at once. Failures
+    /// are only logged.
+    fn mail_budget_alert(&self, alert: BudgetAlertMail);
 }

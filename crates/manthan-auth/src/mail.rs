@@ -52,6 +52,8 @@ pub enum EmailKind {
     SignInLink,
     /// A one-time sign-in code.
     SignInCode,
+    /// Tells an organisation's owners and admins that it passed its budget alert threshold.
+    BudgetAlert,
 }
 
 /// Sends mail. A failure never fails the request that triggered it.

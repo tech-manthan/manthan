@@ -336,4 +336,20 @@ impl Accounts for AuthService {
         let account = self.0.account(id.uuid()).await?;
         self.0.admin_view_of(&account).await
     }
+
+    fn mail_budget_alert(&self, alert: crate::BudgetAlertMail) {
+        let when = crate::text::utc(self.0.now());
+        let letters = self.0.letters();
+        for to in &alert.to {
+            let mail = letters.budget_alert(
+                to,
+                &alert.org_name,
+                alert.used,
+                alert.budget,
+                alert.percent,
+                &when,
+            );
+            self.0.outbox.send(mail);
+        }
+    }
 }

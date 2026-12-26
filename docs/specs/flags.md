@@ -81,7 +81,7 @@ Columns: **CV** = client-visible (returned by `GET /v1/flags`). **RR** = restart
 | `auth.signup.email_domains_allow` | list | `[]` | global | no | no | If non-empty, only these email domains may sign up (invites included). Exact domain match, lowercase |
 | `auth.signup.email_domains_deny` | list | `[]` | global | no | no | Email domains refused at sign-up and waitlist. Checked after the allow list |
 | `auth.signup.captcha` | enum `off` \| `turnstile` \| `hcaptcha` | `off` | global | yes | no | CAPTCHA on sign-up and waitlist. `turnstile` is supported; `hcaptcha` is reserved and rejected with `invalid_flag_value` for now. Needs config `auth.turnstile.site_key` + secret |
-| `auth.signup.per_ip_limit` | int (0–10000) | `5` | global | no | no | Sign-up + waitlist attempts per client IP per window. 0 = unlimited |
+| `auth.signup.per_ip_limit` | int (0–10000) | `5` | global | no | no | Sign-up + waitlist attempts per client IP per window, including accounts made on a first sign-in with a social or company provider. 0 = unlimited |
 | `auth.signup.per_ip_window` | duration | `1h` | global | no | no | Window for `per_ip_limit` |
 | `auth.signup.hide_existing_accounts` | bool | `true` | global | no | no | Sign-up answers 202 `check_email` for every address, so it never tells whether one has an account. An existing owner gets a notice mail instead (rate-limited per address); self sign-ups get no session and cannot log in until they verify their email. Off: 201 with a session, and 409 `email_taken` for a taken address |
 | `auth.waitlist.enabled` | bool | `true` | global | yes | no | Allow `POST /auth/waitlist` while mode is `invite_only` or `closed`. In `approval` mode sign-up always uses the waitlist |
@@ -304,7 +304,8 @@ Added by the Server v1 contract ([server-v1.md](server-v1.md)). Every switch is 
 | `orgs.self_create` | bool | `false` | role, plan, user | yes | no | People may create organisations themselves. Off: only server admins create them |
 | `orgs.max_owned` | int (0–100) | `5` | role, plan, user | no | no | Organisations one person may own |
 | `orgs.scim.enabled` | bool | `false` | global | no | no | SCIM 2.0 user and group provisioning at /scim/v2 for organisations that made a SCIM token |
-| `orgs.budgets.enabled` | bool | `false` | global | no | no | Monthly token budgets per organisation: requests stop at the budget, and owners get an email at the alert percentage |
+| `orgs.budgets.enabled` | bool | `false` | global | no | no | Monthly token budgets per organisation: requests stop at the budget, and passing the alert percentage is recorded once a month in the audit log |
+| `orgs.budgets.alert_email` | bool | `false` | global | no | no | When an organisation passes its budget alert percentage, also email its owners and admins (once a month, with the audit entry). Needs orgs.budgets.enabled and a mailer |
 | `plans.monthly_quota.enabled` | bool | `false` | global | no | no | Enforce each plan's tokens_per_month. Off: the value is kept but not enforced |
 | `features.rerank` | bool | `false` | role, plan, user | yes | no | POST /v1/rerank, for models with the rerank capability |
 | `features.audio_transcriptions` | bool | `false` | role, plan, user | yes | no | POST /v1/audio/transcriptions through a whisper.cpp sidecar |

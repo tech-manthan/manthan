@@ -36,7 +36,7 @@ mod text;
 pub mod totp;
 pub mod webauthn;
 
-pub use accounts::{Accounts, Caller};
+pub use accounts::{Accounts, BudgetAlertMail, Caller};
 pub use auth::{
     ApiKeyAuth, Auth, AuthError, AuthMethod, IssuedTokens, Principal, RequestMeta, SignupOutcome,
     UserAuth,
