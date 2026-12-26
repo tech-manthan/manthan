@@ -138,7 +138,7 @@ The user decided to do these at the end of all the work, not in Phase 3. They do
 - [ ] Set up monitoring and alerts on this Mac (`deploy/monitoring/`): needs the address for alert emails and an SMTP password file from the user.
 - [ ] Decide on SAML sign-in. Advice given: not needed now; it waits for an XML-signature library that passes `cargo deny` (request 155).
 - [ ] Decide whether to publish the Python, TypeScript and Rust client libraries (PyPI, npm, crates.io), and under which names.
-- [ ] Decide whether short tests may run a model in Docker on this Mac (the one-off compose test ran llama.cpp in Docker; the rule is native inference only; request 266).
+- [x] A model in Docker on this Mac: the user allowed it for testing (2026-12-27). Qwen3 4B Thinking ran with llama.cpp from the `manthan-server:local` image, CPU only (about 21 tokens a second, 4.4 GB), as an `openai_compat` model; chat, streaming and tool calls passed through Manthan Server. Native Metal stays the default for serving (request 266).
 
 ## Known problems to fix
 - Done 2026-12-26: the CLI round (21 defects fixed with pty end-to-end tests, audit in `reports/PHASE-3-evidence/cli-audit.md`), the server's `<think>` split, `/readyz` with worker-only models, the `reasoning` capability, the console Workers page.
