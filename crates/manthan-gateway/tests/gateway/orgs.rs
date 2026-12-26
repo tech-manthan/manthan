@@ -714,7 +714,7 @@ async fn budgets_refuse_and_alert_once() {
         .unwrap();
     assert!(org.budget_alerted_at.is_some());
     // The email flag is off by default: no mail.
-    assert!(t.app.auth.budget_alerts().is_empty());
+    assert_eq!(t.app.auth.budget_alerts().len(), 0);
 }
 
 #[tokio::test]

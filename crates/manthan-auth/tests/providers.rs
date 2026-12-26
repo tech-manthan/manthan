@@ -478,7 +478,7 @@ async fn apple_signs_in_with_a_form_post_and_the_name_of_the_first_sign_in() {
     assert_eq!(who.email, "ada@privaterelay.example.test");
     assert!(who.email_verified);
     assert_eq!(who.display_name, "Ada Lovelace");
-    assert!(who.groups.is_empty());
+    assert_eq!(who.groups.len(), 0);
 
     // Later sign-ins carry no `user`: the same person, without a name.
     let start = begin(&fake, &idp, apple_claims.clone()).await;
