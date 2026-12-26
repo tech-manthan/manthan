@@ -121,6 +121,10 @@ The Phase 1 and Phase 2 rules apply (see `PHASE-1-status.md`, `PHASE-2-status.md
 | 3.D | merged 2026-12-26: cluster mode (Postgres, Valkey, two replicas, leader lease, S3 files); live database migrated (0010); retention job checked first: nothing older than its windows |
 | 3.C | merged 2026-12-26: vLLM and SGLang, self-registering workers, routing, tool-call normalisation, `/v1/responses`, `/v1/messages`; no migration |
 | GPU workers run | 2026-12-26: two RTX 4090 pods as workers: 128 at once, 1,865/1,865 succeeded, even split, failover with no failed request ([evidence](reports/PHASE-3-evidence/gpu-workers-2026-12-26.md)) |
+| 3.F | merged 2026-12-26 (`ed5b367`): web chat at `/chat`, live database migrated (0009); `features.web_chat_ui` turned on at the user's request |
+| 3.L | merged 2026-12-26: terms, privacy and acceptable-use drafts (not published), abuse controls, status and incident runbooks, model licence and security reviews |
+| Theme | merged 2026-12-26: one theme cookie and picker for the front page, sign-in, console, chat and docs, saved on the account; live database migrated (0011) |
+| Wave 3 | 3.E packaging running; fixes for rejected-request rows and the CLI follow-ups started 2026-12-26 |
 
 ## Known problems to fix
 - Done 2026-12-26: the CLI round (21 defects fixed with pty end-to-end tests, audit in `reports/PHASE-3-evidence/cli-audit.md`), the server's `<think>` split, `/readyz` with worker-only models, the `reasoning` capability, the console Workers page.
