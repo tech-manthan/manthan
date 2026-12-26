@@ -1,0 +1,19 @@
+# Manthan Server settings for the compose stack, CPU profile: the server runs llama.cpp itself
+# with the GGUF file mounted read-only at /models/cpu-model.gguf (MANTHAN_CPU_MODEL_FILE in .env).
+# Addresses, secrets and the public URL come from the environment set in compose.yaml; this file
+# holds what cannot (models) or should not (flag defaults) live there. Every key: Reference >
+# Settings in the documentation.
+
+[[models]]
+name = "cpu-chat"                    # example: the model id clients ask for
+display_name = "Small model (CPU)"   # example
+backend = "llama_server"
+path = "cpu-model.gguf"              # the mount point in compose.yaml
+capabilities = ["chat", "completions", "tools"]
+ctx_size = 4096
+parallel = 2
+gpu_layers = 0                       # no GPU inside a container on this profile
+load_mode = "always"
+
+[flags.auth.signup]
+mode = "invite_only"

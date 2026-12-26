@@ -1,0 +1,4 @@
+
+# Secrets and local settings made from .env.example and init-secrets.sh
+secrets/
+models/

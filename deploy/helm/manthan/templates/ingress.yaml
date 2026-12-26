@@ -1,0 +1,62 @@
+{{- if .Values.ingress.enabled }}
+{{- $i := .Values.ingress -}}
+{{- $tlsSecret := $i.tls.secretName | default (printf "%s-tls" (include "manthan.fullname" .)) -}}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "manthan.fullname" . }}
+  labels:
+    {{- include "manthan.labels" . | nindent 4 }}
+  annotations:
+    {{- with $i.streamingAnnotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+    {{- if $i.externalDns.enabled }}
+    external-dns.alpha.kubernetes.io/hostname: {{ $i.host | quote }}
+    external-dns.alpha.kubernetes.io/ttl: {{ $i.externalDns.ttl | quote }}
+    {{- end }}
+    {{- if and $i.tls.enabled (eq $i.certManager.mode "annotation") $i.certManager.issuerName }}
+    {{- if eq $i.certManager.issuerKind "ClusterIssuer" }}
+    cert-manager.io/cluster-issuer: {{ $i.certManager.issuerName | quote }}
+    {{- else }}
+    cert-manager.io/issuer: {{ $i.certManager.issuerName | quote }}
+    {{- end }}
+    {{- end }}
+    {{- with $i.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  {{- with $i.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- if $i.tls.enabled }}
+  tls:
+    - hosts: [{{ $i.host | quote }}]
+      secretName: {{ $tlsSecret }}
+  {{- end }}
+  rules:
+    - host: {{ $i.host | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "manthan.fullname" . }}
+                port: { name: http }
+{{- if and $i.tls.enabled (eq $i.certManager.mode "certificate") }}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ include "manthan.fullname" . }}
+  labels:
+    {{- include "manthan.labels" . | nindent 4 }}
+spec:
+  secretName: {{ $tlsSecret }}
+  dnsNames: [{{ $i.host | quote }}]
+  issuerRef:
+    kind: {{ $i.certManager.issuerKind }}
+    name: {{ required "ingress.certManager.issuerName is required for a Certificate" $i.certManager.issuerName }}
+{{- end }}
+{{- end }}

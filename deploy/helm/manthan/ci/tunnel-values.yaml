@@ -1,0 +1,16 @@
+# Cloudflare Tunnel in place of an Ingress, SGLang workers on AMD GPUs.
+config:
+  publicUrl: https://llm.example.com
+  clientIpHeader: cf-connecting-ip
+secrets: { existingSecret: manthan-secrets }
+valkey: { enabled: true }
+cloudflared: { enabled: true, tokenSecret: { name: cloudflare-tunnel } }
+workers:
+  enabled: true
+  engine: sglang
+  image: { accelerator: rocm }
+  gpuResource: amd.com/gpu
+  model: Qwen/Qwen3-8B
+  modelName: gpu-chat
+  tolerations: []
+networkPolicy: { enabled: true }

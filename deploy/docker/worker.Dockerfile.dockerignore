@@ -1,0 +1,3 @@
+# Build context rules for deploy/docker/worker.Dockerfile: only the worker scripts.
+**
+!deploy/docker/worker/**

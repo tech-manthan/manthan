@@ -1,0 +1,223 @@
+# Manthan Server on one machine with Docker Compose.
+#
+#   cp .env.example .env        # then fill it in
+#   ./init-secrets.sh           # makes the secret files under ./secrets (once)
+#   docker compose --profile cpu up -d     # small GGUF model on the CPU (llama.cpp)
+#   docker compose --profile gpu up -d     # vLLM on an NVIDIA GPU, registered as a worker
+#   docker compose --profile cpu --profile tunnel up -d   # plus a Cloudflare Tunnel
+#
+# Services: Caddy (TLS, the only published ports), the server (one of server-cpu / server-gpu),
+# Postgres, Valkey, and in the gpu profile vLLM. Postgres and Valkey sit on an internal network
+# with no route out and no published port. Secrets are files under ./secrets, mounted at
+# /run/secrets; nothing secret is in this file or in .env.
+#
+# Guide: the documentation site, Deploy > Docker Compose.
+
+name: ${COMPOSE_PROJECT_NAME:-manthan}
+
+x-server: &server
+  image: ${MANTHAN_SERVER_IMAGE:-manthan-server:local}
+  build:
+    context: ../..
+    dockerfile: deploy/docker/Dockerfile
+    target: server
+  restart: unless-stopped
+  depends_on:
+    postgres:
+      condition: service_healthy
+    valkey:
+      condition: service_healthy
+  environment: &server-env
+    MANTHAN_CONFIG: /etc/manthan/manthan.toml
+    MANTHAN_SERVER__BIND: 0.0.0.0:${MANTHAN_INTERNAL_PORT:-8080}
+    MANTHAN_SERVER__TRUSTED_PROXIES: '["${MANTHAN_CADDY_ADDRESS:-172.30.250.10}/32"]'
+    MANTHAN_SERVER__PROXY_SECRET_FILE: /run/secrets/proxy_secret
+    MANTHAN_SERVER__CLIENT_IP_HEADER: ${MANTHAN_CLIENT_IP_HEADER:-auto}
+    MANTHAN_EXPOSURE__PROVIDER: reverse-proxy
+    MANTHAN_EXPOSURE__PUBLIC_URL: ${MANTHAN_PUBLIC_URL:?set MANTHAN_PUBLIC_URL in .env}
+    MANTHAN_DATABASE__URL_FILE: /run/secrets/database_url
+    MANTHAN_DATABASE__AUTO_MIGRATE: ${MANTHAN_AUTO_MIGRATE:-true}
+    MANTHAN_CLUSTER__MODE: ${MANTHAN_CLUSTER_MODE:-cluster}
+    MANTHAN_CLUSTER__VALKEY_URL_FILE: /run/secrets/valkey_url
+    MANTHAN_AUTH__JWT__KEY_FILE: /run/secrets/jwt_key
+    MANTHAN_SECRETS__SEALING_KEY_FILE: /run/secrets/sealing_key
+    MANTHAN_EMAIL__MAILER: ${MANTHAN_MAILER:-log}
+  secrets: [proxy_secret, database_url, valkey_url, jwt_key, sealing_key]
+  volumes:
+    - server-data:/var/lib/manthan/data
+  networks:
+    edge:
+      aliases: [manthan]
+    data: {}
+  stop_grace_period: 45s
+
+services:
+  caddy:
+    image: ${CADDY_IMAGE:-caddy:2.11-alpine}
+    restart: unless-stopped
+    environment:
+      MANTHAN_SITE_ADDRESS: ${MANTHAN_SITE_ADDRESS:-localhost}
+      MANTHAN_UPSTREAM_HOST: manthan
+      MANTHAN_UPSTREAM_PORT: ${MANTHAN_INTERNAL_PORT:-8080}
+      MANTHAN_TUNNEL_LISTEN_PORT: ${MANTHAN_TUNNEL_LISTEN_PORT:-8081}
+      MANTHAN_WORKER_LISTEN_PORT: ${MANTHAN_WORKER_LISTEN_PORT:-8082}
+    ports:
+      - ${MANTHAN_PUBLISH_ADDRESS:-0.0.0.0}:${MANTHAN_HTTP_PORT:-80}:80
+      - ${MANTHAN_PUBLISH_ADDRESS:-0.0.0.0}:${MANTHAN_HTTPS_PORT:-443}:443
+      - ${MANTHAN_PUBLISH_ADDRESS:-0.0.0.0}:${MANTHAN_HTTPS_PORT:-443}:443/udp
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    secrets: [proxy_secret]
+    depends_on:
+      server-cpu:
+        condition: service_healthy
+        required: false
+      server-gpu:
+        condition: service_healthy
+        required: false
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:$${MANTHAN_TUNNEL_LISTEN_PORT}/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    networks:
+      edge:
+        ipv4_address: ${MANTHAN_CADDY_ADDRESS:-172.30.250.10}
+
+  server-cpu:
+    <<: *server
+    profiles: [cpu]
+    volumes:
+      - server-data:/var/lib/manthan/data
+      - ${MANTHAN_CONFIG_DIR:-./config}/cpu.toml:/etc/manthan/manthan.toml:ro
+      - ${MANTHAN_CPU_MODEL_FILE:-./models/cpu-model.gguf}:/models/cpu-model.gguf:ro
+
+  server-gpu:
+    <<: *server
+    profiles: [gpu]
+    image: ${MANTHAN_SERVER_IMAGE_SLIM:-manthan-server:local-slim}
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+      target: server-slim
+    environment:
+      <<: *server-env
+      MANTHAN_CLUSTER__WORKERS__TOKENS_FILE: /run/secrets/worker_tokens
+      MANTHAN_CLUSTER__WORKERS__ENGINE_KEY_FILE: /run/secrets/engine_key
+      MANTHAN_CLUSTER__WORKERS__ALLOWED_BASE_URLS: '["http://vllm:${MANTHAN_ENGINE_PORT:-8000}/v1"]'
+    secrets: [proxy_secret, database_url, valkey_url, jwt_key, sealing_key, worker_tokens, engine_key]
+    volumes:
+      - server-data:/var/lib/manthan/data
+      - ${MANTHAN_CONFIG_DIR:-./config}/gpu.toml:/etc/manthan/manthan.toml:ro
+
+  vllm:
+    profiles: [gpu]
+    image: ${MANTHAN_WORKER_IMAGE:-manthan-worker:local-vllm-cuda}
+    build:
+      context: ../..
+      dockerfile: deploy/docker/worker.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      server-gpu:
+        condition: service_healthy
+      caddy:
+        condition: service_healthy
+    environment:
+      ENGINE: vllm
+      MODEL: ${MANTHAN_GPU_MODEL:-}
+      MODELS: ${MANTHAN_GPU_MODEL_NAME:-gpu-chat}
+      ENGINE_PORT: ${MANTHAN_ENGINE_PORT:-8000}
+      ENGINE_ARGS: ${MANTHAN_ENGINE_ARGS:-}
+      ENGINE_KEY_FILE: /run/secrets/engine_key
+      SERVER_URL: http://caddy:${MANTHAN_WORKER_LISTEN_PORT:-8082}
+      WORKER_NAME: ${COMPOSE_PROJECT_NAME:-manthan}-vllm
+      WORKER_URL: http://vllm:${MANTHAN_ENGINE_PORT:-8000}/v1
+      WORKER_TOKEN_FILE: /run/secrets/worker_token
+      HF_HOME: /cache/huggingface
+    secrets: [engine_key, worker_token]
+    volumes:
+      - hf-cache:/cache/huggingface
+    ipc: host
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: ${MANTHAN_GPU_COUNT:-1}
+              capabilities: [gpu]
+    networks: [edge]
+
+  postgres:
+    image: ${POSTGRES_IMAGE:-postgres:17-alpine}
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: manthan
+      POSTGRES_DB: manthan
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets: [postgres_password]
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U manthan -d manthan"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [data]
+
+  valkey:
+    image: ${VALKEY_IMAGE:-valkey/valkey:8-alpine}
+    restart: unless-stopped
+    # The password is read from the secret file into a config on standard input, so it is not
+    # in the command line.
+    entrypoint: ["sh", "-c"]
+    command:
+      - 'printf "requirepass %s\nappendonly yes\ndir /data\n" "$$(cat /run/secrets/valkey_password)" | exec valkey-server -'
+    secrets: [valkey_password]
+    volumes:
+      - valkey-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$(cat /run/secrets/valkey_password)\" valkey-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [data]
+
+  cloudflared:
+    profiles: [tunnel]
+    image: ${CLOUDFLARED_IMAGE:-cloudflare/cloudflared:2026.12.2}
+    restart: unless-stopped
+    command: ["tunnel", "--no-autoupdate", "run", "--token-file", "/run/secrets/cloudflare_tunnel_token"]
+    secrets: [cloudflare_tunnel_token]
+    depends_on: [caddy]
+    networks: [edge]
+
+secrets:
+  proxy_secret: { file: ./secrets/proxy_secret }
+  database_url: { file: ./secrets/database_url }
+  postgres_password: { file: ./secrets/postgres_password }
+  valkey_url: { file: ./secrets/valkey_url }
+  valkey_password: { file: ./secrets/valkey_password }
+  jwt_key: { file: ./secrets/jwt_key }
+  sealing_key: { file: ./secrets/sealing_key }
+  worker_tokens: { file: ./secrets/worker_tokens }
+  worker_token: { file: ./secrets/worker_token }
+  engine_key: { file: ./secrets/engine_key }
+  cloudflare_tunnel_token: { file: ./secrets/cloudflare_tunnel_token }
+
+volumes:
+  server-data:
+  postgres-data:
+  valkey-data:
+  caddy-data:
+  caddy-config:
+  hf-cache:
+
+networks:
+  edge:
+    ipam:
+      config:
+        - subnet: ${MANTHAN_EDGE_SUBNET:-172.30.250.0/24}
+  data:
+    internal: true

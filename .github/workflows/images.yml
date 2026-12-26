@@ -1,0 +1,176 @@
+# Container images: the server (linux/amd64 + linux/arm64, with and without llama.cpp) and the
+# GPU worker images (vLLM and SGLang, CUDA and ROCm). Variants are in deploy/docker/docker-bake.hcl.
+#
+#   pull requests  build the server images for both architectures and lint the worker
+#                  Dockerfile; nothing is pushed
+#   tags v*        build everything with an SBOM and provenance, push to the registry, and sign
+#                  each image with cosign (keyless, through GitHub's OIDC token)
+#
+# Pushing needs the repository variable IMAGE_REGISTRY (for example "ghcr.io/<owner>"); for a
+# registry other than ghcr.io also the variable IMAGE_REGISTRY_USER and the secret
+# IMAGE_REGISTRY_TOKEN. Without IMAGE_REGISTRY a tag build stops before pushing.
+#
+# Actions are pinned to full commit SHAs (the comment gives the release tag).
+name: Images
+
+on:
+  pull_request:
+    paths:
+      - deploy/docker/**
+      - .github/workflows/images.yml
+      - crates/**
+      - web/**
+      - docs/site/**
+      - Cargo.lock
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server:
+    name: server images
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      packages: write   # used only on tags, for ghcr.io
+      id-token: write   # used only on tags, for keyless signing
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Lint the Dockerfiles
+        run: |
+          docker buildx build --check -f deploy/docker/Dockerfile .
+          docker buildx build --check -f deploy/docker/worker.Dockerfile .
+
+      - name: Image settings
+        id: meta
+        env:
+          REGISTRY: ${{ vars.IMAGE_REGISTRY }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            [ -n "$REGISTRY" ] || { echo "::error::set the repository variable IMAGE_REGISTRY"; exit 1; }
+            echo "push=true" >> "$GITHUB_OUTPUT"
+            echo "version=${REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "push=false" >> "$GITHUB_OUTPUT"
+            echo "version=pr-${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+          fi
+          echo "registry=${REGISTRY}" >> "$GITHUB_OUTPUT"
+          echo "host=${REGISTRY%%/*}" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to the registry
+        if: steps.meta.outputs.push == 'true'
+        env:
+          HOST: ${{ steps.meta.outputs.host }}
+          USER: ${{ vars.IMAGE_REGISTRY_USER }}
+          TOKEN: ${{ secrets.IMAGE_REGISTRY_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$HOST" = ghcr.io ]; then
+            printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          else
+            printf '%s' "$TOKEN" | docker login "$HOST" -u "$USER" --password-stdin
+          fi
+
+      - name: Build (and on tags push) the server images
+        env:
+          REGISTRY: ${{ steps.meta.outputs.registry }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          REVISION: ${{ github.sha }}
+          SOURCE: ${{ github.server_url }}/${{ github.repository }}
+          PUSH: ${{ steps.meta.outputs.push }}
+        run: |
+          set -- --file deploy/docker/docker-bake.hcl --metadata-file bake-server.json \
+            --set '*.cache-from=type=gha,scope=server' --set '*.cache-to=type=gha,scope=server,mode=max'
+          if [ "$PUSH" = true ]; then
+            set -- "$@" --push --set '*.attest=type=sbom' --set '*.attest=type=provenance,mode=max'
+          fi
+          docker buildx bake "$@" server server-slim
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        if: steps.meta.outputs.push == 'true'
+
+      - name: Sign the pushed images
+        if: steps.meta.outputs.push == 'true'
+        run: |
+          jq -r 'to_entries[] | .value["image.name"] as $n | .value["containerimage.digest"] as $d
+                 | ($n | split(","))[] | "\(.)@\($d)"' bake-server.json |
+            sed 's/:[^:@/]*@/@/' | sort -u | while read -r ref; do
+              cosign sign --yes "$ref"
+            done
+
+  workers:
+    name: GPU worker images
+    if: github.ref_type == 'tag'
+    needs: server
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [worker-vllm-cuda, worker-vllm-rocm, worker-sglang-cuda, worker-sglang-rocm]
+    steps:
+      - name: Make room (the engine images are large)
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          docker system prune -af
+          df -h /
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to the registry
+        env:
+          REGISTRY: ${{ vars.IMAGE_REGISTRY }}
+          USER: ${{ vars.IMAGE_REGISTRY_USER }}
+          TOKEN: ${{ secrets.IMAGE_REGISTRY_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          HOST="${REGISTRY%%/*}"
+          if [ "$HOST" = ghcr.io ]; then
+            printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          else
+            printf '%s' "$TOKEN" | docker login "$HOST" -u "$USER" --password-stdin
+          fi
+
+      - name: Build and push
+        env:
+          REGISTRY: ${{ vars.IMAGE_REGISTRY }}
+          REF_NAME: ${{ github.ref_name }}
+          REVISION: ${{ github.sha }}
+          SOURCE: ${{ github.server_url }}/${{ github.repository }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          VERSION="${REF_NAME#v}" docker buildx bake --file deploy/docker/docker-bake.hcl \
+            --metadata-file bake.json --push \
+            --set '*.attest=type=sbom' --set '*.attest=type=provenance,mode=max' "$TARGET"
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Sign
+        run: |
+          jq -r 'to_entries[] | .value["image.name"] as $n | .value["containerimage.digest"] as $d
+                 | ($n | split(","))[] | "\(.)@\($d)"' bake.json |
+            sed 's/:[^:@/]*@/@/' | sort -u | while read -r ref; do
+              cosign sign --yes "$ref"
+            done

@@ -1,0 +1,21 @@
+# Manthan Server settings for the compose stack, GPU profile: the model is served by the vllm
+# service, which registers itself as a worker. Its address is allowed through
+# MANTHAN_CLUSTER__WORKERS__ALLOWED_BASE_URLS in compose.yaml; the worker token and engine key
+# are secret files. Every key: Reference > Settings in the documentation.
+
+[[models]]
+name = "gpu-chat"                    # example; must equal MANTHAN_GPU_MODEL_NAME in .env
+display_name = "Model on the GPU"    # example
+backend = "openai_compat"
+engine = "vllm"
+capabilities = ["chat", "completions", "tools"]
+max_context = 8192                   # keep equal to --max-model-len of the engine
+max_output_tokens = 2048
+parallel = 8
+tool_call_format = "hermes"
+
+[flags.auth.signup]
+mode = "invite_only"
+
+[flags.ops.workers]
+registration = true

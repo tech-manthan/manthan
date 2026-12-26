@@ -1,0 +1,28 @@
+{{- if .Values.postgres.cnpg.enabled }}
+# A CloudNativePG cluster. The operator makes the Secret <name>-app with the connection URI the
+# gateway reads.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: {{ include "manthan.cnpgName" . }}
+  labels:
+    {{- include "manthan.labels" . | nindent 4 }}
+spec:
+  instances: {{ .Values.postgres.cnpg.instances }}
+  {{- with .Values.postgres.cnpg.imageName }}
+  imageName: {{ . }}
+  {{- end }}
+  bootstrap:
+    initdb:
+      database: app
+      owner: app
+  storage:
+    size: {{ .Values.postgres.cnpg.storageSize }}
+    {{- with .Values.postgres.cnpg.storageClass }}
+    storageClass: {{ . }}
+    {{- end }}
+  {{- if .Values.metrics.serviceMonitor.enabled }}
+  monitoring:
+    enablePodMonitor: true
+  {{- end }}
+{{- end }}

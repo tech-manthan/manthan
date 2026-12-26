@@ -1,0 +1,17 @@
+Manthan Server is being installed as {{ include "manthan.fullname" . }} in {{ .Release.Namespace }}.
+
+Public URL: {{ .Values.config.publicUrl }}
+
+1. Wait for the gateway:
+     kubectl -n {{ .Release.Namespace }} rollout status deploy/{{ include "manthan.fullname" . }}
+2. Make the first admin (asks for nothing; reads the password from standard input):
+     kubectl -n {{ .Release.Namespace }} exec -i deploy/{{ include "manthan.fullname" . }} -c server -- \
+       manthan-server admin create-user --email <you@example.com> --admin --password-stdin
+3. Open {{ .Values.config.publicUrl }} and sign in.
+{{- if .Values.workers.enabled }}
+
+GPU workers: {{ include "manthan.workerService" . }} ({{ .Values.workers.engine }}). Turn on worker
+registration once: in the console, Settings > Feature flags > ops.workers.registration, or
+     kubectl -n {{ .Release.Namespace }} exec deploy/{{ include "manthan.fullname" . }} -c server -- \
+       manthan-server flags set ops.workers.registration true
+{{- end }}

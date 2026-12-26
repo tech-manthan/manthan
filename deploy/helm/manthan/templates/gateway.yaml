@@ -1,0 +1,322 @@
+{{- $fullname := include "manthan.fullname" . -}}
+{{- $secretDir := "/run/manthan/secrets" -}}
+{{- $k := .Values.secrets.keys -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}
+  labels:
+    {{- include "manthan.labels" . | nindent 4 }}
+    app.kubernetes.io/component: gateway
+spec:
+  {{- if not .Values.gateway.autoscaling.enabled }}
+  replicas: {{ .Values.gateway.replicas }}
+  {{- end }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  selector:
+    matchLabels:
+      {{- include "manthan.selector" (dict "root" . "component" "gateway") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "manthan.labels" . | nindent 8 }}
+        app.kubernetes.io/component: gateway
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        {{- with .Values.gateway.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "manthan.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      # Without this Kubernetes adds <SERVICE>_PORT and similar variables for every Service; a
+      # release named "manthan" would get MANTHAN_* names, which the server refuses as unknown
+      # settings.
+      enableServiceLinks: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      terminationGracePeriodSeconds: {{ .Values.gateway.terminationGracePeriodSeconds }}
+      initContainers:
+        # Kubernetes mounts Secret files owned by root; copy them into memory as files of the
+        # server's own user with mode 0600, which the server and doctor expect.
+        - name: secrets
+          image: {{ include "manthan.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["sh", "-c", "for f in /run/manthan/secrets-mounted/*; do install -m 0600 \"$f\" /run/manthan/secrets/; done"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { memory: 64Mi }
+          volumeMounts:
+            - { name: secrets-mounted, mountPath: /run/manthan/secrets-mounted, readOnly: true }
+            - { name: secrets, mountPath: {{ $secretDir }} }
+      containers:
+        - name: server
+          image: {{ include "manthan.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["serve"]
+          env:
+            - name: MANTHAN_CONFIG
+              value: /etc/manthan/manthan.toml
+            # A folder the server makes itself (mode 0700) inside the volume.
+            - name: MANTHAN_DATA__DIR
+              value: /var/lib/manthan/data/server
+            - name: MANTHAN_SERVER__BIND
+              value: "127.0.0.1:{{ .Values.gateway.serverPort }}"
+            - name: MANTHAN_SERVER__TRUSTED_PROXIES
+              value: {{ prepend .Values.config.trustedProxies "127.0.0.1/32" | toJson | quote }}
+            - name: MANTHAN_SERVER__PROXY_SECRET_FILE
+              value: {{ printf "%s/%s" $secretDir $k.proxySecret }}
+            - name: MANTHAN_SERVER__CLIENT_IP_HEADER
+              value: {{ .Values.config.clientIpHeader | quote }}
+            - name: MANTHAN_EXPOSURE__PROVIDER
+              value: reverse-proxy
+            - name: MANTHAN_EXPOSURE__PUBLIC_URL
+              value: {{ .Values.config.publicUrl | quote }}
+            - name: MANTHAN_DATABASE__AUTO_MIGRATE
+              value: {{ .Values.config.autoMigrate | quote }}
+            {{- if .Values.postgres.cnpg.enabled }}
+            - name: MANTHAN_DATABASE__URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "manthan.cnpgName" . }}-app
+                  key: uri
+            {{- else }}
+            - name: MANTHAN_DATABASE__URL_FILE
+              value: {{ printf "%s/%s" $secretDir $k.databaseUrl }}
+            {{- end }}
+            - name: MANTHAN_CLUSTER__MODE
+              value: {{ .Values.config.clusterMode | quote }}
+            - name: MANTHAN_CLUSTER__NODE_ID
+              valueFrom:
+                fieldRef: { fieldPath: metadata.name }
+            {{- if eq .Values.config.clusterMode "cluster" }}
+            {{- if .Values.valkey.enabled }}
+            - name: VALKEY_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.existingSecret }}
+                  key: {{ $k.valkeyPassword }}
+            - name: MANTHAN_CLUSTER__VALKEY_URL
+              value: "redis://:$(VALKEY_PASSWORD)@{{ include "manthan.valkeyName" . }}:6379/0"
+            {{- else }}
+            - name: MANTHAN_CLUSTER__VALKEY_URL_FILE
+              value: {{ printf "%s/%s" $secretDir $k.valkeyUrl }}
+            {{- end }}
+            {{- end }}
+            {{- if $k.jwtKey }}
+            - name: MANTHAN_AUTH__JWT__KEY_FILE
+              value: {{ printf "%s/%s" $secretDir $k.jwtKey }}
+            {{- end }}
+            {{- if $k.sealingKey }}
+            - name: MANTHAN_SECRETS__SEALING_KEY_FILE
+              value: {{ printf "%s/%s" $secretDir $k.sealingKey }}
+            {{- end }}
+            {{- if .Values.workers.enabled }}
+            - name: MANTHAN_CLUSTER__WORKERS__TOKENS_FILE
+              value: {{ printf "%s/%s" $secretDir $k.workerTokens }}
+            - name: MANTHAN_CLUSTER__WORKERS__ENGINE_KEY_FILE
+              value: {{ printf "%s/%s" $secretDir $k.engineKey }}
+            - name: MANTHAN_CLUSTER__WORKERS__ALLOWED_BASE_URLS
+              value: {{ list (printf "http://*.%s.%s.svc.%s:%d/v1" (include "manthan.workerService" .) .Release.Namespace .Values.workers.clusterDomain (int .Values.workers.port)) | toJson | quote }}
+            {{- end }}
+            {{- if .Values.metrics.enabled }}
+            - name: MANTHAN_TELEMETRY__METRICS__BIND
+              value: "0.0.0.0:{{ .Values.metrics.port }}"
+            - name: MANTHAN_TELEMETRY__METRICS__TOKEN_FILE
+              value: {{ printf "%s/%s" $secretDir $k.metricsToken }}
+            {{- end }}
+            - name: MANTHAN_EMAIL__MAILER
+              value: {{ .Values.config.mailer | quote }}
+            - name: MANTHAN_TELEMETRY__LOG_FORMAT
+              value: {{ .Values.config.logFormat | quote }}
+            {{- with .Values.gateway.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- if .Values.metrics.enabled }}
+          ports:
+            - name: metrics
+              containerPort: {{ .Values.metrics.port }}
+          {{- end }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources:
+            {{- toYaml .Values.gateway.resources | nindent 12 }}
+          volumeMounts:
+            - { name: config, mountPath: /etc/manthan/manthan.toml, subPath: manthan.toml, readOnly: true }
+            - { name: secrets, mountPath: {{ $secretDir }}, readOnly: true }
+            - { name: data, mountPath: /var/lib/manthan/data }
+            - { name: tmp, mountPath: /tmp }
+            {{- if .Values.models.existingClaim }}
+            - { name: models, mountPath: /models, readOnly: true }
+            {{- end }}
+        - name: proxy
+          image: {{ .Values.proxy.image }}
+          args: ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
+          ports:
+            - { name: http, containerPort: {{ .Values.gateway.port }} }
+            - { name: internal, containerPort: {{ .Values.gateway.internalPort }} }
+          startupProbe:
+            httpGet: { path: /healthz, port: internal }
+            periodSeconds: 5
+            failureThreshold: 60
+          livenessProbe:
+            httpGet: { path: /healthz, port: internal }
+            periodSeconds: 15
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet: { path: /readyz, port: internal }
+            periodSeconds: 10
+            timeoutSeconds: 5
+          lifecycle:
+            # Let the Service drop this pod before the proxy stops taking connections.
+            preStop:
+              exec: { command: ["sleep", "5"] }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources:
+            {{- toYaml .Values.proxy.resources | nindent 12 }}
+          volumeMounts:
+            - { name: config, mountPath: /etc/caddy/Caddyfile, subPath: Caddyfile, readOnly: true }
+            - { name: secrets, mountPath: {{ $secretDir }}, readOnly: true }
+            - { name: caddy-data, mountPath: /data }
+            - { name: caddy-config, mountPath: /config }
+      volumes:
+        - name: config
+          configMap:
+            name: {{ $fullname }}
+        - name: secrets
+          emptyDir: { medium: Memory, sizeLimit: 1Mi }
+        - name: secrets-mounted
+          secret:
+            secretName: {{ .Values.secrets.existingSecret }}
+            defaultMode: 0440
+            items:
+              {{- range (include "manthan.gatewaySecretKeys" . | fromJsonArray) }}
+              - { key: {{ . }}, path: {{ . }} }
+              {{- end }}
+        - name: data
+          {{- if .Values.gateway.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ $fullname }}-data
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        - { name: tmp, emptyDir: {} }
+        - { name: caddy-data, emptyDir: {} }
+        - { name: caddy-config, emptyDir: {} }
+        {{- if .Values.models.existingClaim }}
+        - name: models
+          persistentVolumeClaim:
+            claimName: {{ .Values.models.existingClaim }}
+            readOnly: true
+        {{- end }}
+      {{- if .Values.gateway.topologySpread }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              {{- include "manthan.selector" (dict "root" . "component" "gateway") | nindent 14 }}
+      {{- end }}
+      {{- with .Values.gateway.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.gateway.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.gateway.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullname }}
+  labels:
+    {{- include "manthan.labels" . | nindent 4 }}
+    app.kubernetes.io/component: gateway
+spec:
+  selector:
+    {{- include "manthan.selector" (dict "root" . "component" "gateway") | nindent 4 }}
+  ports:
+    - { name: http, port: {{ .Values.gateway.port }}, targetPort: http }
+    - { name: internal, port: {{ .Values.gateway.internalPort }}, targetPort: internal }
+    {{- if .Values.metrics.enabled }}
+    - { name: metrics, port: {{ .Values.metrics.port }}, targetPort: metrics }
+    {{- end }}
+{{- if .Values.gateway.persistence.enabled }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $fullname }}-data
+  labels:
+    {{- include "manthan.labels" . | nindent 4 }}
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with .Values.gateway.persistence.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.gateway.persistence.size }}
+{{- end }}
+{{- if .Values.gateway.autoscaling.enabled }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ $fullname }}
+  labels:
+    {{- include "manthan.labels" . | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ $fullname }}
+  minReplicas: {{ .Values.gateway.autoscaling.minReplicas }}
+  maxReplicas: {{ .Values.gateway.autoscaling.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.gateway.autoscaling.targetCPUUtilizationPercentage }}
+  behavior:
+    scaleDown:
+      # Streams can last minutes: shrink slowly.
+      stabilizationWindowSeconds: 300
+{{- end }}
+{{- if .Values.gateway.pdb.enabled }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $fullname }}
+  labels:
+    {{- include "manthan.labels" . | nindent 4 }}
+spec:
+  minAvailable: {{ .Values.gateway.pdb.minAvailable }}
+  selector:
+    matchLabels:
+      {{- include "manthan.selector" (dict "root" . "component" "gateway") | nindent 6 }}
+{{- end }}

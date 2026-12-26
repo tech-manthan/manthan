@@ -49,6 +49,7 @@ export default defineConfig({
         { label: 'Chat', collapsed: true, items: [{ autogenerate: { directory: 'chat' } }] },
         { label: 'Client libraries', collapsed: true, items: [{ autogenerate: { directory: 'clients' } }] },
         { label: 'Administration', collapsed: true, items: [{ autogenerate: { directory: 'admin' } }] },
+        { label: 'Deploy with containers', collapsed: true, items: [{ autogenerate: { directory: 'deploy' } }] },
         {
           label: 'The manthan CLI',
           collapsed: true,

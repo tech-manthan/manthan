@@ -135,3 +135,15 @@ clients-ts-check:
 # `just clients-live --models-dir <dir>`. Skips without the model, llama-server or the server binary.
 clients-live *ARGS:
     python3 sdk/clients/tests/live.py "$@"
+
+# Build the server container image for this machine (target `server` or `server-slim`); see deploy/docker.
+image TARGET="server" TAG="manthan-server:local":
+    docker buildx build -f deploy/docker/Dockerfile --target "$1" -t "$2" --load .
+
+# Packaging checks without building (Dockerfile lint, bake plan, compose file, Helm chart); needs docker and helm.
+deploy-check:
+    docker buildx build --check -f deploy/docker/Dockerfile .
+    docker buildx build --check -f deploy/docker/worker.Dockerfile .
+    docker buildx bake -f deploy/docker/docker-bake.hcl --print default workers > /dev/null
+    cd deploy/compose && docker compose --env-file .env.example --profile cpu --profile gpu --profile tunnel config -q
+    for f in deploy/helm/manthan/ci/*.yaml; do helm lint deploy/helm/manthan --strict -f "$f" && helm template t deploy/helm/manthan -f "$f" > /dev/null; done

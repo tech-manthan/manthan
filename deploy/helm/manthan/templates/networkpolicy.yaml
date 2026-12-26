@@ -1,0 +1,96 @@
+{{- if .Values.networkPolicy.enabled }}
+{{- $np := .Values.networkPolicy -}}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "manthan.fullname" . }}-gateway
+  labels:
+    {{- include "manthan.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "manthan.selector" (dict "root" . "component" "gateway") | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    {{- if .Values.ingress.enabled }}
+    # The public port, from the Ingress controller.
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: {{ $np.ingressControllerNamespace | quote }} }
+      ports:
+        - { port: {{ .Values.gateway.port }} }
+    {{- end }}
+    {{- if .Values.cloudflared.enabled }}
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "manthan.selector" (dict "root" . "component" "cloudflared") | nindent 14 }}
+      ports:
+        - { port: {{ .Values.gateway.port }} }
+    {{- end }}
+    {{- if .Values.workers.enabled }}
+    # Worker registration and heartbeats.
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "manthan.selector" (dict "root" . "component" "worker") | nindent 14 }}
+      ports:
+        - { port: {{ .Values.gateway.internalPort }} }
+    {{- end }}
+    {{- if .Values.metrics.enabled }}
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: {{ $np.monitoringNamespace | quote }} }
+      ports:
+        - { port: {{ .Values.metrics.port }} }
+    {{- end }}
+{{- range $component := list "worker" "valkey" }}
+{{- if or (and (eq $component "worker") $.Values.workers.enabled) (and (eq $component "valkey") $.Values.valkey.enabled) }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "manthan.fullname" $ }}-{{ $component }}
+  labels:
+    {{- include "manthan.labels" $ | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "manthan.selector" (dict "root" $ "component" $component) | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    # Only the gateway.
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "manthan.selector" (dict "root" $ "component" "gateway") | nindent 14 }}
+{{- end }}
+{{- end }}
+{{- if .Values.postgres.cnpg.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "manthan.fullname" . }}-postgres
+  labels:
+    {{- include "manthan.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      cnpg.io/cluster: {{ include "manthan.cnpgName" . }}
+  policyTypes: [Ingress]
+  ingress:
+    # The gateway, the other instances of the cluster (replication) and the operator.
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "manthan.selector" (dict "root" . "component" "gateway") | nindent 14 }}
+        - podSelector:
+            matchLabels:
+              cnpg.io/cluster: {{ include "manthan.cnpgName" . }}
+        - namespaceSelector: {}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: cloudnative-pg
+{{- end }}
+{{- end }}

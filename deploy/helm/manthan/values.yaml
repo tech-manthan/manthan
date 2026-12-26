@@ -1,0 +1,228 @@
+# Values for the manthan chart. Every name, address and size here is an example to replace;
+# values.schema.json checks the shape. Guide: the documentation site, Deploy > Kubernetes (Helm).
+
+# -- Server image. No registry is assumed: set the repository you pushed the image to.
+image:
+  repository: manthan-server        # example: <registry>/<owner>/manthan-server
+  tag: ""                           # empty: the chart's appVersion
+  # The "-slim" image has no llama.cpp; enough when models run on GPU workers.
+  flavour: slim                     # slim | full
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+nameOverride: ""
+fullnameOverride: ""
+
+# -- Server settings. Anything not listed here goes into `config.toml` (models, flag defaults)
+# or `gateway.extraEnv` (any MANTHAN_* variable).
+config:
+  # The URL people use, no trailing slash. Required.
+  publicUrl: ""                     # example: https://llm.example.com
+  # cluster: several gateway replicas sharing Postgres and Valkey (needed for more than one).
+  clusterMode: cluster
+  autoMigrate: true
+  # Where the client address comes from: auto (X-Forwarded-For from the Ingress) or
+  # cf-connecting-ip when every request comes through the Cloudflare Tunnel.
+  clientIpHeader: auto
+  # Address ranges of the proxies in front (the Ingress controller pods, the cluster's pod
+  # network). The rightmost X-Forwarded-For entry outside these is the client.
+  trustedProxies:
+    - 10.0.0.0/8                    # example: your pod network
+  mailer: log
+  logFormat: json
+  # manthan.toml content: models, flag defaults. Secrets never go here.
+  toml: |
+    [flags.auth.signup]
+    mode = "invite_only"
+
+# -- Secrets, by reference: the chart never creates them. One Secret (`existingSecret`) holds
+# these keys; leave a key name empty to not use it.
+secrets:
+  existingSecret: ""                # required, example: manthan-secrets
+  keys:
+    jwtKey: jwt-key                 # Ed25519 private key (PEM); required with several replicas
+    sealingKey: sealing-key         # base64 32-byte key(s)
+    proxySecret: proxy-secret       # random string shared by the server and its proxy container
+    databaseUrl: database-url       # postgres://… (not used when postgres.cnpg.enabled)
+    valkeyUrl: valkey-url           # redis://… (not used when valkey.enabled)
+    valkeyPassword: valkey-password # used when valkey.enabled
+    workerTokens: worker-tokens     # comma-separated, one per worker (pod N takes entry N)
+    engineKey: engine-key           # key between server and engines; used when workers.enabled
+    metricsToken: metrics-token     # bearer token for /metrics; used when metrics.enabled
+
+# -- The gateway: stateless server replicas. Each pod has a small proxy container in front of
+# the server, which adds the proxy secret; the server itself listens on loopback only.
+gateway:
+  replicas: 2
+  # Port of the proxy container (the Service, Ingress and probes use it).
+  port: 8080
+  # Port for workers inside the cluster (worker registration lives here, not on `port`).
+  internalPort: 8082
+  # Loopback port of the server inside the pod.
+  serverPort: 8081
+  resources:
+    requests: { cpu: 250m, memory: 256Mi }
+    limits: { memory: 1Gi }
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 70
+  pdb:
+    enabled: true
+    minAvailable: 1
+  extraEnv: []                      # list of {name, value} or {name, valueFrom}
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  topologySpread: true
+  terminationGracePeriodSeconds: 45
+  persistence:
+    # The data directory (mail.log in log mode, sidecar logs). Usually emptyDir: state lives in
+    # Postgres. A PVC is only useful with one replica and llama.cpp models.
+    enabled: false
+    size: 1Gi
+    storageClass: ""
+
+# -- Caddy as the proxy container in each gateway pod.
+proxy:
+  image: caddy:2.11-alpine          # example tag; pin a digest in production
+  resources:
+    requests: { cpu: 50m, memory: 32Mi }
+    limits: { memory: 128Mi }
+
+# -- Models stored on a volume, for the "full" image's llama.cpp path (small GGUF models).
+models:
+  existingClaim: ""                 # a PVC holding the GGUF files, mounted read-only at /models
+
+# -- Postgres. Either an external database (secrets.keys.databaseUrl), or a CloudNativePG
+# Cluster made by this chart (needs the CloudNativePG operator).
+postgres:
+  cnpg:
+    enabled: false
+    instances: 2
+    storageSize: 10Gi
+    storageClass: ""
+    imageName: ""                   # empty: the operator's default
+
+# -- Valkey. Either external (secrets.keys.valkeyUrl), or a single Valkey made by this chart.
+valkey:
+  enabled: false
+  image: valkey/valkey:8-alpine     # example tag
+  storageSize: 1Gi
+  storageClass: ""
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { memory: 256Mi }
+
+# -- GPU workers: vLLM or SGLang pods that register themselves with the gateway.
+workers:
+  enabled: false
+  image:
+    repository: manthan-worker      # example: <registry>/<owner>/manthan-worker
+    tag: ""                         # empty: <appVersion>-<engine>-<accelerator>
+    accelerator: cuda               # cuda | rocm, used for the default tag
+    pullPolicy: IfNotPresent
+  engine: vllm                      # vllm | sglang
+  replicas: 1
+  model: ""                         # example: Qwen/Qwen3-8B (Hugging Face repo id)
+  modelName: ""                     # example: gpu-chat (the `name` of the model in config.toml)
+  engineArgs: ""                    # example: --max-model-len 16384 --gpu-memory-utilization 0.90
+  port: 8000
+  gpuResource: nvidia.com/gpu       # amd.com/gpu for ROCm
+  gpuCount: 1
+  resources:
+    requests: { cpu: "2", memory: 16Gi }
+    limits: { memory: 32Gi }
+  nodeSelector: {}                  # example: { nvidia.com/gpu.present: "true" }
+  tolerations:
+    - key: nvidia.com/gpu
+      operator: Exists
+      effect: NoSchedule
+  affinity: {}
+  cache:
+    # Hugging Face cache per pod, so a restart does not download the model again.
+    size: 50Gi
+    storageClass: ""
+  hfTokenSecret:
+    name: ""                        # optional Secret with a Hugging Face token
+    key: token
+  clusterDomain: cluster.local
+  # KEDA: scale the workers on the gateway's queue depth (needs KEDA and Prometheus).
+  keda:
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 4
+    prometheusAddress: ""           # example: http://prometheus-operated.monitoring:9090
+    query: sum(manthan_queue_depth)
+    threshold: "4"
+    cooldownPeriod: 600
+
+# -- Ingress with cert-manager and external-dns.
+ingress:
+  enabled: false
+  className: ""                     # example: nginx
+  host: ""                          # example: llm.example.com (the host of config.publicUrl)
+  annotations: {}
+  # Annotations for long streams; the defaults suit ingress-nginx.
+  streamingAnnotations:
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-body-size: 32m
+  externalDns:
+    enabled: false
+    ttl: "300"
+  tls:
+    enabled: true
+    secretName: ""                  # empty: <release>-tls
+  certManager:
+    # Annotate the Ingress for cert-manager's ingress-shim, or make an explicit Certificate.
+    mode: annotation                # annotation | certificate | none
+    issuerKind: ClusterIssuer
+    issuerName: ""                  # example: letsencrypt-prod
+
+# -- Cloudflare Tunnel connector, pointing at the gateway Service. The token is a Secret you make.
+cloudflared:
+  enabled: false
+  image: cloudflare/cloudflared:2026.12.2   # example tag
+  replicas: 2
+  tokenSecret:
+    name: ""                        # example: cloudflare-tunnel
+    key: token
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { memory: 256Mi }
+
+# -- Prometheus metrics: a token-protected listener on each gateway pod.
+metrics:
+  enabled: false
+  port: 9464
+  serviceMonitor:
+    enabled: false
+    interval: 30s
+    labels: {}                      # example: { release: kube-prometheus-stack }
+  grafanaDashboard:
+    enabled: false
+    labels:
+      grafana_dashboard: "1"        # the label Grafana's dashboard sidecar looks for
+
+# -- NetworkPolicy: only the Ingress controller, cloudflared, workers and Prometheus may reach
+# the gateway; only the gateway may reach Postgres, Valkey and the workers.
+networkPolicy:
+  enabled: false
+  ingressControllerNamespace: ingress-nginx   # example
+  monitoringNamespace: monitoring             # example
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile: { type: RuntimeDefault }
