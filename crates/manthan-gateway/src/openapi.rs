@@ -886,6 +886,13 @@ pub const ENDPOINTS: &[(&str, &str, Auth, &str)] = &[
         Auth::Jwt,
         "Change own chat settings",
     ),
+    ("GET", "/v1/me/preferences", Auth::Jwt, "Own preferences"),
+    (
+        "PATCH",
+        "/v1/me/preferences",
+        Auth::Jwt,
+        "Change own preferences",
+    ),
     ("POST", "/v1/rerank", Auth::KeyOrJwt, "Rerank documents"),
     (
         "POST",

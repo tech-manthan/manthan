@@ -224,8 +224,8 @@ The gateway calls the sidecar's `/health`, `/props`, `/slots`, `/metrics`, `/tok
 | 178 | POST | `/v1/me/memory` | jwt | add a memory; flag `chat.memory.enabled` |
 | 179 | DELETE | `/v1/me/memory` | jwt | forget everything; flag `chat.memory.enabled` |
 | 180 | DELETE | `/v1/me/memory/{memory_id}` | jwt | forget one memory; flag `chat.memory.enabled` |
-| 181 | GET | `/v1/me/chat-settings` | jwt | own chat settings; flag `features.web_chat_ui` |
-| 182 | PATCH | `/v1/me/chat-settings` | jwt | change own chat settings; flag `features.web_chat_ui` |
+| 181 | GET | `/v1/me/chat-settings` | jwt | own chat settings; flag `features.web_chat_ui`. `theme` is deprecated: the account's choice (row 204), `system` until chosen |
+| 182 | PATCH | `/v1/me/chat-settings` | jwt | change own chat settings; flag `features.web_chat_ui`. `theme` is deprecated: it sets the account's choice, as row 205 does |
 | 183 | POST | `/v1/rerank` | key[inference]\|jwt | rerank documents; scope `inference`; usage endpoint `rerank`; flag `features.rerank` |
 | 184 | POST | `/v1/audio/transcriptions` | key[inference]\|jwt | transcribe audio; multipart; usage endpoint `transcriptions`; flag `features.audio_transcriptions` |
 | 185 | POST | `/v1/files` | key[inference]\|jwt | upload a file; multipart; `files.max_bytes`, `files.storage_per_user_mb`; flag `features.files` |
@@ -247,6 +247,8 @@ The gateway calls the sidecar's `/health`, `/props`, `/slots`, `/metrics`, `/tok
 | 201 | POST | `/admin/reports/{report_id}/resolve` | admin | resolve a report; audited; flag `abuse.reports.enabled` |
 | 202 | GET | `/public/status` | none | public service status; flag `ops.status_page.enabled` |
 | 203 | DELETE | `/v1/conversations` | jwt | delete all own personal conversations (not org ones); answers the count; flag `features.web_chat_ui` |
+| 204 | GET | `/v1/me/preferences` | jwt | own preferences: `{"object":"preferences","theme":"light"\|"dark"\|"system"\|null}`; `null` until chosen (pages follow `ui.theme.mode`) |
+| 205 | PATCH | `/v1/me/preferences` | jwt | change own preferences: `{"theme":"light"\|"dark"\|"system"}`; fields left out stay; anything else 400 `invalid_body`; answers like 204 |
 
 Still not planned: session listing, the Batch API.
 
@@ -537,7 +539,8 @@ OpenAPI document (`/openapi.json`) has every field. The parts that need saying:
   "seconds"}`.
 - `GET`/`PATCH /v1/me/chat-settings`: `memory_enabled`, `custom_instructions`, `default_model`,
   `theme` (`light`, `dark`, `system`; default `system`; anything else is 400), plus read-only
-  `available_tools` and `retention_seconds`.
+  `available_tools` and `retention_seconds`. `theme` is **deprecated**: it is another name for the
+  account's choice of `/v1/me/preferences` (reads it, writes it) and is kept for older clients.
 - `DELETE /v1/conversations`: deletes all the caller's personal chats (not org ones); answers the
   count.
 

@@ -78,6 +78,7 @@ pub const ROUTES: &[&str] = &[
     "/v1/models/{model}",
     "/v1/flags",
     "/v1/me",
+    "/v1/me/preferences",
     "/v1/me/api-keys",
     "/v1/me/api-keys/{key_id}",
     "/v1/me/invites",
