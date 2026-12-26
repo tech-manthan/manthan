@@ -5,6 +5,15 @@ import type {
   ListPage, MemoryItem, Model, Org, Project, Share, ShareVisibility, SharedConversation, User,
 } from './types';
 
+import type { Mode } from '@manthan/theme';
+
+/** `GET /v1/me/preferences`. */
+export interface Preferences {
+  object: 'preferences';
+  /** Null until the person chooses. */
+  theme: Mode | null;
+}
+
 const enc = encodeURIComponent;
 
 export interface ListChats {
@@ -57,7 +66,10 @@ export function endpoints(c: ApiClient) {
     forget: (id: string) => c.request<unknown>('DELETE', `/v1/me/memory/${enc(id)}`),
     forgetAll: () => c.request<unknown>('DELETE', '/v1/me/memory'),
     settings: () => get<ChatSettings>('/v1/me/chat-settings'),
-    updateSettings: (body: Partial<{ memory_enabled: boolean; custom_instructions: string; default_model: string; theme: 'light' | 'dark' | 'system' }>) =>
+    /** The person's own choices, kept with the account: the light, dark or system theme. */
+    preferences: () => get<Preferences>('/v1/me/preferences'),
+    updatePreferences: (body: Partial<Pick<Preferences, 'theme'>>) => c.request<Preferences>('PATCH', '/v1/me/preferences', { body }),
+    updateSettings: (body: Partial<{ memory_enabled: boolean; custom_instructions: string; default_model: string }>) =>
       c.request<ChatSettings>('PATCH', '/v1/me/chat-settings', { body }),
   };
 }

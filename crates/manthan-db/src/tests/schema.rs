@@ -206,3 +206,40 @@ pub async fn org_identity_and_chat_tables_keep_their_rules(db: &Database) {
         .unwrap();
     assert_eq!(raw(db, "DELETE FROM messages").await.unwrap(), 0);
 }
+
+/// The account-theme migration copies a choice saved with the chat settings into `users.theme`,
+/// and refuses a value that is not a choice.
+pub async fn the_chat_theme_moves_to_the_account(db: &Database) {
+    const MIGRATION: &str = include_str!("../../migrations/0011_account_theme.sql");
+    let copy = &MIGRATION[MIGRATION.find("UPDATE users").expect("the copy statement")..];
+    let r = db.repos();
+    let mut ids = Vec::new();
+    for (n, settings) in [
+        serde_json::json!({"theme": "dark", "default_model": "m"}),
+        serde_json::json!({"default_model": "m", "theme": "system"}),
+        serde_json::json!({"theme": "purple"}),
+        serde_json::json!({}),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let id = user(&r, &format!("u{n}@x")).await;
+        let mut row = r.chat.settings(id, T0).await.unwrap();
+        row.settings = settings;
+        r.chat.put_settings(row).await.unwrap();
+        ids.push(id);
+    }
+    // One with a choice of its own already, and one without chat settings.
+    r.users.set_theme(ids[3], "light").await.unwrap();
+    let bare = user(&r, "bare@x").await;
+    raw(db, copy).await.unwrap();
+    let mut got = Vec::new();
+    for id in ids.iter().chain([&bare]) {
+        got.push(r.users.theme(*id).await.unwrap());
+    }
+    let want = [Some("dark"), Some("system"), None, Some("light"), None];
+    assert_eq!(got, want.map(|t| t.map(str::to_owned)));
+    assert!(raw(db, "UPDATE users SET theme = 'purple'").await.is_err());
+    assert!(raw(db, "UPDATE users SET theme = 'Dark'").await.is_err());
+    assert!(raw(db, "UPDATE users SET theme = NULL").await.is_ok());
+}

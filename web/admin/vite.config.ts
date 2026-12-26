@@ -11,6 +11,17 @@ import react from '@vitejs/plugin-react';
 import type { ProxyOptions } from 'vite';
 
 /**
+ * The theme module shared with the web chat (web/shared/theme), imported as `@manthan/theme`.
+ * Its own imports (React, the icons) resolve to this app's node_modules (`dedupe`), so the app
+ * builds, tests and type-checks on its own with nothing to install there.
+ */
+const shared = decodeURIComponent(new URL('../shared', import.meta.url).pathname);
+export const sharedResolve = {
+  alias: { '@manthan/theme': `${shared}/theme/index.ts` },
+  dedupe: ['react', 'react-dom', 'lucide-react', '@testing-library/react', '@testing-library/user-event'],
+};
+
+/**
  * One proxy entry of the dev server. The browser sends `Origin` of the dev server (its own host
  * and port), but the server checks `Origin` against its `public_url` on cookie requests such as
  * `/auth/refresh` (CSRF) and answers 403 to any other origin, which signs you out. So the proxy
@@ -35,6 +46,7 @@ export default defineConfig(({ command }) => {
   const devBase = process.env.MANTHAN_UI_BASE ?? '/ui/';
   return {
     plugins: [react()],
+    resolve: sharedResolve,
     base: command === 'serve' ? devBase : './',
     build: {
       outDir: 'dist',
@@ -49,6 +61,7 @@ export default defineConfig(({ command }) => {
     },
     server: {
       host: '127.0.0.1',
+      fs: { allow: ['.', shared] },
       strictPort: false,
       proxy: api
         ? Object.fromEntries(
@@ -62,7 +75,8 @@ export default defineConfig(({ command }) => {
     preview: { host: '127.0.0.1' },
     test: {
       environment: 'happy-dom',
-      include: ['src/**/*.test.{ts,tsx}'],
+      // The shared theme module's own tests run here, once.
+      include: ['src/**/*.test.{ts,tsx}', '../shared/**/*.test.{ts,tsx}'],
       setupFiles: ['src/test/setup.ts'],
       restoreMocks: true,
     },

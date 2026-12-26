@@ -370,7 +370,10 @@ export interface ChatSettings {
    * deleted.
    */
   retention_seconds?: number;
-  /** Appearance of the chat for this person: `light`, `dark` or `system` (follow the device). */
+  /**
+   * Deprecated: the account's light, dark or system choice, as `GET /v1/me/preferences`
+   * shows it (`system` until the person chooses).
+   */
   theme?: string;
 }
 
@@ -1805,6 +1808,13 @@ export interface Plan {
   users_count?: number | null;
 }
 
+/** `GET /v1/me/preferences`: what the person chose for themselves, kept with the account. */
+export interface Preferences {
+  /** Always `preferences`. */
+  object: string;
+  theme?: null | ThemeChoice;
+}
+
 /** Queue priority class. */
 export type Priority = "interactive" | "agent" | "batch";
 
@@ -2505,6 +2515,9 @@ export interface Theme {
   sign_in_headline?: string | null;
 }
 
+/** The person's light, dark or system choice for the server's pages. */
+export type ThemeChoice = "light" | "dark" | "system";
+
 /** Value of flag `ui.theme.font`: the web UI's fonts (bundled sets only). */
 export type ThemeFont = "plex" | "system";
 
@@ -2727,7 +2740,10 @@ export interface UpdateChatSettings {
   default_model?: string | null;
   /** Memory on or off. */
   memory_enabled?: boolean | null;
-  /** `light`, `dark` or `system`. */
+  /**
+   * Deprecated: sets the account's choice, as `PATCH /v1/me/preferences` does. `light`,
+   * `dark` or `system`.
+   */
   theme?: string | null;
 }
 
@@ -2798,6 +2814,11 @@ export interface UpdateOrganization {
   require_mfa?: boolean | null;
   /** New slug. */
   slug?: string | null;
+}
+
+/** `PATCH /v1/me/preferences`: fields left out stay as they are. */
+export interface UpdatePreferences {
+  theme?: null | ThemeChoice;
 }
 
 /** `PATCH /v1/projects/{project_id}`. */

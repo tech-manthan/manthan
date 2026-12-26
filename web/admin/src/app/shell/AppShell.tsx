@@ -7,7 +7,7 @@ import { Brand } from '../../components/Mark';
 import { useSession, signOut } from '../../lib/session';
 import { SignOutNotice } from './SignOutNotice';
 import { DocsHeaderLink } from '../../components/DocsLink';
-import { ThemeMenu } from '../../components/ThemeMenu';
+import { ThemeMenu } from '@manthan/theme';
 import { useHeightVar, useScrolledFlag } from '../../lib/sticky';
 
 interface NavItem {

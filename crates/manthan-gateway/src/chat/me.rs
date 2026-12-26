@@ -8,6 +8,7 @@ use manthan_protocol::error::ErrorCode;
 use manthan_protocol::ids::MemoryId;
 use manthan_protocol::manthan::chat::{ChatSettings, CreateMemory, MemoryItem, UpdateChatSettings};
 use manthan_protocol::manthan::common::ListPage;
+use manthan_protocol::manthan::me::ThemeChoice;
 use serde_json::Value;
 
 use super::{chat_caller, require, text, views};
@@ -23,7 +24,14 @@ const MEMORY_CHARS: usize = 500;
 /// Memories per person.
 const MEMORY_ITEMS: usize = 200;
 
-fn settings_view(state: &AppState, caller: &Caller, row: &ChatSettingsRow) -> ChatSettings {
+/// The chat settings as the API shows them. `theme` is the account's choice
+/// (`/v1/me/preferences`), `system` until the person chooses.
+fn settings_view(
+    state: &AppState,
+    caller: &Caller,
+    row: &ChatSettingsRow,
+    theme: Option<ThemeChoice>,
+) -> ChatSettings {
     let who = caller.who();
     ChatSettings {
         object: "chat_settings".to_owned(),
@@ -36,12 +44,7 @@ fn settings_view(state: &AppState, caller: &Caller, row: &ChatSettingsRow) -> Ch
             .map(str::to_owned),
         available_tools: super::answer::available_tools(state, &who),
         retention_seconds: state.flags.chat_retention(&who).as_secs(),
-        theme: row
-            .settings
-            .get("theme")
-            .and_then(Value::as_str)
-            .unwrap_or("system")
-            .to_owned(),
+        theme: theme.unwrap_or(ThemeChoice::System).as_str().to_owned(),
     }
 }
 
@@ -59,7 +62,8 @@ pub async fn settings(
         .chat
         .settings(caller.user_id().uuid(), state.clock.now())
         .await?;
-    Ok(Json(settings_view(&state, &caller, &row)))
+    let theme = crate::me::saved_theme(&state, caller.user_id()).await?;
+    Ok(Json(settings_view(&state, &caller, &row, theme)))
 }
 
 /// `PATCH /v1/me/chat-settings`.
@@ -105,19 +109,24 @@ pub async fn update_settings(
         }
         row.settings = Value::Object(settings);
     }
-    if let Some(theme) = &body.theme {
-        if !matches!(theme.as_str(), "light" | "dark" | "system") {
-            return Err(ApiError::new(ErrorCode::InvalidBody)
+    // `theme` is another name for the account's choice (`PATCH /v1/me/preferences`), kept so
+    // older clients still work.
+    let theme = match &body.theme {
+        Some(theme) => Some(ThemeChoice::parse(theme).ok_or_else(|| {
+            ApiError::new(ErrorCode::InvalidBody)
                 .param("theme")
-                .message("theme must be light, dark or system"));
-        }
-        let mut settings = row.settings.as_object().cloned().unwrap_or_default();
-        settings.insert("theme".to_owned(), Value::String(theme.clone()));
-        row.settings = Value::Object(settings);
-    }
+                .message("theme must be light, dark or system")
+        })?),
+        None => None,
+    };
     row.updated_at = now;
     let row = state.repos.chat.put_settings(row).await?;
-    Ok(Json(settings_view(&state, &caller, &row)))
+    if let Some(theme) = theme {
+        let user = caller.user_id().uuid();
+        state.repos.users.set_theme(user, theme.as_str()).await?;
+    }
+    let theme = crate::me::saved_theme(&state, caller.user_id()).await?;
+    Ok(Json(settings_view(&state, &caller, &row, theme)))
 }
 
 /// `GET /v1/me/memory` (`chat.memory.enabled`): newest first.

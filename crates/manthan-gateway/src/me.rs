@@ -13,7 +13,8 @@ use manthan_protocol::ids::{ApiKeyId, IdKind, InviteId, PublicId};
 use manthan_protocol::manthan::common::ListPage;
 use manthan_protocol::manthan::flags::ClientFlags;
 use manthan_protocol::manthan::me::{
-    ApiKey, CreateApiKeyRequest, CreateInviteRequest, CreatedApiKey, CreatedInvite, Invite, User,
+    ApiKey, CreateApiKeyRequest, CreateInviteRequest, CreatedApiKey, CreatedInvite, Invite,
+    Preferences, ThemeChoice, UpdatePreferences, User,
 };
 use manthan_protocol::manthan::{ApiKeyScope, Role};
 use serde::Deserialize;
@@ -80,6 +81,61 @@ pub fn acting(caller: &Caller) -> Acting {
 pub async fn me(State(state): State<AppState>, caller: Caller) -> Result<Json<User>, ApiError> {
     caller.key_or_jwt(ApiKeyScope::MeRead)?;
     Ok(Json(state.accounts.user_view(caller.user_id()).await?))
+}
+
+/// The person's saved light, dark or system choice, or `None` when they never chose. A stored
+/// value that is not a choice reads as none.
+///
+/// # Errors
+/// As the repository (`NotFound` for a deleted account).
+pub async fn saved_theme(
+    state: &AppState,
+    user: manthan_protocol::ids::UserId,
+) -> Result<Option<ThemeChoice>, ApiError> {
+    let theme = state.repos.users.theme(user.uuid()).await?;
+    Ok(theme.as_deref().and_then(ThemeChoice::parse))
+}
+
+/// `GET /v1/me/preferences`: the person's own choices, kept with the account.
+///
+/// # Errors
+/// 403 `api_key_not_allowed`.
+pub async fn preferences(
+    State(state): State<AppState>,
+    caller: Caller,
+) -> Result<Json<Preferences>, ApiError> {
+    caller.jwt()?;
+    let theme = saved_theme(&state, caller.user_id()).await?;
+    Ok(Json(preferences_view(theme)))
+}
+
+/// `PATCH /v1/me/preferences`: changes the fields it names.
+///
+/// # Errors
+/// 403 `api_key_not_allowed`; 400 `invalid_body` for a theme that is not `light`, `dark` or
+/// `system`.
+pub async fn update_preferences(
+    State(state): State<AppState>,
+    caller: Caller,
+    ApiJson(body): ApiJson<UpdatePreferences>,
+) -> Result<Json<Preferences>, ApiError> {
+    caller.jwt()?;
+    if let Some(theme) = body.theme {
+        state
+            .repos
+            .users
+            .set_theme(caller.user_id().uuid(), theme.as_str())
+            .await?;
+    }
+    let theme = saved_theme(&state, caller.user_id()).await?;
+    Ok(Json(preferences_view(theme)))
+}
+
+fn preferences_view(theme: Option<ThemeChoice>) -> Preferences {
+    Preferences {
+        object: "preferences".to_owned(),
+        theme,
+    }
 }
 
 /// `GET /v1/me/api-keys`.

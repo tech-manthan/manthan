@@ -1304,7 +1304,7 @@
             "type": "integer"
           },
           "theme": {
-            "description": "Appearance of the chat for this person: `light`, `dark` or `system` (follow the device).",
+            "description": "Deprecated: the account's light, dark or system choice, as `GET /v1/me/preferences`\nshows it (`system` until the person chooses).",
             "type": "string"
           }
         },
@@ -5443,6 +5443,30 @@
         ],
         "type": "object"
       },
+      "Preferences": {
+        "description": "`GET /v1/me/preferences`: what the person chose for themselves, kept with the account.",
+        "properties": {
+          "object": {
+            "description": "Always `preferences`.",
+            "type": "string"
+          },
+          "theme": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ThemeChoice",
+                "description": "Light, dark or system for the console, the front page and the web chat; `null` until the\nperson chooses (the pages then follow the server's `ui.theme.mode`)."
+              }
+            ]
+          }
+        },
+        "required": [
+          "object"
+        ],
+        "type": "object"
+      },
       "Priority": {
         "description": "Queue priority class.",
         "enum": [
@@ -7572,6 +7596,15 @@
         },
         "type": "object"
       },
+      "ThemeChoice": {
+        "description": "The person's light, dark or system choice for the server's pages.",
+        "enum": [
+          "light",
+          "dark",
+          "system"
+        ],
+        "type": "string"
+      },
       "ThemeFont": {
         "description": "Value of flag `ui.theme.font`: the web UI's fonts (bundled sets only).",
         "enum": [
@@ -8234,7 +8267,7 @@
             ]
           },
           "theme": {
-            "description": "`light`, `dark` or `system`.",
+            "description": "Deprecated: sets the account's choice, as `PATCH /v1/me/preferences` does. `light`,\n`dark` or `system`.",
             "type": [
               "string",
               "null"
@@ -8457,6 +8490,23 @@
             "type": [
               "string",
               "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "UpdatePreferences": {
+        "description": "`PATCH /v1/me/preferences`: fields left out stay as they are.",
+        "properties": {
+          "theme": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ThemeChoice",
+                "description": "`light`, `dark` or `system`."
+              }
             ]
           }
         },
@@ -16592,6 +16642,88 @@
           }
         ],
         "summary": "Rename a passkey",
+        "tags": [
+          "v1"
+        ]
+      }
+    },
+    "/v1/me/preferences": {
+      "get": {
+        "description": "Auth: jwt. See docs/specs/api.md.",
+        "operationId": "get_v1_me_preferences",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Preferences"
+                }
+              }
+            },
+            "description": "See docs/specs/api.md"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "An error (errors.md); see docs/specs/api.md"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Own preferences",
+        "tags": [
+          "v1"
+        ]
+      },
+      "patch": {
+        "description": "Auth: jwt. See docs/specs/api.md.",
+        "operationId": "patch_v1_me_preferences",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePreferences"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Preferences"
+                }
+              }
+            },
+            "description": "See docs/specs/api.md"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "An error (errors.md); see docs/specs/api.md"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Change own preferences",
         "tags": [
           "v1"
         ]

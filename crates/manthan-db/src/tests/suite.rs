@@ -2490,3 +2490,32 @@ pub async fn a_family_is_found_by_its_first_row(r: Repos) {
         Err(RepoError::NotFound)
     );
 }
+
+/// The person's light, dark or system choice is kept with the account until it is erased.
+pub async fn the_account_theme_is_saved_and_erased_with_the_account(r: Repos) {
+    let id = user(&r, "a@x").await;
+    let other = user(&r, "b@x").await;
+    assert_eq!(r.users.theme(id).await, Ok(None));
+    for choice in ["dark", "system", "light"] {
+        r.users.set_theme(id, choice).await.unwrap();
+        assert_eq!(r.users.theme(id).await, Ok(Some(choice.to_owned())));
+    }
+    assert_eq!(r.users.theme(other).await, Ok(None));
+    assert!(matches!(
+        r.users.set_theme(id, "purple").await,
+        Err(RepoError::Constraint(_))
+    ));
+    assert_eq!(r.users.theme(id).await, Ok(Some("light".to_owned())));
+    let nobody = Uuid::now_v7();
+    assert_eq!(r.users.theme(nobody).await, Err(RepoError::NotFound));
+    assert_eq!(
+        r.users.set_theme(nobody, "dark").await,
+        Err(RepoError::NotFound)
+    );
+    r.users.anonymise(id, at(1)).await.unwrap();
+    assert_eq!(r.users.theme(id).await, Err(RepoError::NotFound));
+    assert_eq!(
+        r.users.set_theme(id, "dark").await,
+        Err(RepoError::NotFound)
+    );
+}

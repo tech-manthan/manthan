@@ -6,9 +6,9 @@ import { useQuery } from '@tanstack/react-query';
 import { Brand } from '../../components/Mark';
 import { Lamp } from '../../components/ui/lamp';
 import { ep } from '../../lib/api/endpoints';
-import { useTheme } from '../../lib/theme/provider';
+import { useTheme } from '@manthan/theme';
 import { SignOutNotice } from '../../app/shell/SignOutNotice';
-import { ThemeMenu } from '../../components/ThemeMenu';
+import { ThemeMenu } from '@manthan/theme';
 
 /** Whether the server answers `/healthz`, polled while a sign-in page is open. */
 export function useOnline(): boolean | null {

@@ -396,7 +396,7 @@ class ChatSettings(_ChatSettingsRequired, total=False):
     default_model: Optional[str]
     #: Chats not changed for this many seconds are deleted (`chat.retention`); 0 = kept until
     retention_seconds: int
-    #: Appearance of the chat for this person: `light`, `dark` or `system` (follow the device).
+    #: Deprecated: the account's light, dark or system choice, as `GET /v1/me/preferences`
     theme: str
 
 
@@ -1794,6 +1794,16 @@ class Plan(_PlanRequired, total=False):
     users_count: Optional[int]
 
 
+class _PreferencesRequired(TypedDict):
+    #: Always `preferences`.
+    object: str
+
+
+class Preferences(_PreferencesRequired, total=False):
+    """`GET /v1/me/preferences`: what the person chose for themselves, kept with the account."""
+    theme: Optional["ThemeChoice"]
+
+
 class _ProjectRequired(TypedDict):
     #: Unix seconds.
     created_at: int
@@ -2760,7 +2770,7 @@ class UpdateChatSettings(TypedDict, total=False):
     default_model: Optional[str]
     #: Memory on or off.
     memory_enabled: Optional[bool]
-    #: `light`, `dark` or `system`.
+    #: Deprecated: sets the account's choice, as `PATCH /v1/me/preferences` does. `light`,
     theme: Optional[str]
 
 
@@ -2828,6 +2838,11 @@ class UpdateOrganization(TypedDict, total=False):
     require_mfa: Optional[bool]
     #: New slug.
     slug: Optional[str]
+
+
+class UpdatePreferences(TypedDict, total=False):
+    """`PATCH /v1/me/preferences`: fields left out stay as they are."""
+    theme: Optional["ThemeChoice"]
 
 
 class UpdateProject(TypedDict, total=False):
@@ -3366,6 +3381,9 @@ Stop = Union[str, List[str]]
 
 #: Text or tokens input (`prompt` for completions, `input` for embeddings).
 TextOrTokens = Union[str, List[str], List[int], List[List[int]]]
+
+#: The person's light, dark or system choice for the server's pages.
+ThemeChoice = Literal["light", "dark", "system"]
 
 #: Value of flag `ui.theme.font`: the web UI's fonts (bundled sets only).
 ThemeFont = Literal["plex", "system"]

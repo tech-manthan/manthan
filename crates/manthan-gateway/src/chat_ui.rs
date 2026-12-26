@@ -78,11 +78,11 @@ impl ChatIndex {
         Self(crate::ui::set_meta(&html, "manthan-console", console).into())
     }
 
-    /// The page, with `data-theme` on `<html>` when the person chose light or dark: the
-    /// `manthan_chat_theme` cookie the chat writes, else the `manthan_theme` cookie shared with
-    /// the front page and the console, so the first paint has the right colours.
+    /// The page, with `data-theme` on `<html>` when the person chose light or dark (the
+    /// `manthan_theme` cookie shared with the front page and the console), so the first paint
+    /// has the right colours.
     fn response(&self, headers: &HeaderMap) -> Response {
-        let mode = crate::ui::theme_choice(headers, &[CHAT_THEME_COOKIE, crate::ui::THEME_COOKIE]);
+        let mode = crate::ui::theme_choice(headers);
         let html = crate::ui::with_theme(&self.0, mode);
         let mut response = page(
             Cow::Owned(html.into_bytes()),
@@ -95,9 +95,6 @@ impl ChatIndex {
         response
     }
 }
-
-/// The chat's own copy of the person's theme choice (Path = the chat base).
-const CHAT_THEME_COOKIE: &str = "manthan_chat_theme";
 
 fn page(body: Cow<'static, [u8]>, mime: &str, cache: &'static str) -> Response {
     let mut response = (StatusCode::OK, body.into_owned()).into_response();

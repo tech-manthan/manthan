@@ -1,6 +1,14 @@
 // Typed functions for the routes the SPA uses, one per row of docs/specs/api.md.
 // Paths are copied from the spec's endpoint index (numbers in comments).
 import { api, type ApiClient, type Query } from './client';
+import type { Mode } from '@manthan/theme';
+
+/** `GET /v1/me/preferences`. */
+export interface Preferences {
+  object: 'preferences';
+  /** Null until the person chooses. */
+  theme: Mode | null;
+}
 import type {
   AdminModel, AdminStats, EmailStatus, EmailTestResult, CatalogModel, CatalogRepo, CuratedModel, Download, DownloadRequest, DownloadStatus,
   OllamaImportRequest, OllamaListing, AdminUser, ApiKey, AuditEntry, AuthConfig, CreateApiKeyRequest,
@@ -98,8 +106,9 @@ export function endpoints(c: ApiClient = api) {
 
     // Me (13–19)
     me: () => get<User>('/v1/me'),
-    /** Keeps the web chat's saved theme the same as the one picked here (182). */
-    updateChatTheme: (theme: 'light' | 'dark' | 'system') => patch<unknown>('/v1/me/chat-settings', { theme }),
+    /** The person's own choices, kept with the account: the light, dark or system theme. */
+    preferences: () => get<Preferences>('/v1/me/preferences'),
+    updatePreferences: (body: Partial<Pick<Preferences, 'theme'>>) => patch<Preferences>('/v1/me/preferences', body),
     myKeys: (p: Page = {}) => get<ListPage<ApiKey>>('/v1/me/api-keys', { ...p }),
     createKey: (body: CreateApiKeyRequest) => post<CreatedApiKey>('/v1/me/api-keys', body),
     revokeKey: (id: string) => del(`/v1/me/api-keys/${enc(id)}`),

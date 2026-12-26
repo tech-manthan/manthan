@@ -83,11 +83,11 @@ holds the branch you are looking at.
 that goes with every chat), memory, how long chats are kept, whether prompt logging is on, a
 button to delete all your personal chats, and a link to your API keys.
 
-Under **Appearance**, choose **Light**, **Dark** or **Match the system** (follows your device).
-The choice is saved with your account, so it stays after a reload and on your other devices.
-It is the same choice as the **Theme** button on the server's front page, sign-in pages and
-console: pick in one place and the others follow. Until you pick in the chat, it follows what
-you picked there.
+Under **Appearance**, choose **Light**, **Dark** or **Match the system** (follows your device);
+the **Theme** button next to your name in the sidebar does the same. The choice is saved with
+your account, so it stays after a reload and on your other devices. It is one choice for the
+whole server: the **Theme** button on the front page, the sign-in pages and the console, and the
+documentation's theme select, all change the same one.
 
 ## Privacy
 

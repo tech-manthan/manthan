@@ -869,34 +869,6 @@ dialog.dlg > .dlg-body {
   flex: 1;
 }
 
-/* The theme picker: a quiet button in every header. */
-.theme-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 36px;
-  min-width: 36px;
-  justify-content: center;
-  padding: 0 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: none;
-  color: var(--muted);
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
-}
-
-.theme-btn:hover,
-.theme-btn[data-state='open'] {
-  color: var(--fg);
-  border-color: var(--field);
-}
-
-.theme-menu {
-  min-width: 180px;
-}
-
 .wrap {
   width: 100%;
   max-width: 1280px;
@@ -1858,14 +1830,6 @@ pre.snippet {
   }
   .hide-sm {
     display: none;
-  }
-  .theme-btn-l {
-    display: none;
-  }
-  .theme-btn {
-    padding: 0;
-    width: 40px;
-    min-height: 40px;
   }
   .centered {
     padding: 16px 20px;

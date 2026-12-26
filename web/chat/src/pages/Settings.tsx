@@ -6,7 +6,7 @@ import { ep } from '../lib/api/endpoints';
 import { qk } from '../lib/query';
 import { consoleBase } from '../lib/base';
 import { signOut } from '../lib/session';
-import { useTheme } from '../lib/theme/provider';
+import { useTheme } from '@manthan/theme';
 import { useFlags, useMe, useModels, useSettings } from '../app/data';
 import { useShell } from '../app/Shell';
 

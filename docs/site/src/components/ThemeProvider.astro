@@ -1,0 +1,27 @@
+---
+// Before the first paint: the light, dark or system choice comes from the `manthan_theme` cookie
+// that the console, the front page and the web chat share (Path=/), so the docs look the same as
+// the rest of the server. Starlight keeps its own copy in local storage (`starlight-theme`), which
+// is brought into line here. Without the cookie, a choice made in the docs alone still applies.
+// Inline (then moved into a file by scripts/externalize.mjs) so it runs before the page shows.
+---
+
+<script is:inline>
+	(() => {
+		const key = 'starlight-theme';
+		const m = /(?:^|;\s*)manthan_theme=(light|dark|system)(?=;|$)/.exec(document.cookie);
+		let stored = null;
+		try {
+			stored = localStorage.getItem(key);
+			if (m) {
+				stored = m[1] === 'system' ? '' : m[1];
+				localStorage.setItem(key, stored);
+			}
+		} catch {
+			if (m) stored = m[1] === 'system' ? '' : m[1];
+		}
+		const theme =
+			stored || (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+		document.documentElement.dataset.theme = theme === 'light' ? 'light' : 'dark';
+	})();
+</script>

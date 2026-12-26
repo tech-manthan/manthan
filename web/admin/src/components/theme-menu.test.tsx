@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { CHAT_THEME_COOKIE, THEME_COOKIE } from '../lib/theme/choice';
+import { THEME_COOKIE } from '@manthan/theme';
 import { cfg, list, makeUser, renderApp, screen, waitFor } from '../test/harness';
 
 /** A fake `prefers-color-scheme: dark` query whose answer the test can change. */
@@ -24,7 +24,6 @@ function fakeDevice(dark: boolean) {
 
 function clearCookies(): void {
   document.cookie = `${THEME_COOKIE}=; Path=/; Max-Age=0`;
-  document.cookie = `${CHAT_THEME_COOKIE}=; Path=/chat; Max-Age=0`;
 }
 
 beforeEach(() => {
@@ -35,7 +34,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   clearCookies();
-  document.querySelector('meta[name="manthan-chat"]')?.remove();
 });
 
 const quiet = (c: { path: string }) => (c.path.startsWith('/v1/me/') || c.path.startsWith('/admin/') ? list([]) : undefined);
@@ -100,23 +98,32 @@ describe('theme picker', () => {
     expect(document.documentElement.style.getPropertyValue('--accent')).toBe('#2E7DFF');
   });
 
-  it('keeps the web chat the same: its own copy is dropped and the saved setting updated', async () => {
+  it('signed in, it saves the choice with the account', async () => {
     fakeDevice(false);
-    const meta = document.createElement('meta');
-    meta.name = 'manthan-chat';
-    meta.content = '/chat';
-    document.head.append(meta);
     const { calls } = await renderApp('/keys', { user: makeUser('member'), handler: quiet });
     await pick('Dark');
-    await waitFor(() => expect(calls.some((c) => c.method === 'PATCH' && c.path === '/v1/me/chat-settings')).toBe(true));
-    expect(calls.find((c) => c.method === 'PATCH' && c.path === '/v1/me/chat-settings')?.body).toEqual({ theme: 'dark' });
+    const saved = () => calls.filter((c) => c.method === 'PATCH' && c.path === '/v1/me/preferences');
+    await waitFor(() => expect(saved().at(-1)?.body).toEqual({ theme: 'dark' }));
+    // Nothing goes to the chat settings any more: the account holds the one choice.
+    expect(calls.some((c) => c.path === '/v1/me/chat-settings')).toBe(false);
   });
 
-  it('signed out, it does not touch the chat settings', async () => {
+  it("signed in, the account's saved choice wins over this browser's", async () => {
+    fakeDevice(false);
+    document.cookie = `${THEME_COOKIE}=light; Path=/`;
+    const handler = (c: { path: string; method: string }) =>
+      c.path === '/v1/me/preferences' && c.method === 'GET' ? ([200, { object: 'preferences', theme: 'dark' }] as [number, unknown]) : quiet(c);
+    await renderApp('/keys', { user: makeUser('member'), handler });
+    await screen.findByRole('button', { name: 'Theme: Dark' });
+    await waitFor(() => expect(document.documentElement.dataset.theme).toBe('dark'));
+    expect(document.cookie).toContain(`${THEME_COOKIE}=dark`);
+  });
+
+  it('signed out, it uses the cookie alone', async () => {
     fakeDevice(false);
     const { calls } = await renderApp('/login');
     await pick('Dark');
     await waitFor(() => expect(document.documentElement.dataset.theme).toBe('dark'));
-    expect(calls.some((c) => c.path === '/v1/me/chat-settings')).toBe(false);
+    expect(calls.some((c) => c.path.startsWith('/v1/me/'))).toBe(false);
   });
 });
