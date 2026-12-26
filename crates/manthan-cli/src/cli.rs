@@ -9,7 +9,17 @@ use crate::exec::OutputFormat;
 
 /// `manthan`: a coding agent for your terminal.
 #[derive(Debug, Parser)]
-#[command(name = "manthan", version, about, long_about = None)]
+#[command(
+    name = "manthan",
+    version,
+    about = "A coding agent for your terminal: it reads and edits your project and runs \
+commands, asking before it changes anything.",
+    long_about = None,
+    after_help = "Run `manthan` in a project to start the interactive interface; \
+`manthan exec \"<task>\"` runs one task for scripts.\n\
+Exit codes: 0 done, 1 the task or command failed, 2 a usage or configuration problem, \
+130 interrupted."
+)]
 pub struct Cli {
     /// Settings shared by every command.
     #[command(flatten)]

@@ -1078,3 +1078,143 @@ async fn build_checks_credentials_and_headers() {
     assert_eq!(sent.headers["anthropic-version"], "2023-06-01");
     assert_eq!(sent.headers["x-team"], "core");
 }
+
+/// One chunk of an OpenAI chat stream with answer text `content`.
+fn content_chunk(content: &str, finish: Option<&str>) -> String {
+    let chunk = json!({
+        "id": "chatcmpl-1", "object": "chat.completion.chunk", "created": 1, "model": "m",
+        "choices": [{"index": 0, "delta": {"content": content}, "finish_reason": finish}],
+    });
+    format!("data: {chunk}\n\n")
+}
+
+/// The reasoning and the text of a stream's events, each joined.
+fn reasoning_and_text(events: &[ProviderEvent]) -> (String, String) {
+    let mut reasoning = String::new();
+    let mut text = String::new();
+    for e in events {
+        match e {
+            ProviderEvent::ReasoningDelta { text: t } => reasoning.push_str(t),
+            ProviderEvent::TextDelta { text: t } => text.push_str(t),
+            _ => {}
+        }
+    }
+    (reasoning, text)
+}
+
+/// A vLLM worker without a reasoning parser leaves the model's thinking in the answer as
+/// `<think>…</think>`, the tags split across chunks: it arrives as reasoning, not as text.
+#[tokio::test]
+async fn think_tags_in_the_answer_become_reasoning() {
+    let text = "<think>\nThe user says hi. Mention <b>tags</b>.\n</think>\n\nHi there!";
+    let mut body: String = text
+        .as_bytes()
+        .chunks(3)
+        .map(|c| content_chunk(std::str::from_utf8(c).unwrap(), None))
+        .collect();
+    body.push_str(&content_chunk("", Some("stop")));
+    body.push_str("data: [DONE]\n\n");
+    let server = MockServer::start(vec![Reply::sse(&body), Reply::sse(&body)]).await;
+    let provider = build(
+        "local",
+        &config("openai-compatible", &server, json!({})),
+        &Credentials::None,
+    )
+    .unwrap();
+    let events = ok(collect(provider.as_ref(), request("tiny")).await.unwrap());
+    assert_eq!(
+        reasoning_and_text(&events),
+        (
+            "The user says hi. Mention <b>tags</b>.".to_owned(),
+            "Hi there!".to_owned()
+        )
+    );
+    assert_eq!(events.last(), Some(&stop(StopReason::EndTurn)));
+
+    // `think_tags = false` keeps the text as the model wrote it.
+    let provider = build(
+        "local",
+        &config("openai-compatible", &server, json!({"think_tags": false})),
+        &Credentials::None,
+    )
+    .unwrap();
+    let events = ok(collect(provider.as_ref(), request("tiny")).await.unwrap());
+    assert_eq!(
+        reasoning_and_text(&events),
+        (String::new(), text.to_owned())
+    );
+}
+
+/// Thinking cut off by the output limit (no closing tag) is still reasoning.
+#[tokio::test]
+async fn an_unclosed_think_tag_is_reasoning() {
+    let mut body = content_chunk("<think>\nstill going", None);
+    body.push_str(&content_chunk("", Some("length")));
+    body.push_str("data: [DONE]\n\n");
+    let server = MockServer::start(vec![Reply::sse(&body)]).await;
+    let provider = build(
+        "local",
+        &config("openai-compatible", &server, json!({})),
+        &Credentials::None,
+    )
+    .unwrap();
+    let events = ok(collect(provider.as_ref(), request("tiny")).await.unwrap());
+    assert_eq!(
+        reasoning_and_text(&events),
+        ("still going".to_owned(), String::new())
+    );
+    assert_eq!(events.last(), Some(&stop(StopReason::MaxTokens)));
+}
+
+/// Compatible servers that leave `created`, `object` or `owned_by` out of `/models` still list
+/// their models.
+#[tokio::test]
+async fn model_lists_without_optional_fields_are_read() {
+    let server = MockServer::start(vec![Reply::json(
+        200,
+        r#"{"data": [{"id": "tiny"}, {"id": "other", "object": "model"}]}"#,
+    )])
+    .await;
+    let provider = build(
+        "local",
+        &config("openai-compatible", &server, json!({})),
+        &Credentials::None,
+    )
+    .unwrap();
+    let ids: Vec<String> = provider
+        .list_models()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|m| m.id)
+        .collect();
+    assert_eq!(ids, vec!["tiny".to_owned(), "other".to_owned()]);
+}
+
+/// A server that is not listening: the error says where the request went and why it failed,
+/// not only "error sending request".
+#[tokio::test]
+async fn connection_failures_name_the_server_and_the_cause() {
+    let port = {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.local_addr().unwrap().port()
+    };
+    let config: manthan_providers::ProviderConfig = serde_json::from_value(json!({
+        "kind": "openai-compatible",
+        "base_url": format!("http://127.0.0.1:{port}/v1"),
+        "max_retries": 0,
+        "first_byte_timeout": 5,
+    }))
+    .unwrap();
+    let provider = build("local", &config, &Credentials::None).unwrap();
+    let Err(e) = provider.stream_chat(request("tiny")).await else {
+        panic!("a closed port answered");
+    };
+    let text = e.to_string();
+    assert!(
+        text.contains(&format!("could not connect to http://127.0.0.1:{port}")),
+        "{text}"
+    );
+    assert!(text.to_lowercase().contains("refused"), "{text}");
+    assert!(!text.contains("/v1"), "{text}");
+}

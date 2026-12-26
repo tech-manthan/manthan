@@ -4,6 +4,10 @@
 
 #![allow(dead_code, clippy::missing_panics_doc)] // each test file uses a different part
 
+pub mod chat;
+pub mod pty;
+pub mod screen;
+
 use std::collections::{HashMap, VecDeque};
 use std::fmt::Write as _;
 use std::net::SocketAddr;

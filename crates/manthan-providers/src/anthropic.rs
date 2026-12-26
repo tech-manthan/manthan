@@ -613,7 +613,7 @@ impl EventDecoder for EventMapper {
             Ok(())
         } else {
             Err(ProviderError::Protocol(
-                "the stream ended before message_stop".into(),
+                "the connection closed before the answer was complete (the stream had no message_stop)".into(),
             ))
         }
     }

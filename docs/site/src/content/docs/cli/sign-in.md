@@ -57,3 +57,8 @@ endpoint); each takes a
 `base_url` and `api_key_env`, the name of the environment variable holding its key. Settings can
 also come from `MANTHAN_CLI_*` environment variables (for example `MANTHAN_CLI_MODEL`) and
 command-line options, which win over the file. See [Settings files](../settings/).
+
+An OpenAI-compatible provider reads thinking that a server leaves in the answer between
+`<think>` and `</think>` (vLLM without a reasoning parser, for example) as reasoning, so it is
+shown folded like any other thinking. Set `think_tags = false` under the
+provider to keep such text as it is.
