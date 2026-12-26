@@ -88,6 +88,17 @@ provider says `email_verified`, or the provider has `"trust_email": true`; GitHu
 primary verified address). Otherwise the sign-in is refused, so a provider account with
 someone else's address cannot take over theirs.
 
+:::caution[trust_email and linking by verified email]
+With `auth.account_linking.by_verified_email` on, a provider with `"trust_email": true` is
+taken at its word for every address it sends. If people can type any address at that
+provider (a self-service Keycloak realm, a directory where users edit their own `mail`), one
+of them can set someone else's address and sign in to that person's account here. Turn
+`trust_email` on only for a provider that itself controls every address, such as your
+company's directory. Directories (LDAP) have `trust_email` on by default: set
+`"trust_email": false` if your directory lets people change their address. The console warns
+on the identity-provider list and in the editor while both are on.
+:::
+
 **New accounts.** A new account is made on first sign-in only when both **Make accounts on
 first sign-in** (`auth.sso.jit_provisioning`) and the provider's own **Make an account on
 first sign-in** are on, and sign-up is open (`auth.signup.mode = "open"`). The email domain

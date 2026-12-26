@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { list, makeUser, renderApp, screen, waitFor } from '../../test/harness';
-import { CHOICES, fieldsFor } from './IdentityProviders';
+import { CHOICES, LINK_BY_EMAIL, fieldsFor, trustsEmail } from './IdentityProviders';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -66,5 +66,65 @@ describe('identity providers', () => {
     expect(by('entra')).toContain('tenant');
     expect(by('oidc')[0]).toBe('issuer');
     expect(by('ldap')).toContain('search_base');
+  });
+
+  it('counts trust_email as on by default for directories only', () => {
+    expect(trustsEmail('ldap', {})).toBe(true);
+    expect(trustsEmail('ldap', { trust_email: false })).toBe(false);
+    expect(trustsEmail('oidc', {})).toBe(false);
+    expect(trustsEmail('oidc', { trust_email: true })).toBe(true);
+    expect(trustsEmail('oauth', { trust_email: true })).toBe(false);
+  });
+
+  const linking = (on: boolean) => ({
+    key: LINK_BY_EMAIL, type: 'bool', default: false, value: on, source: 'override', override: null, scopes: ['global'],
+    client_visible: false, restart_required: false, pending_restart: false, description: '',
+  });
+
+  it('warns when a provider trusts email while linking by verified email is on', async () => {
+    const trusting = row({ display_name: 'Corp SSO', settings: { issuer: 'x', client_id: 'manthan', trust_email: true } });
+    await renderApp('/admin/settings/sign-in', {
+      user: makeUser('admin'),
+      handler: (c) => {
+        if (c.path === '/admin/identity-providers') return list([trusting, row({ id: '01900000-0000-7000-8000-0000000000b2', slug: 'safe', display_name: 'Safe' })]);
+        if (c.path === `/admin/flags/${LINK_BY_EMAIL}`) return [200, linking(true)];
+        return undefined;
+      },
+    });
+    const warning = await screen.findByText(/Account takeover risk: Corp SSO has trust_email on/);
+    expect(warning.textContent).not.toContain('Safe');
+    // The editor says it too.
+    await userEvent.click(screen.getByRole('button', { name: 'View Corp SSO' }));
+    expect(await screen.findByText(/this provider’s addresses count as verified without the provider checking them/)).toBeTruthy();
+  });
+
+  it('warns in the editor as soon as trust_email is typed, and not while linking is off', async () => {
+    await renderApp('/admin/settings/sign-in', {
+      user: makeUser('admin'),
+      handler: (c) => {
+        if (c.path === '/admin/identity-providers') return list([]);
+        if (c.path === `/admin/flags/${LINK_BY_EMAIL}`) return [200, linking(true)];
+        return undefined;
+      },
+    });
+    await userEvent.selectOptions(await screen.findByLabelText('Provider to add'), 'keycloak');
+    await userEvent.click(screen.getByRole('button', { name: 'Add provider' }));
+    const box = await screen.findByLabelText('Extra settings (JSON)');
+    expect(screen.queryByText(/count as verified without the provider checking/)).toBeNull();
+    await userEvent.type(box, '{{"trust_email": true}');
+    expect(await screen.findByText(/count as verified without the provider checking/)).toBeTruthy();
+  });
+
+  it('shows no warning while linking by verified email is off', async () => {
+    await renderApp('/admin/settings/sign-in', {
+      user: makeUser('admin'),
+      handler: (c) => {
+        if (c.path === '/admin/identity-providers') return list([row({ kind: 'ldap', preset: null, settings: {} })]);
+        if (c.path === `/admin/flags/${LINK_BY_EMAIL}`) return [200, linking(false)];
+        return undefined;
+      },
+    });
+    expect(await screen.findByText('Config file')).toBeTruthy();
+    expect(screen.queryByText(/Account takeover risk/)).toBeNull();
   });
 });
