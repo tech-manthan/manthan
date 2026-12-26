@@ -26,6 +26,10 @@ flags_refresh_secs = 300
 [providers.manthan]
 kind = "manthan-server"
 base_url = "https://your-server.example/v1"
+max_retries = 4                # retries of a failed model call; 0: none (see below)
+
+[agent]
+retry_backoff_ms = 1000        # first wait before retrying a broken stream; doubles
 
 [context]
 compact_percent = 85           # summarise older turns above this share of the context
@@ -73,6 +77,19 @@ setting and where its value comes from, and `/config set ui.<key> <value>` chang
 
 For one run, `--set <key>=<value>` (repeatable) sets any key and wins over the file and the
 environment: `manthan --set ui.shell_mode=false`.
+
+### Retries
+
+`max_retries` of a provider is the one count of retries of a failed model call, `0` for none at
+all. The provider retries a request that failed before its answer started (a 408, 429 or 5xx
+answer, or a connection that failed), with a growing wait (`retry_initial_backoff_ms`,
+`retry_max_backoff_ms`, or the server's `Retry-After` up to `retry_max_wait_secs`). The agent
+retries an answer whose stream broke off before any of it was shown, waiting `retry_backoff_ms`,
+then twice that, and so on; each such retry shows a warning (`retrying in … ms (attempt 1 of
+4)`). A call that failed before its stream started is not retried again by the agent. An answer
+the client cannot read (a stream event that is not valid JSON) is not retried: the error quotes
+what the server sent. `agent.stream_retries`, if set, replaces `max_retries` for broken streams
+only.
 
 ## settings.json: permissions per user and project
 
