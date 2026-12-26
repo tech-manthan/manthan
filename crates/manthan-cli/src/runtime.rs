@@ -231,7 +231,8 @@ impl Runtime {
 }
 
 /// The provider `[providers.<name>]` with its credentials: the API key named by
-/// `api_key_env`, else (for `manthan-server`) the stored device login.
+/// `api_key_env`, else (for `manthan-server`) the stored device login. Its authentication
+/// failures say what to do ([`crate::auth_hint`]).
 pub fn build_provider(
     home: &ManthanHome,
     name: &str,
@@ -250,7 +251,11 @@ pub fn build_provider(
     } else {
         Credentials::None
     };
-    Ok(manthan_providers::build(name, pc, &credentials)?)
+    let provider = manthan_providers::build(name, pc, &credentials)?;
+    Ok(crate::auth_hint::with_auth_hint(
+        provider,
+        crate::auth_hint::hint_for(name, pc),
+    ))
 }
 
 /// `model` from the settings files, later layer first (local, project, user); the project's

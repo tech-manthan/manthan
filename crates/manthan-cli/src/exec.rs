@@ -7,7 +7,8 @@
 //!   `items`);
 //! - `stream-json`: one [`EventEnvelope`] per line as it happens.
 //!
-//! Exit code: 0 completed, 1 failed, 130 interrupted (Ctrl-C).
+//! Exit code: 0 completed, 1 failed, 2 failed because the provider rejected the login or API
+//! key (a configuration problem, like a missing login), 130 interrupted (Ctrl-C).
 
 use std::future::Future;
 use std::io::Write;
@@ -15,7 +16,8 @@ use std::io::Write;
 use futures::StreamExt;
 use manthan_agent_core::Agent;
 use manthan_agent_protocol::{
-    Event, EventEnvelope, Item, ItemKind, Op, ThreadId, TurnStatus, UserContent, UserInput,
+    AgentError, AgentErrorCode, Event, EventEnvelope, Item, ItemKind, Op, ThreadId, TurnStatus,
+    UserContent, UserInput,
 };
 use serde_json::json;
 
@@ -42,6 +44,16 @@ pub fn exit_code(status: TurnStatus) -> i32 {
         TurnStatus::Interrupted => 130,
         TurnStatus::Failed | TurnStatus::InProgress => 1,
     }
+}
+
+/// The exit code for a turn that ended with `status` and `error`: as [`exit_code`], except
+/// that a rejected login or API key is `2`, like a missing one (fix the setup, not the task).
+pub fn turn_exit_code(status: TurnStatus, error: Option<&AgentError>) -> i32 {
+    if status == TurnStatus::Failed && error.is_some_and(|e| e.code == AgentErrorCode::ProviderAuth)
+    {
+        return 2;
+    }
+    exit_code(status)
 }
 
 fn write_line(out: &mut dyn Write, text: &str) -> Result<(), CliError> {
@@ -163,7 +175,7 @@ pub async fn run(
         }
         OutputFormat::StreamJson => {}
     }
-    Ok(exit_code(status))
+    Ok(turn_exit_code(status, error.as_ref()))
 }
 
 /// Whether `items` has an error item with `message`: [`show_text`] printed it as it came,

@@ -17,8 +17,8 @@ commands, asking before it changes anything.",
     long_about = None,
     after_help = "Run `manthan` in a project to start the interactive interface; \
 `manthan exec \"<task>\"` runs one task for scripts.\n\
-Exit codes: 0 done, 1 the task or command failed, 2 a usage or configuration problem, \
-130 interrupted."
+Exit codes: 0 done, 1 the task or command failed, 2 a usage or configuration problem \
+(also a rejected login or API key), 130 interrupted."
 )]
 pub struct Cli {
     /// Settings shared by every command.
