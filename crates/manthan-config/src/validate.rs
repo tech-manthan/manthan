@@ -116,6 +116,8 @@ fn check_ranges(c: &Config, f: &mut Findings) {
             c.backends.whisper.startup_timeout,
         ),
         ("images.fetch_timeout", c.images.fetch_timeout),
+        ("chat.fetch_timeout", c.chat.fetch_timeout),
+        ("web_search.searxng.timeout", c.web_search.searxng.timeout),
     ] {
         f.require(value > Duration::ZERO, key, "must be longer than 0s");
     }
@@ -190,7 +192,51 @@ fn check_server(c: &Config, f: &mut Findings) {
     }
 }
 
+fn path_shape(path: &str) -> bool {
+    path.strip_prefix('/').is_some_and(|rest| {
+        rest.split('/').all(|part| {
+            !part.is_empty()
+                && !part.starts_with('.')
+                && part
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+        })
+    })
+}
+
+/// `a` is `b` or under it.
+fn under(a: &str, b: &str) -> bool {
+    a.strip_prefix(b)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+}
+
+fn check_chat_path(c: &Config, f: &mut Findings) {
+    let chat = c.ui.chat_base_path.as_str();
+    f.require(
+        path_shape(chat),
+        "ui.chat_base_path",
+        "must look like `/chat`: start with `/`, no trailing `/`, only letters, digits, `-`, `_`, `.`",
+    );
+    let reserved = RESERVED_PATHS
+        .iter()
+        .chain(&["/public", "/scim", "/internal"])
+        .any(|r| under(chat, r));
+    f.require(!reserved, "ui.chat_base_path", "is a path of the API");
+    let ui = c.ui.base_path.as_str();
+    f.require(
+        !under(chat, ui) && !under(ui, chat),
+        "ui.chat_base_path",
+        "must not be ui.base_path, under it, or above it",
+    );
+}
+
 fn check_ui(c: &Config, f: &mut Findings) {
+    check_chat_path(c, f);
+    check_url(
+        &c.web_search.searxng.base_url,
+        "web_search.searxng.base_url",
+        f,
+    );
     let path = c.ui.base_path.as_str();
     let shape = path.strip_prefix('/').is_some_and(|rest| {
         rest.split('/').all(|part| {

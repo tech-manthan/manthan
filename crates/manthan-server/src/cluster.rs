@@ -172,6 +172,20 @@ pub fn spawn_jobs(
         let state = state.clone();
         tokio::spawn(run_leader_job(
             leader.clone(),
+            "chat_retention",
+            lease,
+            every,
+            cancel.clone(),
+            move |_term| {
+                let state = state.clone();
+                async move { manthan_gateway::chat::retention_sweep_once_logged(&state).await }
+            },
+        ));
+    }
+    {
+        let state = state.clone();
+        tokio::spawn(run_leader_job(
+            leader.clone(),
             "retention",
             lease,
             every,

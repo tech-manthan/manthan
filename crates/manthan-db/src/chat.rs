@@ -2,8 +2,10 @@
 //! tree, artifacts, share links, memory, per-user chat settings and stored `/v1/responses`
 //! objects. Rows and [`ConversationRepo`], [`ResponseRepo`].
 //!
-//! Every read and write names the owner (`user_id`): another user's conversation is `NotFound`,
-//! so a handler cannot leak one by forgetting a check. Org shares are read through
+//! Every write names the owner (`user_id`): another user's conversation is `NotFound`, so a
+//! handler cannot leak one by forgetting a check. Reads name a [`Reader`]: the owner, or an
+//! organisation whose owners and admins may read everything made in it (the handler checks the
+//! caller's live membership and role first). Org shares are read through
 //! [`ConversationRepo::shared`], which checks the link, not the owner.
 
 #![allow(missing_docs)]
@@ -39,6 +41,35 @@ text_enum! {
 text_enum! {
     /// `memory_items.source`.
     MemorySource { User => "user", Assistant => "assistant" }
+}
+
+/// Whose rows a read may see.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reader {
+    /// Rows this user made.
+    Owner(Uuid),
+    /// Every row made in this organisation, by any member, also by people who left.
+    Org(Uuid),
+}
+
+impl Reader {
+    /// `(user_id, org_id)` filters for SQL: exactly one is set.
+    #[must_use]
+    pub const fn split(self) -> (Option<Uuid>, Option<Uuid>) {
+        match self {
+            Self::Owner(u) => (Some(u), None),
+            Self::Org(o) => (None, Some(o)),
+        }
+    }
+
+    /// Whether a row with this owner and org is visible.
+    #[must_use]
+    pub fn sees(self, user_id: Uuid, org_id: Option<Uuid>) -> bool {
+        match self {
+            Self::Owner(u) => u == user_id,
+            Self::Org(o) => org_id == Some(o),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -88,12 +119,14 @@ pub struct ConversationPatch {
     pub current_leaf_id: Option<Uuid>,
 }
 
-/// `ConversationRepo::list` filter. `q` matches titles and message text (case-insensitive, in
-/// Rust or by a full-text index; never `LIKE` on user input without escaping).
+/// `ConversationRepo::list` filter. `q` matches titles and message text (case-insensitive for
+/// ASCII; never `LIKE` on user input without escaping).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ConversationFilter {
     pub q: Option<String>,
     pub project_id: Option<Uuid>,
+    /// For [`Reader::Owner`]: the org the rows were made in; `None` = personal rows only (no
+    /// org). Ignored for [`Reader::Org`].
     pub org_id: Option<Uuid>,
     pub archived: bool,
     pub pinned_only: bool,
@@ -112,6 +145,8 @@ pub struct MessageRow {
     pub error_code: Option<String>,
     pub prompt_tokens: u32,
     pub completion_tokens: u32,
+    /// Why the model stopped (`stop`, `length`, `content_filter`, ...); set when an answer ends.
+    pub finish_reason: Option<String>,
     pub created_at: UnixMillis,
 }
 
@@ -123,6 +158,7 @@ pub struct MessageFinish {
     pub error_code: Option<String>,
     pub prompt_tokens: u32,
     pub completion_tokens: u32,
+    pub finish_reason: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -148,6 +184,8 @@ pub struct ShareLinkRow {
     pub org_id: Option<Uuid>,
     pub token_hash: String,
     pub upto_message_id: Uuid,
+    /// The shared page names the person who shared it.
+    pub show_name: bool,
     pub created_at: UnixMillis,
     pub expires_at: Option<UnixMillis>,
     pub revoked_at: Option<UnixMillis>,
@@ -177,8 +215,15 @@ pub struct ChatSettingsRow {
 #[async_trait]
 pub trait ConversationRepo: Send + Sync + 'static {
     async fn create_project(&self, row: ProjectRow) -> Result<ProjectRow, RepoError>;
-    async fn project(&self, user_id: Uuid, id: Uuid) -> Result<ProjectRow, RepoError>;
-    async fn projects(&self, user_id: Uuid, archived: bool) -> Result<Vec<ProjectRow>, RepoError>;
+    async fn project(&self, reader: Reader, id: Uuid) -> Result<ProjectRow, RepoError>;
+    /// Newest first. For [`Reader::Owner`], `org_id` is the org they were made in (`None` =
+    /// personal); ignored for [`Reader::Org`].
+    async fn projects(
+        &self,
+        reader: Reader,
+        org_id: Option<Uuid>,
+        archived: bool,
+    ) -> Result<Vec<ProjectRow>, RepoError>;
     async fn update_project(
         &self,
         user_id: Uuid,
@@ -202,15 +247,17 @@ pub trait ConversationRepo: Send + Sync + 'static {
         project_id: Uuid,
         file_id: Uuid,
     ) -> Result<(), RepoError>;
-    async fn project_files(&self, user_id: Uuid, project_id: Uuid) -> Result<Vec<Uuid>, RepoError>;
+    async fn project_files(&self, reader: Reader, project_id: Uuid)
+    -> Result<Vec<Uuid>, RepoError>;
 
     async fn create_conversation(&self, row: ConversationRow)
     -> Result<ConversationRow, RepoError>;
-    async fn conversation(&self, user_id: Uuid, id: Uuid) -> Result<ConversationRow, RepoError>;
-    /// Pinned first, then newest `updated_at`; keyset by id within that.
+    async fn conversation(&self, reader: Reader, id: Uuid) -> Result<ConversationRow, RepoError>;
+    /// Pinned first, then newest `updated_at`, then newest id; `page.after` is the id of the
+    /// last row of the previous page.
     async fn list(
         &self,
-        user_id: Uuid,
+        reader: Reader,
         filter: ConversationFilter,
         page: PageReq,
     ) -> Result<Page<ConversationRow>, RepoError>;
@@ -223,6 +270,9 @@ pub trait ConversationRepo: Send + Sync + 'static {
     ) -> Result<ConversationRow, RepoError>;
     /// Hard delete with messages, artifacts and share links.
     async fn delete_conversation(&self, user_id: Uuid, id: Uuid) -> Result<(), RepoError>;
+    /// Deletes every personal conversation of the user (not those made in an org, which belong
+    /// to the org); returns how many.
+    async fn delete_personal_conversations(&self, user_id: Uuid) -> Result<u64, RepoError>;
     /// Retention: deletes conversations not updated since `before`; returns how many.
     async fn delete_older_than(&self, before: UnixMillis) -> Result<u64, RepoError>;
 
@@ -242,11 +292,11 @@ pub trait ConversationRepo: Send + Sync + 'static {
     /// Every message of the conversation (the whole tree), oldest first.
     async fn messages(
         &self,
-        user_id: Uuid,
+        reader: Reader,
         conversation_id: Uuid,
     ) -> Result<Vec<MessageRow>, RepoError>;
-    /// Marks `streaming` messages older than `before` as `stopped` (after a crash); returns how
-    /// many.
+    /// Marks `streaming` messages older than `before` as `error` with `error_code`
+    /// `shutting_down` (after a crash or restart); returns how many.
     async fn stop_stale_streams(&self, before: UnixMillis) -> Result<u64, RepoError>;
 
     /// `version` must be one more than the latest of the key (`Conflict("version")`).
@@ -254,7 +304,7 @@ pub trait ConversationRepo: Send + Sync + 'static {
     -> Result<ArtifactRow, RepoError>;
     async fn artifacts(
         &self,
-        user_id: Uuid,
+        reader: Reader,
         conversation_id: Uuid,
     ) -> Result<Vec<ArtifactRow>, RepoError>;
 

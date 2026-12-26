@@ -314,8 +314,8 @@ describe('pagination and operations', () => {
 
   it('calls any operation by id and marks placeholders', async () => {
     assert.equal(OPERATIONS.post_v1_chat_completions.available, true);
-    assert.equal(OPERATIONS.get_v1_conversations.available, false);
-    assert.ok(OPERATIONS.get_v1_conversations.flags.length > 0);
+    assert.equal(OPERATIONS.post_v1_reports.available, false);
+    assert.ok(OPERATIONS.post_v1_reports.flags.length > 0);
     const { fetch, seen } = fake(() => json(200, { id: 'org_1' }));
     await client(fetch).call('get_v1_orgs__org_id_', { org_id: 'org_1' });
     assert.equal(seen[0]!.url, 'http://server.test/v1/orgs/org_1');

@@ -83,7 +83,7 @@ The gateway calls the sidecar's `/health`, `/props`, `/slots`, `/metrics`, `/tok
 
 ## Endpoint index
 
-**202 endpoints** in total: 92 served since Phase 1 (8 health/meta/UI/docs/public + 5 OpenAI + 1 flags + 7 me + 15 auth + 56 admin), and rows 93–202, the Server v1 contract ([server-v1.md](server-v1.md)). Rows 120–155 (organisations and SCIM) are served behind their flags. Until its feature lands, each other row of 93–202 checks the caller as its auth column says and then answers 403 `feature_disabled` (`param` = its first flag) while all its flags are off and 501 `not_implemented` once one is on; rows without a flag answer 501. Also served now, behind their flags: rows 183–189 (§ Rerank, § Audio transcriptions, § Files). New auth kinds: `scim token` (an organisation's SCIM bearer token), `worker token` (an inference worker's bearer token, config `cluster.workers`), and `none, or jwt for org shares`.
+**203 endpoints** in total: 92 served since Phase 1 (8 health/meta/UI/docs/public + 5 OpenAI + 1 flags + 7 me + 15 auth + 56 admin), and rows 93–203, the Server v1 contract ([server-v1.md](server-v1.md)). Rows 120–155 (organisations and SCIM) are served behind their flags. Until its feature lands, each other row of 93–203 checks the caller as its auth column says and then answers 403 `feature_disabled` (`param` = its first flag) while all its flags are off and 501 `not_implemented` once one is on; rows without a flag answer 501. Also served now, behind their flags: rows 183–189 (§ Rerank, § Audio transcriptions, § Files). New auth kinds: `scim token` (an organisation's SCIM bearer token), `worker token` (an inference worker's bearer token, config `cluster.workers`), and `none, or jwt for org shares`.
 
 | # | Method | Path | Auth | Notes |
 |---|---|---|---|---|
@@ -246,6 +246,7 @@ The gateway calls the sidecar's `/health`, `/props`, `/slots`, `/metrics`, `/tok
 | 200 | GET | `/admin/reports` | admin | abuse reports; flag `abuse.reports.enabled` |
 | 201 | POST | `/admin/reports/{report_id}/resolve` | admin | resolve a report; audited; flag `abuse.reports.enabled` |
 | 202 | GET | `/public/status` | none | public service status; flag `ops.status_page.enabled` |
+| 203 | DELETE | `/v1/conversations` | jwt | delete all own personal conversations (not org ones); answers the count; flag `features.web_chat_ui` |
 
 Still not planned: session listing, the Batch API.
 
@@ -515,6 +516,30 @@ Auth `jwt`. 204. Another user's key or an unknown key → 404 `not_found`. Revok
 Auth `jwt`. Members may use these only when `auth.invites.enabled` is on **and** `auth.invites.who_can_invite = members` (otherwise 403 `invites_disabled`); admins may always use them. The email must be verified, always (403 `email_not_verified`); device sessions cannot create invites. POST body: `{"email": "optional lock", "max_uses": 1, "expires_in": "7d", "note": ""}`. Member-created invites always grant role `member` and plan `plans.invited`; at most `auth.invites.max_per_user` may be active at once (403 `invite_limit_reached`), and `max_uses` may be at most `auth.invites.member_max_uses` (default 1; more is 400 `invalid_body` with `param: max_uses`), so one member invite cannot admit any number of people. Invites made by members are never mailed by the server, even with an `email` lock: the member passes the link on. The response is the invite object (see admin), and on 201 it includes `code` and `url` once. Audited `invite.create` / `invite.revoke`.
 
 ---
+
+## Web chat (`/v1/conversations*`, `/v1/projects*`, `/v1/shares/*`, `/v1/me/memory*`, `/v1/me/chat-settings`)
+
+JWT only (the access token of the chat page). Rows made with `X-Manthan-Org` belong to that org
+(server-v1.md § Web chat). Bodies are the types of `manthan_protocol::manthan::chat`; the generated
+OpenAPI document (`/openapi.json`) has every field. The parts that need saying:
+
+- `POST /v1/conversations/{id}/messages`: `content`, optional `file_ids`, `tools`, `model`,
+  `stream` (default true), `parent_id` (missing = after the branch on screen; `null` = a new first
+  message, i.e. editing the first one; an id = edit or continue from there) and `reasoning_effort`
+  (`low`, `medium`, `high`; 400 `invalid_body` otherwise; ignored while `features.reasoning_content`
+  is off). Streaming answers are `text/event-stream` with `event: conversation` frames whose `type`
+  is `message`, `delta`, `reasoning`, `tool`, `artifact`, `done` or `error`; without streaming the
+  answer is the conversation detail.
+- `POST …/messages/{message_id}/regenerate`: optional `model`, `reasoning_effort`.
+- A message's `status` is `complete`, `streaming`, `stopped`, `truncated` (cut at the length limit),
+  `filtered` (content filter) or `error`; `finish_reason` is the model's own reason, `null` for
+  people's messages. An answer's thinking is a first `content` part `{"type":"reasoning","text",
+  "seconds"}`.
+- `GET`/`PATCH /v1/me/chat-settings`: `memory_enabled`, `custom_instructions`, `default_model`,
+  `theme` (`light`, `dark`, `system`; default `system`; anything else is 400), plus read-only
+  `available_tools` and `retention_seconds`.
+- `DELETE /v1/conversations`: deletes all the caller's personal chats (not org ones); answers the
+  count.
 
 ## Auth
 

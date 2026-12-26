@@ -16,7 +16,7 @@ use crate::{
     ChallengePurpose, ConversationFilter, ConversationRepo, ConversationRow, FileStore,
     FileStoreError, IdentityRepo, LeaderElection, MembershipSource, MessageRole, MessageRow,
     MessageStatus, NewAuthChallenge, NewMembership, NewOrganization, NewTeam, OrgRepo, OrgRole,
-    PageReq, RepoError, ShareLinkRow, ShareVisibility, TeamMemberRow, TeamMembershipSource,
+    PageReq, Reader, RepoError, ShareLinkRow, ShareVisibility, TeamMemberRow, TeamMembershipSource,
 };
 
 const T: UnixMillis = UnixMillis(1_800_000_000_000);
@@ -149,6 +149,7 @@ fn message(conversation_id: Uuid, parent_id: Option<Uuid>, text: &str) -> Messag
         error_code: None,
         prompt_tokens: 0,
         completion_tokens: 0,
+        finish_reason: None,
         created_at: T,
     }
 }
@@ -159,7 +160,7 @@ async fn conversations_belong_to_their_owner_and_branch() {
     let (alice, mallory) = (Uuid::now_v7(), Uuid::now_v7());
     let c = db.create_conversation(conversation(alice)).await.unwrap();
     assert_eq!(
-        db.conversation(mallory, c.id).await,
+        db.conversation(Reader::Owner(mallory), c.id).await,
         Err(RepoError::NotFound)
     );
     let root = db
@@ -179,7 +180,10 @@ async fn conversations_belong_to_their_owner_and_branch() {
         .await
         .unwrap();
     assert_eq!(
-        db.conversation(alice, c.id).await.unwrap().current_leaf_id,
+        db.conversation(Reader::Owner(alice), c.id)
+            .await
+            .unwrap()
+            .current_leaf_id,
         Some(second.id)
     );
 
@@ -199,6 +203,7 @@ async fn conversations_belong_to_their_owner_and_branch() {
         org_id: None,
         token_hash: "ab".repeat(32),
         upto_message_id: first.id,
+        show_name: false,
         created_at: T,
         expires_at: None,
         revoked_at: None,
@@ -214,19 +219,27 @@ async fn conversations_belong_to_their_owner_and_branch() {
         q: Some("TWO".into()),
         ..ConversationFilter::default()
     };
-    let found = ConversationRepo::list(&*db, alice, filter, PAGE)
+    let found = ConversationRepo::list(&*db, Reader::Owner(alice), filter, PAGE)
         .await
         .unwrap();
     assert_eq!(found.items.len(), 1);
     assert_eq!(
-        ConversationRepo::list(&*db, mallory, ConversationFilter::default(), PAGE)
-            .await
-            .unwrap()
-            .items,
+        ConversationRepo::list(
+            &*db,
+            Reader::Owner(mallory),
+            ConversationFilter::default(),
+            PAGE
+        )
+        .await
+        .unwrap()
+        .items,
         []
     );
     db.delete_conversation(alice, c.id).await.unwrap();
-    assert_eq!(db.messages(alice, c.id).await, Err(RepoError::NotFound));
+    assert_eq!(
+        db.messages(Reader::Owner(alice), c.id).await,
+        Err(RepoError::NotFound)
+    );
 }
 
 #[tokio::test]

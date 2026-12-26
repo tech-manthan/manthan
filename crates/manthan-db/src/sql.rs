@@ -33,6 +33,7 @@ pub use leases::SqlLeader;
 
 mod access;
 mod admin;
+mod chat;
 mod downloads;
 mod files;
 mod identity;
@@ -72,6 +73,7 @@ impl Database {
             identity: db.clone(),
             orgs: db.clone(),
             files: db.clone(),
+            chat: db.clone(),
             workers: db.clone(),
             responses: db.clone(),
             atomic: db,
@@ -551,6 +553,16 @@ const CONFLICTS: &[(&str, &str, &str)] = &[
     ("teams_slug_uq", "teams.org_id, teams.slug", "slug"),
     ("scim_tokens_prefix_uq", "scim_tokens.prefix", "token"),
     ("scim_tokens_hash_uq", "scim_tokens.token_hash", "token"),
+    (
+        "share_links_hash_uq",
+        "share_links.token_hash",
+        "token_hash",
+    ),
+    (
+        "artifacts_version_uq",
+        "artifacts.conversation_id, artifacts.artifact_key, artifacts.version",
+        "version",
+    ),
     ("workers_token_uq", "workers.token_hash", "token"),
 ];
 

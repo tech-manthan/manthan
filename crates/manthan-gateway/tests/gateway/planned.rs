@@ -44,8 +44,8 @@ async fn every_planned_route_is_documented_and_off_by_default() {
 #[tokio::test]
 async fn a_planned_route_says_not_implemented_once_its_flag_is_on() {
     let app = app();
-    app.flags.set("chat.share.public.enabled", json!(true));
-    let response = send(&app.state, get("/public/shares/abc", None)).await;
+    app.flags.set("ops.status_page.enabled", json!(true));
+    let response = send(&app.state, get("/public/status", None)).await;
     assert_eq!(response.status(), StatusCode::NOT_IMPLEMENTED);
     let body = json(response).await;
     assert_eq!(body["error"]["code"], "not_implemented");
