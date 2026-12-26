@@ -14,7 +14,7 @@ import { errorText, num } from '../../lib/format';
 import { panelOrder, record, startOfToday, stateLabel } from '../../lib/live';
 import { qk } from '../../lib/query';
 import { useSession } from '../../lib/session';
-import { useTheme } from '../../lib/theme/provider';
+import { useTheme } from '@manthan/theme';
 import { Lamp } from '../../components/ui/lamp';
 import { Notice } from '../../components/ui/notice';
 import { PageLoading } from '../../app/shell/states';

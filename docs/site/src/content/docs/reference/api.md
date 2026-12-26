@@ -95,6 +95,8 @@ The model routes take an API key or a sign-in token; the account routes are what
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-v1-me-passkeys" href="#get-v1-me-passkeys">/v1/me/passkeys</a></th><td class="ref-muted"><code>jwt</code></td><td>Own passkeys</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> object</td></tr>
 <tr><td><span class="ref-method ref-method-patch">PATCH</span></td><th scope="row"><a class="ref-key" id="patch-v1-me-passkeys-passkey_id" href="#patch-v1-me-passkeys-passkey_id">/v1/me/passkeys/{passkey_id}</a></th><td class="ref-muted"><code>jwt</code></td><td>Rename a passkey</td><td><a href="#schema-renamepasskey">RenamePasskey</a></td><td><span class="ref-status">200</span> <a href="#schema-passkey">Passkey</a></td></tr>
 <tr><td><span class="ref-method ref-method-delete">DELETE</span></td><th scope="row"><a class="ref-key" id="delete-v1-me-passkeys-passkey_id" href="#delete-v1-me-passkeys-passkey_id">/v1/me/passkeys/{passkey_id}</a></th><td class="ref-muted"><code>jwt</code></td><td>Remove a passkey</td><td><span class="ref-muted">—</span></td><td><span class="ref-muted">—</span></td></tr>
+<tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-v1-me-preferences" href="#get-v1-me-preferences">/v1/me/preferences</a></th><td class="ref-muted"><code>jwt</code></td><td>Own preferences</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-preferences">Preferences</a></td></tr>
+<tr><td><span class="ref-method ref-method-patch">PATCH</span></td><th scope="row"><a class="ref-key" id="patch-v1-me-preferences" href="#patch-v1-me-preferences">/v1/me/preferences</a></th><td class="ref-muted"><code>jwt</code></td><td>Change own preferences</td><td><a href="#schema-updatepreferences">UpdatePreferences</a></td><td><span class="ref-status">200</span> <a href="#schema-preferences">Preferences</a></td></tr>
 <tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-v1-messages" href="#post-v1-messages">/v1/messages</a></th><td class="ref-muted"><code>key|jwt</code></td><td>Anthropic-style messages</td><td><a href="#schema-messagesrequest">MessagesRequest</a></td><td><span class="ref-status">200</span> <a href="#schema-messagesresponse">MessagesResponse</a><br><span class="ref-status">200</span> <a href="#schema-messagesstreamevent">MessagesStreamEvent</a> <span class="ref-muted">(stream)</span></td></tr>
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-v1-models" href="#get-v1-models">/v1/models</a></th><td class="ref-muted"><code>key|jwt</code></td><td>List models</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-modellist">ModelList</a></td></tr>
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-v1-models-model" href="#get-v1-models-model">/v1/models/{model}</a></th><td class="ref-muted"><code>key|jwt</code></td><td>One model</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-model">Model</a></td></tr>
@@ -553,7 +555,7 @@ The request and response bodies named above, with their fields. Required fields 
 <tr><th scope="row"><code>memory_enabled</code> <span class="ref-req">required</span></th><td class="ref-type">boolean</td><td>The person's own memory switch (also needs <code>chat.memory.enabled</code>). Default <code>false</code>.</td></tr>
 <tr><th scope="row"><code>object</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Always <code>chat_settings</code>.</td></tr>
 <tr><th scope="row"><code>retention_seconds</code></th><td class="ref-type">integer</td><td>Chats not changed for this many seconds are deleted (<code>chat.retention</code>); 0 = kept until deleted.</td></tr>
-<tr><th scope="row"><code>theme</code></th><td class="ref-type">string</td><td>Appearance of the chat for this person: <code>light</code>, <code>dark</code> or <code>system</code> (follow the device).</td></tr>
+<tr><th scope="row"><code>theme</code></th><td class="ref-type">string</td><td>Deprecated: the account's light, dark or system choice, as <code>GET /v1/me/preferences</code> shows it (<code>system</code> until the person chooses).</td></tr>
 </tbody></table></div>
 
 <h3 id="schema-choicelogprobs" class="ref-schema"><code>ChoiceLogprobs</code></h3>
@@ -1979,6 +1981,15 @@ The request and response bodies named above, with their fields. Required fields 
 <tr><th scope="row"><code>users_count</code></th><td class="ref-type">integer | null</td><td>Admin only: users on this plan.</td></tr>
 </tbody></table></div>
 
+<h3 id="schema-preferences" class="ref-schema"><code>Preferences</code></h3>
+
+<p><code>GET /v1/me/preferences</code>: what the person chose for themselves, kept with the account.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>object</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Always <code>preferences</code>.</td></tr>
+<tr><th scope="row"><code>theme</code></th><td class="ref-type">null | <a href="#schema-themechoice">ThemeChoice</a></td><td></td></tr>
+</tbody></table></div>
+
 <h3 id="schema-priority" class="ref-schema"><code>Priority</code></h3>
 
 <p>Queue priority class.</p>
@@ -2648,6 +2659,12 @@ The request and response bodies named above, with their fields. Required fields 
 <tr><th scope="row"><code>sign_in_headline</code></th><td class="ref-type">string | null</td><td>Flag <code>ui.theme.sign_in_headline</code>.</td></tr>
 </tbody></table></div>
 
+<h3 id="schema-themechoice" class="ref-schema"><code>ThemeChoice</code></h3>
+
+<p>The person's light, dark or system choice for the server's pages.</p>
+
+<p>Type: <code>light</code> | <code>dark</code> | <code>system</code></p>
+
 <h3 id="schema-themefont" class="ref-schema"><code>ThemeFont</code></h3>
 
 <p>Value of flag <code>ui.theme.font</code>: the web UI's fonts (bundled sets only).</p>
@@ -2876,7 +2893,7 @@ The request and response bodies named above, with their fields. Required fields 
 <tr><th scope="row"><code>custom_instructions</code></th><td class="ref-type">string | null</td><td>Custom instructions, at most 4000 characters.</td></tr>
 <tr><th scope="row"><code>default_model</code></th><td class="ref-type">string | null</td><td>Default model.</td></tr>
 <tr><th scope="row"><code>memory_enabled</code></th><td class="ref-type">boolean | null</td><td>Memory on or off.</td></tr>
-<tr><th scope="row"><code>theme</code></th><td class="ref-type">string | null</td><td><code>light</code>, <code>dark</code> or <code>system</code>.</td></tr>
+<tr><th scope="row"><code>theme</code></th><td class="ref-type">string | null</td><td>Deprecated: sets the account's choice, as <code>PATCH /v1/me/preferences</code> does. <code>light</code>, <code>dark</code> or <code>system</code>.</td></tr>
 </tbody></table></div>
 
 <h3 id="schema-updateconversation" class="ref-schema"><code>UpdateConversation</code></h3>
@@ -2937,6 +2954,14 @@ The request and response bodies named above, with their fields. Required fields 
 <tr><th scope="row"><code>plan_id</code></th><td class="ref-type">null | <a href="#schema-id_pln">Id_pln</a></td><td></td></tr>
 <tr><th scope="row"><code>require_mfa</code></th><td class="ref-type">boolean | null</td><td>Require a second step.</td></tr>
 <tr><th scope="row"><code>slug</code></th><td class="ref-type">string | null</td><td>New slug.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-updatepreferences" class="ref-schema"><code>UpdatePreferences</code></h3>
+
+<p><code>PATCH /v1/me/preferences</code>: fields left out stay as they are.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>theme</code></th><td class="ref-type">null | <a href="#schema-themechoice">ThemeChoice</a></td><td></td></tr>
 </tbody></table></div>
 
 <h3 id="schema-updateproject" class="ref-schema"><code>UpdateProject</code></h3>

@@ -163,6 +163,10 @@ pub struct UiConfig {
     /// A paste of at least this many lines is shown collapsed as `[pasted N lines]` (and sent
     /// in full). `0`: never collapse.
     pub paste_collapse_lines: u64,
+    /// An approval question takes its answer keys (`y`, `s`, `a`, `n`, `d`, `e`, Esc) only
+    /// once the keyboard has been quiet this many milliseconds since it opened, so letters
+    /// typed into the input as it appears are not taken as an answer. `0`: at once.
+    pub approval_key_delay_ms: u64,
     /// `!command` runs a shell command through the `bash` tool and the permission rules; the
     /// output goes to the model with the next message.
     pub shell_mode: bool,
@@ -207,6 +211,7 @@ impl Default for UiConfig {
             history_size: 1000,
             multiline: true,
             paste_collapse_lines: 10,
+            approval_key_delay_ms: 500,
             shell_mode: true,
             init_command: true,
             context_command: true,

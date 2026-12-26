@@ -267,6 +267,20 @@ impl UserRepo for SqlRepos {
             _ => Ok(()),
         }
     }
+
+    async fn theme(&self, id: Uuid) -> Result<Option<String>> {
+        let sql = "SELECT theme FROM users WHERE id = $1 AND deleted_at IS NULL";
+        let rows = self.rows(sql, args![id]).await?;
+        rows.first().ok_or(RepoError::NotFound)?.get("theme")
+    }
+
+    async fn set_theme(&self, id: Uuid, theme: &str) -> Result<()> {
+        let sql = "UPDATE users SET theme = $2 WHERE id = $1 AND deleted_at IS NULL";
+        match self.execute(sql, args![id, theme]).await? {
+            0 => Err(RepoError::NotFound),
+            _ => Ok(()),
+        }
+    }
 }
 
 #[async_trait]
@@ -328,7 +342,7 @@ impl Tx {
             .await?;
         self.execute(
             "UPDATE users SET email = 'deleted-' || id, email_normalized = 'deleted-' || id,
-                display_name = 'deleted-' || id, deleted_at = COALESCE(deleted_at, $2),
+                display_name = 'deleted-' || id, theme = NULL, deleted_at = COALESCE(deleted_at, $2),
                 updated_at = $2
             WHERE id = $1",
             args![id, now],

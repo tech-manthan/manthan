@@ -886,30 +886,16 @@ async fn the_chat_page_is_served_only_while_its_flag_is_on() {
     let response = send(&app.state, get("/chat", None)).await;
     assert!(response.status().is_redirection());
 
-    // A saved light or dark choice is on the page before the app runs.
-    let request = req("GET", "/chat/")
-        .header("cookie", "a=b; manthan_chat_theme=dark")
-        .body(axum::body::Body::empty())
-        .unwrap();
-    let html = text(send(&app.state, request).await).await;
-    assert!(html.contains(r#"<html data-theme="dark" "#), "{html}");
-    let request = req("GET", "/chat/")
-        .header("cookie", "manthan_chat_theme=\"><script>")
-        .body(axum::body::Body::empty())
-        .unwrap();
-    let html = text(send(&app.state, request).await).await;
-    assert!(!html.contains("data-theme"), "{html}");
-
-    // Without a chat choice, the choice shared with the front page and console applies; a chat
-    // choice of its own wins, system included.
+    // A saved light or dark choice (the one cookie shared with the front page and the console)
+    // is on the page before the app runs. The chat's old cookie is not read any more: the chat
+    // moves it into the shared one.
     for (cookie, expected) in [
-        ("manthan_theme=dark", Some("dark")),
-        (
-            "manthan_theme=dark; manthan_chat_theme=light",
-            Some("light"),
-        ),
-        ("manthan_theme=dark; manthan_chat_theme=system", None),
-        ("manthan_chat_theme=bad; manthan_theme=light", Some("light")),
+        ("a=b; manthan_theme=dark", Some("dark")),
+        ("manthan_theme=light", Some("light")),
+        ("manthan_theme=system", None),
+        ("manthan_theme=\"><script>", None),
+        ("manthan_chat_theme=dark", None),
+        ("manthan_theme=dark; manthan_chat_theme=light", Some("dark")),
     ] {
         let request = req("GET", "/chat/")
             .header("cookie", cookie)
@@ -926,32 +912,42 @@ async fn the_chat_page_is_served_only_while_its_flag_is_on() {
     }
 }
 
+/// The chat settings' `theme` is another name for the account's choice: what one writes, the
+/// other reads.
 #[tokio::test]
-async fn the_theme_choice_is_saved_with_the_settings() {
+async fn the_chat_settings_theme_is_the_account_theme() {
     let app = TestApp::new();
     app.flags.set("features.web_chat_ui", json!(true));
     person(&app, "ann", Role::Member).await;
     let (_, settings) = call(&app, "GET", "/v1/me/chat-settings", "ann", None).await;
     assert_eq!(settings["theme"], "system");
-    let (status, settings) = call(
-        &app,
-        "PATCH",
-        "/v1/me/chat-settings",
-        "ann",
-        Some(json!({"theme": "dark"})),
-    )
-    .await;
+    let (_, prefs) = call(&app, "GET", "/v1/me/preferences", "ann", None).await;
+    assert_eq!(prefs, json!({"object": "preferences", "theme": null}));
+
+    // Written through the chat settings, kept with the account.
+    let body = json!({"theme": "dark"});
+    let (status, settings) = call(&app, "PATCH", "/v1/me/chat-settings", "ann", Some(body)).await;
     assert_eq!(status, StatusCode::OK, "{settings}");
-    let (_, settings) = call(&app, "GET", "/v1/me/chat-settings", "ann", None).await;
     assert_eq!(settings["theme"], "dark");
-    let (status, _) = call(
-        &app,
-        "PATCH",
-        "/v1/me/chat-settings",
-        "ann",
-        Some(json!({"theme": "purple"})),
-    )
-    .await;
+    let (_, prefs) = call(&app, "GET", "/v1/me/preferences", "ann", None).await;
+    assert_eq!(prefs["theme"], "dark");
+
+    // Written with the account, read through the chat settings.
+    let body = json!({"theme": "light"});
+    let (status, prefs) = call(&app, "PATCH", "/v1/me/preferences", "ann", Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{prefs}");
+    assert_eq!(prefs["theme"], "light");
+    let (_, settings) = call(&app, "GET", "/v1/me/chat-settings", "ann", None).await;
+    assert_eq!(settings["theme"], "light");
+
+    // A bad value changes nothing, through either name.
+    let body = json!({"theme": "purple"});
+    let (status, _) = call(&app, "PATCH", "/v1/me/chat-settings", "ann", Some(body)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (_, settings) = call(&app, "GET", "/v1/me/chat-settings", "ann", None).await;
+    assert_eq!(settings["theme"], "light");
+    let body = json!({"theme": "purple"});
+    let (status, _) = call(&app, "PATCH", "/v1/me/preferences", "ann", Some(body)).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
 

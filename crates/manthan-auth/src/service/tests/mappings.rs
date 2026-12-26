@@ -101,6 +101,12 @@ impl UserRepo for StaleAdminCount {
     async fn touch_login(&self, id: Uuid, now: UnixMillis) -> Result<()> {
         self.inner.touch_login(id, now).await
     }
+    async fn theme(&self, id: Uuid) -> Result<Option<String>> {
+        self.inner.theme(id).await
+    }
+    async fn set_theme(&self, id: Uuid, theme: &str) -> Result<()> {
+        self.inner.set_theme(id, theme).await
+    }
 }
 
 /// The in-memory repositories, with some replaced by wrappers around them.

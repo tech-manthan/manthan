@@ -30,7 +30,10 @@ has no command yet.
   command under the same permission rules, history kept per project with Ctrl+R search,
   multi-line input and Shift+Tab to change mode: [Keyboard and shortcuts](keyboard/).
 - `manthan exec "<task>"` for scripts and CI, with `--output text|json|stream-json`. In `exec`
-  nothing is asked: what the rules do not allow is refused.
+  nothing is asked: what the rules do not allow is refused. Exit codes: `0` done, `1` the task
+  failed, `2` a usage or configuration error, `130` interrupted; when its reader goes away (as in
+  `manthan exec … | head`) it stops quietly with `141`. `manthan` without a terminal exits with
+  `2` and points to `manthan exec`.
 - Built-in tools: `read`, `write`, `edit`, `glob`, `grep`, `bash`, `web_fetch` and `todo`.
 - Sessions you can resume and search (`manthan resume`, `manthan sessions list|search`).
 - Project instructions from `AGENTS.md` files.

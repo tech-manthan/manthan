@@ -73,6 +73,12 @@ fn ask(
         },
         reply,
     });
+    // Open a while already: its answer keys count (the typing guard has its own tests).
+    if let Some(a) = &mut app.approval {
+        a.quiet_since = Instant::now()
+            .checked_sub(Duration::from_secs(5))
+            .unwrap_or_else(Instant::now);
+    }
     answer
 }
 
@@ -405,6 +411,8 @@ impl Rig {
         config.store.sync_transcripts = false;
         config.agent.retry_backoff_ms = 0;
         config.agent.cancel_grace_ms = 300;
+        // Scripted keys answer at once (the typing guard has its own tests).
+        config.ui.approval_key_delay_ms = 0;
         config.model = Some(ModelRef {
             provider: "fake".into(),
             model: "fake-model".into(),

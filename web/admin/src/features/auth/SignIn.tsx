@@ -17,7 +17,7 @@ import { fragmentParams, isUnder, safeNext } from '../../lib/nav';
 import { qk } from '../../lib/query';
 import { useSession } from '../../lib/session';
 import { CAPTCHA_FAILED, CAPTCHA_UNAVAILABLE } from '../../lib/strings';
-import { useTheme } from '../../lib/theme/provider';
+import { useTheme } from '@manthan/theme';
 import { Captcha } from '../../components/Captcha';
 import { Button } from '../../components/ui/button';
 import { Field, Input } from '../../components/ui/field';

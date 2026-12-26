@@ -7,7 +7,7 @@ import { RouterProvider, type RouterHistory } from '@tanstack/react-router';
 import { base } from '../lib/base';
 import { makeQueryClient } from '../lib/query';
 import { restoreSession, session, useSession } from '../lib/session';
-import { ThemeProvider } from '../lib/theme/provider';
+import { AppTheme } from './AppTheme';
 import { createAppRouter, type AppRouter } from './router';
 import { Boot } from './shell/states';
 
@@ -69,7 +69,7 @@ export function App({ history, queryClient, restore = true }: { history?: Router
 
   return (
     <QueryClientProvider client={qc}>
-      <ThemeProvider>
+      <AppTheme>
         {router ? (
           <RouterProvider router={router} />
         ) : front && ready && !user ? (
@@ -79,7 +79,7 @@ export function App({ history, queryClient, restore = true }: { history?: Router
         ) : (
           <Boot />
         )}
-      </ThemeProvider>
+      </AppTheme>
     </QueryClientProvider>
   );
 }

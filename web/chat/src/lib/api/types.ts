@@ -210,6 +210,7 @@ export interface ChatSettings {
   default_model: string | null;
   available_tools: string[];
   retention_seconds: number;
+  /** Deprecated: the account's choice, read with `/v1/me/preferences` instead. */
   theme: 'light' | 'dark' | 'system';
 }
 

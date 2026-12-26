@@ -47,7 +47,11 @@ path overrides one.
 When the agent asks, the prompt shows the command, the diff or the URL. Press `y` to allow
 once, `s` to allow for the rest of the session, `a` to allow always in this project, `n` to
 deny, `d` to deny with a note for the model, or `e` to edit the proposed action and then allow
-it. Only a plain `y` allows: Enter answers nothing.
+it. Only a plain `y` allows: Enter answers nothing. `Esc` denies and stops the turn.
+
+Keys pressed while the prompt opens, or within half a second of it, do not answer it: if you
+were still typing a message, the prompt says so and waits until the keyboard has been quiet for
+that long. `ui.approval_key_delay_ms` sets the wait (`0` takes keys at once).
 
 "Always" writes the rule to the git-ignored `<project>/.manthan/settings.local.json`, so your
 approval is not shared with everyone who clones the project. In a folder you have not trusted,

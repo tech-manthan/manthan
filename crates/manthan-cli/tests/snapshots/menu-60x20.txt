@@ -1,0 +1,20 @@
+Manthan  /work/project
+Type a task and press Enter. /help lists commands and keys.
+
+
+
+
+
+
+
+
+
+
+
+
+› /model  [provider/model]  list models or switch
+  /mode   [plan|default|accept-edits|bypass]  show or set
+ ───────────────────────────────────────────────────────────
+ /mo
+ ───────────────────────────────────────────────────────────
+ default  (shift+tab) local/tiny

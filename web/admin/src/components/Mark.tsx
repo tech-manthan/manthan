@@ -2,7 +2,7 @@
 // scripts/copy-brand.mjs), or the white-label logo from the theme. Light and dark files are
 // both present and CSS shows the one for the current mode (and the dark one on the plate).
 import { base } from '../lib/base';
-import { useTheme } from '../lib/theme/provider';
+import { useTheme } from '@manthan/theme';
 
 export function Mark({ size = 28, small }: { size?: number; small?: boolean }) {
   const { theme } = useTheme();

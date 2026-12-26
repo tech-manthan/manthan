@@ -17,6 +17,9 @@ import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const src = join(root, 'src');
+// The theme module shared by the console and the web chat is part of this app's bundle too.
+const shared = join(root, '..', 'shared');
+const sources = () => [src, shared].filter((d) => existsSync(d)).flatMap((d) => [...walk(d)]);
 const allowFile = join(root, 'scripts', 'html-allowlist.txt');
 const htmlAllow = new Set(
   existsSync(allowFile)
@@ -57,7 +60,7 @@ const JSX_RULES = [
 
 const problems = [];
 let files = 0;
-for (const file of walk(src)) {
+for (const file of sources()) {
   if (/\.test\.tsx?$/.test(file) || file.startsWith(join(src, 'test'))) continue; // tests are not shipped
   files += 1;
   const rel = relative(root, file);
@@ -78,7 +81,7 @@ for (const file of walk(src)) {
   }
 }
 // The {@html} check also runs on the raw text (comments included), as the threat model's grep does.
-for (const file of walk(src)) {
+for (const file of sources()) {
   const rel = relative(root, file);
   readFileSync(file, 'utf8').split('\n').forEach((line, i) => {
     if (line.includes('{@html') && !htmlAllow.has(`${rel}:${i + 1}`) && !problems.some((p) => p.startsWith(`${rel}:${i + 1}:`)))

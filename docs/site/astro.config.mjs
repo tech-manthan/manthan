@@ -33,6 +33,7 @@ export default defineConfig({
         './src/styles/theme.css',
       ],
       components: {
+        ThemeProvider: './src/components/ThemeProvider.astro',
         Header: './src/components/Header.astro',
         SiteTitle: './src/components/SiteTitle.astro',
         Search: './src/components/Search.astro',

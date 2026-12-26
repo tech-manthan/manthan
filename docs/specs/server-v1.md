@@ -273,15 +273,17 @@ left gets 404), and the org's owners and admins may read, list and export it, ea
   "seconds"}`. It is never sent back to the model, nor shown on shared pages or in Markdown
   exports. `reasoning_effort` (`low`, `medium`, `high`) on send and regenerate is passed to the
   model; with the flag off it is ignored.
-- **Appearance**: `chat_settings.theme` (`light`, `dark`, `system`) is mirrored in the non-secret
-  cookie `manthan_chat_theme`; the server sets `data-theme` on the chat page from it, so a reload
-  paints the chosen theme at once. The front page, the signed-out pages and the console have a
-  per-browser theme picker that writes the non-secret cookie `manthan_theme` (`Path=/`,
-  `SameSite=Lax`, `Secure` on https, a year), which wins over `ui.theme.mode`; the server sets
-  `data-theme` on the console's `index.html` (including `/`) from it, with `Vary: cookie`. The chat
-  reads `manthan_chat_theme` first and falls back to `manthan_theme`; picking in the chat writes
-  both. Picking in the console drops `manthan_chat_theme` and, when signed in, updates
-  `chat_settings.theme`, so it is one choice.
+- **Appearance**: one non-secret cookie, `manthan_theme` (`light`, `dark`, `system`; `Path=/`,
+  `SameSite=Lax`, `Secure` on https, a year), holds the theme for the front page, the signed-out
+  pages, the console, the web chat and the docs. It wins over `ui.theme.mode`. The server sets
+  `data-theme` on the console's and the chat's `index.html` (including `/`) from it, with
+  `Vary: cookie`, so a reload paints the chosen theme at once. Signed in, the choice is the
+  account's (`GET`/`PATCH /v1/me/preferences`): it is loaded after sign-in and saved on every
+  change; an account without one takes the browser's. The old chat cookie `manthan_chat_theme` is
+  retired: the chat moves it into `manthan_theme` once (only when `manthan_theme` is not set) and
+  deletes it. The theme code is one module, `web/shared/theme` (`@manthan/theme`), used by the
+  console and the chat; the docs site overrides Starlight's `ThemeProvider` and wraps its
+  `ThemeSelect` to read and write the same cookie.
 - **Artifacts**: versions under a stable `artifact_key`. HTML and SVG are shown only in a sandboxed
   iframe without same-origin and with a CSP that forbids network access.
 - **Share links**: the token (base64url(32 bytes)) is shown once; only its SHA-256 is stored. A
