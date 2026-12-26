@@ -124,10 +124,11 @@ The Phase 1 and Phase 2 rules apply (see `PHASE-1-status.md`, `PHASE-2-status.md
 | 3.F | merged 2026-12-26 (`ed5b367`): web chat at `/chat`, live database migrated (0009); `features.web_chat_ui` turned on at the user's request |
 | 3.L | merged 2026-12-26: terms, privacy and acceptable-use drafts (not published), abuse controls, status and incident runbooks, model licence and security reviews |
 | Theme | merged 2026-12-26: one theme cookie and picker for the front page, sign-in, console, chat and docs, saved on the account; live database migrated (0011) |
-| Wave 3 | 3.E packaging running; fixes for rejected-request rows and the CLI follow-ups started 2026-12-26 |
+| 3.E | merged 2026-12-26: images (server, slim, vLLM/SGLang CUDA/ROCm workers), image workflow with SBOM and keyless signing (no push), compose stack tried on this Mac, Helm chart checked with `helm lint` and a kind cluster, Cloudflare Tunnel option; publishing images waits for the user ([compose](reports/PHASE-3-evidence/compose-run.md), [kind](reports/PHASE-3-evidence/helm-kind-run.md)) |
+| Fixes | merged 2026-12-26: refused requests counted per minute (migration 0012, flag `usage.rejections.aggregate` on); CLI follow-ups (retries, unreadable streams, sign-in hints, resume meter, redraw 47 ms → 2 ms per frame, one diff, test time limits) |
+| 3.V | next: verification of every checklist item, then `reports/PHASE-3-report.md` |
 
 ## Known problems to fix
 - Done 2026-12-26: the CLI round (21 defects fixed with pty end-to-end tests, audit in `reports/PHASE-3-evidence/cli-audit.md`), the server's `<think>` split, `/readyz` with worker-only models, the `reasoning` capability, the console Workers page.
-- **Every rejected request is stored as one usage row.** The two-GPU load test left 2.48 million `rate_limit_exceeded` / `queue_full` rows (1.3 GB) in one hour; one misbehaving client can fill the disk. Count rejections per key and minute instead of one row each, or sample them. Cleaned on the live database 2026-12-26 after a backup.
-- CLI follow-ups proposed in the audit: the agent retries once with `max_retries = 0`, the context meter is empty after resume, whole-screen redraw every 200 ms.
+- Done 2026-12-26: refused requests are counted per minute instead of one usage row each; the CLI audit follow-ups.
 
