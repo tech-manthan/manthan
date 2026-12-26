@@ -21,3 +21,5 @@ docker buildx build --check -f deploy/docker/worker.Dockerfile .      # lint onl
 
 Publishing is done by `.github/workflows/images.yml` on version tags, to the registry in the
 repository variable `IMAGE_REGISTRY`, with an SBOM, provenance and a cosign signature.
+The set-up steps (registry, token, variables, checking the signature) are in the docs site page
+`docs/site/src/content/docs/deploy/image-registry.md`.

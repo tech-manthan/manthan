@@ -23,6 +23,9 @@ docker buildx build -f deploy/docker/Dockerfile --target server-slim -t manthan-
 docker buildx bake -f deploy/docker/docker-bake.hcl server server-slim
 ```
 
+The release workflow builds, pushes and signs these images on version tags; to set up the
+registry it pushes to, see [Publish images to a registry](../image-registry/).
+
 The first build compiles the server in release mode and takes a while (on an 8-core machine
 about 15 to 30 minutes); later builds reuse Docker's build cache. The build needs about
 6 GB of free disk inside Docker. A multi-arch build does not run the slow parts under emulation:

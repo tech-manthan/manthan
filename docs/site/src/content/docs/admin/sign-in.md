@@ -55,6 +55,15 @@ Counters are kept in memory and reset when the server restarts.
    `MANTHAN_AUTH__TURNSTILE__SECRET` or `..._SECRET_FILE`. Restart.
 3. Set the flag `auth.signup.captcha` to `turnstile` to require it on sign-up and the waitlist.
    Sign-in asks for it only past the global failure limit above.
+4. Check it works: open the sign-up page (`{public_url}/ui/signup`, or the waitlist form) in a
+   private window. The Turnstile box shows above the button and turns into a tick. Sign up with a
+   test address: it goes through. If the box never shows, check that `GET /auth/config` answers
+   `"captcha": {"provider": "turnstile", "site_key": "<site key>", ...}` and that the widget's
+   hostname list in Cloudflare holds your public host. If sign-up answers `captcha_failed`,
+   either Cloudflare refused the token (a wrong secret, or a host missing from the widget's
+   list) or the server could not reach `challenges.cloudflare.com`; only the second writes
+   "could not check a CAPTCHA token" to the server log. `manthan-server doctor` should no
+   longer warn about a missing CAPTCHA.
 
 `doctor` warns when the server is public without a CAPTCHA.
 
