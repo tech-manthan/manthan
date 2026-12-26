@@ -494,7 +494,7 @@ impl ChunkDecoder {
         }
         let Some(reason) = self.finish.take() else {
             return Err(ProviderError::Protocol(
-                "the stream ended without a finish_reason".into(),
+                "the connection closed before the answer was complete (the stream had no finish_reason)".into(),
             ));
         };
         self.end_tools(None, out)?;
