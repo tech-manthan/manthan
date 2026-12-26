@@ -65,9 +65,12 @@ clients should ask for; for the `gpu` profile it must equal `MANTHAN_GPU_MODEL_N
 
 It makes, once, in `secrets/`: the Postgres and Valkey passwords and the URLs that contain
 them, the JWT signing key, the sealing key, the proxy secret Caddy sends to the server, a worker
-token and the engine key. Running it again keeps every existing file. The folder is readable only
-by you (0700); the files inside are 0644 because each container reads its secret as its own
-user. **Back up `secrets/`**: without `jwt_key` everyone signs in again, and without
+token and the engine key. Running it again keeps every existing file. The folder is 0700 and
+the files 0600. On Linux run it with `sudo` (`sudo ./init-secrets.sh`): Docker mounts the files
+with their real owner there, so the script gives each one to the user of the container that
+reads it (server 10001, Postgres 70, Valkey 999, cloudflared 65532). Without `sudo` on Linux it
+makes them 0644 inside the 0700 folder and says so; `doctor` then reports them. Docker Desktop
+(macOS, Windows) needs neither. **Back up `secrets/`**: without `jwt_key` everyone signs in again, and without
 `sealing_key` authenticator apps and stored provider secrets cannot be opened.
 
 ## Step 3: start
@@ -115,11 +118,13 @@ certificate, or pass Caddy's local root certificate:
   (`MANTHAN_CADDY_ADDRESS`), so per-address limits and the audit log see real addresses.
 - Streams are passed on token by token (`flush_interval -1`); there is no time limit on a
   response, so long answers are not cut.
-- Paths under `/internal/` (worker registration) are not served through Caddy. The `vllm`
-  service reaches the server directly on the stack's network. A GPU machine elsewhere
+- Paths under `/internal/` (worker registration) are not served on the public ports. The `vllm`
+  service registers through a second Caddy listener that only containers of the stack reach
+  (`MANTHAN_WORKER_LISTEN_PORT`). A GPU machine elsewhere
   registers over a private network instead ([GPU worker](../../admin/gpu-worker/)).
 - `MANTHAN_CLUSTER_MODE=cluster` keeps shared state in Valkey, so more server replicas work:
-  `docker compose --profile cpu up -d --scale server-cpu=2`. Each replica of `server-cpu` runs its
+  `docker compose --profile cpu up -d --scale server-cpu=2`. Caddy looks the replicas up by name
+  every few seconds and sends each request to the least busy one. Each replica of `server-cpu` runs its
   own llama.cpp, so it needs memory for its own copy of the model.
 
 ## Everyday commands

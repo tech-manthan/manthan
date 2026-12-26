@@ -124,6 +124,11 @@ server believes the client address in `X-Forwarded-For`. `/internal/` (worker re
 refused on the public port. Liveness uses `/healthz`, readiness `/readyz` (the database, Valkey
 and the models are checked), so a replica that loses the database leaves the Service.
 
+An init container copies the Secret's files into a memory volume as files of the server's user
+with mode 0600, and the pods run without Kubernetes' per-Service environment variables
+(`enableServiceLinks: false`), which would otherwise clash with the server's `MANTHAN_*`
+settings when the release is named `manthan`.
+
 `config.trustedProxies` must cover the addresses of the Ingress controller pods: the server takes
 the rightmost `X-Forwarded-For` entry that is not one of them as the client.
 

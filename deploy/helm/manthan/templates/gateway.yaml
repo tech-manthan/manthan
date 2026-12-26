@@ -31,6 +31,10 @@ spec:
     spec:
       serviceAccountName: {{ include "manthan.serviceAccountName" . }}
       automountServiceAccountToken: false
+      # Without this Kubernetes adds <SERVICE>_PORT and similar variables for every Service; a
+      # release named "manthan" would get MANTHAN_* names, which the server refuses as unknown
+      # settings.
+      enableServiceLinks: false
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
@@ -38,6 +42,23 @@ spec:
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
       terminationGracePeriodSeconds: {{ .Values.gateway.terminationGracePeriodSeconds }}
+      initContainers:
+        # Kubernetes mounts Secret files owned by root; copy them into memory as files of the
+        # server's own user with mode 0600, which the server and doctor expect.
+        - name: secrets
+          image: {{ include "manthan.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["sh", "-c", "for f in /run/manthan/secrets-mounted/*; do install -m 0600 \"$f\" /run/manthan/secrets/; done"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { memory: 64Mi }
+          volumeMounts:
+            - { name: secrets-mounted, mountPath: /run/manthan/secrets-mounted, readOnly: true }
+            - { name: secrets, mountPath: {{ $secretDir }} }
       containers:
         - name: server
           image: {{ include "manthan.image" . }}
@@ -46,6 +67,9 @@ spec:
           env:
             - name: MANTHAN_CONFIG
               value: /etc/manthan/manthan.toml
+            # A folder the server makes itself (mode 0700) inside the volume.
+            - name: MANTHAN_DATA__DIR
+              value: /var/lib/manthan/data/server
             - name: MANTHAN_SERVER__BIND
               value: "127.0.0.1:{{ .Values.gateway.serverPort }}"
             - name: MANTHAN_SERVER__TRUSTED_PROXIES
@@ -175,6 +199,8 @@ spec:
           configMap:
             name: {{ $fullname }}
         - name: secrets
+          emptyDir: { medium: Memory, sizeLimit: 1Mi }
+        - name: secrets-mounted
           secret:
             secretName: {{ .Values.secrets.existingSecret }}
             defaultMode: 0440

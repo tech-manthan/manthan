@@ -33,6 +33,7 @@ spec:
         app.kubernetes.io/component: valkey
     spec:
       automountServiceAccountToken: false
+      enableServiceLinks: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 999
