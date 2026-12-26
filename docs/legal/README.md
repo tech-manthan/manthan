@@ -6,8 +6,8 @@
 
 - [Terms of Service](terms-of-service.md)
 - [Privacy Policy](privacy-policy.md)
-- [Acceptable Use Policy](acceptable-use-policy.md) (carries the Gemma Prohibited Use Policy while a
-  Gemma model is offered)
+- [Acceptable Use Policy](acceptable-use-policy.md) (always carries the Gemma Prohibited Use Policy
+  and links the Gemma Terms of Use)
 
 ## Placeholders to decide
 
