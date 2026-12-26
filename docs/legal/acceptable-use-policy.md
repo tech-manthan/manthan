@@ -2,9 +2,9 @@
 
 > **Draft, not legal advice, needs a lawyer's review.** Not published. Values in
 > `[SQUARE BRACKETS]` are placeholders. Section 3 carries the Gemma Prohibited Use Policy, which
-> the Gemma Terms of Use (section 3.1) require us to make an enforceable part of our terms while we
-> offer any Gemma model. If no Gemma model is ever offered, section 3 can be shortened, but keep
-> sections 1 and 2.
+> the Gemma Terms of Use (section 3.1) require us to make an enforceable part of our terms when we
+> offer a Gemma model. It is kept in the policy at all times, whether or not a Gemma model is
+> offered today, so the terms are ready before one is added.
 
 Last updated: [DATE]
 

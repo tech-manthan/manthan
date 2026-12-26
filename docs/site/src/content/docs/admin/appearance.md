@@ -20,7 +20,7 @@ Admins open **Settings → Appearance** in the web console. The page has:
 | **Logo** | Your logo, also used as the tab icon. Upload an SVG, PNG or WebP file of under about 44 kB (an SVG is usually much smaller). Without one, the Manthan mark is shown |
 | **Logo on dark backgrounds** | A second version for dark mode, only if your logo does not stand out on dark backgrounds. Without one, the first logo is used in both modes |
 | **Accent colour** | Lamps, charts and progress bars. Buttons with text on them use a darker shade of it, worked out so the text stays readable; the page shows that shade and its contrast |
-| **Light or dark** | Always light, always dark, or **Match each device** (each person's own setting; the default) |
+| **Light or dark** | Always light, always dark, or **Match each device** (each person's own setting; the default). This is the starting point: each person can still pick their own with the **Theme** button (see below) |
 | **Font** | IBM Plex Sans and Plex Mono (the default, served by your server), or the device's own fonts |
 | **Sign-in page headline** | The line on the sign-in page. At most 120 characters |
 | **Every colour, for light and dark** | The 13 colours of each scheme: page background, cards, text, borders, the readout panel, success and error text, highlights |
@@ -39,6 +39,22 @@ loads.
 Colours are colour codes such as `#FF5B1F` or `#F50`; the page refuses anything else before
 saving. Keep text readable: aim for a contrast of at least 4.5:1 between text and its
 background.
+
+### Each person's own light or dark choice
+
+Every page has a **Theme** button in its header: the front page, the sign-in and sign-up pages,
+the other signed-out pages and the console. It offers **System** (follow the device's light or
+dark setting), **Light** and **Dark**, and the page changes at once, without a reload.
+
+- The choice is for that browser, and wins over the **Light or dark** setting above. Someone who
+  never picks one sees your setting.
+- Your name, logo, accent colour, font and colours stay in both modes; only light or dark changes.
+- It is kept in a small cookie, `manthan_theme`, that holds nothing else and nothing secret. The
+  server reads it so the page opens in the right colours, with no flash of the other mode.
+- The [web chat](../web-chat/) uses the same choice. Picking in the chat's settings changes it
+  for the console and front page too, and picking in the console while signed in changes the
+  choice saved with the person's chat settings.
+- **Try it in this tab** shows your draft exactly as you set it, whatever you picked yourself.
 
 ### Front page
 

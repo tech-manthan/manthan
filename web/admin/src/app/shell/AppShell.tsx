@@ -7,6 +7,7 @@ import { Brand } from '../../components/Mark';
 import { useSession, signOut } from '../../lib/session';
 import { SignOutNotice } from './SignOutNotice';
 import { DocsHeaderLink } from '../../components/DocsLink';
+import { ThemeMenu } from '../../components/ThemeMenu';
 import { useHeightVar, useScrolledFlag } from '../../lib/sticky';
 
 interface NavItem {
@@ -60,6 +61,7 @@ export function AppShell() {
         <div className="me">
           <DocsHeaderLink />
           <span className="mono host">{window.location.host}</span>
+          <ThemeMenu />
           <Menu.Root modal={false}>
             <Menu.Trigger className="avatar" aria-label={`Account menu: ${who}`}>
               <span aria-hidden="true">{initialOf(user?.display_name, user?.email)}</span>

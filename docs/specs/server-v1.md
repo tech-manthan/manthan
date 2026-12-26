@@ -275,7 +275,13 @@ left gets 404), and the org's owners and admins may read, list and export it, ea
   model; with the flag off it is ignored.
 - **Appearance**: `chat_settings.theme` (`light`, `dark`, `system`) is mirrored in the non-secret
   cookie `manthan_chat_theme`; the server sets `data-theme` on the chat page from it, so a reload
-  paints the chosen theme at once.
+  paints the chosen theme at once. The front page, the signed-out pages and the console have a
+  per-browser theme picker that writes the non-secret cookie `manthan_theme` (`Path=/`,
+  `SameSite=Lax`, `Secure` on https, a year), which wins over `ui.theme.mode`; the server sets
+  `data-theme` on the console's `index.html` (including `/`) from it, with `Vary: cookie`. The chat
+  reads `manthan_chat_theme` first and falls back to `manthan_theme`; picking in the chat writes
+  both. Picking in the console drops `manthan_chat_theme` and, when signed in, updates
+  `chat_settings.theme`, so it is one choice.
 - **Artifacts**: versions under a stable `artifact_key`. HTML and SVG are shown only in a sandboxed
   iframe without same-origin and with a CSP that forbids network access.
 - **Share links**: the token (base64url(32 bytes)) is shown once; only its SHA-256 is stored. A

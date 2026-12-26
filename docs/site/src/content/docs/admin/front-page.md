@@ -18,7 +18,9 @@ a short public page about your server, in your own theme. It shows:
 - a **Docs** link, only while the documentation site is on (`features.docs`);
 - a small "Runs on Manthan" line in the footer.
 
-It works on phones as well as desktops, and in light and dark mode.
+It works on phones as well as desktops, and in light and dark mode. Visitors can pick
+**System**, **Light** or **Dark** with the **Theme** button in the header; see
+[Appearance and branding](../appearance/#each-persons-own-light-or-dark-choice).
 
 ## Signed-in users go to the console
 

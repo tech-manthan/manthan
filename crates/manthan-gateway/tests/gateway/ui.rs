@@ -316,3 +316,53 @@ async fn auth_config_publishes_only_the_changed_theme_fields() {
         }),
     );
 }
+
+/// A saved light or dark choice (the `manthan_theme` cookie) is on the console page and the
+/// front page before the app runs; anything else is ignored. The page varies by cookie.
+#[tokio::test]
+async fn the_console_page_gets_the_saved_theme_from_its_cookie() {
+    let app = app();
+    app.flags.set("features.front_page", json!(true));
+    for path in [
+        "/",
+        "/ui/",
+        "/ui/login",
+        "/ui/index.html",
+        "/ui/admin/users",
+    ] {
+        let request = req("GET", path)
+            .header("cookie", "a=b; manthan_theme=dark")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let response = send(&app.state, request).await;
+        assert_eq!(response.status(), StatusCode::OK, "{path}");
+        assert_eq!(response.headers()["vary"], "cookie", "{path}");
+        let html = text(response).await;
+        assert!(
+            html.contains(r#"<html data-theme="dark" "#),
+            "{path}: {html}"
+        );
+        assert_eq!(html.matches("data-theme").count(), 1, "{path}");
+    }
+    let request = req("GET", "/ui/")
+        .header("cookie", "manthan_theme=light")
+        .body(axum::body::Body::empty())
+        .unwrap();
+    let html = text(send(&app.state, request).await).await;
+    assert!(html.contains(r#"<html data-theme="light" "#), "{html}");
+    for bad in [
+        "manthan_theme=system",
+        "manthan_theme=\"><script>",
+        "manthan_theme=dark<",
+        "manthan_chat_theme=dark",
+    ] {
+        let request = req("GET", "/ui/")
+            .header("cookie", bad)
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let html = text(send(&app.state, request).await).await;
+        assert!(!html.contains("data-theme"), "{bad}: {html}");
+    }
+    let html = text(send(&app.state, get("/ui/", None)).await).await;
+    assert!(!html.contains("data-theme"), "{html}");
+}

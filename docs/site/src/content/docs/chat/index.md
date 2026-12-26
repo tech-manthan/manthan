@@ -85,6 +85,9 @@ button to delete all your personal chats, and a link to your API keys.
 
 Under **Appearance**, choose **Light**, **Dark** or **Match the system** (follows your device).
 The choice is saved with your account, so it stays after a reload and on your other devices.
+It is the same choice as the **Theme** button on the server's front page, sign-in pages and
+console: pick in one place and the others follow. Until you pick in the chat, it follows what
+you picked there.
 
 ## Privacy
 
