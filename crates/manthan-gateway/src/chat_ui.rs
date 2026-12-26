@@ -78,15 +78,12 @@ impl ChatIndex {
         Self(crate::ui::set_meta(&html, "manthan-console", console).into())
     }
 
-    /// The page, with `data-theme` on `<html>` when the person chose light or dark (the
-    /// `manthan_chat_theme` cookie the app writes), so the first paint has the right colours.
+    /// The page, with `data-theme` on `<html>` when the person chose light or dark: the
+    /// `manthan_chat_theme` cookie the chat writes, else the `manthan_theme` cookie shared with
+    /// the front page and the console, so the first paint has the right colours.
     fn response(&self, headers: &HeaderMap) -> Response {
-        let html = match theme_cookie(headers) {
-            Some(mode) => self
-                .0
-                .replacen("<html ", &format!("<html data-theme=\"{mode}\" "), 1),
-            None => self.0.to_string(),
-        };
+        let mode = crate::ui::theme_choice(headers, &[CHAT_THEME_COOKIE, crate::ui::THEME_COOKIE]);
+        let html = crate::ui::with_theme(&self.0, mode);
         let mut response = page(
             Cow::Owned(html.into_bytes()),
             "text/html; charset=utf-8",
@@ -99,23 +96,8 @@ impl ChatIndex {
     }
 }
 
-/// `light` or `dark` from the `manthan_chat_theme` cookie; anything else is ignored.
-fn theme_cookie(headers: &HeaderMap) -> Option<&'static str> {
-    headers
-        .get_all(header::COOKIE)
-        .iter()
-        .filter_map(|v| v.to_str().ok())
-        .flat_map(|v| v.split(';'))
-        .filter_map(|pair| pair.trim().split_once('='))
-        .find(|(name, _)| *name == "manthan_chat_theme")
-        .and_then(|(_, value)| match value.trim() {
-            "light" => Some("light"),
-            "dark" => Some("dark"),
-            _ => None,
-        })
-}
-
-impl ChatIndex {}
+/// The chat's own copy of the person's theme choice (Path = the chat base).
+const CHAT_THEME_COOKIE: &str = "manthan_chat_theme";
 
 fn page(body: Cow<'static, [u8]>, mime: &str, cache: &'static str) -> Response {
     let mut response = (StatusCode::OK, body.into_owned()).into_response();

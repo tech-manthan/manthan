@@ -12,7 +12,7 @@ use std::sync::Arc;
 use axum::Extension;
 use axum::extract::State;
 use axum::response::{IntoResponse, Response};
-use http::{HeaderValue, StatusCode, header};
+use http::{HeaderMap, HeaderValue, StatusCode, header};
 use manthan_flags::{EvalContext, FlagsExt as _};
 use manthan_protocol::error::ErrorCode;
 use rust_embed::RustEmbed;
@@ -69,10 +69,11 @@ fn base(state: &AppState) -> &str {
 pub async fn root(
     State(state): State<AppState>,
     Extension(index): Extension<Index>,
+    headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     enabled(&state)?;
     if state.flags.features_front_page(&EvalContext::default()) {
-        return Ok(index.response());
+        return Ok(index.response(&headers));
     }
     redirect(&state)
 }
@@ -115,12 +116,64 @@ impl Index {
         Self(set_meta(&prepare_index(&raw, base), "manthan-chat", chat).into())
     }
 
-    fn response(&self) -> Response {
-        with_headers(
-            Cow::Owned(self.0.as_bytes().to_vec()),
+    /// The page, with `data-theme` on `<html>` when the person chose light or dark (the
+    /// `manthan_theme` cookie the app writes), so the first paint has the right colours.
+    fn response(&self, headers: &HeaderMap) -> Response {
+        let html = with_theme(&self.0, theme_choice(headers, &[THEME_COOKIE]));
+        let mut response = with_headers(
+            Cow::Owned(html.into_bytes()),
             "text/html; charset=utf-8",
             "no-cache",
-        )
+        );
+        response
+            .headers_mut()
+            .insert(header::VARY, HeaderValue::from_static("cookie"));
+        response
+    }
+}
+
+/// The cookie with the person's light, dark or system choice, shared by the front page, the
+/// console and the web chat. Not secret; written by the apps with `Path=/`.
+pub const THEME_COOKIE: &str = "manthan_theme";
+
+/// The person's light or dark choice from the first of the cookies `names` that holds a valid
+/// choice; `None` for `system`, no choice, or a value that is not a choice.
+#[must_use]
+pub fn theme_choice(headers: &HeaderMap, names: &[&str]) -> Option<&'static str> {
+    let pairs: Vec<(&str, &str)> = headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(';'))
+        .filter_map(|pair| pair.trim().split_once('='))
+        .map(|(name, value)| (name.trim(), value.trim()))
+        .collect();
+    for name in names {
+        let found = pairs
+            .iter()
+            .filter(|(n, _)| n == name)
+            .find_map(|(_, value)| match *value {
+                "light" => Some(Some("light")),
+                "dark" => Some(Some("dark")),
+                "system" => Some(None),
+                _ => None,
+            });
+        if let Some(mode) = found {
+            return mode;
+        }
+    }
+    None
+}
+
+/// `html` with `data-theme="{mode}"` on its `<html>` tag, or unchanged for `None`.
+#[must_use]
+pub fn with_theme(html: &str, mode: Option<&'static str>) -> String {
+    match mode {
+        Some(mode) if html.contains("<html ") => {
+            html.replacen("<html ", &format!("<html data-theme=\"{mode}\" "), 1)
+        }
+        Some(mode) => html.replacen("<html>", &format!("<html data-theme=\"{mode}\">"), 1),
+        None => html.to_owned(),
     }
 }
 
@@ -131,9 +184,10 @@ impl Index {
 pub async fn index(
     State(state): State<AppState>,
     Extension(index): Extension<Index>,
+    headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     enabled(&state)?;
-    Ok(index.response())
+    Ok(index.response(&headers))
 }
 
 /// `GET {ui.base_path}/{*path}`: a file of the build, or `index.html` for the SPA's own routes.
@@ -144,10 +198,11 @@ pub async fn file(
     State(state): State<AppState>,
     Extension(index): Extension<Index>,
     ApiPath(path): ApiPath<String>,
+    headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     enabled(&state)?;
     if path == "index.html" {
-        return Ok(index.response());
+        return Ok(index.response(&headers));
     }
     if let Some(found) = Assets::get(&path) {
         let mime = mime_guess::from_path(&path).first_or_octet_stream();
@@ -161,7 +216,7 @@ pub async fn file(
     if path.starts_with("assets/") || path.contains("/assets/") {
         return Err(ApiError::new(ErrorCode::NotFound));
     }
-    Ok(index.response())
+    Ok(index.response(&headers))
 }
 
 /// Hashed bundle files under `assets/` never change; anything else is revalidated.
@@ -259,7 +314,77 @@ fn attr(value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::prepare_index;
+    use super::{THEME_COOKIE, prepare_index, theme_choice, with_theme};
+    use http::{HeaderMap, HeaderValue, header};
+
+    fn cookies(values: &[&str]) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        for v in values {
+            headers.append(header::COOKIE, HeaderValue::from_str(v).unwrap());
+        }
+        headers
+    }
+
+    #[test]
+    fn theme_choice_reads_light_or_dark_and_ignores_the_rest() {
+        let names = [THEME_COOKIE];
+        assert_eq!(
+            theme_choice(&cookies(&["manthan_theme=dark"]), &names),
+            Some("dark")
+        );
+        assert_eq!(
+            theme_choice(&cookies(&["a=b; manthan_theme = light ; c=d"]), &names),
+            Some("light")
+        );
+        assert_eq!(
+            theme_choice(&cookies(&["a=b", "manthan_theme=dark"]), &names),
+            Some("dark")
+        );
+        for bad in [
+            "manthan_theme=system",
+            "manthan_theme=Dark",
+            "manthan_theme=\"><script>",
+            "manthan_theme=",
+            "other_manthan_theme=dark",
+            "xmanthan_theme=dark",
+        ] {
+            assert_eq!(theme_choice(&cookies(&[bad]), &names), None, "{bad}");
+        }
+        assert_eq!(theme_choice(&HeaderMap::new(), &names), None);
+    }
+
+    #[test]
+    fn theme_choice_takes_the_first_cookie_with_a_choice() {
+        let names = ["manthan_chat_theme", THEME_COOKIE];
+        let h = cookies(&["manthan_theme=dark; manthan_chat_theme=light"]);
+        assert_eq!(theme_choice(&h, &names), Some("light"));
+        // An explicit system choice stops there: the device decides.
+        let h = cookies(&["manthan_theme=dark; manthan_chat_theme=system"]);
+        assert_eq!(theme_choice(&h, &names), None);
+        // A bad or missing first value falls back to the next cookie.
+        let h = cookies(&["manthan_chat_theme=purple; manthan_theme=dark"]);
+        assert_eq!(theme_choice(&h, &names), Some("dark"));
+        assert_eq!(
+            theme_choice(&cookies(&["manthan_theme=light"]), &names),
+            Some("light")
+        );
+    }
+
+    #[test]
+    fn with_theme_marks_the_html_tag_once() {
+        let html = "<!doctype html>\n<html lang=\"en\"><body><p>&lt;html x&gt;</p></body></html>";
+        let out = with_theme(html, Some("dark"));
+        assert!(
+            out.contains("<html data-theme=\"dark\" lang=\"en\">"),
+            "{out}"
+        );
+        assert_eq!(out.matches("data-theme").count(), 1);
+        assert_eq!(with_theme(html, None), html);
+        assert_eq!(
+            with_theme("<html><head></head></html>", Some("light")),
+            "<html data-theme=\"light\"><head></head></html>"
+        );
+    }
 
     #[test]
     fn index_gets_the_base_and_absolute_asset_urls() {

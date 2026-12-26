@@ -899,6 +899,31 @@ async fn the_chat_page_is_served_only_while_its_flag_is_on() {
         .unwrap();
     let html = text(send(&app.state, request).await).await;
     assert!(!html.contains("data-theme"), "{html}");
+
+    // Without a chat choice, the choice shared with the front page and console applies; a chat
+    // choice of its own wins, system included.
+    for (cookie, expected) in [
+        ("manthan_theme=dark", Some("dark")),
+        (
+            "manthan_theme=dark; manthan_chat_theme=light",
+            Some("light"),
+        ),
+        ("manthan_theme=dark; manthan_chat_theme=system", None),
+        ("manthan_chat_theme=bad; manthan_theme=light", Some("light")),
+    ] {
+        let request = req("GET", "/chat/")
+            .header("cookie", cookie)
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let html = text(send(&app.state, request).await).await;
+        match expected {
+            Some(mode) => assert!(
+                html.contains(&format!(r#"<html data-theme="{mode}" "#)),
+                "{cookie}: {html}"
+            ),
+            None => assert!(!html.contains("data-theme"), "{cookie}: {html}"),
+        }
+    }
 }
 
 #[tokio::test]
