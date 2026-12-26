@@ -107,6 +107,7 @@ impl Fixture {
                 status: TurnStatus::Completed,
                 usage: usage(10, 5),
                 error: None,
+                context: None,
                 at: UnixMillis(at),
             });
             self.transcripts.append(id, &entries).await.unwrap();

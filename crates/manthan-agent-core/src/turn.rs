@@ -37,6 +37,9 @@ pub(crate) struct TurnCtx {
     pub id: TurnId,
     pub model: ModelRef,
     pub usage: Usage,
+    /// The context fill the last `token_usage` event of this turn reported (kept in the
+    /// transcript so a resumed session can show it).
+    pub context: Option<ContextUsage>,
     /// Items of this turn start here in `ThreadState::items`.
     pub first_item: usize,
 }
@@ -53,6 +56,7 @@ pub(crate) async fn run(
         id: TurnId::new_v7(),
         model: model.clone(),
         usage: Usage::default(),
+        context: None,
         first_item: state.items.len(),
     };
     let at = inner.deps().clock.now();
@@ -114,6 +118,7 @@ async fn end(
                 status,
                 usage: turn.usage,
                 error: err.clone(),
+                context: turn.context,
                 at,
             }],
         )
@@ -447,15 +452,17 @@ async fn body(
                 Step::Interrupted => return Ok(TurnStatus::Interrupted),
                 Step::Done { calls, usage, stop } => {
                     add(&mut turn.usage, usage);
+                    let context = ContextUsage {
+                        used_tokens: tokens.tokens + usage.output_tokens,
+                        limit_tokens: caps.context_window,
+                        exact: tokens.exact,
+                    };
+                    turn.context = Some(context);
                     inner.events.emit(Event::TokenUsage {
                         turn_id: turn.id,
                         last: usage,
                         turn_total: turn.usage,
-                        context: ContextUsage {
-                            used_tokens: tokens.tokens + usage.output_tokens,
-                            limit_tokens: caps.context_window,
-                            exact: tokens.exact,
-                        },
+                        context,
                     });
                     break (calls, stop);
                 }

@@ -130,6 +130,7 @@ pub(crate) fn close_open_turn(
         status: TurnStatus::Interrupted,
         usage: manthan_agent_protocol::Usage::default(),
         error: None,
+        context: None,
         at,
     };
     (results, done)

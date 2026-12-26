@@ -732,6 +732,34 @@ fn broken() -> manthan_providers::testing::ScriptedResponse {
     ))])
 }
 
+/// The transcript keeps the context fill a turn ended with, so a resumed session can show it.
+#[tokio::test]
+async fn the_turn_entry_keeps_the_context_fill() {
+    let provider = Arc::new(ScriptedProvider::new("fake", [text("hello")]));
+    let (deps, store) = deps(provider, vec![], allow(), no_answers(), test_config());
+    let thread = CoreAgent::new(deps).start_thread(options()).await.unwrap();
+    let mut events = thread.subscribe();
+    thread
+        .submit(Op::StartTurn { input: input("go") })
+        .await
+        .unwrap();
+    let done = until_done(&mut events).await;
+    let reported = done
+        .iter()
+        .rev()
+        .find_map(|e| match &e.event {
+            Event::TokenUsage { context, .. } => Some(*context),
+            _ => None,
+        })
+        .expect("a token_usage event");
+    let entries = transcript(&store, thread.id()).await;
+    let Some(TranscriptEntry::TurnCompleted { context, .. }) = entries.last() else {
+        panic!("{entries:?}")
+    };
+    assert_eq!(*context, Some(reported));
+    assert_eq!(reported.limit_tokens, 32_768);
+}
+
 /// `max_retries = 0` means no retry at all: the agent's own retry of a broken stream used to
 /// be counted separately and tried once more ("attempt 1 of 2").
 #[tokio::test]

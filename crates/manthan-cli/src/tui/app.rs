@@ -16,6 +16,7 @@ use serde_json::Value;
 use tokio::sync::oneshot;
 
 use manthan_agent_core::UiConfig;
+use manthan_store::TranscriptEntry;
 
 use super::format::{call_diff, tool_summary};
 use super::suggest::{self, Menu, MenuKind, Suggestion};
@@ -679,6 +680,33 @@ pub struct Search {
     saved: (String, usize),
 }
 
+/// The context fill a session's transcript ends with, the way the meter followed it live: the
+/// last turn that reported one, then any summary after it (`/compact` shrinks it to the
+/// summary's size, `/clear` empties the meter until the next turn reports). `None` when no
+/// turn reported one (nothing sent yet, or a transcript from before this was kept).
+pub fn resumed_context(entries: &[TranscriptEntry]) -> Option<ContextUsage> {
+    let mut context = None;
+    for entry in entries {
+        match entry {
+            TranscriptEntry::TurnCompleted {
+                context: Some(c), ..
+            } => context = Some(*c),
+            TranscriptEntry::Item { item } => {
+                if let ItemKind::ContextSummary(summary) = &item.kind {
+                    if summary.text.is_empty() {
+                        context = None;
+                    } else if let Some(c) = &mut context {
+                        c.used_tokens = summary.tokens_after;
+                        c.exact = false;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    context
+}
+
 /// The `/thinking` levels and what they mean.
 pub const THINKING: &[(&str, &str)] = &[
     ("low", "think briefly"),
@@ -886,6 +914,19 @@ impl App {
         {
             self.approval = None;
         }
+    }
+
+    /// Shows a resumed transcript: its items, and the context meter as the session left it.
+    pub fn resume(&mut self, entries: &[TranscriptEntry]) {
+        let items: Vec<Item> = entries
+            .iter()
+            .filter_map(|e| match e {
+                TranscriptEntry::Item { item } => Some(item.clone()),
+                _ => None,
+            })
+            .collect();
+        self.replay(&items);
+        self.context = resumed_context(entries);
     }
 
     /// Shows the items of a resumed transcript.
@@ -2852,6 +2893,63 @@ mod tests {
             },
         }));
         assert_eq!(app.context, None);
+    }
+
+    /// A resumed session's meter starts where the session left it (it was empty until the
+    /// first turn reported): the last turn's context, then summaries after it.
+    #[test]
+    fn a_resumed_session_fills_the_context_meter() {
+        use manthan_agent_protocol::{ContextSummary, Item, ItemId, TurnId, UnixMillis};
+        let turn = |used: Option<u64>| TranscriptEntry::TurnCompleted {
+            turn_id: TurnId::new_v7(),
+            status: TurnStatus::Completed,
+            usage: Usage::default(),
+            error: None,
+            context: used.map(|used_tokens| ContextUsage {
+                used_tokens,
+                limit_tokens: 8000,
+                exact: true,
+            }),
+            at: UnixMillis(0),
+        };
+        let summary = |text: &str, after: u64| TranscriptEntry::Item {
+            item: Item {
+                id: ItemId::new_v7(),
+                turn_id: TurnId::new_v7(),
+                created_at: UnixMillis(0),
+                kind: ItemKind::ContextSummary(ContextSummary {
+                    text: text.into(),
+                    replaces_through: ItemId::new_v7(),
+                    tokens_before: 0,
+                    tokens_after: after,
+                }),
+            },
+        };
+        let used = |entries: &[TranscriptEntry]| {
+            resumed_context(entries).map(|c| (c.used_tokens, c.limit_tokens, c.exact))
+        };
+        assert_eq!(used(&[]), None);
+        assert_eq!(used(&[turn(Some(3000))]), Some((3000, 8000, true)));
+        // A turn that reported nothing (a failed call, `/compact` itself) keeps the last.
+        assert_eq!(
+            used(&[turn(Some(3000)), turn(None)]),
+            Some((3000, 8000, true))
+        );
+        assert_eq!(
+            used(&[turn(Some(6000)), summary("## Goal", 1500), turn(None)]),
+            Some((1500, 8000, false))
+        );
+        assert_eq!(used(&[turn(Some(6000)), summary("", 0)]), None);
+        assert_eq!(
+            used(&[turn(Some(6000)), summary("", 0), turn(Some(900))]),
+            Some((900, 8000, true))
+        );
+
+        let mut app = App::new("p".into(), true, false);
+        app.resume(&[turn(Some(3000))]);
+        let line =
+            super::super::render::status_line(&app, &super::super::theme::Theme::new(false), 200);
+        assert!(line.to_string().contains("ctx 37% 3.0k/8.0k"), "{line}");
     }
 
     /// A turn with nothing in it says so; one with an answer does not.

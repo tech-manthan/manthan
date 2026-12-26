@@ -30,7 +30,7 @@ use manthan_agent_protocol::{
 };
 use manthan_permissions::{ApprovalUi, CliRules, PermissionRequest, RuleEffect, RuleSource};
 use manthan_providers::ModelProvider;
-use manthan_store::{ManthanHome, ProjectKey, TranscriptEntry, TranscriptStore};
+use manthan_store::{ManthanHome, ProjectKey, TranscriptStore};
 use ratatui::Terminal;
 use ratatui::backend::Backend;
 use tokio::sync::mpsc;
@@ -267,15 +267,8 @@ impl Session {
         let thread = match resume {
             Some(id) => {
                 let entries = self.runtime.transcripts.load(id).await?;
-                let items: Vec<_> = entries
-                    .into_iter()
-                    .filter_map(|e| match e {
-                        TranscriptEntry::Item { item } => Some(item),
-                        _ => None,
-                    })
-                    .collect();
                 app.blocks.clear();
-                app.replay(&items);
+                app.resume(&entries);
                 app.notice(format!("resumed {id}"));
                 self.runtime.agent.resume_thread(id, options).await?
             }

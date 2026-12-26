@@ -690,7 +690,8 @@ fn help_wraps_to_the_terminal() {
     assert!(out.contains("Exit codes:"), "{out}");
 }
 
-/// Sessions resume with their conversation, thinking folded and tool calls shown.
+/// Sessions resume with their conversation, thinking folded, tool calls shown and the context
+/// meter filled.
 #[test]
 fn a_resumed_session_shows_its_conversation() {
     let rig = Rig::new(vec![Step::content_in_pieces(
@@ -706,6 +707,9 @@ fn a_resumed_session_shows_its_conversation() {
     let text = term.wait_for("First answer.").text();
     assert!(text.contains("› first question"), "{text}");
     assert!(!text.contains("<think>"), "{text}");
+    // The context meter shows the session's fill at once (it stayed empty until a turn ran).
+    let text = term.wait_for("ctx ").text();
+    assert!(text.contains("/8.2k"), "{text}");
 }
 
 /// `/model` lists the providers' models without holding up the input (it awaited the
