@@ -172,6 +172,14 @@ impl State {
         )
     }
 
+    fn read_conversation(&self, reader: Reader, id: Uuid) -> Result<&ConversationRow> {
+        found(
+            self.conversations
+                .iter()
+                .find(|c| c.id == id && reader.sees(c.user_id, c.org_id)),
+        )
+    }
+
     fn remove_conversations(&mut self, ids: &BTreeSet<Uuid>) {
         self.conversations.retain(|c| !ids.contains(&c.id));
         self.messages.retain(|m| !ids.contains(&m.conversation_id));
@@ -1264,23 +1272,30 @@ impl ConversationRepo for MemoryAppDb {
         })
     }
 
-    async fn project(&self, user_id: Uuid, id: Uuid) -> Result<ProjectRow> {
+    async fn project(&self, reader: Reader, id: Uuid) -> Result<ProjectRow> {
         self.read(|s| {
             found(
                 s.projects
                     .iter()
-                    .find(|p| p.id == id && p.user_id == user_id)
+                    .find(|p| p.id == id && reader.sees(p.user_id, p.org_id))
                     .cloned(),
             )
         })
     }
 
-    async fn projects(&self, user_id: Uuid, archived: bool) -> Result<Vec<ProjectRow>> {
+    async fn projects(
+        &self,
+        reader: Reader,
+        org_id: Option<Uuid>,
+        archived: bool,
+    ) -> Result<Vec<ProjectRow>> {
         self.read(|s| {
             let mut rows: Vec<_> = s
                 .projects
                 .iter()
-                .filter(|p| p.user_id == user_id && p.archived_at.is_some() == archived)
+                .filter(|p| reader.sees(p.user_id, p.org_id))
+                .filter(|p| matches!(reader, Reader::Org(_)) || p.org_id == org_id)
+                .filter(|p| p.archived_at.is_some() == archived)
                 .cloned()
                 .collect();
             rows.sort_by_key(|p| std::cmp::Reverse(p.id));
@@ -1377,12 +1392,12 @@ impl ConversationRepo for MemoryAppDb {
         })
     }
 
-    async fn project_files(&self, user_id: Uuid, project_id: Uuid) -> Result<Vec<Uuid>> {
+    async fn project_files(&self, reader: Reader, project_id: Uuid) -> Result<Vec<Uuid>> {
         self.read(|s| {
             found(
                 s.projects
                     .iter()
-                    .find(|p| p.id == project_id && p.user_id == user_id),
+                    .find(|p| p.id == project_id && reader.sees(p.user_id, p.org_id)),
             )?;
             Ok(s.project_files
                 .iter()
@@ -1407,18 +1422,28 @@ impl ConversationRepo for MemoryAppDb {
         })
     }
 
-    async fn conversation(&self, user_id: Uuid, id: Uuid) -> Result<ConversationRow> {
-        self.read(|s| s.own_conversation(user_id, id).cloned())
+    async fn conversation(&self, reader: Reader, id: Uuid) -> Result<ConversationRow> {
+        self.read(|s| s.read_conversation(reader, id).cloned())
     }
 
     async fn list(
         &self,
-        user_id: Uuid,
+        reader: Reader,
         filter: ConversationFilter,
         req: PageReq,
     ) -> Result<Page<ConversationRow>> {
         self.read(|s| {
-            let q = filter.q.as_deref().map(str::to_lowercase);
+            // Matched against the stored JSON, as the SQL does: the query is spelled as JSON
+            // spells text.
+            let q = filter
+                .q
+                .as_deref()
+                .map(str::trim)
+                .filter(|q| !q.is_empty())
+                .map(|q| {
+                    let quoted = serde_json::to_string(&q.to_lowercase()).unwrap_or_default();
+                    quoted[1..quoted.len() - 1].to_owned()
+                });
             let text_of = |c: &ConversationRow| {
                 let mut text = c.title.to_lowercase();
                 for m in s.messages.iter().filter(|m| m.conversation_id == c.id) {
@@ -1430,15 +1455,21 @@ impl ConversationRepo for MemoryAppDb {
             let mut rows: Vec<_> = s
                 .conversations
                 .iter()
-                .filter(|c| c.user_id == user_id)
+                .filter(|c| reader.sees(c.user_id, c.org_id))
+                .filter(|c| matches!(reader, Reader::Org(_)) || c.org_id == filter.org_id)
                 .filter(|c| c.archived_at.is_some() == filter.archived)
                 .filter(|c| !filter.pinned_only || c.pinned)
                 .filter(|c| filter.project_id.is_none() || c.project_id == filter.project_id)
-                .filter(|c| filter.org_id.is_none() || c.org_id == filter.org_id)
                 .filter(|c| q.as_ref().is_none_or(|q| text_of(c).contains(q.as_str())))
                 .cloned()
                 .collect();
-            rows.sort_by_key(|c| (std::cmp::Reverse(c.pinned), std::cmp::Reverse(c.updated_at)));
+            rows.sort_by_key(|c| {
+                (
+                    std::cmp::Reverse(c.pinned),
+                    std::cmp::Reverse(c.updated_at),
+                    std::cmp::Reverse(c.id),
+                )
+            });
             let start = req
                 .after
                 .and_then(|a| rows.iter().position(|c| c.id == a))
@@ -1518,6 +1549,19 @@ impl ConversationRepo for MemoryAppDb {
         })
     }
 
+    async fn delete_personal_conversations(&self, user_id: Uuid) -> Result<u64> {
+        self.write(|s| {
+            let ids: BTreeSet<Uuid> = s
+                .conversations
+                .iter()
+                .filter(|c| c.user_id == user_id && c.org_id.is_none())
+                .map(|c| c.id)
+                .collect();
+            s.remove_conversations(&ids);
+            Ok(ids.len() as u64)
+        })
+    }
+
     async fn delete_older_than(&self, before: UnixMillis) -> Result<u64> {
         self.write(|s| {
             let ids: BTreeSet<Uuid> = s
@@ -1577,13 +1621,14 @@ impl ConversationRepo for MemoryAppDb {
             m.error_code = finish.error_code;
             m.prompt_tokens = finish.prompt_tokens;
             m.completion_tokens = finish.completion_tokens;
+            m.finish_reason = finish.finish_reason;
             Ok(m.clone())
         })
     }
 
-    async fn messages(&self, user_id: Uuid, conversation_id: Uuid) -> Result<Vec<MessageRow>> {
+    async fn messages(&self, reader: Reader, conversation_id: Uuid) -> Result<Vec<MessageRow>> {
         self.read(|s| {
-            s.own_conversation(user_id, conversation_id)?;
+            s.read_conversation(reader, conversation_id)?;
             let mut rows: Vec<_> = s
                 .messages
                 .iter()
@@ -1603,7 +1648,8 @@ impl ConversationRepo for MemoryAppDb {
                 .iter_mut()
                 .filter(|m| m.status == MessageStatus::Streaming && m.created_at < before)
             {
-                m.status = MessageStatus::Stopped;
+                m.status = MessageStatus::Error;
+                m.error_code = Some("shutting_down".to_owned());
                 n += 1;
             }
             Ok(n)
@@ -1637,9 +1683,9 @@ impl ConversationRepo for MemoryAppDb {
         })
     }
 
-    async fn artifacts(&self, user_id: Uuid, conversation_id: Uuid) -> Result<Vec<ArtifactRow>> {
+    async fn artifacts(&self, reader: Reader, conversation_id: Uuid) -> Result<Vec<ArtifactRow>> {
         self.read(|s| {
-            s.own_conversation(user_id, conversation_id)?;
+            s.read_conversation(reader, conversation_id)?;
             Ok(s.artifacts
                 .iter()
                 .filter(|a| a.conversation_id == conversation_id)
@@ -1917,6 +1963,33 @@ impl FileRepo for MemoryAppDb {
             rows.sort_by_key(|f| f.expires_at);
             rows.truncate(limit as usize);
             Ok(rows)
+        })
+    }
+
+    async fn org_get(&self, org_id: Uuid, id: Uuid) -> Result<FileRow> {
+        self.read(|s| {
+            found(
+                s.files
+                    .iter()
+                    .find(|f| f.id == id && f.org_id == Some(org_id))
+                    .cloned(),
+            )
+        })
+    }
+
+    async fn org_list(
+        &self,
+        org_id: Uuid,
+        purpose: Option<FilePurpose>,
+        req: PageReq,
+    ) -> Result<Page<FileRow>> {
+        self.read(|s| {
+            let rows = s
+                .files
+                .iter()
+                .filter(|f| f.org_id == Some(org_id) && purpose.is_none_or(|p| f.purpose == p))
+                .cloned();
+            Ok(page(rows.collect(), |f| f.id, req))
         })
     }
 }

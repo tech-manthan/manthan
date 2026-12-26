@@ -151,7 +151,7 @@ async fn typed_errors() {
 
     let user = l.session(&l.user_email, &l.user_password).await;
     let err = user
-        .call("get_v1_conversations", &[], &[], None)
+        .call("post_v1_reports", &[], &[], None)
         .await
         .unwrap_err();
     assert_eq!(err.api().unwrap().kind(), ErrorKind::FeatureDisabled);

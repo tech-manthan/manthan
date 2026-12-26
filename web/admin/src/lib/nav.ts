@@ -2,11 +2,12 @@
 // check (T-UI-03, test `spa_login_redirect_accepts_only_relative_paths`).
 
 /**
- * Returns a safe in-app target for a `next` parameter: only a relative path under `base`
- * (same origin), otherwise `{base}/`. Rejects `//host`, `/\host`, schemes, control chars and
- * paths outside the base, so a crafted login link cannot send the user elsewhere.
+ * Returns a safe in-app target for a `next` parameter: only a relative path under `base`, or
+ * under one of `also` (the web chat's base, same origin), otherwise `{base}/`. Rejects
+ * `//host`, `/\host`, schemes, control chars and paths outside the bases, so a crafted login
+ * link cannot send the user elsewhere.
  */
-export function safeNext(raw: string | null | undefined, base: string, origin: string): string {
+export function safeNext(raw: string | null | undefined, base: string, origin: string, also: string[] = []): string {
   const home = `${base}/`;
   if (!raw) return home;
   // Only plain absolute paths: one leading slash, no backslashes, no control or space chars.
@@ -20,7 +21,8 @@ export function safeNext(raw: string | null | undefined, base: string, origin: s
   }
   if (url.origin !== origin) return home;
   const path = url.pathname;
-  if (path !== base && !path.startsWith(`${base}/`)) return home;
+  const under = (b: string): boolean => b !== '' && (path === b || path.startsWith(`${b}/`));
+  if (!under(base) && !(base === '' && path.startsWith('/')) && !also.some(under)) return home;
   // `..` segments are resolved by URL; re-check that the result stayed under the base.
   const out = `${path}${url.search}${url.hash}`;
   // Never hand back something a browser would read as protocol-relative.
@@ -50,4 +52,11 @@ export function routeOf(pathname: string, base: string): string | null {
 /** Reads `key=value` pairs from a URL fragment such as `#token=abc`. */
 export function fragmentParams(hash: string): URLSearchParams {
   return new URLSearchParams(hash.startsWith('#') ? hash.slice(1) : hash);
+}
+
+/** Whether a checked target lies under `other` (then it is another app: a full page load). */
+export function isUnder(target: string, other: string): boolean {
+  if (!other) return false;
+  const path = target.split(/[?#]/)[0] ?? '';
+  return path === other || path.startsWith(`${other}/`);
 }

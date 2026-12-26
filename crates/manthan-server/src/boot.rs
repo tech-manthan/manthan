@@ -464,6 +464,7 @@ impl Server {
                     .collect(),
             )),
             files: core.files.clone(),
+            chat: Arc::new(manthan_gateway::chat::ChatRuntime::from_config(&config)),
             workers,
             config,
         };

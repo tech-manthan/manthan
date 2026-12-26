@@ -108,6 +108,8 @@ pub struct Spy {
     pub tokenized: std::sync::atomic::AtomicUsize,
     /// How long opening a chat stream takes (prompt processing).
     pub open_delay: std::sync::Mutex<std::time::Duration>,
+    /// Thinking sent as `reasoning_content` before the answer of a chat stream.
+    pub thinking: std::sync::Mutex<Option<String>>,
 }
 
 impl Spy {
@@ -121,6 +123,7 @@ impl Spy {
             cached: 0,
             tokenized: std::sync::atomic::AtomicUsize::new(0),
             open_delay: std::sync::Mutex::default(),
+            thinking: std::sync::Mutex::default(),
         })
     }
     pub fn calls(&self) -> usize {
@@ -174,7 +177,22 @@ mod spy_impl {
             let delay = *self.open_delay.lock().unwrap();
             tokio::time::sleep(delay).await;
             let cached = self.cached;
+            let thinking = self.thinking.lock().unwrap().clone();
             let stream = self.inner.chat_stream(req, ctx).await?;
+            let stream = match thinking {
+                Some(text) => {
+                    let first: ChatCompletionChunk = serde_json::from_value(serde_json::json!({
+                        "id": "chatcmpl-think", "object": "chat.completion.chunk", "created": 0,
+                        "model": manthan_gateway::testing::MODEL,
+                        "choices": [{"index": 0, "delta": {"reasoning_content": text}, "finish_reason": null}],
+                    }))
+                    .unwrap();
+                    futures::stream::once(async move { Ok(first) })
+                        .chain(stream)
+                        .boxed()
+                }
+                None => stream,
+            };
             Ok(stream
                 .map(move |c| {
                     c.map(|mut c| {

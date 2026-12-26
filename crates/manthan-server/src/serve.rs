@@ -76,6 +76,22 @@ pub async fn start(
     };
     let server = Box::pin(Server::start(core)).await?;
     let state = server.state.clone();
+    // Chat answers cut off by the last stop. Answers younger than the request time limit are
+    // left alone: another server of a cluster may still be writing them.
+    let limit = {
+        use manthan_flags::FlagsExt as _;
+        state
+            .flags
+            .limits_request_timeout(&manthan_flags::EvalContext::default())
+    };
+    match manthan_gateway::chat::stop_stale_streams(&state, limit).await {
+        Ok(0) => {}
+        Ok(n) => tracing::info!(
+            stopped = n,
+            "chat answers cut off by the last stop marked failed"
+        ),
+        Err(error) => tracing::warn!(%error, "could not mark cut-off chat answers"),
+    }
     // Expired uploads, sign-in challenges and retention, on one replica at a time.
     crate::cluster::spawn_jobs(
         &state,

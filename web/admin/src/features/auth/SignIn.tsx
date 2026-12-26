@@ -9,11 +9,11 @@ import { useQuery } from '@tanstack/react-query';
 import { api, ApiError, isMfaRequired } from '../../lib/api/client';
 import { enc, ep } from '../../lib/api/endpoints';
 import type { MfaRequired, SignInMethods, SignInProvider } from '../../lib/api/types';
-import { base } from '../../lib/base';
+import { base, chatBase } from '../../lib/base';
 import { captchaInfo } from '../../lib/captcha';
 import { errorText } from '../../lib/format';
 import { getPasskey, passkeyErrorText, passkeysSupported } from '../../lib/passkey';
-import { fragmentParams, safeNext } from '../../lib/nav';
+import { fragmentParams, isUnder, safeNext } from '../../lib/nav';
 import { qk } from '../../lib/query';
 import { useSession } from '../../lib/session';
 import { CAPTCHA_FAILED, CAPTCHA_UNAVAILABLE } from '../../lib/strings';
@@ -26,11 +26,17 @@ import { OnlineLine, SplitLayout } from './layout';
 import { QuickstartFigure } from './Quickstart';
 import { SecondStep, stepFromHash } from './SecondStep';
 
-/** Goes to a full in-app path (already checked by safeNext) through the router's history. */
+/**
+ * Goes to a full in-app path (checked by safeNext) through the router's history, or to the web
+ * chat with a full page load when `next` points there.
+ */
 export function useGoNext() {
   const router = useRouter();
   return (raw: string | null | undefined) => {
-    router.history.replace(safeNext(raw, base(), window.location.origin));
+    const chat = chatBase();
+    const target = safeNext(raw, base(), window.location.origin, chat ? [chat] : []);
+    if (isUnder(target, chat)) window.location.assign(target);
+    else router.history.replace(target);
   };
 }
 

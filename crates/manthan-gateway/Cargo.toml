@@ -9,7 +9,7 @@ publish = false
 
 [features]
 # `testing::TestApp`: an `AppState` built from fakes.
-test-util = ["manthan-db/test-util", "manthan-telemetry/test-util", "manthan-flags/test-util", "manthan-auth/test-util", "manthan-backends/test-util", "manthan-router/test-util"]
+test-util = ["manthan-db/test-util", "manthan-telemetry/test-util", "manthan-flags/test-util", "manthan-auth/test-util", "manthan-backends/test-util", "manthan-router/test-util", "manthan-tools/test-util"]
 
 [dependencies]
 manthan-os = { workspace = true }
@@ -22,6 +22,8 @@ manthan-auth = { workspace = true }
 manthan-backends = { workspace = true }
 manthan-router = { workspace = true }
 manthan-catalog = { workspace = true }
+manthan-tools = { workspace = true }
+htmd = { workspace = true }
 async-trait = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -58,6 +60,7 @@ manthan-flags = { workspace = true, features = ["test-util"] }
 manthan-auth = { workspace = true, features = ["test-util"] }
 manthan-backends = { workspace = true, features = ["test-util"] }
 manthan-router = { workspace = true, features = ["test-util"] }
+manthan-tools = { workspace = true, features = ["test-util"] }
 pretty_assertions = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
 tempfile = { workspace = true }

@@ -1271,6 +1271,13 @@
       "ChatSettings": {
         "description": "`GET /v1/me/chat-settings`.",
         "properties": {
+          "available_tools": {
+            "description": "Chat tools this person can turn on now (`web_search`, `fetch_page`): their flag is on and\nthe server is set up for them.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "custom_instructions": {
             "description": "Added to every chat.",
             "type": "string"
@@ -1288,6 +1295,16 @@
           },
           "object": {
             "description": "Always `chat_settings`.",
+            "type": "string"
+          },
+          "retention_seconds": {
+            "description": "Chats not changed for this many seconds are deleted (`chat.retention`); 0 = kept until\ndeleted.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "theme": {
+            "description": "Appearance of the chat for this person: `light`, `dark` or `system` (follow the device).",
             "type": "string"
           }
         },
@@ -1791,6 +1808,17 @@
             "description": "Unix seconds.",
             "format": "int64",
             "type": "integer"
+          },
+          "user_id": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Id_usr",
+                "description": "Who made it. Shown to org owners and admins reading the org's chats."
+              }
+            ]
           }
         },
         "required": [
@@ -1888,6 +1916,7 @@
         "enum": [
           "message",
           "delta",
+          "reasoning",
           "tool",
           "artifact",
           "done",
@@ -1926,6 +1955,26 @@
           "conversation",
           "messages",
           "artifacts"
+        ],
+        "type": "object"
+      },
+      "ConversationsDeleted": {
+        "description": "`DELETE /v1/conversations`: how many personal chats were deleted.",
+        "properties": {
+          "deleted": {
+            "description": "Personal chats deleted (chats made in an organisation belong to it and stay).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "object": {
+            "description": "Always `conversations.deleted`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "object",
+          "deleted"
         ],
         "type": "object"
       },
@@ -2346,6 +2395,13 @@
       "CreateShare": {
         "description": "`POST /v1/conversations/{conversation_id}/shares`.",
         "properties": {
+          "show_name": {
+            "description": "Show the sharer's display name on the shared page (default `false`).",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "upto_message_id": {
             "oneOf": [
               {
@@ -4369,7 +4425,9 @@
           "complete",
           "streaming",
           "stopped",
-          "error"
+          "error",
+          "truncated",
+          "filtered"
         ],
         "type": "string"
       },
@@ -5655,6 +5713,13 @@
               "null"
             ]
           },
+          "reasoning_effort": {
+            "description": "As in [`SendMessage::reasoning_effort`].",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "stream": {
             "description": "Stream (default `true`).",
             "type": [
@@ -6775,8 +6840,15 @@
               },
               {
                 "$ref": "#/components/schemas/Id_msg",
-                "description": "Parent; default the current leaf. Another parent edits (a new branch)."
+                "description": "Parent. Left out: the current leaf (the chat goes on). Another message, or `null` for a\nnew first message, edits: a new branch."
               }
+            ]
+          },
+          "reasoning_effort": {
+            "description": "How hard a thinking model thinks: `low`, `medium` or `high`. Left out: the model's\ndefault. Used only while `features.reasoning_content` is on for the caller.",
+            "type": [
+              "string",
+              "null"
             ]
           },
           "stream": {
@@ -6867,6 +6939,10 @@
               "null"
             ]
           },
+          "show_name": {
+            "description": "The shared page shows the sharer's name.",
+            "type": "boolean"
+          },
           "upto_message_id": {
             "$ref": "#/components/schemas/Id_msg",
             "description": "Last message shown."
@@ -6904,6 +6980,13 @@
             },
             "type": "array"
           },
+          "model": {
+            "description": "Model of the last answer shown.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "object": {
             "description": "Always `shared_conversation`.",
             "type": "string"
@@ -6914,7 +6997,7 @@
             "type": "integer"
           },
           "shared_by": {
-            "description": "Owner's display name.",
+            "description": "Owner's display name, or empty when the sharer chose to hide it.",
             "type": "string"
           },
           "title": {
@@ -7106,6 +7189,13 @@
           },
           "error": {
             "description": "Why it failed.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "finish_reason": {
+            "description": "Why the model stopped (`stop`, `length`, `content_filter`, `tool_calls`), for answers.",
             "type": [
               "string",
               "null"
@@ -8140,6 +8230,13 @@
             "description": "Memory on or off.",
             "type": [
               "boolean",
+              "null"
+            ]
+          },
+          "theme": {
+            "description": "`light`, `dark` or `system`.",
+            "type": [
+              "string",
               "null"
             ]
           }
@@ -14707,6 +14804,41 @@
       }
     },
     "/v1/conversations": {
+      "delete": {
+        "description": "Auth: jwt. See docs/specs/api.md.",
+        "operationId": "delete_v1_conversations",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationsDeleted"
+                }
+              }
+            },
+            "description": "See docs/specs/api.md"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "An error (errors.md); see docs/specs/api.md"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete all own personal conversations",
+        "tags": [
+          "v1"
+        ]
+      },
       "get": {
         "description": "Auth: jwt. See docs/specs/api.md.",
         "operationId": "get_v1_conversations",
