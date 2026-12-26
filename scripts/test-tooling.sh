@@ -273,6 +273,25 @@ sha() { if command -v sha256sum >/dev/null; then sha256sum "$@"; else shasum -a 
 for f in crates/*/migrations/*.sql; do
   grep -qF "  ${f#crates/}" crates/migrations.sha256 || fail "$f is not listed in crates/migrations.sha256"
 done
+# The worker script on the GPU worker page is the container image's script without its
+# container-only parts (secrets from files, a token out of a list, no Tailscale): from the
+# helpers to the end they must be the same, and so must the settings they share.
+worker=deploy/docker/worker/manthan-worker.sh
+page=docs/site/src/content/docs/admin/gpu-worker.md
+awk '/^## Step 6/ {s = 1} s && /^```sh$/ && !b {b = 1; next} b && /^```$/ {exit} b' "$page" >"$tmp/page-worker.sh"
+grep -q '^#!/bin/sh' "$tmp/page-worker.sh" || fail "no worker script found in $page"
+tail_of() { sed -n '/^list() {/,$p' "$1"; }
+[[ -n "$(tail_of "$worker")" ]] || fail "$worker has no list() helper"
+diff <(tail_of "$tmp/page-worker.sh") <(tail_of "$worker") >"$tmp/worker.diff" ||
+  fail "the worker script in $page differs from $worker: $(cat "$tmp/worker.diff")"
+# shellcheck disable=SC2016 # the lines are compared as text
+for line in 'ENGINE="${ENGINE:-vllm}"            # vllm or sglang' \
+  'LORAS="${LORAS:-}"                  # LoRA adapter names, comma separated' \
+  ': "${WORKER_URL:?the address the server uses to reach this engine, ending in /v1}" "${MODELS:?}"'; do
+  grep -qxF -- "$line" "$tmp/page-worker.sh" || fail "$page lost: $line"
+  grep -qxF -- "$line" "$worker" || fail "$worker lost: $line"
+done
+
 # No plan labels (workstream or request numbers, phase numbers, review and gap ids) in code,
 # comments or user-facing text; they belong in docs/phases and docs/specs. Allowed: applied
 # migrations (they can never change) and the docs generator, whose tests hold sample labels.
