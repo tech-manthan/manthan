@@ -83,13 +83,33 @@ fn esc(text: &str) -> String {
         .replace('"', "&quot;")
 }
 
-/// Drops internal references such as `(ADR-0013)`, `(GAP-17)`, `(R5-3)` or `(request 73)` that
-/// mean something in the specs but not to a reader of the docs.
+/// Drops internal references such as `(ADR-0013)`, `(GAP-17)`, `(R5-3)`, `(request 73)` or the
+/// last part of `(a, b; request 77)` that mean something in the specs but not to a reader of the
+/// docs.
 fn drop_refs(text: &str) -> String {
-    const INTERNAL: [&str; 11] = [
-        "ADR-", "GAP-", "T-", "request ", "1.", "R1-", "R2-", "R3-", "R4-", "R5-", "R6-",
+    const INTERNAL: [&str; 15] = [
+        "ADR-",
+        "GAP-",
+        "T-",
+        "request ",
+        "requests ",
+        "1.",
+        "R1-",
+        "R2-",
+        "R3-",
+        "R4-",
+        "R5-",
+        "R6-",
+        "workstream ",
+        "Phase ",
+        "phase ",
     ];
-    let internal = |part: &str| INTERNAL.iter().any(|p| part.starts_with(p)) && !part.contains('`');
+    let internal = |part: &str| {
+        let label = INTERNAL.iter().any(|p| part.starts_with(p))
+            || part.contains(".md ")
+            || part.contains(" § ");
+        label && !part.contains('`')
+    };
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(open) = rest.find(" (") {
@@ -97,12 +117,42 @@ fn drop_refs(text: &str) -> String {
         let Some(close) = after.find(')') else {
             break;
         };
-        let parts: Vec<&str> = after[..close].split(", ").collect();
-        let kept: Vec<&str> = parts.iter().copied().filter(|p| !internal(p)).collect();
+        // Each part with the separator before it ("" for the first one).
+        let mut parts: Vec<(&str, &str)> = Vec::new();
+        let mut inner = &after[..close];
+        let mut sep = "";
+        loop {
+            let next = [", ", "; "]
+                .iter()
+                .filter_map(|s| inner.find(s).map(|at| (at, *s)))
+                .min_by_key(|(at, _)| *at);
+            let Some((at, next_sep)) = next else {
+                parts.push((sep, inner));
+                break;
+            };
+            parts.push((sep, &inner[..at]));
+            sep = next_sep;
+            inner = &inner[at + 2..];
+        }
+        // A bare number after a dropped label belongs to it ("requests 182, 260").
+        let mut dropped = false;
+        let kept: Vec<(&str, &str)> = parts
+            .into_iter()
+            .filter(|(_, p)| {
+                let number = !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit());
+                dropped = internal(p) || (dropped && number);
+                !dropped
+            })
+            .collect();
         out.push_str(&rest[..open]);
         if !kept.is_empty() {
             out.push_str(" (");
-            out.push_str(&kept.join(", "));
+            for (i, (sep, part)) in kept.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(if sep.is_empty() { ", " } else { sep });
+                }
+                out.push_str(part);
+            }
             out.push(')');
         }
         rest = &after[close + 1..];
@@ -857,6 +907,22 @@ mod tests {
         assert_eq!(drop_refs("keep (`a`, `b`) here"), "keep (`a`, `b`) here");
         assert_eq!(drop_refs("a (for example x)"), "a (for example x)");
         assert_eq!(drop_refs("time (slowloris, GAP-04)."), "time (slowloris).");
+        assert_eq!(
+            drop_refs("for (`cloudflared`, `tailscale serve`; request 77). Any"),
+            "for (`cloudflared`, `tailscale serve`). Any"
+        );
+        assert_eq!(drop_refs("x (a; b, c) y"), "x (a; b, c) y");
+        assert_eq!(
+            drop_refs("`[catalog]` (model catalog, 1.K; api.md § Model catalog)"),
+            "`[catalog]` (model catalog)"
+        );
+        assert_eq!(
+            drop_refs("the model (threat-model.md T-CAT-06)"),
+            "the model"
+        );
+        assert_eq!(drop_refs("x (request 3; a, b) y"), "x (a, b) y");
+        assert_eq!(drop_refs("x (requests 182, 260) y"), "x y");
+        assert_eq!(drop_refs("x (a, 2) y"), "x (a, 2) y");
     }
 
     #[test]
