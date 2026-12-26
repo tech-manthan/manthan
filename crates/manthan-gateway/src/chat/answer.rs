@@ -307,7 +307,7 @@ pub async fn stop(
     let conv = access::own_conversation(&state, &caller, conversation_id(&id)?).await?;
     Ok(Json(Stopped {
         object: "conversation.stop",
-        stopped: state.chat.stop(conv.id),
+        stopped: crate::cluster::stop_answer(&state, conv.id).await,
     }))
 }
 
@@ -606,6 +606,8 @@ async fn answer(
             .await?;
     }
     let running = state.chat.start(conv.id);
+    let limit = state.flags.limits_request_timeout(&who);
+    crate::cluster::answer_started(&state, conv.id, limit + Duration::from_secs(60));
     let job = Job {
         state: state.clone(),
         conv: conv.clone(),
@@ -782,7 +784,9 @@ impl Job {
                 &mut usage,
             )
             .await;
-        self.state.chat.done(&running);
+        if self.state.chat.done(&running) {
+            crate::cluster::answer_finished(&self.state, self.conv.id);
+        }
         if usage != (0, 0) {
             let used: Result<Usage, _> = serde_json::from_value(json!({
                 "prompt_tokens": usage.0,
@@ -898,6 +902,7 @@ impl Job {
                 () = token.cancelled() => return End::Stopped,
                 s = backend.chat_stream(self.req.clone(), ctx) => match s {
                     Ok(s) => s,
+                    Err(_) if token.is_cancelled() => return End::Stopped,
                     Err(error) => return End::Failed(ApiError::from(error).code),
                 },
             };
@@ -913,6 +918,8 @@ impl Job {
                 let chunk = match chunk {
                     None => break,
                     Some(Ok(chunk)) => chunk,
+                    // The backend saw the stop first (its request is cancelled with the answer).
+                    Some(Err(_)) if token.is_cancelled() => return End::Stopped,
                     Some(Err(error)) => return End::Failed(ApiError::from(error).code),
                 };
                 if let Some(Some(u)) = &chunk.usage {

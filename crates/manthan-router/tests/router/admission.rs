@@ -432,3 +432,187 @@ async fn an_old_counter_value_is_noticed_when_the_user_was_idle_in_between() {
     assert_eq!(error.code().as_str(), "tokens_per_day_exceeded");
     drop(second);
 }
+
+/// A counter store shared by several routers, like Valkey for the replicas of a cluster: the
+/// in-memory counters plus concurrency slots with leases on the (paused) tokio clock.
+struct SharedSlotStore {
+    inner: manthan_router::MemoryRateLimitStore,
+    lease: Duration,
+    slots: std::sync::Mutex<
+        std::collections::HashMap<String, std::collections::HashMap<String, tokio::time::Instant>>,
+    >,
+}
+
+impl SharedSlotStore {
+    fn held(&self, key: &str) -> usize {
+        let now = tokio::time::Instant::now();
+        let slots = self.slots.lock().unwrap();
+        slots.get(key).map_or(0, |held| {
+            held.values().filter(|until| **until > now).count()
+        })
+    }
+}
+
+#[async_trait]
+impl RateLimitStore for SharedSlotStore {
+    async fn take(
+        &self,
+        key: &str,
+        cost: u32,
+        capacity: u32,
+        refill: f64,
+    ) -> Result<u32, Duration> {
+        self.inner.take(key, cost, capacity, refill).await
+    }
+
+    async fn add_daily(&self, key: &str, amount: u64) -> u64 {
+        self.inner.add_daily(key, amount).await
+    }
+
+    async fn get_daily(&self, key: &str) -> u64 {
+        self.inner.get_daily(key).await
+    }
+
+    async fn acquire_slot(&self, key: &str, holder: &str, limit: u32, lease: Duration) -> bool {
+        let now = tokio::time::Instant::now();
+        let mut slots = self.slots.lock().unwrap();
+        let held = slots.entry(key.to_owned()).or_default();
+        held.retain(|_, until| *until > now);
+        if !held.contains_key(holder) && held.len() >= usize::try_from(limit).unwrap() {
+            return false;
+        }
+        held.insert(holder.to_owned(), now + lease);
+        true
+    }
+
+    async fn release_slot(&self, key: &str, holder: &str) {
+        if let Some(held) = self.slots.lock().unwrap().get_mut(key) {
+            held.remove(holder);
+        }
+    }
+
+    fn slot_lease(&self) -> Option<Duration> {
+        Some(self.lease)
+    }
+}
+
+/// Two routers on one shared store, as two replicas of a cluster.
+async fn two_replicas(bench: &Bench, lease: Duration) -> (Arc<SharedSlotStore>, [QueueRouter; 2]) {
+    let store = Arc::new(SharedSlotStore {
+        inner: manthan_router::MemoryRateLimitStore::new(bench.clock.clone()),
+        lease,
+        slots: std::sync::Mutex::default(),
+    });
+    let mut deps = bench.deps();
+    deps.store = store.clone();
+    let a = QueueRouter::start(deps.clone()).await.unwrap();
+    let b = QueueRouter::start(deps).await.unwrap();
+    (store, [a, b])
+}
+
+async fn code_of(router: &QueueRouter, a: Admission) -> &'static str {
+    match router.admit(a).await {
+        Ok(ticket) => {
+            drop(ticket);
+            "admitted"
+        }
+        Err(error) => error.code().as_str(),
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_shared_store_holds_the_plan_and_key_limits_across_replicas() {
+    let bench = Bench::new(8).await;
+    bench.flags.set("limits.max_concurrent_per_key", json!(1));
+    let (store, [a, b]) = two_replicas(&bench, Duration::from_secs(30)).await;
+    let user = UserId::new_v7();
+    let plan = PlanLimits {
+        concurrent_streams: 2,
+        ..plan()
+    };
+
+    // The plan's two streams: one on each replica, then neither takes a third.
+    let on_a = a.admit(request(user, &plan)).await.unwrap();
+    let on_b = b.admit(request(user, &plan)).await.unwrap();
+    let on_a = on_a.ready().await.unwrap();
+    for router in [&a, &b] {
+        let refused = code_of(router, request(user, &plan)).await;
+        assert_eq!(refused, "concurrency_limit_exceeded");
+    }
+    let user_key = format!("streams:user:{user}");
+    assert_eq!(store.held(&user_key), 2);
+
+    // Held well past the lease: renewed, so still counted.
+    tokio::time::sleep(Duration::from_secs(95)).await;
+    assert_eq!(store.held(&user_key), 2);
+    assert_eq!(
+        code_of(&b, request(user, &plan)).await,
+        "concurrency_limit_exceeded"
+    );
+
+    // Ending a stream on A frees its slot for B.
+    on_a.finish(1, 1);
+    settle().await;
+    assert_eq!(store.held(&user_key), 1);
+    let third = b.admit(request(user, &plan)).await.unwrap();
+    drop((third, on_b));
+    settle().await;
+    assert_eq!(store.held(&user_key), 0);
+
+    // One stream per API key, whichever replica it reaches.
+    let key = ApiKeyId::new_v7();
+    let with_key = Admission {
+        api_key_id: Some(key),
+        ..request(user, &plan)
+    };
+    let held = a.admit(with_key.clone()).await.unwrap();
+    assert_eq!(
+        code_of(
+            &b,
+            Admission {
+                request_id: RequestId::new_v7(),
+                ..with_key.clone()
+            }
+        )
+        .await,
+        "concurrency_limit_exceeded"
+    );
+    // The refused one gave its user slot back.
+    settle().await;
+    assert_eq!(store.held(&user_key), 1);
+    drop(held);
+    settle().await;
+    assert_eq!(code_of(&b, with_key).await, "admitted");
+}
+
+#[tokio::test(start_paused = true)]
+async fn slots_of_a_replica_that_stops_renewing_come_back_after_the_lease() {
+    let bench = Bench::new(8).await;
+    let (store, [a, b]) = two_replicas(&bench, Duration::from_secs(3)).await;
+    let user = UserId::new_v7();
+    let plan = PlanLimits {
+        concurrent_streams: 1,
+        ..plan()
+    };
+    let held = a.admit(request(user, &plan)).await.unwrap();
+    assert_eq!(
+        code_of(&b, request(user, &plan)).await,
+        "concurrency_limit_exceeded"
+    );
+    // A replica that dies neither renews nor releases: here its slot is taken over by a holder
+    // that never renews, and A's own is given back.
+    let key = format!("streams:user:{user}");
+    drop(held);
+    settle().await;
+    assert!(
+        store
+            .acquire_slot(&key, "dead-replica", 1, Duration::from_secs(3))
+            .await
+    );
+    assert_eq!(
+        code_of(&b, request(user, &plan)).await,
+        "concurrency_limit_exceeded"
+    );
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert_eq!(code_of(&b, request(user, &plan)).await, "admitted");
+}

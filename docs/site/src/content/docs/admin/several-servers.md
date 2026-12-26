@@ -12,7 +12,7 @@ balancer and one public address, and share:
 | What | Where | Why |
 |---|---|---|
 | Accounts, keys, usage, flags, uploads' records | one **PostgreSQL** database | every replica sees the same data |
-| Rate limits, login throttles, revocations, flag changes | one **Valkey** | a limit is one limit, and a sign-out or a revoked key is refused on every replica at once |
+| Rate limits, concurrent streams, login throttles, revocations, flag changes, chat "stop" | one **Valkey** | a limit is one limit, a sign-out or a revoked key is refused on every replica at once, and "stop" on a chat answer works whichever replica receives it |
 | Uploaded file bytes | one **S3-compatible bucket** (or one shared folder) | a file uploaded through one replica can be read through another |
 | JWT signing key and sealing key | the same files on every replica | a token from one replica is accepted by the others, and secrets sealed on one can be opened on another |
 | `manthan.toml` | the same file on every replica (only `server.bind` and `cluster.node_id` may differ) | the same behaviour everywhere |
@@ -128,7 +128,29 @@ ai.example.com {
 
 ## Step 5: check
 
-On any replica:
+In the browser or with an admin token, `GET /admin/cluster` on any replica lists the replicas
+seen in the last minute, with the background jobs each one leads, and whether Valkey answers:
+
+```bash
+curl -s -H "Authorization: Bearer $ADMIN_TOKEN" https://ai.example.com/admin/cluster
+```
+
+```json
+{
+  "object": "cluster", "node_id": "web-1", "mode": "cluster",
+  "shared_store": "valkey", "shared_store_ok": true,
+  "nodes": [
+    {"node_id": "web-1", "version": "…", "last_seen_at": 1798300000, "leads": ["files_sweep", "retention"]},
+    {"node_id": "web-2", "version": "…", "last_seen_at": 1798299995, "leads": ["auth_challenges", "chat_retention"]}
+  ]
+}
+```
+
+`node_id` names the replica that answered. A replica refreshes its entry every 10 seconds and
+drops out 30 seconds after it stops. On a single server the answer has `mode` `single`, one node
+and `shared_store` `memory`.
+
+Then, on any replica:
 
 ```bash
 manthan-server --config /etc/manthan/manthan.toml doctor
@@ -158,6 +180,9 @@ The database stays the source of truth, so nothing is lost; for the time Valkey 
 
 - Inference is refused with 429 and `Retry-After: 1` (`cluster.rate_limit_unavailable = "closed"`,
   the default), or allowed without the shared rate limit (`"open"`). Daily token counts read as 0.
+  The shared concurrency counts follow the same setting: `closed` refuses new requests with 429
+  `concurrency_limit_exceeded`, `open` lets them through with only each replica's own count.
+- "Stop" on a chat answer works only on the replica writing it.
 - Sign-outs and revoked keys reach the other replicas within 5 seconds instead of at once; flag
   changes within `cluster.flags_poll_interval` (2 seconds).
 - `/readyz` answers 503 `valkey`, so a load balancer that uses it takes all replicas out. If you
@@ -165,9 +190,24 @@ The database stays the source of truth, so nothing is lost; for the time Valkey 
 
 Replicas reconnect on their own when Valkey is back.
 
+## Concurrent streams
+
+A plan's `concurrent_streams` (per user) and `limits.max_concurrent_per_key` (per API key) are
+counted in Valkey, so they hold for all replicas together: with a limit of 2, a key gets two
+streams in all, not two per replica. Each request holds a slot from admission until it ends
+(finished, failed, or the client went away). A slot lasts `cluster.stream_slot_lease` (60 seconds
+by default) and is renewed every third of that while the request runs, so a replica that crashes
+cannot keep slots: they come back at most one lease later.
+
+## Stopping a chat answer
+
+The replica writing a web chat answer notes it in Valkey. A "stop" that reaches another replica
+is passed to the writer, which ends the answer and keeps what was written, as on one server. A new
+answer in the same chat, on any replica, also ends one still being written.
+
 ## Known limits
 
-- Each replica counts its own concurrent requests per user and per key
-  (`limits.max_concurrent_per_key`), so the real limit is that number times the replicas.
+- A retried `POST /auth/refresh` gets the same answer only on the replica that answered first
+  (see Step 4): load balancers must not retry it on another replica.
 - The model catalog downloads to the replica that started the download, into its own
   `backends.models_dir`. Put models on every replica (or on shared storage) yourself.

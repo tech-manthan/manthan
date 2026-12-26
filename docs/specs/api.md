@@ -241,7 +241,7 @@ The gateway calls the sidecar's `/health`, `/props`, `/slots`, `/metrics`, `/tok
 | 195 | POST | `/internal/workers/heartbeat` | worker token | worker heartbeat; flag `ops.workers.registration` |
 | 196 | GET | `/admin/workers` | admin | inference workers, by name; a worker silent past `ops.workers.heartbeat_timeout` shows `down` |
 | 197 | DELETE | `/admin/workers/{worker_id}` | admin | remove a worker (204); audited `worker.remove` |
-| 198 | GET | `/admin/cluster` | admin | replicas and the shared store; answers 501 until built |
+| 198 | GET | `/admin/cluster` | admin | replicas and the shared store (`ClusterStatus`): mode, replicas seen recently with the jobs each leads, whether Valkey answers; one node on a single server |
 | 199 | POST | `/v1/reports` | jwt | report abuse; `abuse.reports.per_day`; flag `abuse.reports.enabled` |
 | 200 | GET | `/admin/reports` | admin | abuse reports; flag `abuse.reports.enabled` |
 | 201 | POST | `/admin/reports/{report_id}/resolve` | admin | resolve a report; audited; flag `abuse.reports.enabled` |

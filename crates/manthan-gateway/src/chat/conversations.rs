@@ -345,7 +345,7 @@ pub async fn remove(
 ) -> Result<Json<Deleted>, ApiError> {
     chat_caller(&state, &caller)?;
     let row = access::own_conversation(&state, &caller, parse_id(&id)?).await?;
-    state.chat.stop(row.id);
+    crate::cluster::stop_answer(&state, row.id).await;
     state
         .repos
         .chat

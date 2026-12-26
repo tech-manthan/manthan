@@ -373,3 +373,19 @@ async fn theme_flags_refuse_unsafe_values() {
         assert_eq!(response.status(), StatusCode::OK, "{key}");
     }
 }
+
+#[tokio::test]
+async fn the_cluster_status_of_one_server_shows_this_replica() {
+    let app = app();
+    let response = send(&app.state, get("/admin/cluster", Some(ADMIN))).await;
+    assert_eq!(response.status(), http::StatusCode::OK);
+    let body = json(response).await;
+    assert_eq!(body["object"], "cluster");
+    assert_eq!(body["mode"], "single");
+    assert_eq!(body["shared_store"], "memory");
+    assert_eq!(body["shared_store_ok"], true);
+    assert_eq!(body["nodes"].as_array().unwrap().len(), 1);
+    assert_eq!(body["nodes"][0]["node_id"], body["node_id"]);
+    let response = send(&app.state, get("/admin/cluster", Some(MEMBER))).await;
+    assert_eq!(response.status(), http::StatusCode::FORBIDDEN);
+}

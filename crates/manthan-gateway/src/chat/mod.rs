@@ -46,9 +46,9 @@ pub use tools::{FetchSettings, SearxngSearch};
 /// What the chat keeps in memory between requests: the answers being written (so `stop` can
 /// end them) and the web search provider.
 ///
-/// The running answers are kept per server process: with several replicas, `stop` reaches the
-/// answer only on the replica that writes it; elsewhere it finds nothing to stop, and the
-/// answer ends at its own time limit.
+/// The running answers are kept per server process. With several replicas, a `stop` that finds
+/// nothing here is passed to the replica writing the answer ([`crate::cluster::ClusterPeers`]).
+/// [`Self::stop`] is also what that replica calls when asked.
 pub struct ChatRuntime {
     running: Mutex<HashMap<Uuid, (u64, CancellationToken)>>,
     next: std::sync::atomic::AtomicU64,
@@ -114,22 +114,24 @@ impl ChatRuntime {
     }
 
     /// Stops the answer being written; false when there is none on this server.
-    pub(crate) fn stop(&self, conversation: Uuid) -> bool {
+    pub fn stop(&self, conversation: Uuid) -> bool {
         self.lock().remove(&conversation).is_some_and(|(_, t)| {
             t.cancel();
             true
         })
     }
 
-    /// The answer ended: forget it, unless a newer one took its place.
-    pub(crate) fn done(&self, running: &Running) {
+    /// The answer ended: forget it, unless a newer one took its place. `true` when it was
+    /// still the conversation's latest here (so no newer answer took over its place).
+    pub(crate) fn done(&self, running: &Running) -> bool {
         let mut map = self.lock();
-        if map
+        let latest = map
             .get(&running.conversation)
-            .is_some_and(|(n, _)| *n == running.number)
-        {
+            .is_some_and(|(n, _)| *n == running.number);
+        if latest {
             map.remove(&running.conversation);
         }
+        latest
     }
 }
 

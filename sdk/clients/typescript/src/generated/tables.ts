@@ -63,7 +63,7 @@ export const OPERATIONS = {
   get_admin_catalog_ollama: { method: "GET", path: "/admin/catalog/ollama", auth: "admin", summary: "Models in the local Ollama store", request: null, response: null, stream: null, available: true, flags: [] },
   get_admin_catalog_repos__owner___repo__files: { method: "GET", path: "/admin/catalog/repos/{owner}/{repo}/files", auth: "admin", summary: "Installable files of a repo", request: null, response: null, stream: null, available: true, flags: [] },
   get_admin_catalog_search: { method: "GET", path: "/admin/catalog/search", auth: "admin", summary: "Search Hugging Face GGUF models", request: null, response: null, stream: null, available: true, flags: [] },
-  get_admin_cluster: { method: "GET", path: "/admin/cluster", auth: "admin", summary: "Replicas and the shared store", request: null, response: "ClusterStatus", stream: null, available: false, flags: [] },
+  get_admin_cluster: { method: "GET", path: "/admin/cluster", auth: "admin", summary: "Replicas and the shared store", request: null, response: "ClusterStatus", stream: null, available: true, flags: [] },
   get_admin_email_status: { method: "GET", path: "/admin/email/status", auth: "admin", summary: "Mailer in use and delivery health", request: null, response: "EmailStatus", stream: null, available: true, flags: [] },
   get_admin_flags: { method: "GET", path: "/admin/flags", auth: "admin", summary: "List flags", request: null, response: "Page<FlagView>", stream: null, available: true, flags: [] },
   get_admin_flags__key_: { method: "GET", path: "/admin/flags/{key}", auth: "admin", summary: "One flag", request: null, response: "FlagView", stream: null, available: true, flags: [] },

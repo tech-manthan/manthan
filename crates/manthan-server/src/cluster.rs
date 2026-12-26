@@ -1,7 +1,8 @@
 //! Cluster mode in the server: what [`crate::boot`] connects when `cluster.mode = "cluster"`, and
 //! the background jobs that run on exactly one replica (on the only one in single mode).
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use manthan_auth::{
@@ -11,11 +12,17 @@ use manthan_cluster::{
     AuthTargets, Cluster, NodeInfo, SharedAttemptLimiter, SharedCredentialCache, listen_auth,
 };
 use manthan_config::Config;
-use manthan_db::{Database, LeaderElection, Repos, SingleNodeLeader, run_leader_job};
+use manthan_db::{
+    Database, LeaderElection, Leadership, RepoError, Repos, SingleNodeLeader, run_leader_job,
+};
 use manthan_flags::{EvalContext, FlagsExt as _};
 use manthan_gateway::AppState;
+use manthan_gateway::chat::ChatRuntime;
+use manthan_gateway::cluster::ClusterPeers;
 use manthan_gateway::health::ReadyCheck;
+use manthan_protocol::manthan::cluster::{ClusterNode, ClusterStatus};
 use manthan_protocol::time::{Clock, UnixMillis};
+use uuid::Uuid;
 
 use crate::boot::{Error, fail};
 
@@ -45,9 +52,10 @@ pub async fn connect(
     db: &Database,
     clock: &Arc<dyn Clock>,
     serving: bool,
-) -> Result<(Option<Arc<Cluster>>, Arc<dyn LeaderElection>), Error> {
+) -> Result<(Option<Arc<Cluster>>, Arc<TrackingLeader>), Error> {
     if !config.cluster.is_cluster() {
-        return Ok((None, Arc::new(SingleNodeLeader::new(clock.clone()))));
+        let single = Arc::new(SingleNodeLeader::new(clock.clone()));
+        return Ok((None, Arc::new(TrackingLeader::new(single, clock.clone()))));
     }
     let cluster = if serving {
         let cluster = Cluster::connect(&config.cluster)
@@ -62,7 +70,214 @@ pub async fn connect(
         .as_ref()
         .map_or(config.cluster.node_id.as_str(), |c| c.node_id.as_str());
     let leader = Arc::new(db.leader(node, clock.clone()));
-    Ok((cluster, leader))
+    Ok((
+        cluster,
+        Arc::new(TrackingLeader::new(leader, clock.clone())),
+    ))
+}
+
+/// A [`LeaderElection`] that remembers which jobs this replica leads, for `GET /admin/cluster`
+/// and the replica announcement.
+pub struct TrackingLeader {
+    inner: Arc<dyn LeaderElection>,
+    clock: Arc<dyn Clock>,
+    /// Job name → end of the lease this replica holds.
+    led: Mutex<HashMap<String, UnixMillis>>,
+}
+
+impl TrackingLeader {
+    /// Around `inner`.
+    #[must_use]
+    pub fn new(inner: Arc<dyn LeaderElection>, clock: Arc<dyn Clock>) -> Self {
+        Self {
+            inner,
+            clock,
+            led: Mutex::default(),
+        }
+    }
+
+    /// The jobs whose lease this replica holds now, sorted.
+    #[must_use]
+    pub fn leads(&self) -> Vec<String> {
+        let now = self.clock.now();
+        let led = self.led.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut jobs: Vec<String> = led
+            .iter()
+            .filter(|(_, until)| **until > now)
+            .map(|(job, _)| job.clone())
+            .collect();
+        jobs.sort();
+        jobs
+    }
+
+    fn note(&self, job: &str, result: &Result<Leadership, RepoError>) {
+        let mut led = self.led.lock().unwrap_or_else(PoisonError::into_inner);
+        match result {
+            Ok(Leadership::Leader { until, .. }) => {
+                led.insert(job.to_owned(), *until);
+            }
+            Ok(Leadership::Follower { .. }) | Err(_) => {
+                led.remove(job);
+            }
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl LeaderElection for TrackingLeader {
+    fn holder(&self) -> &str {
+        self.inner.holder()
+    }
+
+    async fn acquire(&self, job: &str, ttl: Duration) -> Result<Leadership, RepoError> {
+        let result = self.inner.acquire(job, ttl).await;
+        self.note(job, &result);
+        result
+    }
+
+    async fn renew(&self, job: &str, ttl: Duration) -> Result<Leadership, RepoError> {
+        let result = self.inner.renew(job, ttl).await;
+        self.note(job, &result);
+        result
+    }
+
+    async fn release(&self, job: &str) -> Result<(), RepoError> {
+        self.led
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(job);
+        self.inner.release(job).await
+    }
+}
+
+/// The gateway's view of the other replicas: in cluster mode through Valkey, else this process.
+pub struct Peers {
+    cluster: Option<Arc<Cluster>>,
+    leader: Arc<TrackingLeader>,
+    node_id: String,
+    clock: Arc<dyn Clock>,
+}
+
+impl Peers {
+    /// For this replica. With a cluster, stops that other replicas send here end the answers of
+    /// `chat`.
+    #[must_use]
+    pub fn start(
+        config: &Config,
+        cluster: Option<Arc<Cluster>>,
+        leader: Arc<TrackingLeader>,
+        chat: &Arc<ChatRuntime>,
+        clock: Arc<dyn Clock>,
+    ) -> Self {
+        let node_id = match &cluster {
+            Some(cluster) => cluster.node_id.clone(),
+            None if config.cluster.node_id.is_empty() => "local".to_owned(),
+            None => config.cluster.node_id.clone(),
+        };
+        if let Some(cluster) = &cluster {
+            let chat = chat.clone();
+            manthan_cluster::listen_chat_stops(
+                &cluster.subscription,
+                cluster.node_id.clone(),
+                cluster.stop_token(),
+                move |conversation| {
+                    if chat.stop(conversation) {
+                        tracing::debug!(%conversation, "chat answer stopped for another replica");
+                    }
+                },
+            );
+        }
+        Self {
+            cluster,
+            leader,
+            node_id,
+            clock,
+        }
+    }
+
+    fn this_node(&self) -> ClusterNode {
+        ClusterNode {
+            node_id: self.node_id.clone(),
+            version: env!("CARGO_PKG_VERSION").to_owned(),
+            last_seen_at: self.clock.now().as_secs(),
+            leads: self.leader.leads(),
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl ClusterPeers for Peers {
+    async fn status(&self) -> ClusterStatus {
+        let mut status = ClusterStatus {
+            object: "cluster".to_owned(),
+            node_id: self.node_id.clone(),
+            mode: "single".to_owned(),
+            shared_store: "memory".to_owned(),
+            shared_store_ok: true,
+            nodes: vec![self.this_node()],
+        };
+        let Some(cluster) = &self.cluster else {
+            return status;
+        };
+        "cluster".clone_into(&mut status.mode);
+        "valkey".clone_into(&mut status.shared_store);
+        match cluster.nodes().await {
+            Ok(nodes) => {
+                let mut seen: Vec<ClusterNode> = nodes
+                    .into_iter()
+                    .filter(|n| n.node_id != self.node_id)
+                    .map(|n| ClusterNode {
+                        node_id: n.node_id,
+                        version: n.version,
+                        last_seen_at: (if n.seen_at > 0 {
+                            n.seen_at
+                        } else {
+                            n.started_at
+                        })
+                        .div_euclid(1000),
+                        leads: n.leads,
+                    })
+                    .collect();
+                seen.push(self.this_node());
+                seen.sort_by(|a, b| a.node_id.cmp(&b.node_id));
+                status.nodes = seen;
+            }
+            Err(error) => {
+                tracing::warn!(%error, "replicas could not be read from valkey");
+                status.shared_store_ok = false;
+            }
+        }
+        status
+    }
+
+    async fn answer_started(&self, conversation: Uuid, ttl: Duration) {
+        if let Some(cluster) = &self.cluster
+            && let Err(error) = cluster.chat_stops().started(conversation, ttl).await
+        {
+            tracing::warn!(%error, "chat answer not noted in valkey; stop works only here");
+        }
+    }
+
+    async fn answer_finished(&self, conversation: Uuid) {
+        if let Some(cluster) = &self.cluster
+            && let Err(error) = cluster.chat_stops().finished(conversation).await
+        {
+            tracing::debug!(%error, "chat answer note not removed; it expires");
+        }
+    }
+
+    async fn stop_answer(&self, conversation: Uuid) -> bool {
+        let Some(cluster) = &self.cluster else {
+            return false;
+        };
+        match cluster.chat_stops().stop(conversation).await {
+            Ok(sent) => sent,
+            Err(error) => {
+                tracing::warn!(%error, "chat stop not sent to the other replicas");
+                false
+            }
+        }
+    }
 }
 
 /// The attempt limiter and credential cache: in this process, and with a cluster also told to
@@ -111,6 +326,8 @@ pub fn node_info(cluster: &Cluster, config: &Config, jwt_kid: &str, now: UnixMil
         jwt_kid: jwt_kid.to_owned(),
         sealing_key_id,
         started_at: now.0,
+        seen_at: now.0,
+        leads: Vec::new(),
     }
 }
 

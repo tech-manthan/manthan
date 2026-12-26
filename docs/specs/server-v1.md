@@ -348,8 +348,11 @@ left gets 404), and the org's owners and admins may read, list and export it, ea
   shared store that cannot be reached fails closed for `take` (or open, config
   `cluster.rate_limit_unavailable`) and reads counters as 0, and `/readyz` reports `valkey`.
   `ValkeyRateLimitStore` runs each operation as one Lua script on server time, so replicas with
-  skewed clocks share one bucket. The router counts concurrency in process for now
-  (`acquire_slot` is implemented but not called: requests.md).
+  skewed clocks share one bucket. In cluster mode the router takes a concurrency slot per user
+  (`concurrent_streams`) and per key (`limits.max_concurrent_per_key`) with `acquire_slot` at
+  admission, renews it every third of `cluster.stream_slot_lease` and releases it when the request
+  ends; a crashed replica's slots come back after one lease. A chat stop that reaches another
+  replica is passed to the replica writing the answer over pub/sub.
 - `FlagChangeFeed`: the replica that changes a flag publishes the keys; every replica reloads at
   once. The database poll stays (`cluster.flags_poll_interval`), so a lost message only delays a
   change; after a Valkey reconnection every replica reloads. One server uses `LocalFlagChangeFeed`.

@@ -95,7 +95,7 @@ pub async fn start(
     // Expired uploads, sign-in challenges and retention, on one replica at a time.
     crate::cluster::spawn_jobs(
         &state,
-        &server.core.leader,
+        &(server.core.leader.clone() as Arc<dyn manthan_db::LeaderElection>),
         config.cluster.leader_lease,
         config.cluster.job_interval,
     );

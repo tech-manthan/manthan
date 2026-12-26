@@ -236,6 +236,8 @@ async fn revocations_throttles_and_flag_changes_reach_the_other_replica() {
         jwt_kid: "j".into(),
         sealing_key_id: "s".into(),
         started_at: 1,
+        seen_at: 0,
+        leads: vec![],
     });
     let mut nodes = Vec::new();
     for _ in 0..100 {
@@ -293,6 +295,14 @@ async fn the_documented_acl_is_enough() {
             .await
     );
     store.release_slot("s", "h").await;
+    let stops = cluster.chat_stops();
+    let conversation = Uuid::now_v7();
+    stops
+        .started(conversation, Duration::from_secs(5))
+        .await
+        .unwrap();
+    assert!(!stops.stop(conversation).await.unwrap());
+    stops.finished(conversation).await.unwrap();
     let feed = cluster.flag_feed();
     let mut heard = feed.subscribe();
     eventually("subscribed", || cluster.subscription.is_connected()).await;
@@ -309,6 +319,8 @@ async fn the_documented_acl_is_enough() {
         jwt_kid: "j".into(),
         sealing_key_id: "s".into(),
         started_at: 1,
+        seen_at: 0,
+        leads: vec![],
     });
     let mut found = 0;
     for _ in 0..100 {
@@ -319,4 +331,92 @@ async fn the_documented_acl_is_enough() {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     assert_eq!(found, 1);
+}
+
+/// "Stop" reaches the replica writing the answer, and a newer answer elsewhere stops the older.
+#[tokio::test]
+async fn a_chat_stop_reaches_the_replica_writing_the_answer() {
+    let server = ValkeyServer::start(None).await;
+    let node = |id: &str| ClusterConfig {
+        node_id: id.into(),
+        ..config(&server)
+    };
+    let (a, b) = (
+        Cluster::connect(&node("a")).await.unwrap(),
+        Cluster::connect(&node("b")).await.unwrap(),
+    );
+    let heard = |cluster: &Cluster| {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<Uuid>();
+        crate::listen_chat_stops(
+            &cluster.subscription,
+            cluster.node_id.clone(),
+            cluster.stop_token(),
+            move |conversation| {
+                let _ = tx.send(conversation);
+            },
+        );
+        rx
+    };
+    let (mut on_a, mut on_b) = (heard(&a), heard(&b));
+    eventually("subscribed", || {
+        a.subscription.is_connected() && b.subscription.is_connected()
+    })
+    .await;
+    let (sa, sb) = (a.chat_stops(), b.chat_stops());
+    let conversation = Uuid::now_v7();
+    let ttl = Duration::from_secs(60);
+
+    assert!(!sb.stop(conversation).await.unwrap(), "nobody writes yet");
+    sa.started(conversation, ttl).await.unwrap();
+    assert!(
+        !sa.stop(conversation).await.unwrap(),
+        "A stops its own in process"
+    );
+    assert!(sb.stop(conversation).await.unwrap());
+    assert_eq!(next(&mut on_a).await, Some(conversation));
+
+    // A newer answer on B stops A's; A's end then leaves B's note alone.
+    sb.started(conversation, ttl).await.unwrap();
+    assert_eq!(next(&mut on_a).await, Some(conversation));
+    sa.finished(conversation).await.unwrap();
+    assert!(sa.stop(conversation).await.unwrap(), "B still writes");
+    assert_eq!(next(&mut on_b).await, Some(conversation));
+    sb.finished(conversation).await.unwrap();
+    assert!(!sa.stop(conversation).await.unwrap(), "finished");
+    assert!(on_a.try_recv().is_err() && on_b.try_recv().is_err());
+
+    // The note expires with its time limit, so a dead writer is not asked forever.
+    sa.started(conversation, Duration::from_millis(200))
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert!(!sb.stop(conversation).await.unwrap());
+}
+
+async fn next(rx: &mut tokio::sync::mpsc::UnboundedReceiver<Uuid>) -> Option<Uuid> {
+    tokio::time::timeout(Duration::from_secs(2), rx.recv())
+        .await
+        .ok()
+        .flatten()
+}
+
+/// Concurrency slots of the Valkey store last their lease unless renewed.
+#[tokio::test]
+async fn stream_slots_have_the_configured_lease() {
+    let server = ValkeyServer::start(None).await;
+    let store = ValkeyRateLimitStore::new(valkey(&server), FailMode::Closed)
+        .with_slot_lease(Duration::from_secs(2));
+    let lease = store.slot_lease().unwrap();
+    assert_eq!(lease, Duration::from_secs(2));
+    let other = ValkeyRateLimitStore::new(valkey(&server), FailMode::Closed);
+    assert!(store.acquire_slot("streams:user:u", "r1", 1, lease).await);
+    assert!(!other.acquire_slot("streams:user:u", "r2", 1, lease).await);
+    // Renewed by its holder before the lease ends: still held after it.
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    assert!(store.acquire_slot("streams:user:u", "r1", 1, lease).await);
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    assert!(!other.acquire_slot("streams:user:u", "r2", 1, lease).await);
+    // Not renewed (its replica died): free after the lease.
+    tokio::time::sleep(Duration::from_millis(2100)).await;
+    assert!(other.acquire_slot("streams:user:u", "r2", 1, lease).await);
 }

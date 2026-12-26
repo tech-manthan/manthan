@@ -14,7 +14,7 @@ use manthan_auth::{
 use manthan_backends::SidecarManager;
 use manthan_cluster::{Cluster, S3FileStore, S3Settings, ValkeyRateLimitStore};
 use manthan_config::{Config, FileStoreKind, Loaded, MailerKind};
-use manthan_db::{Database, LeaderElection, Repos, UsageWriterOptions};
+use manthan_db::{Database, Repos, UsageWriterOptions};
 use manthan_flags::{
     EvalContext, FlagService, FlagServiceOptions, FlagsExt as _, ModelFlagDefaults,
     models_from_config,
@@ -114,8 +114,8 @@ pub struct Core {
     /// Valkey and the event channels, in cluster mode while serving.
     pub cluster: Option<Arc<Cluster>>,
     /// Who runs the background jobs: a database lease in cluster mode, always this process
-    /// otherwise.
-    pub leader: Arc<dyn LeaderElection>,
+    /// otherwise; it remembers which jobs it leads.
+    pub leader: Arc<crate::cluster::TrackingLeader>,
     /// Wall-clock time.
     pub clock: Arc<dyn Clock>,
     /// The effective public URL.
@@ -240,12 +240,11 @@ impl Core {
             .await
             .map_err(|e| format!("[auth.identity_providers]: {}", e.code.as_str()))?;
         if let Some(cluster) = &cluster {
-            cluster.announce(crate::cluster::node_info(
-                cluster,
-                config,
-                &jwt_kid,
-                clock.now(),
-            ));
+            let led = leader.clone();
+            cluster.announce_with(
+                crate::cluster::node_info(cluster, config, &jwt_kid, clock.now()),
+                Arc::new(move || led.leads()),
+            );
         }
         Ok(Self {
             loaded: Box::new(loaded),
@@ -398,10 +397,13 @@ impl Server {
             .await?,
         );
         let store: Arc<dyn manthan_router::RateLimitStore> = match &core.cluster {
-            Some(cluster) => Arc::new(ValkeyRateLimitStore::new(
-                cluster.valkey.clone(),
-                config.cluster.rate_limit_unavailable,
-            )),
+            Some(cluster) => Arc::new(
+                ValkeyRateLimitStore::new(
+                    cluster.valkey.clone(),
+                    config.cluster.rate_limit_unavailable,
+                )
+                .with_slot_lease(config.cluster.stream_slot_lease),
+            ),
             None => Arc::new(MemoryRateLimitStore::new(core.clock.clone())),
         };
         let quotas = Arc::new(manthan_router::PeriodQuotas::new(
@@ -431,6 +433,7 @@ impl Server {
             core.clock.clone(),
         )
         .map_err(|e| fail(format!("model catalog: {e}")))?;
+        let chat = Arc::new(manthan_gateway::chat::ChatRuntime::from_config(&config));
         let state = AppState {
             catalog: catalog.clone(),
             public_url: Arc::new(core.public_url.clone()),
@@ -464,7 +467,14 @@ impl Server {
                     .collect(),
             )),
             files: core.files.clone(),
-            chat: Arc::new(manthan_gateway::chat::ChatRuntime::from_config(&config)),
+            cluster: Some(Arc::new(crate::cluster::Peers::start(
+                &config,
+                core.cluster.clone(),
+                core.leader.clone(),
+                &chat,
+                core.clock.clone(),
+            ))),
+            chat,
             workers,
             config,
         };
