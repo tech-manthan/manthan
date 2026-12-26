@@ -1,6 +1,9 @@
 // The signed-in shell: header with the logo, the main navigation, the host name and the
 // account menu, then the page. Members see Keys only; admins see the whole console.
 import { Link, Outlet, useNavigate } from '@tanstack/react-router';
+import { useQuery } from '@tanstack/react-query';
+import { ep } from '../../lib/api/endpoints';
+import { qk } from '../../lib/query';
 import * as Menu from '@radix-ui/react-dropdown-menu';
 import { KeyRound, LogOut, MonitorSmartphone, User as UserIcon } from 'lucide-react';
 import { Brand } from '../../components/Mark';
@@ -27,6 +30,17 @@ export const ADMIN_NAV: NavItem[] = [
 
 export const MEMBER_NAV: NavItem[] = [{ to: '/keys', label: 'Keys' }];
 
+/** Shown after Keys while the client-visible flag `orgs.enabled` is on. */
+export const ORGS_NAV: NavItem = { to: '/orgs', label: 'Organisations' };
+
+/** The main navigation for a role, with Organisations when they are on. */
+export function navFor(isAdmin: boolean, orgs: boolean): NavItem[] {
+  const items = isAdmin ? ADMIN_NAV : MEMBER_NAV;
+  if (!orgs) return items;
+  const at = items.findIndex((i) => i.to === '/keys') + 1;
+  return [...items.slice(0, at), ORGS_NAV, ...items.slice(at)];
+}
+
 export function initialOf(name: string | undefined, email: string | undefined): string {
   return ((name || email || '?').trim().charAt(0) || '?').toUpperCase();
 }
@@ -35,7 +49,8 @@ export function AppShell() {
   const { user } = useSession();
   const navigate = useNavigate();
   const isAdmin = user?.role === 'admin';
-  const items = isAdmin ? ADMIN_NAV : MEMBER_NAV;
+  const flagsQ = useQuery({ queryKey: qk.clientFlags, queryFn: () => ep.clientFlags(), enabled: !!user, staleTime: 5 * 60_000, retry: false });
+  const items = navFor(isAdmin, flagsQ.data?.flags['orgs.enabled'] === true);
   const who = user?.display_name || user?.email || '';
   const headerRef = useHeightVar<HTMLElement>('hd-h');
   useScrolledFlag();

@@ -10,7 +10,7 @@ import { makeRouter } from './router';
 
 export function App() {
   const [client] = useState(makeQueryClient);
-  const [router] = useState(makeRouter);
+  const [router] = useState(() => makeRouter());
   useEffect(() => {
     void restoreSession();
   }, []);

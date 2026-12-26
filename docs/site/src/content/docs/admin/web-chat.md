@@ -32,9 +32,33 @@ sign-in page and come back to the chat afterwards.
 
 ## Features per plan
 
-Each feature of the chat is its own flag, off by default. Turn on what everyone gets, then use
-rules to give other plans more or less (**Settings → Feature flags → Add rule**, match on
-**plans**):
+Each feature of the chat is its own flag, off by default. Turn on what everyone gets, then give
+other plans more or less.
+
+### In the console
+
+Open **Settings → Web chat**. The table has one row per feature and one column for
+**Everyone** plus one per plan:
+
+1. In the **Everyone** column, turn on what every person should get. This sets the flag's value
+   (the same as **Use this value** on the flag's own page).
+2. In a plan's column, change a feature for that plan only. The console saves this as a flag rule
+   that matches just that plan, described as "Set on the web chat page". The cell then says
+   **Differs from everyone**.
+3. To give the plan the same as everyone again, set the cell back to the **Everyone** value: the
+   plan's rule is removed.
+
+The page reads and writes the same values and rules as **Settings → Feature flags**, so both
+pages always agree. A cell shows **By another rule** when some other rule decides the value for
+that plan, for example one that matches several plans or a rule from the config file; change
+that rule on the flag's page (the link in the cell opens it). **Some people differ by rule**
+means a rule that also matches on roles, people or a percentage gives some people of the plan
+another value. A warning at the top says when `features.web_chat_ui` is off.
+
+### With flag rules
+
+The same works without the page: **Settings → Feature flags**, open the flag, **Add rule**, match
+on **plans**, or put the rules in the config file:
 
 | Flag | What it adds |
 |---|---|
