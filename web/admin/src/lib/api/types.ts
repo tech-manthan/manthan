@@ -720,3 +720,26 @@ export interface UpdateIdentityProvider {
   clear_secret?: boolean;
   jit_provisioning?: boolean;
 }
+
+/** One inference worker (`GET /admin/workers`). Times are Unix seconds. */
+export interface Worker {
+  id: string;
+  object: 'worker';
+  name: string;
+  engine: 'llama_server' | 'vllm' | 'sglang';
+  base_url: string;
+  status: 'ready' | 'draining' | 'down';
+  models: string[];
+  /** Requests running at the last heartbeat. */
+  active: number;
+  /** Requests waiting inside the engine at the last heartbeat. */
+  queued: number;
+  /** KV cache in use at the last heartbeat, 0–1. */
+  kv_cache_usage: number | null;
+  loras: string[];
+  /** Ready and heard from recently: gets requests. */
+  routable: boolean;
+  version: string | null;
+  registered_at: number;
+  last_seen_at: number | null;
+}

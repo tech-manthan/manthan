@@ -127,6 +127,7 @@ const adminRoute = createRoute({ getParentRoute: () => shellRoute, path: 'admin'
 const lazy = {
   models: lazyRouteComponent(() => import('../features/ai-models/Models'), 'Models'),
   catalog: lazyRouteComponent(() => import('../features/ai-models/Catalog'), 'Catalog'),
+  workers: lazyRouteComponent(() => import('../features/ai-models/Workers'), 'Workers'),
   usage: lazyRouteComponent(() => import('../features/usage/Usage'), 'Usage'),
   people: lazyRouteComponent(() => import('../features/people/People'), 'People'),
   invites: lazyRouteComponent(() => import('../features/people/Invites'), 'Invites'),
@@ -165,6 +166,7 @@ const adminChildren = [
   admin('/', page.overview),
   admin('models', lazy.models),
   admin('models/catalog', lazy.catalog),
+  admin('models/workers', lazy.workers),
   admin('usage', lazy.usage),
   admin('people', lazy.people),
   admin('people/invites', lazy.invites),

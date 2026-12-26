@@ -8,6 +8,8 @@ export const DOCS = {
   home: '/docs/',
   overview: '/docs/',
   models: '/docs/admin/models/',
+  workers: '/docs/admin/workers/',
+  gpuWorker: '/docs/admin/gpu-worker/',
   usage: '/docs/admin/usage-and-audit/',
   people: '/docs/admin/people/',
   invites: '/docs/admin/invites-and-signup/',
@@ -32,6 +34,7 @@ export function flagDoc(key: string): string {
 /** The docs page for a console path (without the UI base path), or null. Longest match wins. */
 const BY_PATH: [string, string][] = [
   ['/admin/models/catalog', DOCS.models],
+  ['/admin/models/workers', DOCS.workers],
   ['/admin/models', DOCS.models],
   ['/admin/usage', DOCS.usage],
   ['/admin/people/invites', DOCS.invites],

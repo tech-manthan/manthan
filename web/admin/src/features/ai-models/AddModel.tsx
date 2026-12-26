@@ -19,7 +19,7 @@ const EMPTY: ModelForm & { display_name: string; parallel: number | null; load_m
 };
 
 const CAP_LABEL: Record<string, string> = {
-  chat: 'Chat', completions: 'Completions', embeddings: 'Embeddings', tools: 'Tools', json_schema: 'JSON output', vision: 'Images',
+  chat: 'Chat', completions: 'Completions', embeddings: 'Embeddings', tools: 'Tools', json_schema: 'JSON output', vision: 'Images', reasoning: 'Thinking',
 };
 
 export function AddModelDialog({ open, onClose }: { open: boolean; onClose: () => void }) {

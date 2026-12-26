@@ -1975,6 +1975,7 @@ dialog.dlg.drawer {
 
 /* People */
 .people-table { min-width: 820px; }
+.worker-url { overflow-wrap: anywhere; }
 .person { display: flex; align-items: center; gap: 12px; }
 .person-name { font-weight: 500; }
 .link-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
