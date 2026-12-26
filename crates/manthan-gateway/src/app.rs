@@ -11,8 +11,9 @@ use tower_http::cors::{AllowOrigin, CorsLayer};
 
 use crate::{
     AppState, admin, admin_catalog as catalog, admin_flags as flags, admin_models as models,
-    auth_routes as auth, docs, edge, extra_apis, files_api, health, me, messages_api, openapi,
-    orgs, planned, public, reports, responses_api, scim, signin_routes as signin, ui, v1, workers,
+    auth_routes as auth, connectors, docs, edge, extra_apis, files_api, health, me, messages_api,
+    openapi, orgs, planned, public, reports, responses_api, scim, signin_routes as signin, ui, v1,
+    workers,
 };
 
 /// Headers a browser may send cross-origin.
@@ -235,6 +236,10 @@ pub const ROUTES: &[&str] = &[
     "/v1/reports",
     "/admin/reports",
     "/admin/reports/{report_id}/resolve",
+    "/admin/connectors",
+    "/admin/connectors/{connector_id}",
+    "/admin/connectors/{connector_id}/test",
+    "/v1/conversations/{conversation_id}/tool-calls/{call_id}/approval",
     "/public/status",
 ];
 
@@ -390,6 +395,7 @@ fn signin_routes() -> Router<AppState> {
         )
 }
 
+#[allow(clippy::too_many_lines)] // One table of routes.
 fn admin_routes() -> Router<AppState> {
     Router::new()
         .route("/internal/workers/register", post(workers::register))
@@ -400,6 +406,20 @@ fn admin_routes() -> Router<AppState> {
         .route("/v1/reports", post(reports::create))
         .route("/admin/reports", get(reports::list))
         .route("/admin/reports/{report_id}/resolve", post(reports::resolve))
+        .route(
+            "/admin/connectors",
+            get(connectors::list).post(connectors::create),
+        )
+        .route(
+            "/admin/connectors/{connector_id}",
+            get(connectors::get)
+                .patch(connectors::update)
+                .delete(connectors::remove),
+        )
+        .route(
+            "/admin/connectors/{connector_id}/test",
+            post(connectors::test),
+        )
         .route("/admin/users", get(admin::users).post(admin::create_user))
         .route(
             "/admin/users/{user_id}",

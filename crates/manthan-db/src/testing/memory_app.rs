@@ -18,8 +18,8 @@ use uuid::Uuid;
 
 #[allow(clippy::wildcard_imports)]
 use crate::{
-    chat::*, cluster::*, files::*, identity::*, repo::RepoError, reports::*, rows::Page,
-    rows::PageReq, tenancy::*,
+    chat::*, cluster::*, connectors::*, files::*, identity::*, repo::RepoError, reports::*,
+    rows::Page, rows::PageReq, tenancy::*,
 };
 
 type Result<T> = std::result::Result<T, RepoError>;
@@ -52,6 +52,7 @@ struct State {
     files: Vec<FileRow>,
     workers: Vec<WorkerRow>,
     reports: Vec<AbuseReportRow>,
+    connectors: Vec<ConnectorRow>,
 }
 
 /// One in-memory database for every repository trait of this module.
@@ -2371,5 +2372,74 @@ impl LeaderElection for MemoryLeader {
             lease.1 = UnixMillis(0);
         }
         Ok(())
+    }
+}
+
+// --- MCP connectors ------------------------------------------------------------------------------
+
+impl MemoryAppDb {
+    pub(crate) fn connector_put(&self, row: ConnectorRow, new: bool) -> Result<ConnectorRow> {
+        self.write(|s| {
+            if !row.settings.is_object() || !row.tools.is_array() {
+                return Err(RepoError::Constraint("mcp_connectors.settings".into()));
+            }
+            if s.connectors
+                .iter()
+                .any(|c| c.name == row.name && c.id != row.id)
+            {
+                return Err(RepoError::Conflict("connector_name"));
+            }
+            if new {
+                s.connectors.push(row.clone());
+                return Ok(row);
+            }
+            let slot = s.connectors.iter_mut().find(|c| c.id == row.id);
+            let slot = found(slot)?;
+            let kept = (slot.created_by, slot.created_at);
+            *slot = ConnectorRow {
+                created_by: kept.0,
+                created_at: kept.1,
+                ..row
+            };
+            Ok(slot.clone())
+        })
+    }
+
+    pub(crate) fn connector_get(&self, id: Uuid) -> Result<ConnectorRow> {
+        self.read(|s| found(s.connectors.iter().find(|c| c.id == id).cloned()))
+    }
+
+    pub(crate) fn connector_list(&self) -> Result<Vec<ConnectorRow>> {
+        self.read(|s| {
+            let mut all = s.connectors.clone();
+            all.sort_by(|a, b| a.name.cmp(&b.name));
+            Ok(all)
+        })
+    }
+
+    pub(crate) fn connector_tools(
+        &self,
+        id: Uuid,
+        tools: Value,
+        now: UnixMillis,
+    ) -> Result<ConnectorRow> {
+        self.write(|s| {
+            let slot = found(s.connectors.iter_mut().find(|c| c.id == id))?;
+            slot.tools = tools;
+            slot.tools_checked_at = Some(now);
+            Ok(slot.clone())
+        })
+    }
+
+    pub(crate) fn connector_delete(&self, id: Uuid) -> Result<()> {
+        self.write(|s| {
+            let before = s.connectors.len();
+            s.connectors.retain(|c| c.id != id);
+            if s.connectors.len() == before {
+                Err(RepoError::NotFound)
+            } else {
+                Ok(())
+            }
+        })
     }
 }

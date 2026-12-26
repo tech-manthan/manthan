@@ -44,6 +44,7 @@ function useComposerConfig() {
   const transcription = models.data?.data.find((m) => m.manthan?.capabilities?.includes('transcription'))?.id;
   return {
     tools: settings.data?.available_tools ?? [],
+    connectors: settings.data?.connectors ?? [],
     uploads: flags.on('chat.uploads.enabled'),
     slash: flags.on('chat.slash_commands.enabled'),
     voice: (voice === 'server' || voice === 'browser' ? voice : 'off') as 'off' | 'server' | 'browser',
@@ -425,6 +426,10 @@ export function ChatPage() {
                   liveText={live?.id === m.id ? live.text : undefined}
                   liveTools={live?.id === m.id ? live.tools : undefined}
                   liveThought={live?.id === m.id ? live.thought : undefined}
+                  onApprove={(callId, decision) => {
+                    setLive((l) => (l ? { ...l, tools: l.tools.map((t) => (t.id === callId ? { ...t, status: decision === 'allow' ? 'running' : 'denied' } : t)) } : l));
+                    ep.approveTool(chatId, callId, decision).catch(() => setError('Your answer did not reach the server. Try again.'));
+                  }}
                   onContinue={!busy && i === path.length - 1 ? () => send({ text: CONTINUE_PROMPT, file_ids: [], tools: [] }) : undefined}
                   artifacts={allArtifacts}
                   onOpenArtifact={(a) => setCanvas({ key: a.key, version: a.version })}

@@ -34,6 +34,7 @@ pub use leases::SqlLeader;
 mod access;
 mod admin;
 mod chat;
+mod connectors;
 mod downloads;
 mod files;
 mod identity;
@@ -78,6 +79,7 @@ impl Database {
             workers: db.clone(),
             responses: db.clone(),
             reports: db.clone(),
+            connectors: db.clone(),
             atomic: db,
         }
     }
@@ -566,6 +568,11 @@ const CONFLICTS: &[(&str, &str, &str)] = &[
         "version",
     ),
     ("workers_token_uq", "workers.token_hash", "token"),
+    (
+        "mcp_connectors_name_uq",
+        "mcp_connectors.name",
+        "connector_name",
+    ),
 ];
 
 #[allow(clippy::needless_pass_by_value)] // for `map_err`

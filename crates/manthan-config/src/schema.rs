@@ -744,6 +744,10 @@ pub struct ChatConfig {
     pub fetch_max_bytes: u64,
     /// Redirects followed; each target is checked again.
     pub fetch_max_redirects: u32,
+    /// `[chat.run_code]`: the sandbox of the `run_code` tool.
+    pub run_code: RunCodeConfig,
+    /// `[chat.mcp]`: limits of MCP connectors.
+    pub mcp: McpConfig,
 }
 
 impl Default for ChatConfig {
@@ -753,6 +757,105 @@ impl Default for ChatConfig {
             fetch_timeout: Duration::from_secs(10),
             fetch_max_bytes: 2 * 1024 * 1024,
             fetch_max_redirects: 3,
+            run_code: RunCodeConfig::default(),
+            mcp: McpConfig::default(),
+        }
+    }
+}
+
+/// `[chat.run_code]`: every run is a throwaway container started with the container command
+/// line, never code inside the server process.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct RunCodeConfig {
+    /// The container command: `docker` or `podman`, a name on `PATH` or a full path.
+    pub container_cli: String,
+    /// The runner image (built from `deploy/docker/sandbox`).
+    pub image: String,
+    /// OCI runtime passed as `--runtime`, e.g. `runsc` for gVisor. Empty = the engine's default.
+    pub runtime: String,
+    /// Wall-clock time of one run; the container is killed and removed after it.
+    #[serde(with = "crate::duration")]
+    pub timeout: Duration,
+    /// Memory of one run, MiB (swap is not added).
+    pub memory_mb: u32,
+    /// CPUs of one run (`--cpus`).
+    pub cpus: f64,
+    /// Processes and threads of one run (`--pids-limit`).
+    pub pids_limit: u32,
+    /// Size of the writable work directory (a tmpfs), MiB.
+    pub work_mb: u32,
+    /// Largest program text, bytes.
+    pub max_code_bytes: u64,
+    /// Input files the model may pass.
+    pub max_input_files: u32,
+    /// Total size of the input files and the program, bytes.
+    pub max_input_bytes: u64,
+    /// Bytes of stdout and of stderr kept, each.
+    pub max_output_bytes: u64,
+    /// Files returned from the output directory.
+    pub max_files: u32,
+    /// Largest returned file, bytes; bigger files are listed but not returned.
+    pub max_file_bytes: u64,
+    /// Runs at once on this server.
+    pub max_concurrent: u32,
+    /// Runs at once per person.
+    pub max_concurrent_per_user: u32,
+}
+
+impl Default for RunCodeConfig {
+    fn default() -> Self {
+        Self {
+            container_cli: "docker".to_owned(),
+            image: "manthan-sandbox:latest".to_owned(),
+            runtime: String::new(),
+            timeout: Duration::from_secs(20),
+            memory_mb: 256,
+            cpus: 1.0,
+            pids_limit: 64,
+            work_mb: 64,
+            max_code_bytes: 100 * 1024,
+            max_input_files: 10,
+            max_input_bytes: 1024 * 1024,
+            max_output_bytes: 64 * 1024,
+            max_files: 5,
+            max_file_bytes: 512 * 1024,
+            max_concurrent: 4,
+            max_concurrent_per_user: 1,
+        }
+    }
+}
+
+/// `[chat.mcp]`: how the server talks to the MCP connectors an admin registered.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct McpConfig {
+    /// Private or local networks connectors may still be reached on (a server on the LAN).
+    /// Empty = public addresses only, the same guard as the fetch page tool.
+    pub allowed_networks: Vec<IpNet>,
+    /// One request to a connector (connect, send, read the answer).
+    #[serde(with = "crate::duration")]
+    pub timeout: Duration,
+    /// Largest answer read from a connector, bytes.
+    pub max_response_bytes: u64,
+    /// Connector tools offered to the model in one chat, at most.
+    pub max_tools: u32,
+    /// How long the chat waits for the person to allow or deny a tool call; then it is denied.
+    #[serde(with = "crate::duration")]
+    pub approval_timeout: Duration,
+    /// Text the model gets from one tool call, at most this many characters.
+    pub max_result_chars: u32,
+}
+
+impl Default for McpConfig {
+    fn default() -> Self {
+        Self {
+            allowed_networks: Vec::new(),
+            timeout: Duration::from_secs(20),
+            max_response_bytes: 1024 * 1024,
+            max_tools: 32,
+            approval_timeout: Duration::from_secs(300),
+            max_result_chars: 20_000,
         }
     }
 }

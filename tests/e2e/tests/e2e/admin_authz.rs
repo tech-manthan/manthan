@@ -469,6 +469,39 @@ async fn every_admin_mutation_writes_audit_entry() {
     ));
     assert_eq!(r.body["sent"], true, "{}", r.text);
 
+    // An MCP connector without sign-in. Its address is on this machine, so the test is refused
+    // by the address guard before any connection is made, and is still audited.
+    let r = go!(write(
+        Method::POST,
+        "/admin/connectors",
+        "/admin/connectors",
+        Some(json!({"name": "wiki", "url": "http://127.0.0.1:9/mcp"})),
+        "connector.create"
+    ));
+    let connector = id(&r);
+    go!(write(
+        Method::PATCH,
+        "/admin/connectors/{connector_id}",
+        format!("/admin/connectors/{connector}"),
+        Some(json!({"title": "Wiki"})),
+        "connector.update"
+    ));
+    let r = go!(write(
+        Method::POST,
+        "/admin/connectors/{connector_id}/test",
+        format!("/admin/connectors/{connector}/test"),
+        Some(json!({})),
+        "connector.test"
+    ));
+    assert_eq!(r.body["ok"], false, "{}", r.text);
+    go!(write(
+        Method::DELETE,
+        "/admin/connectors/{connector_id}",
+        format!("/admin/connectors/{connector}"),
+        None,
+        "connector.delete"
+    ));
+
     // Deletion and erasure last.
     go!(write(
         Method::DELETE,

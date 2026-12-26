@@ -35,6 +35,7 @@ async fn migrations_are_pending_once_and_the_check_writes_nothing() {
         "0011_account_theme",
         "0012_usage_rejections",
         "0013_abuse_report_actions",
+        "0014_mcp_connectors",
     ];
     assert_eq!(db.pending_migrations().await.unwrap(), all);
     assert_eq!(db.pending_migrations().await.unwrap(), all);

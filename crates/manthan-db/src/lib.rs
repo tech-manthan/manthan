@@ -14,6 +14,7 @@
 pub mod rows;
 pub mod chat;
 pub mod cluster;
+pub mod connectors;
 pub mod files;
 mod files_local;
 pub mod identity;
@@ -34,6 +35,7 @@ pub use rows::*;
 
 pub use chat::*;
 pub use cluster::*;
+pub use connectors::*;
 pub use files::*;
 pub use files_local::LocalFileStore;
 pub use identity::*;

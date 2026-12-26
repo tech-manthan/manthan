@@ -30,6 +30,8 @@ export interface ComposerProps {
   placeholder: string;
   context?: { used: number; max: number };
   tools: string[];
+  /** Titles of the MCP connectors among `tools` (`mcp:<name>`). */
+  connectors?: { name: string; title: string; tools: number }[];
   uploads: boolean;
   slash: boolean;
   voice: 'off' | 'server' | 'browser';
@@ -59,6 +61,9 @@ export function Composer(p: ComposerProps) {
   const [ups, setUps] = useState<Upload[]>([]);
   const [search, setSearch] = useState(false);
   const [fetchPage, setFetchPage] = useState(false);
+  // Run code and MCP connectors, by tool name.
+  const [more, setMore] = useState<string[]>([]);
+  const toggle = (name: string) => (on: boolean) => setMore((m) => (on ? [...m.filter((x) => x !== name), name] : m.filter((x) => x !== name)));
   const [toolsOpen, setToolsOpen] = useState(false);
   const [listening, setListening] = useState(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
@@ -89,6 +94,7 @@ export function Composer(p: ComposerProps) {
     const tools: string[] = [];
     if (search && p.tools.includes('web_search')) tools.push('web_search');
     if (fetchPage && p.tools.includes('fetch_page')) tools.push('fetch_page');
+    for (const name of more) if (p.tools.includes(name)) tools.push(name);
     p.onSend({ text: out.text, file_ids: ups.filter((u) => u.state === 'ready' && u.id).map((u) => u.id as string), tools });
     setText('');
     setUps([]);
@@ -266,6 +272,17 @@ export function Composer(p: ComposerProps) {
                   {p.tools.includes('fetch_page') ? (
                     <ToolSwitch label="Read web pages" hint="Open a link and read the page" on={fetchPage} set={setFetchPage} />
                   ) : null}
+                  {p.tools.includes('run_code') ? (
+                    <ToolSwitch label="Run code" hint="Run Python or JavaScript in a sandbox without network" on={more.includes('run_code')} set={toggle('run_code')} />
+                  ) : null}
+                  {p.tools
+                    .filter((t) => t.startsWith('mcp:'))
+                    .map((t) => {
+                      const name = t.slice(4);
+                      const c = p.connectors?.find((x) => x.name === name);
+                      const hint = c ? `Connector with ${c.tools} ${c.tools === 1 ? 'tool' : 'tools'}; asks before changing anything` : 'Connector';
+                      return <ToolSwitch key={t} label={c?.title ?? name} hint={hint} on={more.includes(t)} set={toggle(t)} />;
+                    })}
                   <div className="note">Tools your admin has not turned on are not listed.</div>
                 </div>
               ) : null}

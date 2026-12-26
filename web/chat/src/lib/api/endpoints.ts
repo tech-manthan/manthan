@@ -44,6 +44,8 @@ export function endpoints(c: ApiClient) {
     deleteChat: (id: string) => c.request<unknown>('DELETE', `/v1/conversations/${enc(id)}`),
     deleteAllChats: () => c.request<{ deleted: number }>('DELETE', '/v1/conversations'),
     stop: (id: string) => c.request<{ stopped: boolean }>('POST', `/v1/conversations/${enc(id)}/stop`, { body: {} }),
+    approveTool: (id: string, callId: string, decision: 'allow' | 'deny') =>
+      c.request<{ object: string; accepted: boolean }>('POST', `/v1/conversations/${enc(id)}/tool-calls/${enc(callId)}/approval`, { body: { decision } }),
     artifacts: (id: string) => get<ListPage<Artifact>>(`/v1/conversations/${enc(id)}/artifacts`),
     shares: (id: string) => get<ListPage<Share>>(`/v1/conversations/${enc(id)}/shares`),
     share: (id: string, body: { visibility: ShareVisibility; show_name: boolean; upto_message_id?: string }) =>

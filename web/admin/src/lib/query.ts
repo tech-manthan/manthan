@@ -29,6 +29,7 @@ export const qk = {
   passkeys: ['me', 'passkeys'] as const,
   identities: ['me', 'identities'] as const,
   identityProviders: ['admin', 'identity-providers'] as const,
+  connectors: ['admin', 'connectors'] as const,
   publicInfo: ['public', 'info'] as const,
   health: ['healthz'] as const,
   ready: ['readyz'] as const,

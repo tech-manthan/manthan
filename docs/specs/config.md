@@ -355,6 +355,28 @@ With `s3`, objects are written with one `PUT` up to 8 MiB and as a multipart upl
 | `chat.fetch_timeout` | duration | `"10s"` | `MANTHAN_CHAT__FETCH_TIMEOUT` | Time for one page fetch, redirects included |
 | `chat.fetch_max_bytes` | int | `2097152` | `MANTHAN_CHAT__FETCH_MAX_BYTES` | Largest page read; the model gets at most 20 000 characters of it as Markdown |
 | `chat.fetch_max_redirects` | int | `3` | `MANTHAN_CHAT__FETCH_MAX_REDIRECTS` | Redirects followed; every target is checked again |
+| `chat.run_code.container_cli` | string | `"docker"` | `MANTHAN_CHAT__RUN_CODE__CONTAINER_CLI` | The container command: `docker` or `podman`, a name on `PATH` or a full path |
+| `chat.run_code.image` | string | `"manthan-sandbox:latest"` | `MANTHAN_CHAT__RUN_CODE__IMAGE` | The runner image, built from `deploy/docker/sandbox` (`just sandbox-image`). Never pulled: it must exist locally |
+| `chat.run_code.runtime` | string | `""` | `MANTHAN_CHAT__RUN_CODE__RUNTIME` | Container runtime, e.g. `runsc` for gVisor on Linux. Empty = the engine's default |
+| `chat.run_code.timeout` | duration | `"20s"` | `MANTHAN_CHAT__RUN_CODE__TIMEOUT` | Wall-clock limit of one run; then the container is killed and removed |
+| `chat.run_code.memory_mb` | int | `256` | `MANTHAN_CHAT__RUN_CODE__MEMORY_MB` | Memory limit of one run (swap off) |
+| `chat.run_code.cpus` | float | `1.0` | `MANTHAN_CHAT__RUN_CODE__CPUS` | CPU limit of one run |
+| `chat.run_code.pids_limit` | int | `64` | `MANTHAN_CHAT__RUN_CODE__PIDS_LIMIT` | Most processes and threads in one run |
+| `chat.run_code.work_mb` | int | `64` | `MANTHAN_CHAT__RUN_CODE__WORK_MB` | Size of the writable work directory (tmpfs); the rest of the file system is read-only |
+| `chat.run_code.max_code_bytes` | int | `102400` | `MANTHAN_CHAT__RUN_CODE__MAX_CODE_BYTES` | Largest program the model may send |
+| `chat.run_code.max_input_files` | int | `10` | `MANTHAN_CHAT__RUN_CODE__MAX_INPUT_FILES` | Most files the model may pass in |
+| `chat.run_code.max_input_bytes` | int | `1048576` | `MANTHAN_CHAT__RUN_CODE__MAX_INPUT_BYTES` | Largest total of the files passed in |
+| `chat.run_code.max_output_bytes` | int | `65536` | `MANTHAN_CHAT__RUN_CODE__MAX_OUTPUT_BYTES` | Kept of stdout and of stderr each; the rest is cut and marked |
+| `chat.run_code.max_files` | int | `5` | `MANTHAN_CHAT__RUN_CODE__MAX_FILES` | Most files returned from `out/` |
+| `chat.run_code.max_file_bytes` | int | `524288` | `MANTHAN_CHAT__RUN_CODE__MAX_FILE_BYTES` | Largest file returned; larger ones are listed without their bytes |
+| `chat.run_code.max_concurrent` | int | `4` | `MANTHAN_CHAT__RUN_CODE__MAX_CONCURRENT` | Runs at once on this server; more get a "busy" error |
+| `chat.run_code.max_concurrent_per_user` | int | `1` | `MANTHAN_CHAT__RUN_CODE__MAX_CONCURRENT_PER_USER` | Runs at once per person |
+| `chat.mcp.allowed_networks` | list of CIDRs | `[]` | `MANTHAN_CHAT__MCP__ALLOWED_NETWORKS` | Private or local networks connectors may still be reached on. Empty = public addresses only (the same guard as `fetch_page`) |
+| `chat.mcp.timeout` | duration | `"20s"` | `MANTHAN_CHAT__MCP__TIMEOUT` | Time for one connector request (the session start, a tool list or a call) |
+| `chat.mcp.max_response_bytes` | int | `1048576` | `MANTHAN_CHAT__MCP__MAX_RESPONSE_BYTES` | Largest answer read from a connector |
+| `chat.mcp.max_tools` | int | `32` | `MANTHAN_CHAT__MCP__MAX_TOOLS` | Most connector tools offered to the model in one answer |
+| `chat.mcp.approval_timeout` | duration | `"5m"` | `MANTHAN_CHAT__MCP__APPROVAL_TIMEOUT` | How long a tool call waits for Allow once; then it counts as denied |
+| `chat.mcp.max_result_chars` | int | `20000` | `MANTHAN_CHAT__MCP__MAX_RESULT_CHARS` | Most characters of a tool result given to the model |
 
 ### `[web_search.searxng]` (the chat's web search tool)
 

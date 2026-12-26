@@ -360,6 +360,16 @@ class ChatCompletionRequest(_ChatCompletionRequestRequired, total=False):
     user: Optional[str]
 
 
+class ChatConnector(TypedDict):
+    """A connector the person may use, in `GET /v1/me/chat-settings`."""
+    #: Name; the tool to ask for in `tools` is `mcp:<name>`.
+    name: str
+    #: Title.
+    title: str
+    #: Tools it offers.
+    tools: int
+
+
 class ChatDelta(TypedDict, total=False):
     """Incremental assistant message."""
     #: Text piece.
@@ -390,8 +400,10 @@ class _ChatSettingsRequired(TypedDict):
 
 class ChatSettings(_ChatSettingsRequired, total=False):
     """`GET /v1/me/chat-settings`."""
-    #: Chat tools this person can turn on now (`web_search`, `fetch_page`): their flag is on and
+    #: Chat tools this person can turn on now (`web_search`, `fetch_page`, `run_code`, and
     available_tools: List[str]
+    #: The MCP connectors in `available_tools`, with their titles.
+    connectors: List["ChatConnector"]
     #: Model for new chats.
     default_model: Optional[str]
     #: Chats not changed for this many seconds are deleted (`chat.retention`); 0 = kept until
@@ -526,6 +538,93 @@ class CompletionTokensDetails(TypedDict, total=False):
     rejected_prediction_tokens: Optional[int]
 
 
+class _ConnectorRequired(TypedDict):
+    #: Plans whose people may use it; empty = every plan.
+    allowed_plans: List[str]
+    #: Roles that may use it; empty = every role.
+    allowed_roles: List["Role"]
+    #: How the server signs in.
+    auth: "ConnectorAuthKind"
+    #: Created.
+    created_at: int
+    #: Offered in the chat.
+    enabled: bool
+    #: A token or client secret is stored (sealed).
+    has_secret: bool
+    #: `con_…`.
+    id: "Id_con"
+    #: Write small arguments (up to 1 KB) of each call to the audit log.
+    log_arguments: bool
+    #: Lowercase name, 1–32 of `a-z 0-9 _ -`; the model sees tools as `<name>__<tool>`.
+    name: str
+    #: Always `connector`.
+    object: str
+    #: Tools that run without asking the person. Every other tool asks first.
+    read_only_tools: List[str]
+    #: Shown in the chat's tools menu.
+    title: str
+    #: The tools listed at the last test.
+    tools: List["ConnectorTool"]
+    #: Last changed.
+    updated_at: int
+    #: The MCP endpoint (Streamable HTTP).
+    url: str
+
+
+class Connector(_ConnectorRequired, total=False):
+    """A connector, as admins see it. Secrets are never returned."""
+    oauth: Optional["ConnectorOauth"]
+    #: When the tools were last listed.
+    tools_checked_at: Optional[int]
+
+
+class _ConnectorOauthRequired(TypedDict):
+    #: Client id.
+    client_id: str
+    #: Token endpoint (http or https; checked like the connector URL).
+    token_url: str
+
+
+class ConnectorOauth(_ConnectorOauthRequired, total=False):
+    """The OAuth client of `oauth_client_credentials` (the secret is write-only, in `secret`)."""
+    #: Space-separated scopes; empty = none asked.
+    scope: str
+
+
+class _ConnectorTestRequired(TypedDict):
+    #: The connector after the test.
+    connector: "Connector"
+    #: Always `connector.test`.
+    object: str
+    #: It answered `initialize` and `tools/list`.
+    ok: bool
+
+
+class ConnectorTest(_ConnectorTestRequired, total=False):
+    """`POST /admin/connectors/{connector_id}/test`: the server was reached and listed its tools,"""
+    #: Why not, for the admin (no secrets, no answer bodies).
+    error: Optional[str]
+    #: The server's own name from `initialize`.
+    server_name: Optional[str]
+
+
+class _ConnectorToolRequired(TypedDict):
+    #: The tool's own name.
+    name: str
+
+
+class ConnectorTool(_ConnectorToolRequired, total=False):
+    """A tool a connector offers, as its server listed it at the last test."""
+    #: What it does, from the server.
+    description: str
+    #: The server says it may destroy things (a hint, not trusted).
+    destructive_hint: Optional[bool]
+    #: JSON Schema of its arguments.
+    input_schema: Any
+    #: The server says it only reads (a hint, not trusted).
+    read_only_hint: Optional[bool]
+
+
 class ContentPartVariant1(TypedDict):
     """Any other part (`input_audio`, `file`, ...)."""
     #: The `type` the client sent.
@@ -621,6 +720,33 @@ class CreateApiKeyRequest(_CreateApiKeyRequestRequired, total=False):
     priority: Optional["Priority"]
     #: Scopes (default: all).
     scopes: Optional[List["ApiKeyScope"]]
+
+
+class _CreateConnectorRequired(TypedDict):
+    #: Lowercase name, 1–32 of `a-z 0-9 _ -`, unique.
+    name: str
+    #: http or https URL of the MCP endpoint.
+    url: str
+
+
+class CreateConnector(_CreateConnectorRequired, total=False):
+    """`POST /admin/connectors`."""
+    #: Empty = every plan.
+    allowed_plans: List[str]
+    #: Empty = every role.
+    allowed_roles: List["Role"]
+    auth: Optional["ConnectorAuthKind"]
+    #: Default `false`: test it first.
+    enabled: bool
+    #: Default `false`.
+    log_arguments: bool
+    oauth: Optional["ConnectorOauth"]
+    #: Tools that run without asking.
+    read_only_tools: List[str]
+    #: The bearer token, or the OAuth client secret. Write-only; sealed.
+    secret: Optional[str]
+    #: 1–80 characters; default = the name.
+    title: Optional[str]
 
 
 class CreateConversation(TypedDict, total=False):
@@ -2644,6 +2770,20 @@ class Tool(_ToolRequired, total=False):
     function: Optional["FunctionDefinition"]
 
 
+class ToolApproval(TypedDict):
+    """`POST /v1/conversations/{conversation_id}/tool-calls/{call_id}/approval`."""
+    #: Allow once or deny.
+    decision: "ToolDecision"
+
+
+class ToolApprovalResult(TypedDict):
+    """The answer to a [`ToolApproval`]."""
+    #: `false` when no call of that id waits (answered, timed out, or written on another
+    accepted: bool
+    #: Always `tool_call.approval`.
+    object: str
+
+
 class ToolCall(TypedDict):
     """A complete tool call (response message or request history)."""
     #: Function and JSON-encoded arguments.
@@ -2779,6 +2919,30 @@ class UpdateChatSettings(TypedDict, total=False):
     memory_enabled: Optional[bool]
     #: Deprecated: sets the account's choice, as `PATCH /v1/me/preferences` does. `light`,
     theme: Optional[str]
+
+
+class UpdateConnector(TypedDict, total=False):
+    """`PATCH /admin/connectors/{connector_id}`: only the fields given change."""
+    #: Plans allowed.
+    allowed_plans: Optional[List[str]]
+    #: Roles allowed.
+    allowed_roles: Optional[List["Role"]]
+    auth: Optional["ConnectorAuthKind"]
+    #: On or off.
+    enabled: Optional[bool]
+    #: Argument logging.
+    log_arguments: Optional[bool]
+    #: New name.
+    name: Optional[str]
+    oauth: Optional["ConnectorOauth"]
+    #: Tools that run without asking.
+    read_only_tools: Optional[List[str]]
+    #: A new token or client secret (write-only).
+    secret: Optional[str]
+    #: New title.
+    title: Optional[str]
+    #: New URL.
+    url: Optional[str]
 
 
 class UpdateConversation(TypedDict, total=False):
@@ -3197,6 +3361,9 @@ ChatMessage = Union["ChatMessageSystem", "ChatMessageDeveloper", "ChatMessageUse
 #: Who wrote a message.
 ChatRole = Literal["system", "user", "assistant", "tool"]
 
+#: How the server signs in to the connector.
+ConnectorAuthKind = Literal["none", "bearer", "oauth_client_credentials"]
+
 #: A content part. A part of any other type keeps only its type name, so the gateway can answer
 ContentPart = Union["KnownContentPart", "ContentPartVariant1"]
 
@@ -3253,6 +3420,9 @@ Id_chl = str
 
 #: Public id with prefix `cnv_`
 Id_cnv = str
+
+#: Public id with prefix `con_`
+Id_con = str
 
 #: Public id with prefix `file_`
 Id_file = str
@@ -3406,6 +3576,9 @@ ToolChoice = Union["ToolChoiceMode", "NamedToolChoice"]
 
 #: Known values: `none`, `auto`, `required`; other strings are kept.
 ToolChoiceMode = str
+
+#: The person's answer to a tool call that waits.
+ToolDecision = Literal["allow", "deny"]
 
 #: `response_format`.
 TranscriptionFormat = Literal["json", "text", "verbose_json", "srt", "vtt"]

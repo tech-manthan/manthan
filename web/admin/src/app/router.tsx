@@ -152,6 +152,7 @@ const lazy = {
   flag: lazyRouteComponent(() => import('../features/settings/FlagDetail'), 'FlagDetail'),
   audit: lazyRouteComponent(() => import('../features/settings/Audit'), 'Audit'),
   webChat: lazyRouteComponent(() => import('../features/settings/WebChat'), 'WebChat'),
+  connectors: lazyRouteComponent(() => import('../features/settings/Connectors'), 'Connectors'),
 };
 
 const admin = <P extends string>(path: P, component: Parameters<typeof createRoute>[0]['component']) =>
@@ -193,6 +194,7 @@ const adminChildren = [
   flagRoute,
   admin('settings/audit', lazy.audit),
   admin('settings/web-chat', lazy.webChat),
+  admin('settings/connectors', lazy.connectors),
   // Paths of the admin UI (docs/specs/api.md § Browser pages).
   moved('users', '/admin/people'),
   moved('invites', '/admin/people/invites'),

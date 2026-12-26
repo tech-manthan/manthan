@@ -74,6 +74,8 @@ on **plans**, or put the rules in the config file:
 | `chat.share.public.enabled` | Links that anyone can open without signing in |
 | `chat.tools.web_search.enabled` | The web search tool (it also needs a provider, see [Web search with SearXNG](../web-search-searxng/)) |
 | `chat.tools.fetch_page.enabled` | Reading a web page the person or the model names |
+| `chat.tools.run_code.enabled` | Running Python and JavaScript in a sandbox (it also needs the sandbox image, see [Running code in the chat](../run-code/)) |
+| `chat.tools.mcp.enabled` | Tools of the MCP servers you added (see [MCP connectors](../mcp-connectors/)) |
 | `chat.artifacts.enabled` | The side panel for long code, HTML, SVG and documents, with versions |
 | `chat.voice.mode` | Voice input: `off`, `server` (your own transcription model, see [Transcription](../transcription/)) or `browser` (the browser's own speech service, which may send audio to the browser's vendor) |
 | `chat.memory.enabled` | Memory. Each person must still turn it on for themselves |
@@ -95,9 +97,6 @@ value = true
 
 The models a person can pick are those their plan allows (`models.<name>.allowed_plans`), and
 every answer counts against the plan's quotas exactly like an API request.
-
-Running code in a sandbox (`chat.tools.run_code.enabled`) and MCP connectors
-(`chat.tools.mcp.enabled`) are planned. Their flags exist, but turning them on does nothing yet.
 
 ## Where chats are stored
 

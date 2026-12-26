@@ -17,6 +17,7 @@ import type {
   FlagView, Invite, Json, ListPage, LoadMode, Plan, PublicInfo, Role, RuleRequest, TokenResponse, User, UserStatus,
   WaitlistEntry, SignInMethods, TotpSetup, RecoveryCodes, PasskeyOptions, Passkey, EmailLoginStarted,
   LinkedIdentity, IdentityProvider, CreateIdentityProvider, UpdateIdentityProvider, Worker,
+  Connector, CreateConnector, UpdateConnector, ConnectorTest,
   CreateOrganization, UpdateOrganization, OrgMember, OrgRole, Team, TeamMember, ScimToken, CreatedScimToken,
   Report, ResolveReport,
 } from './types';
@@ -262,6 +263,13 @@ export function endpoints(c: ApiClient = api) {
     updateIdentityProvider: (id: string, body: UpdateIdentityProvider) =>
       patch<IdentityProvider>(`/admin/identity-providers/${enc(id)}`, body),
     deleteIdentityProvider: (id: string) => del(`/admin/identity-providers/${enc(id)}`),
+
+    // Admin: MCP connectors for the web chat
+    connectors: () => get<ListPage<Connector>>('/admin/connectors'),
+    createConnector: (body: CreateConnector) => post<Connector>('/admin/connectors', body),
+    updateConnector: (id: string, body: UpdateConnector) => patch<Connector>(`/admin/connectors/${enc(id)}`, body),
+    deleteConnector: (id: string) => del(`/admin/connectors/${enc(id)}`),
+    testConnector: (id: string) => post<ConnectorTest>(`/admin/connectors/${enc(id)}/test`, {}),
 
     // Admin: email (90–91)
     emailStatus: () => get<EmailStatus>('/admin/email/status'),

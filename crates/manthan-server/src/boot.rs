@@ -433,7 +433,11 @@ impl Server {
             core.clock.clone(),
         )
         .map_err(|e| fail(format!("model catalog: {e}")))?;
-        let chat = Arc::new(manthan_gateway::chat::ChatRuntime::from_config(&config));
+        // The key was checked when the sign-in services were built.
+        let sealer = sealer_from_config(&config.secrets)
+            .unwrap_or_else(|_| Arc::new(manthan_auth::sealer::NoSealer));
+        let chat =
+            Arc::new(manthan_gateway::chat::ChatRuntime::from_config(&config).with_sealer(sealer));
         let state = AppState {
             catalog: catalog.clone(),
             public_url: Arc::new(core.public_url.clone()),

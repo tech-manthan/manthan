@@ -1,7 +1,7 @@
 // One turn of the thread: the person's bubble (edit, copy, versions) or an answer (Markdown,
 // tool calls, artifacts, copy, regenerate, versions).
 import { useState } from 'react';
-import { ChevronLeft, ChevronRight, Copy, FileText, Flag, Globe, Pencil, RefreshCw, Check } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Copy, Download, FileText, Flag, Globe, Pencil, Plug, RefreshCw, Check, Terminal } from 'lucide-react';
 import { Markdown, type CodeHooks } from '../components/Markdown';
 import { Thinking } from './Thinking';
 import { reasoningOf, thoughtSeconds } from '../lib/thinking';
@@ -52,20 +52,123 @@ export function Versions({ index, count, onPick }: { index: number; count: numbe
   );
 }
 
-export function ToolLine({ tool }: { tool: Part }) {
-  const status = tool.status ?? 'done';
-  const name = tool.name === 'web_search' ? 'Web search' : tool.name === 'fetch_page' ? 'Read page' : (tool.name ?? 'Tool');
-  const arg =
-    tool.arguments && typeof tool.arguments === 'object'
-      ? String((tool.arguments as Record<string, unknown>).query ?? (tool.arguments as Record<string, unknown>).url ?? '')
-      : '';
+function toolTitle(tool: Part): string {
+  if (tool.name === 'web_search') return 'Web search';
+  if (tool.name === 'fetch_page') return 'Read page';
+  if (tool.name === 'run_code') return 'Run code';
+  if (tool.connector_title) return `${tool.connector_title} · ${tool.tool ?? tool.name ?? ''}`;
+  return tool.name ?? 'Tool';
+}
+
+function ToolIcon({ tool }: { tool: Part }) {
+  if (tool.name === 'web_search') return <Globe size={13} />;
+  if (tool.name === 'run_code') return <Terminal size={13} />;
+  if (tool.connector) return <Plug size={13} />;
+  return <FileText size={13} />;
+}
+
+/** A link that saves a file the code wrote (its bytes came with the answer). */
+function FileLink({ file }: { file: NonNullable<Part['files']>[number] }) {
+  if (!file.data_base64) {
+    return (
+      <span className="filechip" title="Too large to return">
+        <FileText size={14} />
+        <span className="ellipsis">{file.name}</span>
+        <span className="mu">{fileSize(file.size)} · not returned</span>
+      </span>
+    );
+  }
+  const href = `data:${file.media_type};base64,${file.data_base64}`;
   return (
-    <div className={`tool ${status}`} role="status">
-      <span className="bul" aria-hidden="true" />
-      {tool.name === 'web_search' ? <Globe size={13} /> : <FileText size={13} />}
-      <b>{name}</b>
-      <span className="ellipsis">{status === 'running' ? arg || 'running…' : (tool.summary ?? arg)}</span>
+    <a className="filechip" href={href} download={file.name.split('/').pop()}>
+      <Download size={14} />
+      <span className="ellipsis">{file.name}</span>
+      <span className="mu">{fileSize(file.size)}</span>
+    </a>
+  );
+}
+
+/** What a `run_code` call printed and wrote. */
+export function CodeOutput({ tool }: { tool: Part }) {
+  if (tool.stdout === undefined && tool.stderr === undefined && !tool.files?.length) return null;
+  return (
+    <div className="code-out">
+      {tool.stdout ? (
+        <>
+          <div className="mu code-out-label">Output{tool.stdout_truncated ? ' (cut at the limit)' : ''}</div>
+          <pre aria-label="Output">{tool.stdout}</pre>
+        </>
+      ) : null}
+      {tool.stderr ? (
+        <>
+          <div className="mu code-out-label">Errors{tool.stderr_truncated ? ' (cut at the limit)' : ''}</div>
+          <pre className="err" aria-label="Errors">{tool.stderr}</pre>
+        </>
+      ) : null}
+      {tool.timed_out ? <div className="mu">Stopped at the time limit.</div> : null}
+      {tool.exit_code !== undefined && tool.exit_code !== 0 && !tool.timed_out ? (
+        <div className="mu">Exit code {tool.exit_code ?? 'none (killed)'}</div>
+      ) : null}
+      {tool.files?.length ? (
+        <div className="ups">
+          {tool.files.map((f) => (
+            <FileLink key={f.name} file={f} />
+          ))}
+        </div>
+      ) : null}
     </div>
+  );
+}
+
+/** A connector tool that waits for the person: Allow once or Deny. */
+export function ConfirmCard({ tool, onDecide }: { tool: Part; onDecide?: (decision: 'allow' | 'deny') => void }) {
+  const [sent, setSent] = useState(false);
+  const args = tool.arguments && typeof tool.arguments === 'object' ? JSON.stringify(tool.arguments, null, 2) : '';
+  const decide = (d: 'allow' | 'deny') => {
+    setSent(true);
+    onDecide?.(d);
+  };
+  return (
+    <div className="confirm-card" role="group" aria-label="Allow this tool call?">
+      <div className="row" style={{ gap: 6 }}>
+        <Plug size={14} />
+        <b>
+          {tool.connector_title ?? tool.connector} wants to run {tool.tool ?? tool.name}
+        </b>
+      </div>
+      <p className="mu" style={{ margin: '4px 0' }}>
+        This tool may change things outside this chat. Check what it will send:
+      </p>
+      {args ? <pre aria-label="What it will send">{args}</pre> : null}
+      <div className="row" style={{ gap: 6 }}>
+        <button type="button" className="btn sm pri" disabled={sent || !onDecide} onClick={() => decide('allow')}>
+          Allow once
+        </button>
+        <button type="button" className="btn sm" disabled={sent || !onDecide} onClick={() => decide('deny')}>
+          Deny
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export function ToolLine({ tool, onDecide }: { tool: Part; onDecide?: (decision: 'allow' | 'deny') => void }) {
+  const status = tool.status ?? 'done';
+  const name = toolTitle(tool);
+  const args = tool.arguments && typeof tool.arguments === 'object' ? (tool.arguments as Record<string, unknown>) : {};
+  const arg = String(args.query ?? args.url ?? (tool.name === 'run_code' ? (args.language ?? '') : ''));
+  if (status === 'waiting') return <ConfirmCard tool={tool} onDecide={onDecide} />;
+  const line = status === 'running' ? arg || 'running…' : status === 'denied' ? 'Not allowed' : (tool.summary ?? arg);
+  return (
+    <>
+      <div className={`tool ${status}`} role="status">
+        <span className="bul" aria-hidden="true" />
+        <ToolIcon tool={tool} />
+        <b>{name}</b>
+        <span className="ellipsis">{line}</span>
+      </div>
+      {tool.name === 'run_code' && status !== 'running' ? <CodeOutput tool={tool} /> : null}
+    </>
   );
 }
 
@@ -146,9 +249,12 @@ export function AnswerMessage({
   onRegenerate,
   onContinue,
   onReport,
+  onApprove,
   versions,
 }: {
   message: StoredMessage;
+  /** The person's answer to a connector tool call that waits. */
+  onApprove?: (callId: string, decision: 'allow' | 'deny') => void;
   liveText?: string;
   liveTools?: Part[];
   /** Thinking streamed so far, with the times of its first and last piece. */
@@ -182,7 +288,7 @@ export function AnswerMessage({
         <Thinking text={stored.text ?? ''} live={false} seconds={stored.seconds ?? 0} />
       ) : null}
       {tools.map((t, i) => (
-        <ToolLine key={t.id ?? i} tool={t} />
+        <ToolLine key={t.id ?? i} tool={t} onDecide={streaming && onApprove && t.id ? (d) => onApprove(t.id as string, d) : undefined} />
       ))}
       {text ? <Markdown text={text} hooks={hooks} /> : null}
       {streaming ? (

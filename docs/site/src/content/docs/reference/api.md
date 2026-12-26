@@ -70,6 +70,7 @@ The model routes take an API key or a sign-in token; the account routes are what
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-v1-conversations-conversation_id-shares" href="#get-v1-conversations-conversation_id-shares">/v1/conversations/{conversation_id}/shares</a></th><td class="ref-muted"><code>jwt</code></td><td>Share links of a conversation</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> object</td></tr>
 <tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-v1-conversations-conversation_id-shares" href="#post-v1-conversations-conversation_id-shares">/v1/conversations/{conversation_id}/shares</a></th><td class="ref-muted"><code>jwt</code></td><td>Share a conversation</td><td><a href="#schema-createshare">CreateShare</a></td><td><span class="ref-status">201</span> <a href="#schema-createdshare">CreatedShare</a></td></tr>
 <tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-v1-conversations-conversation_id-stop" href="#post-v1-conversations-conversation_id-stop">/v1/conversations/{conversation_id}/stop</a></th><td class="ref-muted"><code>jwt</code></td><td>Stop the answer being written</td><td><span class="ref-muted">—</span></td><td><span class="ref-muted">—</span></td></tr>
+<tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-v1-conversations-conversation_id-tool-calls-call_id-approval" href="#post-v1-conversations-conversation_id-tool-calls-call_id-approval">/v1/conversations/{conversation_id}/tool-calls/{call_id}/approval</a></th><td class="ref-muted"><code>jwt</code></td><td>Allow or deny a waiting tool call</td><td><a href="#schema-toolapproval">ToolApproval</a></td><td><span class="ref-status">200</span> <a href="#schema-toolapprovalresult">ToolApprovalResult</a></td></tr>
 <tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-v1-embeddings" href="#post-v1-embeddings">/v1/embeddings</a></th><td class="ref-muted"><code>key|jwt</code></td><td>Embeddings</td><td><a href="#schema-embeddingrequest">EmbeddingRequest</a></td><td><span class="ref-status">200</span> <a href="#schema-embeddingresponse">EmbeddingResponse</a></td></tr>
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-v1-files" href="#get-v1-files">/v1/files</a></th><td class="ref-muted"><code>key|jwt</code></td><td>Own files</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> object</td></tr>
 <tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-v1-files" href="#post-v1-files">/v1/files</a></th><td class="ref-muted"><code>key|jwt</code></td><td>Upload a file</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-fileobject">FileObject</a></td></tr>
@@ -191,6 +192,12 @@ Every route needs an admin's sign-in token. API keys are never accepted here.
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-admin-catalog-repos-owner-repo-files" href="#get-admin-catalog-repos-owner-repo-files">/admin/catalog/repos/{owner}/{repo}/files</a></th><td class="ref-muted"><code>admin</code></td><td>Installable files of a repo</td><td><span class="ref-muted">—</span></td><td><span class="ref-muted">—</span></td></tr>
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-admin-catalog-search" href="#get-admin-catalog-search">/admin/catalog/search</a></th><td class="ref-muted"><code>admin</code></td><td>Search Hugging Face GGUF models</td><td><span class="ref-muted">—</span></td><td><span class="ref-muted">—</span></td></tr>
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-admin-cluster" href="#get-admin-cluster">/admin/cluster</a></th><td class="ref-muted"><code>admin</code></td><td>Replicas and the shared store</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-clusterstatus">ClusterStatus</a></td></tr>
+<tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-admin-connectors" href="#get-admin-connectors">/admin/connectors</a></th><td class="ref-muted"><code>admin</code></td><td>MCP connectors</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> object</td></tr>
+<tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-admin-connectors" href="#post-admin-connectors">/admin/connectors</a></th><td class="ref-muted"><code>admin</code></td><td>Add an MCP connector</td><td><a href="#schema-createconnector">CreateConnector</a></td><td><span class="ref-status">201</span> <a href="#schema-connector">Connector</a></td></tr>
+<tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-admin-connectors-connector_id" href="#get-admin-connectors-connector_id">/admin/connectors/{connector_id}</a></th><td class="ref-muted"><code>admin</code></td><td>An MCP connector</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-connector">Connector</a></td></tr>
+<tr><td><span class="ref-method ref-method-patch">PATCH</span></td><th scope="row"><a class="ref-key" id="patch-admin-connectors-connector_id" href="#patch-admin-connectors-connector_id">/admin/connectors/{connector_id}</a></th><td class="ref-muted"><code>admin</code></td><td>Change an MCP connector</td><td><a href="#schema-updateconnector">UpdateConnector</a></td><td><span class="ref-status">200</span> <a href="#schema-connector">Connector</a></td></tr>
+<tr><td><span class="ref-method ref-method-delete">DELETE</span></td><th scope="row"><a class="ref-key" id="delete-admin-connectors-connector_id" href="#delete-admin-connectors-connector_id">/admin/connectors/{connector_id}</a></th><td class="ref-muted"><code>admin</code></td><td>Remove an MCP connector</td><td><span class="ref-muted">—</span></td><td><span class="ref-muted">—</span></td></tr>
+<tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-admin-connectors-connector_id-test" href="#post-admin-connectors-connector_id-test">/admin/connectors/{connector_id}/test</a></th><td class="ref-muted"><code>admin</code></td><td>Test an MCP connector and list its tools</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-connectortest">ConnectorTest</a></td></tr>
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-admin-email-status" href="#get-admin-email-status">/admin/email/status</a></th><td class="ref-muted"><code>admin</code></td><td>Mailer in use and delivery health</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-emailstatus">EmailStatus</a></td></tr>
 <tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-admin-email-test" href="#post-admin-email-test">/admin/email/test</a></th><td class="ref-muted"><code>admin</code></td><td>Send a test email</td><td><a href="#schema-emailtestrequest">EmailTestRequest</a></td><td><span class="ref-status">200</span> <a href="#schema-emailtestresult">EmailTestResult</a></td></tr>
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-admin-flags" href="#get-admin-flags">/admin/flags</a></th><td class="ref-muted"><code>admin</code></td><td>List flags</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> object</td></tr>
@@ -520,6 +527,16 @@ The request and response bodies named above, with their fields. Required fields 
 <tr><th scope="row"><code>user</code></th><td class="ref-type">string | null</td><td>End-user identifier (logged hashed).</td></tr>
 </tbody></table></div>
 
+<h3 id="schema-chatconnector" class="ref-schema"><code>ChatConnector</code></h3>
+
+<p>A connector the person may use, in <code>GET /v1/me/chat-settings</code>.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>name</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Name; the tool to ask for in <code>tools</code> is <code>mcp:&lt;name&gt;</code>.</td></tr>
+<tr><th scope="row"><code>title</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Title.</td></tr>
+<tr><th scope="row"><code>tools</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Tools it offers.</td></tr>
+</tbody></table></div>
+
 <h3 id="schema-chatdelta" class="ref-schema"><code>ChatDelta</code></h3>
 
 <p>Incremental assistant message.</p>
@@ -549,7 +566,8 @@ The request and response bodies named above, with their fields. Required fields 
 <p><code>GET /v1/me/chat-settings</code>.</p>
 
 <div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
-<tr><th scope="row"><code>available_tools</code></th><td class="ref-type">array of string</td><td>Chat tools this person can turn on now (<code>web_search</code>, <code>fetch_page</code>): their flag is on and the server is set up for them.</td></tr>
+<tr><th scope="row"><code>available_tools</code></th><td class="ref-type">array of string</td><td>Chat tools this person can turn on now (<code>web_search</code>, <code>fetch_page</code>, <code>run_code</code>, and <code>mcp:&lt;name&gt;</code> per connector): their flag is on and the server is set up for them.</td></tr>
+<tr><th scope="row"><code>connectors</code></th><td class="ref-type">array of <a href="#schema-chatconnector">ChatConnector</a></td><td>The MCP connectors in <code>available_tools</code>, with their titles.</td></tr>
 <tr><th scope="row"><code>custom_instructions</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Added to every chat.</td></tr>
 <tr><th scope="row"><code>default_model</code></th><td class="ref-type">string | null</td><td>Model for new chats.</td></tr>
 <tr><th scope="row"><code>memory_enabled</code> <span class="ref-req">required</span></th><td class="ref-type">boolean</td><td>The person's own memory switch (also needs <code>chat.memory.enabled</code>). Default <code>false</code>.</td></tr>
@@ -659,6 +677,70 @@ The request and response bodies named above, with their fields. Required fields 
 <tr><th scope="row"><code>rejected_prediction_tokens</code></th><td class="ref-type">integer | null</td><td>Predicted-output tokens rejected.</td></tr>
 </tbody></table></div>
 
+<h3 id="schema-connector" class="ref-schema"><code>Connector</code></h3>
+
+<p>A connector, as admins see it. Secrets are never returned.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>allowed_plans</code> <span class="ref-req">required</span></th><td class="ref-type">array of string</td><td>Plans whose people may use it; empty = every plan.</td></tr>
+<tr><th scope="row"><code>allowed_roles</code> <span class="ref-req">required</span></th><td class="ref-type">array of <a href="#schema-role">Role</a></td><td>Roles that may use it; empty = every role.</td></tr>
+<tr><th scope="row"><code>auth</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-connectorauthkind">ConnectorAuthKind</a></td><td>How the server signs in.</td></tr>
+<tr><th scope="row"><code>created_at</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Created.</td></tr>
+<tr><th scope="row"><code>enabled</code> <span class="ref-req">required</span></th><td class="ref-type">boolean</td><td>Offered in the chat.</td></tr>
+<tr><th scope="row"><code>has_secret</code> <span class="ref-req">required</span></th><td class="ref-type">boolean</td><td>A token or client secret is stored (sealed).</td></tr>
+<tr><th scope="row"><code>id</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-id_con">Id_con</a></td><td><code>con_…</code>.</td></tr>
+<tr><th scope="row"><code>log_arguments</code> <span class="ref-req">required</span></th><td class="ref-type">boolean</td><td>Write small arguments (up to 1 KB) of each call to the audit log.</td></tr>
+<tr><th scope="row"><code>name</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Lowercase name, 1–32 of <code>a-z 0-9 _ -</code>; the model sees tools as <code>&lt;name&gt;__&lt;tool&gt;</code>.</td></tr>
+<tr><th scope="row"><code>oauth</code></th><td class="ref-type">null | <a href="#schema-connectoroauth">ConnectorOauth</a></td><td></td></tr>
+<tr><th scope="row"><code>object</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Always <code>connector</code>.</td></tr>
+<tr><th scope="row"><code>read_only_tools</code> <span class="ref-req">required</span></th><td class="ref-type">array of string</td><td>Tools that run without asking the person. Every other tool asks first.</td></tr>
+<tr><th scope="row"><code>title</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Shown in the chat's tools menu.</td></tr>
+<tr><th scope="row"><code>tools</code> <span class="ref-req">required</span></th><td class="ref-type">array of <a href="#schema-connectortool">ConnectorTool</a></td><td>The tools listed at the last test.</td></tr>
+<tr><th scope="row"><code>tools_checked_at</code></th><td class="ref-type">integer | null</td><td>When the tools were last listed.</td></tr>
+<tr><th scope="row"><code>updated_at</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Last changed.</td></tr>
+<tr><th scope="row"><code>url</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>The MCP endpoint (Streamable HTTP).</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-connectorauthkind" class="ref-schema"><code>ConnectorAuthKind</code></h3>
+
+<p>How the server signs in to the connector.</p>
+
+<p>Type: <code>none</code> | <code>bearer</code> | <code>oauth_client_credentials</code></p>
+
+<h3 id="schema-connectoroauth" class="ref-schema"><code>ConnectorOauth</code></h3>
+
+<p>The OAuth client of <code>oauth_client_credentials</code> (the secret is write-only, in <code>secret</code>).</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>client_id</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Client id.</td></tr>
+<tr><th scope="row"><code>scope</code></th><td class="ref-type">string</td><td>Space-separated scopes; empty = none asked.</td></tr>
+<tr><th scope="row"><code>token_url</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Token endpoint (http or https; checked like the connector URL).</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-connectortest" class="ref-schema"><code>ConnectorTest</code></h3>
+
+<p><code>POST /admin/connectors/{connector_id}/test</code>: the server was reached and listed its tools,</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>connector</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-connector">Connector</a></td><td>The connector after the test.</td></tr>
+<tr><th scope="row"><code>error</code></th><td class="ref-type">string | null</td><td>Why not, for the admin (no secrets, no answer bodies).</td></tr>
+<tr><th scope="row"><code>object</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Always <code>connector.test</code>.</td></tr>
+<tr><th scope="row"><code>ok</code> <span class="ref-req">required</span></th><td class="ref-type">boolean</td><td>It answered <code>initialize</code> and <code>tools/list</code>.</td></tr>
+<tr><th scope="row"><code>server_name</code></th><td class="ref-type">string | null</td><td>The server's own name from <code>initialize</code>.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-connectortool" class="ref-schema"><code>ConnectorTool</code></h3>
+
+<p>A tool a connector offers, as its server listed it at the last test.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>description</code></th><td class="ref-type">string</td><td>What it does, from the server.</td></tr>
+<tr><th scope="row"><code>destructive_hint</code></th><td class="ref-type">boolean | null</td><td>The server says it may destroy things (a hint, not trusted).</td></tr>
+<tr><th scope="row"><code>input_schema</code></th><td class="ref-type">any</td><td>JSON Schema of its arguments.</td></tr>
+<tr><th scope="row"><code>name</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>The tool's own name.</td></tr>
+<tr><th scope="row"><code>read_only_hint</code></th><td class="ref-type">boolean | null</td><td>The server says it only reads (a hint, not trusted).</td></tr>
+</tbody></table></div>
+
 <h3 id="schema-contentpart" class="ref-schema"><code>ContentPart</code></h3>
 
 <p>A content part. A part of any other type keeps only its type name, so the gateway can answer</p>
@@ -744,6 +826,24 @@ The request and response bodies named above, with their fields. Required fields 
 <tr><th scope="row"><code>org_id</code></th><td class="ref-type">null | <a href="#schema-id_org">Id_org</a></td><td></td></tr>
 <tr><th scope="row"><code>priority</code></th><td class="ref-type">null | <a href="#schema-priority">Priority</a></td><td></td></tr>
 <tr><th scope="row"><code>scopes</code></th><td class="ref-type">array of <a href="#schema-apikeyscope">ApiKeyScope</a> | null</td><td>Scopes (default: all).</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-createconnector" class="ref-schema"><code>CreateConnector</code></h3>
+
+<p><code>POST /admin/connectors</code>.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>allowed_plans</code></th><td class="ref-type">array of string</td><td>Empty = every plan.</td></tr>
+<tr><th scope="row"><code>allowed_roles</code></th><td class="ref-type">array of <a href="#schema-role">Role</a></td><td>Empty = every role.</td></tr>
+<tr><th scope="row"><code>auth</code></th><td class="ref-type">null | <a href="#schema-connectorauthkind">ConnectorAuthKind</a></td><td></td></tr>
+<tr><th scope="row"><code>enabled</code></th><td class="ref-type">boolean</td><td>Default <code>false</code>: test it first.</td></tr>
+<tr><th scope="row"><code>log_arguments</code></th><td class="ref-type">boolean</td><td>Default <code>false</code>.</td></tr>
+<tr><th scope="row"><code>name</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Lowercase name, 1–32 of <code>a-z 0-9 _ -</code>, unique.</td></tr>
+<tr><th scope="row"><code>oauth</code></th><td class="ref-type">null | <a href="#schema-connectoroauth">ConnectorOauth</a></td><td></td></tr>
+<tr><th scope="row"><code>read_only_tools</code></th><td class="ref-type">array of string</td><td>Tools that run without asking.</td></tr>
+<tr><th scope="row"><code>secret</code></th><td class="ref-type">string | null</td><td>The bearer token, or the OAuth client secret. Write-only; sealed.</td></tr>
+<tr><th scope="row"><code>title</code></th><td class="ref-type">string | null</td><td>1–80 characters; default = the name.</td></tr>
+<tr><th scope="row"><code>url</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>http or https URL of the MCP endpoint.</td></tr>
 </tbody></table></div>
 
 <h3 id="schema-createconversation" class="ref-schema"><code>CreateConversation</code></h3>
@@ -1360,6 +1460,12 @@ The request and response bodies named above, with their fields. Required fields 
 <h3 id="schema-id_cnv" class="ref-schema"><code>Id_cnv</code></h3>
 
 <p>Public id with prefix <code>cnv_</code></p>
+
+<p>Type: string</p>
+
+<h3 id="schema-id_con" class="ref-schema"><code>Id_con</code></h3>
+
+<p>Public id with prefix <code>con_</code></p>
 
 <p>Type: string</p>
 
@@ -2760,6 +2866,23 @@ The request and response bodies named above, with their fields. Required fields 
 <tr><th scope="row"><code>type</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td><code>function</code> (other types are rejected with <code>invalid_tools</code>).</td></tr>
 </tbody></table></div>
 
+<h3 id="schema-toolapproval" class="ref-schema"><code>ToolApproval</code></h3>
+
+<p><code>POST /v1/conversations/{conversation_id}/tool-calls/{call_id}/approval</code>.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>decision</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-tooldecision">ToolDecision</a></td><td>Allow once or deny.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-toolapprovalresult" class="ref-schema"><code>ToolApprovalResult</code></h3>
+
+<p>The answer to a [<code>ToolApproval</code>].</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>accepted</code> <span class="ref-req">required</span></th><td class="ref-type">boolean</td><td><code>false</code> when no call of that id waits (answered, timed out, or written on another replica).</td></tr>
+<tr><th scope="row"><code>object</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Always <code>tool_call.approval</code>.</td></tr>
+</tbody></table></div>
+
 <h3 id="schema-toolcall" class="ref-schema"><code>ToolCall</code></h3>
 
 <p>A complete tool call (response message or request history).</p>
@@ -2792,6 +2915,12 @@ The request and response bodies named above, with their fields. Required fields 
 <p>Known values: <code>none</code>, <code>auto</code>, <code>required</code>; other strings are kept.</p>
 
 <p>Type: string</p>
+
+<h3 id="schema-tooldecision" class="ref-schema"><code>ToolDecision</code></h3>
+
+<p>The person's answer to a tool call that waits.</p>
+
+<p>Type: <code>allow</code> | <code>deny</code></p>
 
 <h3 id="schema-toolmessage" class="ref-schema"><code>ToolMessage</code></h3>
 
@@ -2899,6 +3028,24 @@ The request and response bodies named above, with their fields. Required fields 
 <tr><th scope="row"><code>default_model</code></th><td class="ref-type">string | null</td><td>Default model.</td></tr>
 <tr><th scope="row"><code>memory_enabled</code></th><td class="ref-type">boolean | null</td><td>Memory on or off.</td></tr>
 <tr><th scope="row"><code>theme</code></th><td class="ref-type">string | null</td><td>Deprecated: sets the account's choice, as <code>PATCH /v1/me/preferences</code> does. <code>light</code>, <code>dark</code> or <code>system</code>.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-updateconnector" class="ref-schema"><code>UpdateConnector</code></h3>
+
+<p><code>PATCH /admin/connectors/{connector_id}</code>: only the fields given change.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>allowed_plans</code></th><td class="ref-type">array of string | null</td><td>Plans allowed.</td></tr>
+<tr><th scope="row"><code>allowed_roles</code></th><td class="ref-type">array of <a href="#schema-role">Role</a> | null</td><td>Roles allowed.</td></tr>
+<tr><th scope="row"><code>auth</code></th><td class="ref-type">null | <a href="#schema-connectorauthkind">ConnectorAuthKind</a></td><td></td></tr>
+<tr><th scope="row"><code>enabled</code></th><td class="ref-type">boolean | null</td><td>On or off.</td></tr>
+<tr><th scope="row"><code>log_arguments</code></th><td class="ref-type">boolean | null</td><td>Argument logging.</td></tr>
+<tr><th scope="row"><code>name</code></th><td class="ref-type">string | null</td><td>New name.</td></tr>
+<tr><th scope="row"><code>oauth</code></th><td class="ref-type">null | <a href="#schema-connectoroauth">ConnectorOauth</a></td><td></td></tr>
+<tr><th scope="row"><code>read_only_tools</code></th><td class="ref-type">array of string | null</td><td>Tools that run without asking.</td></tr>
+<tr><th scope="row"><code>secret</code></th><td class="ref-type">string | null</td><td>A new token or client secret (write-only).</td></tr>
+<tr><th scope="row"><code>title</code></th><td class="ref-type">string | null</td><td>New title.</td></tr>
+<tr><th scope="row"><code>url</code></th><td class="ref-type">string | null</td><td>New URL.</td></tr>
 </tbody></table></div>
 
 <h3 id="schema-updateconversation" class="ref-schema"><code>UpdateConversation</code></h3>

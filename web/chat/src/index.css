@@ -946,6 +946,51 @@ pre,
   background: var(--err);
 }
 
+.tool.denied .bul {
+  background: var(--err);
+}
+
+.code-out {
+  margin: -4px 0 10px;
+  font-size: 12.5px;
+}
+
+.code-out pre,
+.confirm-card pre {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  background: var(--bg0);
+  border: 1px solid var(--ln);
+  border-radius: 6px;
+  padding: 8px 10px;
+  margin: 2px 0 6px;
+  max-height: 260px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.code-out pre.err {
+  color: var(--err);
+}
+
+.code-out-label {
+  font-size: 11.5px;
+}
+
+.confirm-card {
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin: 0 0 10px;
+  max-width: 100%;
+}
+
+a.filechip {
+  color: inherit;
+  text-decoration: none;
+}
+
 .filechip {
   display: inline-flex;
   align-items: center;

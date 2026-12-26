@@ -31,14 +31,17 @@ use manthan_protocol::ids::{FileId, MessageId, OrgId};
 use manthan_protocol::manthan::chat::{
     ConversationDetail, ConversationEvent, ConversationEventKind, RegenerateMessage, SendMessage,
 };
-use manthan_protocol::openai::{ChatCompletionRequest, FinishReason, Usage};
+use manthan_protocol::manthan::connectors::{
+    ChatConnector, ToolApproval, ToolApprovalResult, ToolDecision,
+};
+use manthan_protocol::openai::{ChatCompletionRequest, FinishReason, Tool, Usage};
 use manthan_router::QueueTicket;
 use manthan_telemetry::DisconnectPhase;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
 use super::conversations::{conversation_id, message_id, pick_model};
-use super::{Running, access, chat_caller, files, require, tools, views};
+use super::{Running, access, chat_caller, files, mcp, require, run_code, tools, views};
 use crate::AppState;
 use crate::authz::Caller;
 use crate::body::{ApiJson, ApiPath};
@@ -87,35 +90,86 @@ fn message_text(content: &Value) -> Result<String, ApiError> {
     Ok(text)
 }
 
-/// The tools the person turned on, each allowed by its flag and set up on this server.
-pub(crate) fn available_tools(state: &AppState, who: &EvalContext) -> Vec<String> {
-    let mut out = Vec::new();
+/// What the person can turn on now.
+pub(crate) struct Available {
+    /// Tool names for `tools` (`web_search`, `fetch_page`, `run_code`, `mcp:<name>`).
+    pub(crate) tools: Vec<String>,
+    /// The connectors among them.
+    pub(crate) connectors: Vec<ChatConnector>,
+}
+
+/// The connectors this person may use now: `chat.tools.mcp.enabled` is on, the connector is
+/// enabled, allows their plan and role, and listed tools at its last test.
+pub(crate) async fn usable_connectors(
+    state: &AppState,
+    who: &EvalContext,
+) -> Vec<manthan_db::ConnectorRow> {
+    if !state.flags.chat_tools_mcp_enabled(who) {
+        return Vec::new();
+    }
+    match state.repos.connectors.list().await {
+        Ok(rows) => rows
+            .into_iter()
+            .filter(|r| {
+                r.enabled
+                    && mcp::ConnectorSettings::of(r).allows(who)
+                    && !mcp::tools_of(r).is_empty()
+            })
+            .collect(),
+        Err(error) => {
+            tracing::warn!(%error, "connectors not read");
+            Vec::new()
+        }
+    }
+}
+
+/// The tools the person can turn on, each allowed by its flag and set up on this server.
+pub(crate) async fn available_tools(state: &AppState, who: &EvalContext) -> Available {
+    let mut tools = Vec::new();
     if state.flags.chat_tools_web_search_enabled(who)
         && state.flags.web_search_provider(who) != WebSearchKind::Off
         && state.chat.search.is_some()
     {
-        out.push(tools::WEB_SEARCH.to_owned());
+        tools.push(tools::WEB_SEARCH.to_owned());
     }
     if state.flags.chat_tools_fetch_page_enabled(who) {
-        out.push(tools::FETCH_PAGE.to_owned());
+        tools.push(tools::FETCH_PAGE.to_owned());
     }
-    out
+    if state.flags.chat_tools_run_code_enabled(who) && state.chat.code.is_some() {
+        tools.push(run_code::RUN_CODE.to_owned());
+    }
+    let mut connectors = Vec::new();
+    for row in usable_connectors(state, who).await {
+        tools.push(format!("mcp:{}", row.name));
+        connectors.push(ChatConnector {
+            tools: u32::try_from(mcp::tools_of(&row).len()).unwrap_or(u32::MAX),
+            name: row.name,
+            title: row.title,
+        });
+    }
+    Available { tools, connectors }
 }
 
-fn chosen_tools(
+async fn chosen_tools(
     state: &AppState,
     who: &EvalContext,
     asked: &[String],
 ) -> Result<Vec<String>, ApiError> {
-    let available = available_tools(state, who);
+    if asked.is_empty() {
+        return Ok(Vec::new());
+    }
+    let available = available_tools(state, who).await.tools;
     let mut out: Vec<String> = Vec::new();
     for name in asked {
         if !available.contains(name) {
             let flag = match name.as_str() {
                 tools::WEB_SEARCH => "chat.tools.web_search.enabled",
                 tools::FETCH_PAGE => "chat.tools.fetch_page.enabled",
-                "run_code" => "chat.tools.run_code.enabled",
+                run_code::RUN_CODE => "chat.tools.run_code.enabled",
                 "mcp" => "chat.tools.mcp.enabled",
+                n if n.starts_with("mcp:") && !state.flags.chat_tools_mcp_enabled(who) => {
+                    "chat.tools.mcp.enabled"
+                }
                 _ => {
                     return Err(ApiError::new(ErrorCode::InvalidBody)
                         .param("tools")
@@ -198,7 +252,7 @@ pub async fn send(
             parts.push(files::part(&row));
         }
     }
-    let tools = chosen_tools(&state, &who, &body.tools)?;
+    let tools = chosen_tools(&state, &who, &body.tools).await?;
     let model = pick_model(&state, &caller, body.model.as_deref(), Some(&conv.model))?;
     let now = state.clock.now();
     let user = MessageRow {
@@ -308,6 +362,26 @@ pub async fn stop(
     Ok(Json(Stopped {
         object: "conversation.stop",
         stopped: crate::cluster::stop_answer(&state, conv.id).await,
+    }))
+}
+
+/// `POST /v1/conversations/{conversation_id}/tool-calls/{call_id}/approval`: the person allows
+/// or denies a tool call that waits in the answer being written.
+///
+/// # Errors
+/// 404 unless the caller made the chat and is still a member of its org.
+pub async fn approve(
+    State(state): State<AppState>,
+    caller: Caller,
+    ApiPath((id, call)): ApiPath<(String, String)>,
+    ApiJson(body): ApiJson<ToolApproval>,
+) -> Result<Json<ToolApprovalResult>, ApiError> {
+    chat_caller(&state, &caller)?;
+    let conv = access::own_conversation(&state, &caller, conversation_id(&id)?).await?;
+    let allow = body.decision == ToolDecision::Allow;
+    Ok(Json(ToolApprovalResult {
+        object: "tool_call.approval".to_owned(),
+        accepted: state.chat.approve(conv.id, &call, allow),
     }))
 }
 
@@ -532,6 +606,20 @@ async fn answer(
     } else {
         Vec::new()
     };
+    let mut connector_tools = std::collections::HashMap::new();
+    if tool_names.iter().any(|t| t.starts_with("mcp:")) {
+        let rows: Vec<_> = usable_connectors(&state, &who)
+            .await
+            .into_iter()
+            .filter(|r| tool_names.contains(&format!("mcp:{}", r.name)))
+            .collect();
+        let max = state.chat.mcp.max_tools as usize;
+        for offered in mcp::offer(&rows, max) {
+            if let Some(f) = &offered.definition.function {
+                connector_tools.insert(f.name.clone(), offered);
+            }
+        }
+    }
     let system = instructions(&state, &who, conv).await?;
     let budget = resolved.max_context / HISTORY_SHARE * 2;
     let (messages, prompt) =
@@ -616,6 +704,8 @@ async fn answer(
     let limit = state.flags.limits_request_timeout(&who);
     crate::cluster::answer_started(&state, conv.id, limit + Duration::from_secs(60));
     let job = Job {
+        caller: caller.clone(),
+        connector_tools,
         state: state.clone(),
         conv: conv.clone(),
         assistant: assistant.id,
@@ -703,6 +793,10 @@ fn sse(rx: mpsc::UnboundedReceiver<ConversationEvent>, keepalive: Duration) -> R
 // --- writing the answer --------------------------------------------------------------------------
 
 struct Job {
+    /// Who asked, for the audit rows of tool runs.
+    caller: Caller,
+    /// The connector tools offered, by the model's name.
+    connector_tools: std::collections::HashMap<String, mcp::Offered>,
     state: AppState,
     conv: ConversationRow,
     assistant: uuid::Uuid,
@@ -751,6 +845,41 @@ enum End {
     Done,
     Stopped,
     Failed(ErrorCode),
+}
+
+/// What one tool call gave.
+struct ToolDone {
+    ok: bool,
+    /// For the model.
+    text: String,
+    /// For the person.
+    summary: String,
+    /// A status other than `done`/`error` (`denied`).
+    status: Option<&'static str>,
+    /// More fields of the stored tool part.
+    extra: Option<Value>,
+}
+
+impl ToolDone {
+    fn ok(text: String, summary: String) -> Self {
+        Self {
+            ok: true,
+            text,
+            summary,
+            status: None,
+            extra: None,
+        }
+    }
+
+    fn failed(text: &str, summary: &str) -> Self {
+        Self {
+            ok: false,
+            text: text.to_owned(),
+            summary: summary.to_owned(),
+            status: None,
+            extra: None,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -894,12 +1023,7 @@ impl Job {
         let shutdown = self.state.shutdown.clone();
         for round in 0..=TOOL_ROUNDS {
             let offer = round < TOOL_ROUNDS && !self.tools.is_empty();
-            self.req.tools = offer.then(|| {
-                self.tools
-                    .iter()
-                    .filter_map(|n| tools::definition(n))
-                    .collect()
-            });
+            self.req.tools = offer.then(|| self.definitions());
             let ctx = BackendRequestCtx {
                 request_id: self.request_id,
                 cancel: token.child_token(),
@@ -995,15 +1119,26 @@ impl Job {
                     json!({"id": id, "name": call.name, "arguments": args, "status": "running"}),
                 );
                 self.emit(e);
-                let (ok, result, summary) = tokio::select! {
-                    () = token.cancelled() => return End::Stopped,
-                    r = self.run_tool(&call.name, &args, &token) => r,
+                let done = tokio::select! {
+                    () = token.cancelled() => {
+                        self.state.chat.forget_approval(self.conv.id, &id);
+                        return End::Stopped;
+                    }
+                    r = self.run_tool(&id, &call.name, &args, &token) => r,
                 };
-                let status = if ok { "done" } else { "error" };
-                let record = json!({
+                let status = done
+                    .status
+                    .unwrap_or(if done.ok { "done" } else { "error" });
+                let mut record = json!({
                     "type": "tool", "id": id, "name": call.name, "arguments": args,
-                    "status": status, "summary": summary,
+                    "status": status, "summary": done.summary,
                 });
+                if let (Some(Value::Object(extra)), Some(map)) =
+                    (done.extra, record.as_object_mut())
+                {
+                    map.extend(extra);
+                }
+                let result = done.text;
                 let mut e = self.bare(ConversationEventKind::Tool);
                 e.tool = Some(record.clone());
                 self.emit(e);
@@ -1029,14 +1164,30 @@ impl Job {
         End::Done
     }
 
-    /// Runs one tool: whether it worked, the text for the model, and a short summary for the
-    /// person.
+    /// The tool definitions offered: the server's own tools, then the connector tools.
+    fn definitions(&self) -> Vec<Tool> {
+        let mut defs: Vec<Tool> = self
+            .tools
+            .iter()
+            .filter_map(|n| tools::definition(n))
+            .collect();
+        let mut connector: Vec<&mcp::Offered> = self.connector_tools.values().collect();
+        connector.sort_by(|a, b| {
+            (a.connector.as_str(), a.tool.as_str()).cmp(&(b.connector.as_str(), b.tool.as_str()))
+        });
+        defs.extend(connector.into_iter().map(|o| o.definition.clone()));
+        defs
+    }
+
+    /// Runs one tool: whether it worked, the text for the model, a short summary for the
+    /// person, and more fields for the stored tool part.
     async fn run_tool(
         &self,
+        id: &str,
         name: &str,
         args: &Value,
         cancel: &tokio_util::sync::CancellationToken,
-    ) -> (bool, String, String) {
+    ) -> ToolDone {
         let arg = |key: &str| {
             args.get(key)
                 .and_then(Value::as_str)
@@ -1046,11 +1197,7 @@ impl Job {
         match name {
             tools::WEB_SEARCH if self.tools.iter().any(|t| t == tools::WEB_SEARCH) => {
                 let Some(search) = self.state.chat.search.clone() else {
-                    return (
-                        false,
-                        "Web search is not set up.".to_owned(),
-                        "not set up".to_owned(),
-                    );
+                    return ToolDone::failed("Web search is not set up.", "not set up");
                 };
                 let query = manthan_tools::web_search::SearchQuery {
                     q: arg("query"),
@@ -1061,30 +1208,320 @@ impl Job {
                 match search.search(&query, cancel).await {
                     Ok(results) => {
                         let summary = format!("{} results for “{}”", results.len(), query.q.trim());
-                        (true, tools::results_text(&results), summary)
+                        ToolDone::ok(tools::results_text(&results), summary)
                     }
                     Err(error) => {
                         tracing::info!(%error, "web search failed");
-                        (
-                            false,
-                            "The search failed.".to_owned(),
-                            "search failed".to_owned(),
-                        )
+                        ToolDone::failed("The search failed.", "search failed")
                     }
                 }
             }
             tools::FETCH_PAGE if self.tools.iter().any(|t| t == tools::FETCH_PAGE) => {
                 let url = arg("url");
                 match tools::fetch_page(&self.state.chat.fetch, &url).await {
-                    Ok(page) => (true, page, format!("Read {url}")),
-                    Err(message) => (false, message.clone(), message),
+                    Ok(page) => ToolDone::ok(page, format!("Read {url}")),
+                    Err(message) => ToolDone::failed(&message, &message),
                 }
             }
-            _ => (
-                false,
-                format!("There is no tool `{name}`."),
-                "unknown tool".to_owned(),
+            run_code::RUN_CODE if self.tools.iter().any(|t| t == run_code::RUN_CODE) => {
+                self.run_code(args, cancel).await
+            }
+            n if self.connector_tools.contains_key(n) => {
+                self.call_connector(id, n, args, cancel).await
+            }
+            _ => ToolDone::failed(&format!("There is no tool `{name}`."), "unknown tool"),
+        }
+    }
+
+    /// `run_code`: one run in the sandbox, audited and counted.
+    #[allow(clippy::too_many_lines)] // Check, run, count, audit: one flow.
+    async fn run_code(
+        &self,
+        args: &Value,
+        cancel: &tokio_util::sync::CancellationToken,
+    ) -> ToolDone {
+        let Some(runs) = self.state.chat.code.as_ref() else {
+            return ToolDone::failed("Running code is not set up.", "not set up");
+        };
+        let request = match run_code::parse_args(args) {
+            Ok(r) => r,
+            Err(message) => {
+                metrics::counter!("manthan_chat_code_runs_total", "result" => "invalid")
+                    .increment(1);
+                return ToolDone::failed(&message, "invalid request");
+            }
+        };
+        let language = request.language;
+        let slot = match runs.try_start(self.conv.user_id) {
+            Ok(slot) => slot,
+            Err(busy) => {
+                metrics::counter!("manthan_chat_code_runs_total", "result" => "busy").increment(1);
+                let text = match busy {
+                    run_code::Busy::You => {
+                        "You already have code running. Wait for it to finish, then try again."
+                    }
+                    run_code::Busy::Server => {
+                        "The code runner is busy with other people's code. Try again in a minute."
+                    }
+                };
+                return ToolDone::failed(text, "busy");
+            }
+        };
+        let runner = runs.runner();
+        let started = std::time::Instant::now();
+        let outcome = runner.run(&request, cancel).await;
+        drop(slot);
+        let elapsed = started.elapsed();
+        let (label, exit_code, done) = match outcome {
+            Ok(out) => {
+                let label = run_code::result_label(&out);
+                let summary = if out.timed_out {
+                    "stopped at the time limit".to_owned()
+                } else {
+                    match out.exit_code {
+                        Some(0) => format!(
+                            "ran {} in {:.1} s",
+                            language.as_str(),
+                            out.duration.as_secs_f64()
+                        ),
+                        Some(c) => format!("exited with code {c}"),
+                        None => "killed".to_owned(),
+                    }
+                };
+                self.store_file_artifacts(&out).await;
+                let done = ToolDone {
+                    ok: label == "ok",
+                    text: run_code::model_text(&out),
+                    summary,
+                    status: None,
+                    extra: Some(run_code::record(language, &out)),
+                };
+                (label, out.exit_code, done)
+            }
+            Err(manthan_tools::code_runner::RunError::Invalid(message)) => (
+                "invalid",
+                None,
+                ToolDone::failed(&message, "invalid request"),
             ),
+            Err(manthan_tools::code_runner::RunError::Cancelled) => (
+                "cancelled",
+                None,
+                ToolDone::failed("The run was stopped.", "stopped"),
+            ),
+            Err(manthan_tools::code_runner::RunError::Unavailable(why)) => {
+                tracing::warn!(reason = %why, "code runner unavailable");
+                (
+                    "unavailable",
+                    None,
+                    ToolDone::failed(
+                        "The code sandbox is not available on this server right now.",
+                        "sandbox unavailable",
+                    ),
+                )
+            }
+        };
+        metrics::counter!("manthan_chat_code_runs_total", "result" => label).increment(1);
+        metrics::histogram!("manthan_chat_code_run_seconds").record(elapsed.as_secs_f64());
+        let details = json!({
+            "language": language.as_str(),
+            "result": label,
+            "exit_code": exit_code,
+            "duration_ms": u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX),
+            "code_bytes": request.code.len(),
+            "files": request.files.len(),
+        });
+        let _ = crate::admin::audit(
+            &self.state,
+            &self.caller,
+            "chat.run_code",
+            "conversation",
+            manthan_protocol::ids::ConversationId::from_uuid(self.conv.id).to_string(),
+            details,
+        )
+        .await;
+        done
+    }
+
+    /// A connector tool: asks the person first unless the admin marked it read-only, then
+    /// calls it, audited and counted.
+    #[allow(clippy::too_many_lines)] // Ask, call, audit: one flow.
+    async fn call_connector(
+        &self,
+        id: &str,
+        name: &str,
+        args: &Value,
+        cancel: &tokio_util::sync::CancellationToken,
+    ) -> ToolDone {
+        let Some(offered) = self.connector_tools.get(name) else {
+            return ToolDone::failed("There is no such tool.", "unknown tool");
+        };
+        let mut done = if offered.read_only {
+            None
+        } else {
+            let answer = self.state.chat.wait_for_approval(self.conv.id, id);
+            let mut e = self.bare(ConversationEventKind::Tool);
+            e.tool = Some(json!({
+                "id": id, "name": name, "arguments": args, "status": "waiting",
+                "connector": offered.connector, "connector_title": offered.title,
+                "tool": offered.tool,
+            }));
+            self.emit(e);
+            let wait = self.state.chat.mcp.approval_timeout;
+            let allowed = tokio::select! {
+                () = cancel.cancelled() => false,
+                r = tokio::time::timeout(wait, answer) => matches!(r, Ok(Ok(true))),
+            };
+            self.state.chat.forget_approval(self.conv.id, id);
+            (!allowed).then(|| ToolDone {
+                ok: false,
+                text:
+                    "The person did not allow this tool call. Do not try it again unless they ask."
+                        .to_owned(),
+                summary: "not allowed".to_owned(),
+                status: Some("denied"),
+                extra: None,
+            })
+        };
+        let label = if done.is_some() { "denied" } else { "pending" };
+        let mut label = label;
+        if done.is_none() {
+            let row = self.state.repos.connectors.get(offered.connector_id).await;
+            let result = match row {
+                Ok(row) if row.enabled => match self.state.chat.mcp_endpoint(&row).await {
+                    Ok(endpoint) => {
+                        let limits = self.state.chat.mcp_limits();
+                        let max = self.state.chat.mcp.max_result_chars as usize;
+                        tokio::select! {
+                            () = cancel.cancelled() => Err("The call was stopped.".to_owned()),
+                            r = mcp::call_tool(&endpoint, &limits, &offered.tool, args, max) => r,
+                        }
+                    }
+                    Err(message) => Err(message),
+                },
+                Ok(_) | Err(manthan_db::RepoError::NotFound) => {
+                    Err("The connector was turned off.".to_owned())
+                }
+                Err(_) => Err("The connector could not be read.".to_owned()),
+            };
+            done = Some(match result {
+                Ok((true, text)) => {
+                    label = "ok";
+                    let summary = format!("{} · {}", offered.title, offered.tool);
+                    ToolDone::ok(text, summary)
+                }
+                Ok((false, text)) => {
+                    label = "tool_error";
+                    ToolDone {
+                        ok: false,
+                        text,
+                        summary: format!("{} · {} failed", offered.title, offered.tool),
+                        status: None,
+                        extra: None,
+                    }
+                }
+                Err(message) => {
+                    label = "error";
+                    ToolDone::failed(&message, &message)
+                }
+            });
+        }
+        let mut done = done.unwrap_or_else(|| ToolDone::failed("Nothing ran.", "nothing ran"));
+        done.extra = Some(json!({
+            "connector": offered.connector,
+            "connector_title": offered.title,
+            "tool": offered.tool,
+        }));
+        metrics::counter!("manthan_chat_mcp_calls_total", "result" => label).increment(1);
+        let mut details = json!({
+            "connector": offered.connector,
+            "tool": offered.tool,
+            "result": label,
+        });
+        let log_args = match self.state.repos.connectors.get(offered.connector_id).await {
+            Ok(row) => mcp::ConnectorSettings::of(&row).log_arguments,
+            Err(_) => false,
+        };
+        let text = args.to_string();
+        if log_args && text.len() <= 1024 {
+            details["arguments"] = args.clone();
+        }
+        let _ = crate::admin::audit(
+            &self.state,
+            &self.caller,
+            "chat.mcp.call",
+            "connector",
+            manthan_protocol::ids::ConnectorId::from_uuid(offered.connector_id).to_string(),
+            details,
+        )
+        .await;
+        done
+    }
+
+    /// Text files a run wrote become artifacts of the answer (while artifacts are on).
+    async fn store_file_artifacts(&self, out: &manthan_tools::code_runner::RunOutput) {
+        if !self.artifacts {
+            return;
+        }
+        let user = self.conv.user_id;
+        for f in &out.files {
+            let Some(text) = f
+                .bytes
+                .as_ref()
+                .filter(|b| b.len() <= 64 * 1024)
+                .and_then(|b| String::from_utf8(b.clone()).ok())
+            else {
+                continue;
+            };
+            let ext = f
+                .name
+                .rsplit('.')
+                .next()
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            let kind = match ext.as_str() {
+                "html" | "htm" => manthan_db::ArtifactKind::Html,
+                "svg" => manthan_db::ArtifactKind::Svg,
+                "md" | "txt" | "csv" => manthan_db::ArtifactKind::Document,
+                _ => manthan_db::ArtifactKind::Code,
+            };
+            let key = format!("file:{}", f.name);
+            let version = match self
+                .state
+                .repos
+                .chat
+                .artifacts(Reader::Owner(user), self.conv.id)
+                .await
+            {
+                Ok(all) => {
+                    all.iter()
+                        .filter(|a| a.artifact_key == key)
+                        .map(|a| a.version)
+                        .max()
+                        .unwrap_or(0)
+                        + 1
+                }
+                Err(_) => continue,
+            };
+            let row = ArtifactRow {
+                id: uuid::Uuid::now_v7(),
+                conversation_id: self.conv.id,
+                message_id: self.assistant,
+                artifact_key: key,
+                version,
+                kind,
+                title: f.name.clone(),
+                language: ext,
+                content: text,
+                created_at: self.state.clock.now(),
+            };
+            match self.state.repos.chat.add_artifact(user, row).await {
+                Ok(row) => {
+                    let mut e = self.bare(ConversationEventKind::Artifact);
+                    e.artifact = Some(views::artifact(&row));
+                    self.emit(e);
+                }
+                Err(error) => tracing::warn!(%error, "artifact not stored"),
+            }
         }
     }
 

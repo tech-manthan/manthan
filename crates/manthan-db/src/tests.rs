@@ -9,6 +9,7 @@ use crate::{Database, Repos};
 mod app_fakes;
 mod chat;
 mod concurrency;
+mod connectors;
 mod files;
 mod leases;
 mod orgs;
@@ -217,6 +218,15 @@ mod abuse {
         reports::deciding_a_report_is_once_with_its_audit_row_and_share_revocation,
         reports::report_subjects_name_the_owner_and_an_excerpt,
         reports::erasure_removes_the_reporter_and_their_words,
+    );
+}
+
+mod mcp {
+    use super::{MemoryDb, Repos, Target, connectors};
+
+    suite!(
+        "current_thread",
+        connectors::connectors_keep_unique_names_and_their_audit_rows,
     );
 }
 
