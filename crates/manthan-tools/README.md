@@ -37,4 +37,4 @@ Golden files: `tests/golden/`; regenerate with `UPDATE_GOLDEN=1 cargo test -p ma
 and review the diff. Fakes (`FakeTool`, `testing::context`) are in `testing`, behind the
 `test-util` feature.
 
-Owner: workstream 2.B. Contract: `docs/specs/agent-interfaces.md` § Tools.
+Contract: `docs/specs/agent-interfaces.md` § Tools.

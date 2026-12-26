@@ -3,7 +3,7 @@
 // Scoped additions (ADR-0019):
 //  - OFL-1.1 is allowed for font packages under `@fontsource/` only (bundled web fonts).
 //  - BY_NAME allows one more licence for one named package, each approved by the user
-//    (docs/phases/requests.md). `isbot` (Unlicense, request 121, approved 2026-12-24) comes with
+//    (docs/phases/requests.md). `isbot` (Unlicense, approved 2026-12-24) comes with
 //    @tanstack/router-core and is used only by its SSR module; check-dist.mjs still fails if its
 //    code ever reaches dist/.
 // Reads the `license` field npm records in the lock file, and falls back to the installed
@@ -22,7 +22,7 @@ const ALLOWED = new Set([
 const SCOPED = [{ prefix: '@fontsource/', licences: new Set(['OFL-1.1']) }];
 
 /** Approved for one package only: name → [licence, request row]. */
-export const BY_NAME = new Map([['isbot', ['Unlicense', 'request 121']]]);
+export const BY_NAME = new Map([['isbot', ['Unlicense', 'approved 2026-12-24']]]);
 
 /** True when an SPDX expression is satisfied by allowed licences. */
 export function allowed(expr) {

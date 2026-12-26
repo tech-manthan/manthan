@@ -58,8 +58,8 @@ object: product name, light and dark palettes, accent (white text on it is darke
 reaches 4.5:1), light/dark/system mode, font set (Plex or system), logo (light and dark), and the
 sign-in headline. `DEFAULT_THEME` (`src/lib/theme/theme.ts`) is the Manthan "Instrument" look.
 A server theme is read from `GET /auth/config` → `theme` when present (`parseTheme` accepts only
-hex colours and same-origin or `data:` image logos); until the server sends one (request 120) the
-default is used.
+hex colours and same-origin or `data:` image logos); without one the default is used. Settings →
+Appearance saves the theme through the `ui.theme.*` flags.
 
 ## Scripts
 
@@ -70,7 +70,7 @@ default is used.
 | `npm run check` | `tsc --noEmit`. |
 | `npm run lint` | `check-source`: no raw-HTML APIs, `eval`, inline `style="…"`, `<style>`/`<script>` elements, web storage or external URLs in shipped source. |
 | `npm run test` | Vitest with Testing Library on happy-dom. |
-| `npm run licenses` | Every installed package must have an allowed licence (`isbot`, Unlicense, is allowed by name only, request 121). |
+| `npm run licenses` | Every installed package must have an allowed licence (`isbot`, Unlicense, is allowed by name only, approved 2026-12-24). |
 | `npm run ci` | lint, check, test, build, licenses: what CI runs. |
 | `npm run gen:api` | Regenerates API types from the spec. |
 
@@ -125,6 +125,5 @@ catalog, aliases), Usage, People (people, invites and waitlist, plans) and Setti
 sign-in methods, email, appearance, feature flags, audit log). Old admin paths redirect to the
 new ones. Every page except sign-in loads on first visit (route-level code splitting).
 
-Not yet possible: saving the theme (request 120; Appearance previews in the tab and copies the
-settings), and the data listed in request 128 (tokens a second, invite emails, test email,
-per-person exceptions and more).
+Not yet possible: some data the designs show that the API does not have yet (tokens a second,
+invite emails, test email, per-person exceptions and more).

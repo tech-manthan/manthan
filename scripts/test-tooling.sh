@@ -273,4 +273,13 @@ sha() { if command -v sha256sum >/dev/null; then sha256sum "$@"; else shasum -a 
 for f in crates/*/migrations/*.sql; do
   grep -qF "  ${f#crates/}" crates/migrations.sha256 || fail "$f is not listed in crates/migrations.sha256"
 done
+# No plan labels (workstream or request numbers, phase numbers, review and gap ids) in code,
+# comments or user-facing text; they belong in docs/phases and docs/specs. Allowed: applied
+# migrations (they can never change) and the docs generator, whose tests hold sample labels.
+label_re='\b([Rr]equests? [0-9]{1,3}\b|[Ww]orkstreams? [0-9]|[Pp]hase [0-9]\b|GAP-[0-9]+|[0-9]\.[A-N]\b|R[1-6]-[0-9]+\b)'
+label_allow='^(crates/[^/]+/migrations/[^/]+\.sql|crates/manthan-server/src/docs_gen\.rs):'
+if git ls-files -z crates web sdk deploy docs/site/src | xargs -0 grep -nIE "$label_re" -- 2>/dev/null |
+  grep -vE "$label_allow"; then
+  fail "plan labels in the lines above; say what is meant in plain words"
+fi
 echo "tooling checks passed"

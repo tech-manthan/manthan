@@ -1,4 +1,4 @@
-// Request and response types, hand-written from docs/specs/api.md (Phase 1 contract) and the
+// Request and response types, hand-written from docs/specs/api.md (the API contract) and the
 // Rust types in `manthan-protocol`. Kept in one file with the same names as the Rust types so it
 // can later be replaced by types generated from `/openapi.json` (`npm run gen:api`).
 

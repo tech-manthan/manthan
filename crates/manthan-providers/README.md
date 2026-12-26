@@ -5,7 +5,7 @@ its adapters, built with `build(name, &config, &credentials)`:
 
 | `kind` | Wire format | Auth | Token count | Capabilities |
 |---|---|---|---|---|
-| `manthan-server` | OpenAI chat completions | device-login token (`Credentials::Token`, refreshed once on 401) or API key, `Authorization: Bearer` | `POST <base_url>/tokenize` (exact); estimate until the server has it (request 99) | `GET <base_url>/models` (`manthan.max_context`, `capabilities`), output cap from `GET <base_url>/me` |
+| `manthan-server` | OpenAI chat completions | device-login token (`Credentials::Token`, refreshed once on 401) or API key, `Authorization: Bearer` | `POST <base_url>/tokenize` (exact); estimate until the server has it | `GET <base_url>/models` (`manthan.max_context`, `capabilities`), output cap from `GET <base_url>/me` |
 | `anthropic` | Messages API, version `2026-10-21` | API key, `x-api-key` | `POST <base_url>/messages/count_tokens` (exact) | `GET <base_url>/models/<id>` (`max_input_tokens`, `max_tokens`, `capabilities`) |
 | `openai` | OpenAI chat completions | API key, `Authorization: Bearer` | estimate | config |
 | `openai-compatible` | OpenAI chat completions | optional API key | estimate | config |
@@ -38,4 +38,4 @@ a small model when `MANTHAN_TEST_TINY_MODEL` points at one (and skips otherwise)
 MANTHAN_TEST_TINY_MODEL=/path/to/tiny.gguf cargo test -p manthan-providers --test live_manthan_server -- --nocapture
 ```
 
-Owner: workstream 2.A. Contract: `docs/specs/agent-interfaces.md` § Providers.
+Contract: `docs/specs/agent-interfaces.md` § Providers.

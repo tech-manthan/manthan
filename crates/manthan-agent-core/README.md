@@ -5,7 +5,7 @@ permissions, run tools with reads in parallel, append, repeat), context assembly
 prefix, the token meter, basic compaction, interrupt and steering, and session state. Clients
 see only `Agent` and `ThreadHandle`: they submit `Op`s and read `EventEnvelope`s.
 
-Owner: workstream 2.E. Contract: `docs/specs/agent-interfaces.md` § Agent core.
+Contract: `docs/specs/agent-interfaces.md` § Agent core.
 
 - **Entry point**: `CoreAgent::new(AgentDeps)` implements `Agent` (start, resume, fork).
   `builtin_tools(&config)` gives the built-in tools plus the `bash` shells to close per thread

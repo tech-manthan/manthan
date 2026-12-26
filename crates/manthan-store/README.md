@@ -1,6 +1,6 @@
 # manthan-store
 
-Agent persistence (workstream 2.D). Contract: `docs/specs/agent-interfaces.md` § Store.
+Agent persistence. Contract: `docs/specs/agent-interfaces.md` § Store.
 
 - `ManthanHome`: the `~/.manthan` layout (`MANTHAN_CLI_HOME` moves it; `from_env`, `ensure`
   creates it owner-only). `ProjectKey::for_root`: slug of the root's last component + 8 hex of

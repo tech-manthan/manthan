@@ -1,7 +1,7 @@
 # manthan-permissions
 
 The permission engine (ARCHITECTURE-PLAN §11): every tool call is checked here before it runs.
-Contract: `docs/specs/agent-interfaces.md` § Permissions. Owner: workstream 2.C.
+Contract: `docs/specs/agent-interfaces.md` § Permissions.
 
 - **Entry points**: `load(home, project_root, CliRules, OrgPolicy)` (reads the environment:
   `MANTHAN_CLI_ALLOW_BYPASS`, the user's home) and `RuleEngine::load(LoadOptions, ..)` (everything
@@ -14,7 +14,7 @@ Contract: `docs/specs/agent-interfaces.md` § Permissions. Owner: workstream 2.C
   and session approvals, mode default. Deny always wins.
 - **Settings**: `~/.manthan/settings.json` (user), `.manthan/settings.json` (project),
   `.manthan/settings.local.json` (local), then `--allow/--ask/--deny`. Unknown keys and invalid
-  rules are errors. "Always allow" writes to `ALWAYS_ALLOW_LAYER` (project file, request 93).
+  rules are errors. "Always allow" writes to `ALWAYS_ALLOW_LAYER` (the project file).
 - **Shell commands** (`shell.rs`, `commands.rs`): parsed with tree-sitter-bash into every simple
   command, including `&&`, `||`, `;`, `|`, subshells, groups, `$(...)`, backticks, `<(...)`,
   control flow and function bodies. Quotes and escapes are removed, `~`/`$HOME`/`$PWD`
@@ -30,10 +30,10 @@ Contract: `docs/specs/agent-interfaces.md` § Permissions. Owner: workstream 2.C
 
 - **Untrusted projects**: `LoadOptions::trust_project_settings = false` makes the project's
   own settings files only tighten (deny/ask rules, plan mode); allow rules from them never
-  unlock a built-in secret deny in any case (request 106). Accept-edits asks before writing
+  unlock a built-in secret deny in any case. Accept-edits asks before writing
   `.git`, `.manthan`, `.claude`, `.vscode`, `.idea` and the Manthan home.
 
-Known limits (Phase 4 sandbox, request 109): a path is checked when the call is checked, so a
+Known limits (until the sandbox lands): a path is checked when the call is checked, so a
 symlink swapped in between check and run is not seen (TOCTOU; the sandbox closes it); recursive reads of a directory that contains a
 secret (`grep -r x .`), interpreters reading files (`python -c 'open(".env")'`) and shell state
 carried between calls of the persistent shell.

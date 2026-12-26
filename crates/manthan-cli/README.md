@@ -19,4 +19,4 @@ model: `manthan login` writes the server and model, `manthan config init` adds o
 Startup draws the first frame before the agent is built; `manthan --exit-after-first-frame`
 prints the time to it.
 
-Owner: workstream 2.F. Contract: `docs/specs/agent-interfaces.md` § CLI.
+Contract: `docs/specs/agent-interfaces.md` § CLI.
