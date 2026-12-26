@@ -3,3 +3,5 @@
 354b22d3fbae0a949be71543e27bb08b19cdcb6c:crates/manthan-db/migrations/0004_orgs_identity_chat.sql:generic-api-key:271
 354b22d3fbae0a949be71543e27bb08b19cdcb6c:crates/manthan-db/migrations/0004_orgs_identity_chat.sql:generic-api-key:427
 354b22d3fbae0a949be71543e27bb08b19cdcb6c:crates/manthan-db/migrations/0004_orgs_identity_chat.sql:generic-api-key:517
+# False positive: the PEM frame around an Apple team key the test generates at run time; no key is stored.
+d0619f69a01ef2024176c5c45e9f86c024a134ba:crates/manthan-auth/tests/providers.rs:private-key:440
