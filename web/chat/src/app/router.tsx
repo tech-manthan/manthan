@@ -2,7 +2,7 @@
 //   /            a new chat          /c/$chatId   one chat
 //   /p/$projectId a project          /settings    the person's settings
 //   /shared      a shared chat (read only, the token is in the fragment, no sign-in needed)
-import { createRootRoute, createRoute, createRouter, Outlet } from '@tanstack/react-router';
+import { createRootRoute, createRoute, createRouter, Outlet, type RouterHistory } from '@tanstack/react-router';
 import { base } from '../lib/base';
 import { Shell } from './Shell';
 import { ChatPage, NewChatPage } from '../chat/ChatView';
@@ -20,8 +20,9 @@ const shared = createRoute({ getParentRoute: () => root, path: '/shared', compon
 
 const tree = root.addChildren([shell.addChildren([index, chat, project, settings]), shared]);
 
-export function makeRouter() {
-  return createRouter({ routeTree: tree, basepath: base() || '/', defaultPreload: false });
+/** The router; tests pass a memory history. */
+export function makeRouter(history?: RouterHistory) {
+  return createRouter({ routeTree: tree, basepath: base() || '/', defaultPreload: false, history });
 }
 
 declare module '@tanstack/react-router' {
