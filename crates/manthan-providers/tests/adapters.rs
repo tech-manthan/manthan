@@ -294,7 +294,7 @@ async fn mid_stream_error_frame_ends_the_stream() {
 }
 
 #[tokio::test]
-async fn a_stream_cut_before_finish_is_a_protocol_error() {
+async fn a_stream_cut_before_finish_is_a_broken_stream() {
     let body = protocol_fixture("openai/chat_stream.sse");
     let cut = &body[..body.find("finish_reason\":\"stop").unwrap() - 200];
     let server = MockServer::start(vec![Reply::Chunks {
@@ -306,12 +306,34 @@ async fn a_stream_cut_before_finish_is_a_protocol_error() {
     let provider = build("o", &config("openai", &server, json!({})), &key("k")).unwrap();
     let results = collect(provider.as_ref(), request("gpt-x")).await.unwrap();
     let last = results.last().unwrap();
+    // A connection closed early may work when tried again (the agent retries it); it is not
+    // a stream that could not be read.
     assert!(
-        matches!(
-            last,
-            Err(ProviderError::Protocol(_) | ProviderError::Unavailable(_))
-        ),
+        matches!(last, Err(ProviderError::Unavailable(_))),
         "{results:?}"
+    );
+    assert_eq!(results.iter().filter(|r| r.is_err()).count(), 1);
+}
+
+/// A chunk that is not JSON is a protocol error that quotes what came, so the person can see
+/// what the server sent (it said only "bad chunk: expected value").
+#[tokio::test]
+async fn an_unreadable_chunk_is_a_protocol_error_that_quotes_it() {
+    let server = MockServer::start(vec![Reply::Chunks {
+        status: 200,
+        pieces: vec![(Duration::ZERO, "data: <html>oops</html>\n\n".to_owned())],
+        cut: true,
+    }])
+    .await;
+    let provider = build("o", &config("openai", &server, json!({})), &key("k")).unwrap();
+    let results = collect(provider.as_ref(), request("gpt-x")).await.unwrap();
+    let Some(Err(ProviderError::Protocol(message))) = results.last() else {
+        panic!("{results:?}")
+    };
+    assert!(
+        message.starts_with("the server sent a stream event that could not be read (")
+            && message.ends_with("\"<html>oops</html>\""),
+        "{message}"
     );
     assert_eq!(results.iter().filter(|r| r.is_err()).count(), 1);
 }

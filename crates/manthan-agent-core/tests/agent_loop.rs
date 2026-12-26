@@ -614,7 +614,10 @@ async fn transient_errors_are_retried_with_a_warning_and_others_fail_the_turn() 
     let provider = Arc::new(ScriptedProvider::new(
         "fake",
         [
-            Err(ProviderError::Unavailable("overloaded".to_owned())),
+            // The stream started, then broke before anything of it was shown.
+            Ok(vec![Err(ProviderError::Unavailable(
+                "overloaded".to_owned(),
+            ))]),
             text("hello"),
             Err(ProviderError::Auth("bad key".to_owned())),
             Ok(vec![
@@ -677,6 +680,132 @@ async fn transient_errors_are_retried_with_a_warning_and_others_fail_the_turn() 
             ..
         })
     ));
+}
+
+/// Runs one turn against `script` with `config`; returns its events and how many model calls
+/// it made.
+async fn one_turn(
+    script: Vec<manthan_providers::testing::ScriptedResponse>,
+    config: manthan_agent_core::AgentConfig,
+) -> (Vec<manthan_agent_protocol::EventEnvelope>, usize) {
+    let provider = Arc::new(ScriptedProvider::new("fake", script));
+    let (deps, _store) = deps(provider.clone(), vec![], allow(), no_answers(), config);
+    let thread = CoreAgent::new(deps).start_thread(options()).await.unwrap();
+    let mut events = thread.subscribe();
+    thread
+        .submit(Op::StartTurn { input: input("go") })
+        .await
+        .unwrap();
+    let done = until_done(&mut events).await;
+    (done, provider.requests().len())
+}
+
+fn retry_warnings(events: &[manthan_agent_protocol::EventEnvelope]) -> Vec<String> {
+    events
+        .iter()
+        .filter_map(|e| match &e.event {
+            Event::Warning { message } if message.contains("retrying") => Some(message.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// `test_config` with provider `fake` configured with `max_retries`.
+fn with_max_retries(max_retries: u32) -> manthan_agent_core::AgentConfig {
+    let mut config = test_config();
+    config.providers.insert(
+        "fake".to_owned(),
+        serde_json::from_value(json!({
+            "kind": "openai-compatible",
+            "base_url": "http://127.0.0.1:9/v1",
+            "max_retries": max_retries,
+        }))
+        .unwrap(),
+    );
+    config
+}
+
+#[allow(clippy::unnecessary_wraps)] // a scripted response is a `Result`
+fn broken() -> manthan_providers::testing::ScriptedResponse {
+    Ok(vec![Err(ProviderError::Unavailable(
+        "connection reset".to_owned(),
+    ))])
+}
+
+/// `max_retries = 0` means no retry at all: the agent's own retry of a broken stream used to
+/// be counted separately and tried once more ("attempt 1 of 2").
+#[tokio::test]
+async fn max_retries_zero_means_no_retry_at_all() {
+    let (events, calls) = one_turn(vec![broken(), text("hello")], with_max_retries(0)).await;
+    assert_eq!(status(&events), TurnStatus::Failed);
+    assert_eq!(calls, 1);
+    assert_eq!(retry_warnings(&events), Vec::<String>::new());
+}
+
+/// The provider's `max_retries` is the count for broken streams too.
+#[tokio::test]
+async fn broken_streams_are_retried_up_to_max_retries() {
+    let (events, calls) = one_turn(
+        vec![broken(), broken(), broken(), text("hello")],
+        with_max_retries(2),
+    )
+    .await;
+    assert_eq!(status(&events), TurnStatus::Failed);
+    assert_eq!(calls, 3, "one try and two retries");
+    let warnings = retry_warnings(&events);
+    assert_eq!(warnings.len(), 2, "{warnings:?}");
+    assert!(warnings[1].contains("attempt 2 of 2"), "{warnings:?}");
+
+    // `agent.stream_retries`, when set, still decides for broken streams.
+    let mut config = with_max_retries(0);
+    config.agent.stream_retries = Some(1);
+    let (events, calls) = one_turn(vec![broken(), text("hello")], config).await;
+    assert_eq!(status(&events), TurnStatus::Completed);
+    assert_eq!(calls, 2);
+    assert!(retry_warnings(&events)[0].contains("attempt 1 of 1"));
+}
+
+/// A call that failed before its stream started was already retried by the provider (429,
+/// 5xx, a refused connection): the agent does not try it again on top.
+#[tokio::test]
+async fn a_call_that_failed_before_streaming_is_not_retried_again() {
+    let (events, calls) = one_turn(
+        vec![
+            Err(ProviderError::Unavailable("HTTP 503: busy".to_owned())),
+            text("hello"),
+        ],
+        with_max_retries(4),
+    )
+    .await;
+    assert_eq!(status(&events), TurnStatus::Failed);
+    assert_eq!(calls, 1);
+    assert_eq!(retry_warnings(&events), Vec::<String>::new());
+}
+
+/// A stream the client cannot read fails the same way when tried again: it is not retried,
+/// and the turn's error says what was wrong.
+#[tokio::test]
+async fn an_unreadable_stream_is_not_retried() {
+    let (events, calls) = one_turn(
+        vec![
+            Ok(vec![Err(ProviderError::Protocol(
+                "the server sent a stream event that could not be read".to_owned(),
+            ))]),
+            text("hello"),
+        ],
+        with_max_retries(4),
+    )
+    .await;
+    assert_eq!(status(&events), TurnStatus::Failed);
+    assert_eq!(calls, 1);
+    assert_eq!(retry_warnings(&events), Vec::<String>::new());
+    let Some(Event::TurnCompleted {
+        error: Some(err), ..
+    }) = events.last().map(|e| &e.event)
+    else {
+        panic!("{events:?}")
+    };
+    assert!(err.message.contains("could not be read"), "{}", err.message);
 }
 
 #[tokio::test]
