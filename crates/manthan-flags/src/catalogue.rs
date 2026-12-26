@@ -2155,7 +2155,7 @@ pub static FIXED: &[FlagDef] = &[
         scopes: &[FlagScope::Role, FlagScope::Plan, FlagScope::User],
         client_visible: true,
         restart_required: false,
-        description: "Run code in a sandbox from the chat",
+        description: "Run Python and JavaScript in a sandbox container from the chat (also needs the sandbox image)",
     },
     FlagDef {
         key: "chat.tools.mcp.enabled",
@@ -2167,7 +2167,7 @@ pub static FIXED: &[FlagDef] = &[
         scopes: &[FlagScope::Role, FlagScope::Plan, FlagScope::User],
         client_visible: true,
         restart_required: false,
-        description: "MCP connectors in chat, from the servers an admin registered",
+        description: "Tools of the MCP connectors an admin registered, in the chat (each enabled connector the caller's plan and role may use)",
     },
     FlagDef {
         key: "chat.share.org.enabled",

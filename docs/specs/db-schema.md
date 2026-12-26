@@ -57,6 +57,7 @@ Encoding (ADR-0006, TypeID style): the 128-bit UUID is written as 26 characters 
 | `file_` | files | `shr_` | share_links |
 | `mem_` | memory_items | `resp_` | stored_responses |
 | `wrk_` | workers | `rpt_` | abuse_reports |
+| `con_` | mcp_connectors | | |
 
 `rul_` and `use_` are added by this spec: flag rules need an addressable id in `/admin/flags/{key}/rules/{id}`, and usage events need one for `GET /admin/usage/events` (`id` and the `after` cursor). File rules from `manthan.toml` have no row; their ids are `rul_file_<n>` (`manthan_protocol::manthan::flags::RuleRef`).
 
@@ -287,6 +288,7 @@ erDiagram
 | `leader_leases` | PK `name` (the job); `holder`, `lease_until`, `acquired_at`; `term` (migration 0010) grows by one each time another holder takes the lease, a fencing token. A release sets `lease_until` to 0 and keeps the row |
 | `workers` | `engine` llama_server/vllm/sglang; `status` ready/draining/down; `name` and `token_hash` unique; `models` JSON; `last_heartbeat_at` |
 | `abuse_reports` | `target_kind` conversation/message/share_link/user; `reason` spam/harassment/illegal/sexual/other; `status` open/resolved/dismissed; `action` none/revoke_share/disable_user (default none; migration `0013_abuse_report_actions`). Indexes `(reporter_id, created_at)` for the daily cap and `(target_kind, status, id)` for the admin filter. Erasing an account sets `reporter_id = NULL` and `details = ''` on that person's reports |
+| `mcp_connectors` | Remote MCP servers an admin registered for the web chat (migration `0014_mcp_connectors`). `name` lowercase slug, unique (`mcp_connectors_name_uq`), used in tool names `<name>__<tool>`; `title`, `url`, `enabled` (default FALSE); `auth_kind` none/bearer/oauth_client_credentials; `secret_sealed` (the token or client secret, sealed; required unless `auth_kind = 'none'`, never returned or logged); `settings` JSON object (`oauth` client id, token URL and scope, `allowed_plans`, `allowed_roles`, `read_only_tools`, `log_arguments`); `tools` JSON array of the tools listed at the last test, with `tools_checked_at`; `created_by` FK users ON DELETE SET NULL. SQL in `manthan-db` (`sql/connectors.rs`), part of `Repos` as `connectors` |
 
 **Migration 0005** rebuilds `usage_events` (create the new table, copy, drop, rename, recreate the
 indexes: the one portable way to change a CHECK) so that `endpoint` also allows `rerank`,

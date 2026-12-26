@@ -331,8 +331,8 @@ Added by the Server v1 contract ([server-v1.md](server-v1.md)). Every switch is 
 | `chat.voice.mode` | enum `off` \| `server` \| `browser` | `off` | role, plan, user | yes | no | Voice input. server: transcribed by this server (needs features.audio_transcriptions). browser: by the browser's own speech recognition |
 | `chat.tools.web_search.enabled` | bool | `false` | role, plan, user | yes | no | The web search tool in chat. Also needs web_search.provider |
 | `chat.tools.fetch_page.enabled` | bool | `false` | role, plan, user | yes | no | The fetch page tool in chat: reads a public web page (robots.txt respected, size limited, no private network addresses) |
-| `chat.tools.run_code.enabled` | bool | `false` | role, plan, user | yes | no | Run code in a sandbox from the chat |
-| `chat.tools.mcp.enabled` | bool | `false` | role, plan, user | yes | no | MCP connectors in chat, from the servers an admin registered |
+| `chat.tools.run_code.enabled` | bool | `false` | role, plan, user | yes | no | Run Python and JavaScript in a sandbox container from the chat (also needs the sandbox image) |
+| `chat.tools.mcp.enabled` | bool | `false` | role, plan, user | yes | no | Tools of the MCP connectors an admin registered, in the chat (each enabled connector the caller's plan and role may use) |
 | `chat.share.org.enabled` | bool | `false` | role, plan, user | yes | no | Share a chat as a read-only link for members of the same organisation |
 | `chat.share.public.enabled` | bool | `false` | role, plan, user | yes | no | Share a chat as a read-only link anyone can open |
 | `chat.retention` | duration (`0s`–3650d) | `0s` | global | no | no | Delete chats not changed for this long. 0s = keep until the person deletes them |

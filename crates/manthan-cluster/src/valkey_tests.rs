@@ -52,7 +52,9 @@ async fn buckets_are_shared_and_refill_like_the_memory_store() {
     assert_eq!(b.take("k", 0, 2, 0.5).await, Ok(0), "peeking is free");
     assert_eq!(a.take("big", 3, 2, 1.0).await, Err(Duration::MAX));
     assert_eq!(a.take("zero", 1, 0, 0.0).await, Err(Duration::MAX));
-    tokio::time::sleep(wait).await;
+    // A little past the hint: the hint and Valkey's clock are only as exact as a millisecond, and
+    // on a busy machine sleeping to the edge can land a few milliseconds early.
+    tokio::time::sleep(wait + Duration::from_millis(50)).await;
     assert_eq!(b.take("k", 1, 2, 0.5).await, Ok(0), "refilled one");
     assert_eq!(a.check().await, Ok(()));
 }

@@ -301,6 +301,34 @@ left gets 404), and the org's owners and admins may read, list and export it, ea
   off`), `fetch_page` (public pages only, robots.txt respected, no private, loopback or link-local
   addresses after DNS resolution, size and time limits), `run_code` (a sandbox outside the server
   process), MCP connectors registered by an admin.
+- **`run_code`** (flag `chat.tools.run_code.enabled`, config `[chat.run_code]`): Python or
+  JavaScript runs in a throwaway Docker or Podman container from the local image (never pulled):
+  no network, read-only root, small in-memory work dir and /tmp, all capabilities dropped,
+  no-new-privileges, uid 65534, process, memory (no swap), CPU, open-file and time limits; killed
+  and removed at the time limit or when the person stops the answer. Runs at once are capped per
+  person and in total; over the cap the model gets a "busy" error. A stored `run_code` part
+  carries `language`, `exit_code`, `stdout`, `stderr`, `stdout_truncated`, `stderr_truncated`,
+  `timed_out` and `files[{name, size, media_type, data_base64}]` from `out/`; text files there
+  also become artifacts (key `file:<name>`). Tests use the `CodeRunner` trait with a fake runner.
+- **MCP connectors** (flag `chat.tools.mcp.enabled`, config `[chat.mcp]`): Streamable HTTP only;
+  sign-in none, bearer token or OAuth client credentials; connector and token URLs go through
+  the same address guard as `fetch_page`. `ChatSettings` gains `connectors[{name, title, tools}]`
+  for the connectors the person's plan and role may use. Tools are offered as
+  `<connector>__<tool>` (at most 64 chars), at most `chat.mcp.max_tools`. Only tools the admin
+  marked read-only run without asking (the server's annotations are hints only); any other call
+  emits a tool event with status `waiting` (with `connector`, `connector_title`, `tool`,
+  `arguments`) and waits for `POST /v1/conversations/{id}/tool-calls/{call_id}/approval`; no
+  answer within 5 minutes counts as deny (status `denied`). Tool event statuses: `running`,
+  `waiting`, `done`, `error`, `denied`. Not built yet: OAuth authorization code (each person
+  signing in to the service), and an approval that reaches another replica than the one writing
+  the answer answers `accepted: false` until it is forwarded like a stop.
+- **Audit and metrics.** Audit `chat.run_code` (target the conversation; `language`, `result`,
+  `exit_code`, `duration_ms`, `code_bytes`, `files` count; never the code) and `chat.mcp.call`
+  (target `con_…`; `connector`, `tool`, `result`; the arguments only with the connector's
+  `log_arguments` and at most 1024 bytes). Metrics `manthan_chat_code_runs_total{result}` (ok,
+  failed, timeout, busy, unavailable, invalid, cancelled), histogram
+  `manthan_chat_code_run_seconds`, `manthan_chat_mcp_calls_total{result}` (ok, tool_error,
+  error, denied).
 - Per-plan chat features are these flags with `plan` rules.
 
 ## 6. Files, rerank, transcription, Responses and Messages
