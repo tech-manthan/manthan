@@ -12,7 +12,7 @@ use super::app::{App, Block, EditKind, ToolBlock};
 use super::format::{meter, tokens};
 use super::markdown;
 use super::theme::Theme;
-use super::wrap::{wrap, wrap_all};
+use super::wrap::wrap_all;
 
 /// Most diff lines shown inline under a tool call.
 const DIFF_LINES: usize = 40;
@@ -26,7 +26,7 @@ pub fn draw(frame: &mut Frame<'_>, app: &App) {
     let theme = Theme::new(app.color);
     let area = frame.area();
     let width = area.width.saturating_sub(2).max(10) as usize;
-    let input_lines = wrap_all(&input_lines(app, &theme), width).len().clamp(1, 6);
+    let input_lines = input_rows(app, &theme, width).len().clamp(1, 6);
     let max_prompt = area.height.saturating_mul(2) / 3;
     let prompt = prompt_lines(app, &theme, width, max_prompt.saturating_sub(2));
     let prompt_height = if prompt.is_empty() {
@@ -72,7 +72,10 @@ pub fn draw(frame: &mut Frame<'_>, app: &App) {
         frame.render_widget(Paragraph::new(menu), menu_area);
     }
     draw_input(frame, app, &theme, input_area);
-    frame.render_widget(Paragraph::new(status_line(app, &theme)), status_area);
+    frame.render_widget(
+        Paragraph::new(status_line(app, &theme, usize::from(status_area.width))),
+        status_area,
+    );
 }
 
 /// The suggestions menu (empty when closed): one row per visible entry, the highlighted one
@@ -172,8 +175,24 @@ pub fn block_lines(block: &Block, app: &App, theme: &Theme) -> Vec<Line<'static>
             lines.push(Line::default());
         }
         Block::Assistant { text, .. } => {
-            lines.extend(markdown::render(text, theme));
-            lines.push(Line::default());
+            // Thinking left in the text as `<think>…</think>` (a session saved before the
+            // provider split it out, or `think_tags = false`): shown as thinking, never as
+            // raw tags in the answer.
+            let (reasoning, answer) = manthan_providers::think::split_text(text);
+            if let Some(reasoning) = reasoning {
+                let closed = text.contains(manthan_providers::think::CLOSE);
+                lines.extend(thinking_lines(
+                    &reasoning,
+                    None,
+                    closed,
+                    app.show_reasoning,
+                    theme,
+                ));
+            }
+            if !answer.trim().is_empty() {
+                lines.extend(markdown::render(&answer, theme));
+                lines.push(Line::default());
+            }
         }
         Block::Reasoning {
             text, took, done, ..
@@ -313,9 +332,9 @@ pub fn prompt_lines(app: &App, theme: &Theme, width: usize, max_height: u16) -> 
             text.into_iter().map(|t| Line::from(Span::raw(t))).collect();
         lines.push(Line::from(vec![
             Span::styled("[y]", theme.accent),
-            Span::raw(" trust   "),
+            Span::raw("\u{a0}trust   "),
             Span::styled("[n]", theme.accent),
-            Span::raw(" don't trust"),
+            Span::raw("\u{a0}don't trust"),
         ]));
         return wrap_all(&lines, width);
     }
@@ -381,13 +400,14 @@ pub fn prompt_lines(app: &App, theme: &Theme, width: usize, max_height: u16) -> 
         )));
     } else {
         let rule = prompt.suggested_rules.join(", ");
-        let mut keys = vec![Span::styled("[y]", theme.accent), Span::raw(" once  ")];
+        // A key and its word are joined by a no-break space so a wrap never parts them.
+        let mut keys = vec![Span::styled("[y]", theme.accent), Span::raw("\u{a0}once  ")];
         if !rule.is_empty() {
             keys.extend([
                 Span::styled("[s]", theme.accent),
-                Span::raw(format!(" session ({rule})  ")),
+                Span::raw(format!("\u{a0}session ({rule})  ")),
                 Span::styled("[a]", theme.accent),
-                Span::raw(" always in project  "),
+                Span::raw("\u{a0}always in project  "),
             ]);
         }
         if !rule.is_empty() && app.always_session_only {
@@ -398,11 +418,11 @@ pub fn prompt_lines(app: &App, theme: &Theme, width: usize, max_height: u16) -> 
         }
         keys.extend([
             Span::styled("[n]", theme.accent),
-            Span::raw(" deny  "),
+            Span::raw("\u{a0}deny  "),
             Span::styled("[d]", theme.accent),
-            Span::raw(" deny with note  "),
+            Span::raw("\u{a0}deny with note  "),
             Span::styled("[e]", theme.accent),
-            Span::raw(" edit"),
+            Span::raw("\u{a0}edit"),
         ]);
         lines.push(Line::from(keys));
         if let Some(hint) = &approval.hint {
@@ -524,7 +544,11 @@ fn fit_prompt(
 fn input_lines(app: &App, theme: &Theme) -> Vec<Line<'static>> {
     if app.input.is_empty() {
         let hint = if app.running {
-            "working… Esc to interrupt, Enter adds to the turn"
+            if app.approval.is_some() {
+                "answer the question above (y, n, …); Esc denies and stops the turn"
+            } else {
+                "working… Esc to interrupt, Enter adds to the turn"
+            }
         } else {
             "Ask Manthan to do something  (/ commands, @ files, ! shell, /help)"
         };
@@ -536,9 +560,20 @@ fn input_lines(app: &App, theme: &Theme) -> Vec<Line<'static>> {
         .collect()
 }
 
+/// The input box's rows at `width`: the text wrapped by character, so the cursor lines up.
+fn input_rows(app: &App, theme: &Theme, width: usize) -> Vec<Line<'static>> {
+    if app.input.is_empty() {
+        return wrap_all(&input_lines(app, theme), width);
+    }
+    input_lines(app, theme)
+        .iter()
+        .flat_map(|l| super::wrap::wrap_chars(l, width))
+        .collect()
+}
+
 fn draw_input(frame: &mut Frame<'_>, app: &App, theme: &Theme, area: Rect) {
     let width = area.width.saturating_sub(2).max(1) as usize;
-    let lines = wrap_all(&input_lines(app, theme), width);
+    let lines = input_rows(app, theme, width);
     let inner_height = area.height.saturating_sub(2) as usize;
     let skip = lines.len().saturating_sub(inner_height);
     let shell = app.settings.shell_mode && app.search.is_none() && app.input.starts_with('!');
@@ -574,17 +609,8 @@ fn draw_input(frame: &mut Frame<'_>, app: &App, theme: &Theme, area: Rect) {
         },
     );
     if app.approval.is_none() && app.trust_prompt.is_none() {
-        // Cursor: position within the (unwrapped-by-newline) input.
         let before: String = app.input.chars().take(app.cursor).collect();
-        let row_text: Vec<&str> = before.split('\n').collect();
-        let last = row_text.last().copied().unwrap_or_default();
-        let mut row = 0usize;
-        for l in &row_text[..row_text.len() - 1] {
-            row += wrap(&Line::from(l.to_string()), width).len();
-        }
-        let col_width = Span::raw(last.to_owned()).width();
-        row += col_width / width;
-        let col = col_width % width;
+        let (row, col) = super::wrap::cursor_at(&before, width);
         let row = row.saturating_sub(skip);
         let y = area.y + 1 + u16::try_from(row).unwrap_or(0);
         let x = area.x + 1 + u16::try_from(col).unwrap_or(0);
@@ -594,8 +620,12 @@ fn draw_input(frame: &mut Frame<'_>, app: &App, theme: &Theme, area: Rect) {
     }
 }
 
-/// The status line: mode, model, token meter, turn tokens, state, plan progress.
-pub fn status_line(app: &App, theme: &Theme) -> Line<'static> {
+/// The status line in `width` columns: mode, model, token meter, turn tokens, plan progress,
+/// state and a key hint. What does not fit is left out, least needed first (the plan, the
+/// turn's tokens, the meter, the hint), and the model name is shortened last, so the line is
+/// never cut in the middle of a word.
+#[allow(clippy::too_many_lines)] // one part after another, then the fitting
+pub fn status_line(app: &App, theme: &Theme, width: usize) -> Line<'static> {
     let mode_style = match app.mode {
         PermissionMode::Plan => theme.hunk,
         PermissionMode::Default => theme.dim,
@@ -603,26 +633,20 @@ pub fn status_line(app: &App, theme: &Theme) -> Line<'static> {
         PermissionMode::Bypass => theme.error,
     };
     let mode = super::app::mode_name(app.mode);
-    let mut spans = vec![
-        Span::styled(
-            format!(" {mode} "),
-            mode_style.patch(Style::default().reversed()),
-        ),
-        Span::styled(
-            if app.settings.mode_cycle {
-                " (shift+tab) "
-            } else {
-                " "
-            },
-            theme.dim,
-        ),
-        Span::raw(
-            app.model
-                .as_ref()
-                .map_or_else(|| "no model".to_owned(), crate::config::model_label),
-        ),
-    ];
-    if let Some(context) = &app.context {
+    let head = vec![Span::styled(
+        format!(" {mode} "),
+        mode_style.patch(Style::default().reversed()),
+    )];
+    let cycle = if app.settings.mode_cycle {
+        Some(Span::styled(" (shift+tab) ", theme.dim))
+    } else {
+        None
+    };
+    let model = app
+        .model
+        .as_ref()
+        .map_or_else(|| "no model".to_owned(), crate::config::model_label);
+    let meter_part = app.context.as_ref().map(|context| {
         let percent = super::format::percent(context);
         let style = if percent >= 85 {
             theme.error
@@ -631,48 +655,98 @@ pub fn status_line(app: &App, theme: &Theme) -> Line<'static> {
         } else {
             theme.dim
         };
-        spans.push(Span::styled(format!("  {}", meter(context)), style));
-    }
+        Span::styled(format!("  {}", meter(context)), style)
+    });
     let used = app.turn_usage.input_tokens + app.turn_usage.output_tokens;
-    if used > 0 {
-        spans.push(Span::styled(
+    let turn = (used > 0).then(|| {
+        Span::styled(
             format!(
                 "  turn ↑{} ↓{}",
                 tokens(app.turn_usage.input_tokens),
                 tokens(app.turn_usage.output_tokens)
             ),
             theme.dim,
-        ));
-    }
-    if !app.todos.is_empty() {
+        )
+    });
+    let plan = (!app.todos.is_empty()).then(|| {
         let done = app
             .todos
             .iter()
             .filter(|t| t.status == TodoStatus::Completed)
             .count();
-        spans.push(Span::styled(
-            format!("  plan {done}/{}", app.todos.len()),
-            theme.dim,
-        ));
-    }
-    if app.running {
-        spans.push(Span::styled("  working… (esc)", theme.warning));
+        Span::styled(format!("  plan {done}/{}", app.todos.len()), theme.dim)
+    });
+    let state = if app.approval.is_some() {
+        Some(Span::styled("  waiting for your answer", theme.warning))
+    } else if app.running {
+        Some(Span::styled("  working… (esc)", theme.warning))
     } else if app.starting {
-        spans.push(Span::styled("  starting…", theme.dim));
-    }
-    let hint = if app.search.is_some() {
-        "  ctrl+r older · enter keep · esc cancel"
-    } else if app.menu.is_some() {
-        "  ↑↓ choose · tab complete · enter pick · esc close"
-    } else if app.settings.shell_mode && app.input.starts_with('!') {
-        "  runs in your shell, with the agent's permission rules"
-    } else if app.input.contains('\n') {
-        "  enter send · shift+enter new line"
+        Some(Span::styled("  starting…", theme.dim))
     } else {
-        ""
+        None
     };
-    if !hint.is_empty() {
-        spans.push(Span::styled(hint, theme.dim));
+    let hint = if let Some(notice) = &app.status_notice {
+        Some(Span::styled(format!("  {notice}"), theme.warning))
+    } else if app.search.is_some() {
+        Some(Span::styled(
+            "  ctrl+r older · enter keep · esc cancel",
+            theme.dim,
+        ))
+    } else if app.menu.is_some() {
+        Some(Span::styled(
+            "  ↑↓ choose · tab complete · enter pick · esc close",
+            theme.dim,
+        ))
+    } else if app.settings.shell_mode && app.input.starts_with('!') {
+        Some(Span::styled(
+            "  runs in your shell, with the agent's permission rules",
+            theme.dim,
+        ))
+    } else if app.input.contains('\n') {
+        Some(Span::styled(
+            "  enter send · shift+enter new line",
+            theme.dim,
+        ))
+    } else {
+        None
+    };
+    let w = |spans: &[Option<Span<'static>>]| -> usize {
+        spans.iter().flatten().map(Span::width).sum()
+    };
+    // Parts in drawing order; the ones dropped first come first in `drop_order`.
+    let mut parts: Vec<Option<Span<'static>>> = vec![
+        cycle,
+        Some(Span::raw(model)),
+        meter_part,
+        turn,
+        plan,
+        state,
+        hint,
+    ];
+    let fixed = head.iter().map(Span::width).sum::<usize>();
+    // Index into `parts`: the plan, the turn's tokens, the meter, then the key hint (it is
+    // about what the user is doing right now), then the shift+tab reminder. A notice such as
+    // "press Ctrl+C again to quit" stays.
+    for index in [4, 3, 2, 6, 0] {
+        if fixed + w(&parts) <= width {
+            break;
+        }
+        if index == 6 && app.status_notice.is_some() {
+            continue;
+        }
+        parts[index] = None;
+    }
+    let mut spans = head;
+    let over = (fixed + w(&parts)).saturating_sub(width);
+    for (i, part) in parts.into_iter().enumerate() {
+        let Some(mut part) = part else { continue };
+        if i == 1 && over > 0 {
+            // The model name, shortened with an ellipsis.
+            let keep = part.width().saturating_sub(over + 1);
+            let short: String = part.content.chars().take(keep).collect();
+            part = Span::raw(format!("{short}…"));
+        }
+        spans.push(part);
     }
     Line::from(spans)
 }

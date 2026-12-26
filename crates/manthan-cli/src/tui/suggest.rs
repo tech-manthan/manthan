@@ -79,8 +79,8 @@ impl Menu {
 }
 
 /// How well `query` matches `text` (lower is better), or `None`. Case-insensitive.
-/// `0`: `text` (or its last path part) starts with `query`; `1`: contains it; `2`: has its
-/// letters in order.
+/// `(0, 0)`: `text` (or its last path part) is `query`; `(0, 1)`: starts with it; `1`:
+/// contains it; `2`: has its letters in order.
 pub fn score(query: &str, text: &str) -> Option<(u8, usize)> {
     if query.is_empty() {
         return Some((0, 0));
@@ -88,8 +88,12 @@ pub fn score(query: &str, text: &str) -> Option<(u8, usize)> {
     let q = query.to_lowercase();
     let t = text.to_lowercase();
     let base = t.rsplit('/').next().unwrap_or(&t);
-    if t.starts_with(&q) || base.starts_with(&q) {
+    // What was typed in full comes first: `/mode` must not pick `/model`.
+    if t == q || base == q {
         return Some((0, 0));
+    }
+    if t.starts_with(&q) || base.starts_with(&q) {
+        return Some((0, 1));
     }
     if let Some(at) = t.find(&q) {
         return Some((1, at));

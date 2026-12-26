@@ -551,6 +551,37 @@ pub async fn run_loop<B: Backend>(
     Ok(TuiExit { thread })
 }
 
+/// The `/model` panel: every model of every provider, the current one marked.
+async fn model_lines(
+    providers: &std::collections::BTreeMap<String, Arc<dyn ModelProvider>>,
+    current: Option<&manthan_agent_protocol::ModelRef>,
+) -> Vec<String> {
+    let mut lines = Vec::new();
+    for (name, provider) in providers {
+        match provider.list_models().await {
+            Ok(models) => {
+                for m in models {
+                    let label = format!("{name}/{}", m.id);
+                    let is_current =
+                        current.is_some_and(|c| c.provider == *name && c.model == m.id);
+                    lines.push(if is_current {
+                        format!("{label}  (current)")
+                    } else {
+                        label
+                    });
+                }
+            }
+            Err(e) => lines.push(format!("{name}: {e}")),
+        }
+    }
+    if lines.is_empty() {
+        lines.push("no providers configured (run `manthan login`)".into());
+    }
+    lines.push(String::new());
+    lines.push("Switch with /model <provider>/<model>.".into());
+    lines
+}
+
 async fn latest(runtime: &Runtime) -> Result<Option<ThreadId>, CliError> {
     let key = ProjectKey::for_root(&runtime.project.root);
     let list = sessions::list(&*runtime.sessions, Some(key), 1).await?;
@@ -683,32 +714,19 @@ async fn command(s: &mut Session, app: &mut App, cmd: Slash) {
             )),
         },
         Slash::Model(None) => {
-            let mut lines = Vec::new();
-            for (name, provider) in &s.runtime.providers {
-                match provider.list_models().await {
-                    Ok(models) => {
-                        for m in models {
-                            let label = format!("{name}/{}", m.id);
-                            let current = app
-                                .model
-                                .as_ref()
-                                .is_some_and(|c| c.provider == *name && c.model == m.id);
-                            lines.push(if current {
-                                format!("{label}  (current)")
-                            } else {
-                                label
-                            });
-                        }
-                    }
-                    Err(e) => lines.push(format!("{name}: {e}")),
-                }
-            }
-            if lines.is_empty() {
-                lines.push("no providers configured (run `manthan login`)".into());
-            }
-            lines.push(String::new());
-            lines.push("Switch with /model <provider>/<model>.".into());
-            app.panel("Models", lines);
+            // Listing asks every provider over the network: off the input loop, so a slow or
+            // unreachable server never freezes the interface.
+            let providers = s.runtime.providers.clone();
+            let current = app.model.clone();
+            let tx = s.background.clone();
+            app.notice("listing models…");
+            tokio::spawn(async move {
+                let lines = model_lines(&providers, current.as_ref()).await;
+                let _ = tx.send(Background::Panel {
+                    title: "Models".into(),
+                    lines,
+                });
+            });
         }
         Slash::Model(Some(text)) => {
             let model = match parse_model_ref(&text) {
