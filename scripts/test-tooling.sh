@@ -70,8 +70,12 @@ called() { [[ -e "$tmp/$1.log" ]] && grep -qE "$2" "$tmp/$1.log"; }
 ops_scripts=(scripts/lib/ops.sh scripts/expose-tailscale.sh scripts/expose-cloudflare.sh
   deploy/macos/install.sh deploy/macos/uninstall.sh deploy/linux/install.sh deploy/linux/uninstall.sh)
 for f in "${ops_scripts[@]}"; do bash -n "$f" || fail "bash -n $f"; done
+# Container scripts: checked only, never run here (the worker entrypoint starts an engine).
+deploy_scripts=(deploy/compose/init-secrets.sh deploy/docker/worker/manthan-worker.sh
+  deploy/docker/worker/entrypoint.sh)
+for f in "${deploy_scripts[@]}"; do bash -n "$f" || fail "bash -n $f"; done
 if command -v shellcheck >/dev/null 2>&1; then
-  shellcheck -x "${ops_scripts[@]}" scripts/test-tooling.sh || fail "shellcheck"
+  shellcheck -x "${ops_scripts[@]}" "${deploy_scripts[@]}" scripts/test-tooling.sh || fail "shellcheck"
 fi
 for f in "${ops_scripts[@]:1}"; do
   "$f" --help >"$tmp/out" 2>&1 || fail "$f --help"

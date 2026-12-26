@@ -227,7 +227,8 @@ On the machine that runs Manthan Server:
 ## Step 6: run the worker script on the GPU machine
 
 vLLM does not register itself, so a small script does it: it registers, then sends a heartbeat
-with the load it reads from vLLM's `/metrics`. Save it as `~/manthan-worker.sh`:
+with the load it reads from vLLM's `/metrics`. Save it as `~/manthan-worker.sh` (the same script ships in the worker container images, which also read
+secrets from files; see [Docker images](../../deploy/docker/)):
 
 ```sh
 #!/bin/sh

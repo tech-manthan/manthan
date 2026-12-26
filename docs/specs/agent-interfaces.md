@@ -99,7 +99,9 @@ and has no gaps. Kinds: `thread_started`, `turn_started`, `item_started`, `item_
 `mode_changed`, `model_changed`, `warning`, `turn_completed {status, usage, error?}`. Per item:
 `item_started`, deltas, `item_completed` (non-streamed items may send only `item_completed`).
 Every turn ends with exactly one `turn_completed`. `manthan exec --output stream-json` prints one
-envelope per line.
+envelope per line. `manthan exec` exits `2` when the turn failed with `provider_auth` (a login or
+API key the provider rejected), the same as for a missing login; the error ends with the next
+step (`run manthan login to sign in again`, `check the API key in <VAR>`, or set `api_key_env`).
 
 **Ops** (client to thread): `start_turn {input}`, `steer {input}`, `interrupt`, `approve
 {approval_id, decision}`, `set_mode`, `set_model`, `compact {instructions?}`, `clear`.
@@ -149,8 +151,15 @@ ProviderStream`, `count_tokens(&ChatRequest) -> TokenCount {tokens, exact}`.
   {index, id, name}`, `tool_call_delta {index, json}`, `tool_call_end {index}`, `usage`, `stop
   {reason}`. `StopReason`: `end_turn`, `tool_use`, `max_tokens`, `stop_sequence`,
   `content_filter`, `other {reason}`. Exactly one `stop` ends a successful stream.
-- Retries (429/5xx, `Retry-After`, `max_retries` from config) happen inside `stream_chat` before
-  the first event. Dropping the stream cancels the request.
+- Retries: `providers.<name>.max_retries` is the one retry count (`0` = no retry at all). The
+  provider retries failures before the first event (408/429/5xx, `Retry-After`, connection
+  errors) inside `stream_chat`. The agent retries only a stream that broke after it started and
+  before anything was shown, and never a call that already failed before streaming;
+  `[agent] stream_retries` is optional and, when set, overrides the count for broken streams only.
+  A stream event that does not parse is `ProviderError::Protocol`: not transient, never retried,
+  and its message quotes the start of what came. A stream cut off before its end (no
+  `finish_reason` / `message_stop`) is `Unavailable` and may be retried. Dropping the stream
+  cancels the request.
 - `ModelCapabilities {context_window, max_output_tokens, vision, tool_calling,
   parallel_tool_calls, reasoning, prompt_cache: none|automatic_prefix|breakpoints}`; provider
   values with `[providers.<name>.models."<id>"]` overrides applied.
@@ -243,8 +252,10 @@ at)`, `search(query, filter) -> [SearchHit]`, `index(id, items)`. `TranscriptSto
   `projects/<project-key>/outputs/` (spilled tool outputs). `ProjectKey` = slug of the root's
   last component + `-` + the first 8 hex chars of SHA-256 of the absolute root path.
 - Transcript: one `TranscriptEntry` JSON object per line, append-only, first line `thread`;
-  then `turn_started`, `item`, `turn_completed`, `mode_changed`. A torn last line is skipped with
-  a warning. The transcript is the source of truth; the database is an index that can be rebuilt.
+  then `turn_started`, `item`, `turn_completed`, `mode_changed`. A `turn_completed` entry may
+  carry `context` (`used_tokens`, `limit_tokens`, `exact`), the fill the turn last reported;
+  `manthan resume` fills the context meter from it, and older transcripts without it still load.
+  A torn last line is skipped with a warning. The transcript is the source of truth; the database is an index that can be rebuilt.
 - Memory (§10.3): user `~/.manthan/AGENTS.md`, project `<root>/AGENTS.md` and `<root>/CLAUDE.md`,
   directory `AGENTS.md` files when the agent first touches a directory. `@path` imports are
   expanded inline, relative to the importing file, at most `context.max_import_depth` deep, cycles
