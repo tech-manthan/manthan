@@ -63,6 +63,7 @@ impl MemoryDb {
 
     /// Every repository backed by this one database.
     pub fn into_repos(self: Arc<Self>) -> Repos {
+        // One store for orgs, files and chat, so project files and org rows see each other.
         let app = MemoryAppDb::new();
         Repos {
             users: self.clone(),
@@ -83,9 +84,10 @@ impl MemoryDb {
             identity: Arc::new(memory_identity::MemoryIdentity(self.clone())),
             orgs: Arc::new(MemoryOrgs {
                 db: self.clone(),
-                app: MemoryAppDb::new(),
+                app: app.clone(),
             }),
             files: app.clone(),
+            chat: app.clone(),
             workers: app.clone(),
             responses: app,
             atomic: Arc::new(MemoryAtomic(self)),

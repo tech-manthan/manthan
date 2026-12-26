@@ -48,3 +48,12 @@ export function base(): string {
 export function setBaseForTests(b: string | undefined): void {
   cached = b;
 }
+
+/**
+ * The web chat's base path (`<meta name="manthan-chat">`), or `''` when the server has no chat
+ * page. After signing in, the console may send people back there.
+ */
+export function chatBase(doc: Document = document): string {
+  const meta = doc.querySelector('meta[name="manthan-chat"]')?.getAttribute('content')?.trim();
+  return meta && isPlainBase(meta) && meta !== '/' ? normaliseBase(meta) : '';
+}

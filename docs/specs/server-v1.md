@@ -15,13 +15,13 @@ What the contract step delivered, and where:
 | Repository traits and fakes | `manthan-db`: `tenancy`, `identity`, `chat`, `files`, `cluster`, `reports`; fakes in `manthan_db::testing` (`MemoryAppDb`, `MemoryFileStore`, `MemoryLeader`) |
 | Other traits | `manthan-auth::identity` (`IdentityProvider`, `IdentityProviders`, `SecretSealer`), `manthan-auth::org_authz` (role table), `manthan-router::RateLimitStore` (window counters, slots), `manthan-flags::FlagChangeFeed`, `manthan-tools::web_search::WebSearchProvider` |
 | Wire types | `manthan-protocol`: `manthan::{signin, orgs, scim, chat, cluster, reports}`, `openai::{files, rerank, audio, responses}`, `anthropic` |
-| Routes | [api.md](api.md) rows 93–202; `manthan-gateway::planned` answers them until each feature lands |
+| Routes | [api.md](api.md) rows 93–203; `manthan-gateway::planned` answers them until each feature lands |
 | Flags | [flags.md](flags.md) § Organisations, sign-in methods, web chat, extra APIs and cluster |
 | New error code | `not_implemented` (501), [errors.md](errors.md) |
 
 ## 1. Placeholder routes
 
-Every route in api.md rows 93–202 exists in the router, the OpenAPI document and the metrics
+Every route in api.md rows 93–203 exists in the router, the OpenAPI document and the metrics
 labels from now on, so client libraries (3.H) can be generated before the features are built.
 
 - First the caller is checked as the route's auth says (`admin`, `jwt`, `key[inference]|jwt`), with
@@ -251,18 +251,31 @@ token decides the org; there is no org in the path.
 ## 5. Web chat
 
 The chat UI (`web/chat`, flag `features.web_chat_ui`) talks to `/v1/conversations*`, `/v1/projects*`,
-`/v1/me/memory*`, `/v1/me/chat-settings` and `/public/shares/{token}`, with the access JWT. Every
-row belongs to one person; another person's id is 404.
+`/v1/me/memory*`, `/v1/me/chat-settings` and `/public/shares/{token}`, with the access JWT. A row
+made outside an org belongs to its person; another person's id is 404. A row made in an org
+(`X-Manthan-Org`) belongs to the org: membership is checked live on every request (someone who
+left gets 404), and the org's owners and admins may read, list and export it, each read audited as
+`org.content.read`.
 
 - **Message tree.** `messages.parent_id` (same conversation, enforced by a composite foreign key)
   makes a tree. Sending a message with another `parent_id` edits (a new branch); regenerating adds a
   sibling answer. `conversations.current_leaf_id` is the branch on screen.
 - **Answers** run through the normal router and quotas with usage endpoint `web_chat`. While
   streaming, the assistant message has `status = 'streaming'`; it becomes `complete`, `stopped`
-  (`POST …/stop`) or `error`. At startup, streams left `streaming` by a crash become `error`
+  (`POST …/stop`), `truncated` (the model stopped at the length limit, `finish_reason = 'length'`),
+  `filtered` (`finish_reason = 'content_filter'`) or `error`. `messages.finish_reason` keeps the
+  model's own reason. At startup, streams left `streaming` by a crash become `error`
   (`ConversationRepo::stop_stale_streams`).
 - **SSE**: `event: conversation` with a `ConversationEvent` JSON per event (`message`, `delta`,
-  `tool`, `artifact`, `done`, `error`), keep-alives as in [streaming.md](streaming.md).
+  `reasoning`, `tool`, `artifact`, `done`, `error`), keep-alives as in [streaming.md](streaming.md).
+- **Thinking**: with `features.reasoning_content` on, the model's `reasoning_content` streams as
+  `reasoning` events and is stored as the first part of the answer, `{"type":"reasoning","text",
+  "seconds"}`. It is never sent back to the model, nor shown on shared pages or in Markdown
+  exports. `reasoning_effort` (`low`, `medium`, `high`) on send and regenerate is passed to the
+  model; with the flag off it is ignored.
+- **Appearance**: `chat_settings.theme` (`light`, `dark`, `system`) is mirrored in the non-secret
+  cookie `manthan_chat_theme`; the server sets `data-theme` on the chat page from it, so a reload
+  paints the chosen theme at once.
 - **Artifacts**: versions under a stable `artifact_key`. HTML and SVG are shown only in a sandboxed
   iframe without same-origin and with a CSP that forbids network access.
 - **Share links**: the token (base64url(32 bytes)) is shown once; only its SHA-256 is stored. A

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fragmentParams, resolveTarget, routeOf, safeNext } from './nav';
+import { fragmentParams, isUnder, resolveTarget, routeOf, safeNext } from './nav';
 
 const ORIGIN = 'https://manthan.example.ts.net';
 
@@ -80,5 +80,18 @@ describe('fragmentParams', () => {
     expect(fragmentParams('#invite=mki_abc').get('invite')).toBe('mki_abc');
     expect(fragmentParams('#token=t1&x=2').get('token')).toBe('t1');
     expect(fragmentParams('').get('token')).toBeNull();
+  });
+});
+
+describe('safeNext with the web chat', () => {
+  const ORIGIN2 = 'https://manthan.test';
+  it('accepts paths under the chat base only when it is named', () => {
+    expect(safeNext('/chat/c/cnv_1', '/ui', ORIGIN2)).toBe('/ui/');
+    expect(safeNext('/chat/c/cnv_1', '/ui', ORIGIN2, ['/chat'])).toBe('/chat/c/cnv_1');
+    expect(safeNext('/chatty', '/ui', ORIGIN2, ['/chat'])).toBe('/ui/');
+    expect(safeNext('//evil.example/chat', '/ui', ORIGIN2, ['/chat'])).toBe('/ui/');
+    expect(isUnder('/chat/c/1?x=1', '/chat')).toBe(true);
+    expect(isUnder('/ui/keys', '/chat')).toBe(false);
+    expect(isUnder('/chat', '')).toBe(false);
   });
 });

@@ -101,4 +101,26 @@ impl FileRepo for SqlRepos {
             ORDER BY expires_at, id LIMIT $2";
         self.all(sql, args![now, limit]).await
     }
+
+    async fn org_get(&self, org_id: Uuid, id: Uuid) -> Result<FileRow> {
+        let sql = "SELECT * FROM files WHERE id = $1 AND org_id = $2";
+        self.one(sql, args![id, org_id]).await
+    }
+
+    async fn org_list(
+        &self,
+        org_id: Uuid,
+        purpose: Option<FilePurpose>,
+        req: PageReq,
+    ) -> Result<Page<FileRow>> {
+        let sql = "SELECT * FROM files WHERE org_id = $1 AND ($2 IS NULL OR id < $2)
+              AND ($3 IS NULL OR purpose = $3) ORDER BY id DESC LIMIT $4";
+        let args = args![
+            org_id,
+            req.after,
+            purpose.map(FilePurpose::as_str),
+            limit(req)
+        ];
+        Ok(page(self.all(sql, args).await?, req))
+    }
 }

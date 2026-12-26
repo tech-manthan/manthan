@@ -352,6 +352,11 @@ export type ChatRole = "system" | "user" | "assistant" | "tool";
 
 /** `GET /v1/me/chat-settings`. */
 export interface ChatSettings {
+  /**
+   * Chat tools this person can turn on now (`web_search`, `fetch_page`): their flag is on and
+   * the server is set up for them.
+   */
+  available_tools?: Array<string>;
   /** Added to every chat. */
   custom_instructions: string;
   /** Model for new chats. */
@@ -360,6 +365,13 @@ export interface ChatSettings {
   memory_enabled: boolean;
   /** Always `chat_settings`. */
   object: string;
+  /**
+   * Chats not changed for this many seconds are deleted (`chat.retention`); 0 = kept until
+   * deleted.
+   */
+  retention_seconds?: number;
+  /** Appearance of the chat for this person: `light`, `dark` or `system` (follow the device). */
+  theme?: string;
 }
 
 /** `choices[].logprobs`. */
@@ -506,6 +518,7 @@ export interface Conversation {
   title: string;
   /** Unix seconds. */
   updated_at: number;
+  user_id?: null | Id_usr;
 }
 
 /** `GET /v1/conversations/{conversation_id}`: the conversation and its whole tree. */
@@ -533,7 +546,7 @@ export interface ConversationEvent {
 }
 
 /** Kind of a [`ConversationEvent`]. */
-export type ConversationEventKind = "message" | "delta" | "tool" | "artifact" | "done" | "error";
+export type ConversationEventKind = "message" | "delta" | "reasoning" | "tool" | "artifact" | "done" | "error";
 
 /** `GET /v1/conversations/{conversation_id}/export?format=json`. */
 export interface ConversationExport {
@@ -544,6 +557,14 @@ export interface ConversationExport {
   /** Every message. */
   messages: Array<StoredMessage>;
   /** Always `conversation_export`. */
+  object: string;
+}
+
+/** `DELETE /v1/conversations`: how many personal chats were deleted. */
+export interface ConversationsDeleted {
+  /** Personal chats deleted (chats made in an organisation belong to it and stay). */
+  deleted: number;
+  /** Always `conversations.deleted`. */
   object: string;
 }
 
@@ -684,6 +705,8 @@ export interface CreateScimToken {
 
 /** `POST /v1/conversations/{conversation_id}/shares`. */
 export interface CreateShare {
+  /** Show the sharer's display name on the shared page (default `false`). */
+  show_name?: boolean | null;
   upto_message_id?: null | Id_msg;
   /** Org or public; each has its flag. */
   visibility: ShareVisibility;
@@ -1405,7 +1428,7 @@ export type MemorySource = "user" | "assistant";
 export type MessageContent = string | Array<ContentPart>;
 
 /** Where a message is. */
-export type MessageState = "complete" | "streaming" | "stopped" | "error";
+export type MessageState = "complete" | "streaming" | "stopped" | "error" | "truncated" | "filtered";
 
 /** Messages request. */
 export interface MessagesRequest {
@@ -1878,6 +1901,8 @@ export interface RefreshRequest {
 export interface RegenerateMessage {
   /** Another model. */
   model?: string | null;
+  /** As in [`SendMessage::reasoning_effort`]. */
+  reasoning_effort?: string | null;
   /** Stream (default `true`). */
   stream?: boolean | null;
 }
@@ -2239,6 +2264,11 @@ export interface SendMessage {
   /** Model for this answer. */
   model?: string | null;
   parent_id?: null | Id_msg;
+  /**
+   * How hard a thinking model thinks: `low`, `medium` or `high`. Left out: the model's
+   * default. Used only while `features.reasoning_content` is on for the caller.
+   */
+  reasoning_effort?: string | null;
   /** Stream the answer as [`ConversationEvent`]s (default `true`). */
   stream?: boolean | null;
   /**
@@ -2272,6 +2302,8 @@ export interface Share {
   org_id?: null | Id_org;
   /** Unix seconds. */
   revoked_at?: number | null;
+  /** The shared page shows the sharer's name. */
+  show_name?: boolean;
   /** Last message shown. */
   upto_message_id: Id_msg;
   /** Who can open it. */
@@ -2285,11 +2317,13 @@ export type ShareVisibility = "org" | "public";
 export interface SharedConversation {
   /** The path from the first message to `upto_message_id`, without system and tool messages. */
   messages: Array<StoredMessage>;
+  /** Model of the last answer shown. */
+  model?: string | null;
   /** Always `shared_conversation`. */
   object: string;
   /** Unix seconds. */
   shared_at: number;
-  /** Owner's display name. */
+  /** Owner's display name, or empty when the sharer chose to hide it. */
   shared_by: string;
   /** Title. */
   title: string;
@@ -2363,6 +2397,8 @@ export interface StoredMessage {
   created_at: number;
   /** Why it failed. */
   error?: string | null;
+  /** Why the model stopped (`stop`, `length`, `content_filter`, `tool_calls`), for answers. */
+  finish_reason?: string | null;
   /** `msg_…`. */
   id: Id_msg;
   /** Model, for assistant messages. */
@@ -2691,6 +2727,8 @@ export interface UpdateChatSettings {
   default_model?: string | null;
   /** Memory on or off. */
   memory_enabled?: boolean | null;
+  /** `light`, `dark` or `system`. */
+  theme?: string | null;
 }
 
 /** `PATCH /v1/conversations/{conversation_id}`. */

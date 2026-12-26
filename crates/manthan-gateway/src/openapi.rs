@@ -755,6 +755,12 @@ pub const ENDPOINTS: &[(&str, &str, Auth, &str)] = &[
     ),
     ("GET", "/v1/conversations", Auth::Jwt, "Own conversations"),
     (
+        "DELETE",
+        "/v1/conversations",
+        Auth::Jwt,
+        "Delete all own personal conversations",
+    ),
+    (
         "POST",
         "/v1/conversations",
         Auth::Jwt,
@@ -1221,9 +1227,10 @@ fn planned_bodies(verb: &str, path: &str, s: &mut Schemas, b: Bodies) -> Bodies 
     use manthan_protocol::manthan::auth::TokenResponse;
     use manthan_protocol::manthan::chat::{
         AddProjectFile, Artifact, ChatSettings, Conversation, ConversationDetail,
-        ConversationEvent, ConversationExport, CreateConversation, CreateMemory, CreateProject,
-        CreateShare, CreatedShare, MemoryItem, Project, RegenerateMessage, SendMessage, Share,
-        SharedConversation, UpdateChatSettings, UpdateConversation, UpdateProject,
+        ConversationEvent, ConversationExport, ConversationsDeleted, CreateConversation,
+        CreateMemory, CreateProject, CreateShare, CreatedShare, MemoryItem, Project,
+        RegenerateMessage, SendMessage, Share, SharedConversation, UpdateChatSettings,
+        UpdateConversation, UpdateProject,
     };
     use manthan_protocol::manthan::cluster::{
         ClusterStatus, RegisterWorker, RegisteredWorker, Worker, WorkerHeartbeat,
@@ -1347,6 +1354,7 @@ fn planned_bodies(verb: &str, path: &str, s: &mut Schemas, b: Bodies) -> Bodies 
             .request(s.of::<ScimPatchRequest>())
             .json("200", s.of::<ScimGroup>()),
         ("GET", "/v1/conversations") => b.json("200", s.page::<Conversation>()),
+        ("DELETE", "/v1/conversations") => b.json("200", s.of::<ConversationsDeleted>()),
         ("POST", "/v1/conversations") => b
             .request(s.of::<CreateConversation>())
             .json("201", s.of::<Conversation>()),

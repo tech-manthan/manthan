@@ -1,6 +1,7 @@
 //! The web chat's own API: conversations with a message tree, projects, artifacts, share links,
-//! memory and chat settings (`docs/specs/server-v1.md` § Web chat). Every route acts only on the
-//! caller's own data; anything else is 404 `not_found`.
+//! memory and chat settings (`docs/specs/server-v1.md` § Web chat). A route acts on the caller's
+//! own data, or on data of an organisation they are a current member of; the org's owners and
+//! admins may also read every member's. Anything else is 404 `not_found`.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -35,6 +36,10 @@ wire_enum! {
         Stopped,
         /// Failed; `error` says why.
         Error,
+        /// Cut at the length limit (`finish_reason` `length`): it can be continued.
+        Truncated,
+        /// Stopped by the model's content filter (`finish_reason` `content_filter`).
+        Filtered,
     }
 }
 
@@ -147,6 +152,9 @@ pub struct AddProjectFile {
 pub struct Conversation {
     /// `cnv_…`.
     pub id: ConversationId,
+    /// Who made it. Shown to org owners and admins reading the org's chats.
+    #[serde(default)]
+    pub user_id: Option<crate::ids::UserId>,
     /// Always `conversation`.
     pub object: String,
     /// Title.
@@ -239,6 +247,9 @@ pub struct StoredMessage {
     /// Why it failed.
     #[serde(default)]
     pub error: Option<String>,
+    /// Why the model stopped (`stop`, `length`, `content_filter`, `tool_calls`), for answers.
+    #[serde(default)]
+    pub finish_reason: Option<String>,
     /// Tokens, for assistant messages.
     #[serde(default)]
     pub usage: Option<TokenTotals>,
@@ -262,9 +273,14 @@ pub struct ConversationDetail {
 pub struct SendMessage {
     /// A string or content parts.
     pub content: Value,
-    /// Parent; default the current leaf. Another parent edits (a new branch).
-    #[serde(default)]
-    pub parent_id: Option<MessageId>,
+    /// Parent. Left out: the current leaf (the chat goes on). Another message, or `null` for a
+    /// new first message, edits: a new branch.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::openai::common::double_option"
+    )]
+    pub parent_id: Option<Option<MessageId>>,
     /// Model for this answer.
     #[serde(default)]
     pub model: Option<String>,
@@ -278,6 +294,10 @@ pub struct SendMessage {
     /// Stream the answer as [`ConversationEvent`]s (default `true`).
     #[serde(default)]
     pub stream: Option<bool>,
+    /// How hard a thinking model thinks: `low`, `medium` or `high`. Left out: the model's
+    /// default. Used only while `features.reasoning_content` is on for the caller.
+    #[serde(default)]
+    pub reasoning_effort: Option<String>,
 }
 
 /// `POST /v1/conversations/{conversation_id}/messages/{message_id}/regenerate`.
@@ -290,6 +310,9 @@ pub struct RegenerateMessage {
     /// Stream (default `true`).
     #[serde(default)]
     pub stream: Option<bool>,
+    /// As in [`SendMessage::reasoning_effort`].
+    #[serde(default)]
+    pub reasoning_effort: Option<String>,
 }
 
 wire_enum! {
@@ -299,6 +322,8 @@ wire_enum! {
         Message,
         /// Text of the streaming message (`delta`).
         Delta,
+        /// Thinking of the streaming message (`delta`), while `features.reasoning_content` is on.
+        Reasoning,
         /// A tool call started or finished (`tool`).
         Tool,
         /// An artifact version was made (`artifact`).
@@ -374,6 +399,9 @@ pub struct CreateShare {
     /// Share up to this message (default: the current leaf). Later messages are never shown.
     #[serde(default)]
     pub upto_message_id: Option<MessageId>,
+    /// Show the sharer's display name on the shared page (default `false`).
+    #[serde(default)]
+    pub show_name: Option<bool>,
 }
 
 /// A share link (the token is shown once, at creation).
@@ -393,6 +421,9 @@ pub struct Share {
     pub org_id: Option<OrgId>,
     /// Last message shown.
     pub upto_message_id: MessageId,
+    /// The shared page shows the sharer's name.
+    #[serde(default)]
+    pub show_name: bool,
     /// Unix seconds.
     pub created_at: i64,
     /// Unix seconds.
@@ -421,8 +452,11 @@ pub struct SharedConversation {
     pub object: String,
     /// Title.
     pub title: String,
-    /// Owner's display name.
+    /// Owner's display name, or empty when the sharer chose to hide it.
     pub shared_by: String,
+    /// Model of the last answer shown.
+    #[serde(default)]
+    pub model: Option<String>,
     /// Who can open it.
     pub visibility: ShareVisibility,
     /// The path from the first message to `upto_message_id`, without system and tool messages.
@@ -482,6 +516,31 @@ pub struct ChatSettings {
     /// Model for new chats.
     #[serde(default)]
     pub default_model: Option<String>,
+    /// Chat tools this person can turn on now (`web_search`, `fetch_page`): their flag is on and
+    /// the server is set up for them.
+    #[serde(default)]
+    pub available_tools: Vec<String>,
+    /// Chats not changed for this many seconds are deleted (`chat.retention`); 0 = kept until
+    /// deleted.
+    #[serde(default)]
+    pub retention_seconds: u64,
+    /// Appearance of the chat for this person: `light`, `dark` or `system` (follow the device).
+    #[serde(default = "system_theme")]
+    pub theme: String,
+}
+
+fn system_theme() -> String {
+    "system".to_owned()
+}
+
+/// `DELETE /v1/conversations`: how many personal chats were deleted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ConversationsDeleted {
+    /// Always `conversations.deleted`.
+    pub object: String,
+    /// Personal chats deleted (chats made in an organisation belong to it and stay).
+    pub deleted: u64,
 }
 
 /// `PATCH /v1/me/chat-settings`.
@@ -497,4 +556,7 @@ pub struct UpdateChatSettings {
     /// Default model.
     #[serde(default)]
     pub default_model: Option<String>,
+    /// `light`, `dark` or `system`.
+    #[serde(default)]
+    pub theme: Option<String>,
 }

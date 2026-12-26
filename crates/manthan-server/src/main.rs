@@ -78,7 +78,7 @@ async fn run(cli: Cli) -> Result<(), Error> {
             let (loaded, env) = load(path, overrides(None, None, None, None))?;
             let _telemetry = Telemetry::init(&loaded.config.telemetry, "warn")?;
             let mut stdin = std::io::stdin().lock();
-            commands::admin(loaded, env, command, &mut stdin, &mut out).await
+            Box::pin(commands::admin(loaded, env, command, &mut stdin, &mut out)).await
         }
         Command::Models(command) => {
             let (loaded, env) = load(path, overrides(None, None, None, None))?;

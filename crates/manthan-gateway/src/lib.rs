@@ -10,6 +10,8 @@ mod app;
 pub mod auth_routes;
 pub mod authz;
 pub mod body;
+pub mod chat;
+pub mod chat_ui;
 pub mod checks;
 pub mod client_ip;
 pub mod docs;

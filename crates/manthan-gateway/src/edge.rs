@@ -171,12 +171,15 @@ fn is_docs(path: &str) -> bool {
 
 /// Under the base path, and `/` (the front page is the SPA's `index.html`).
 fn is_spa(state: &AppState, path: &str) -> bool {
-    let base = state.site.ui_base.as_str();
+    let under = |base: &str| {
+        path == base
+            || path
+                .strip_prefix(base)
+                .is_some_and(|rest| rest.starts_with('/'))
+    };
     path == "/"
-        || path == base
-        || path
-            .strip_prefix(base)
-            .is_some_and(|rest| rest.starts_with('/'))
+        || under(state.site.ui_base.as_str())
+        || under(state.config.ui.chat_base_path.trim_end_matches('/'))
 }
 
 /// The exact headers of api.md § Security headers.

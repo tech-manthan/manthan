@@ -110,66 +110,86 @@ pub(crate) async fn fetch(
 }
 
 async fn get(config: &ImagesConfig, url: &url::Url) -> Result<reqwest::Response, ApiError> {
+    guarded_get(
+        &config.fetch_allowed_networks,
+        url,
+        &TYPES.join(", "),
+        "image",
+    )
+    .await
+    .map_err(refuse)
+}
+
+/// One GET to a public address (or one in `networks`), checked before connecting: no proxy,
+/// no credentials, no redirects followed (the caller checks each target again), and the
+/// connection goes to the checked address only. `what` names the thing in error messages.
+///
+/// # Errors
+/// A message for the person, without upstream details.
+pub(crate) async fn guarded_get(
+    networks: &[ipnet::IpNet],
+    url: &url::Url,
+    accept: &str,
+    what: &str,
+) -> Result<reqwest::Response, String> {
     if !matches!(url.scheme(), "http" | "https") {
-        return Err(refuse("Image URLs must be http or https."));
+        return Err(format!("The {what} URL must be http or https."));
     }
     if !url.username().is_empty() || url.password().is_some() {
-        return Err(refuse("Image URLs may not hold credentials."));
+        return Err(format!("The {what} URL may not hold credentials."));
     }
     let host = url
         .host()
-        .ok_or_else(|| refuse("The image URL has no host."))?;
+        .ok_or_else(|| format!("The {what} URL has no host."))?;
     let port = url
         .port_or_known_default()
-        .ok_or_else(|| refuse("The image URL has no port."))?;
+        .ok_or_else(|| format!("The {what} URL has no port."))?;
     let mut builder = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .no_proxy()
         .connect_timeout(Duration::from_secs(5))
         .user_agent(concat!("Manthan/", env!("CARGO_PKG_VERSION")));
+    let check = |ip: IpAddr| {
+        if allowed(networks, ip) {
+            Ok(())
+        } else {
+            Err(format!(
+                "The {what} URL points to a private or local address."
+            ))
+        }
+    };
     match host {
-        url::Host::Ipv4(ip) => allowed(config, IpAddr::V4(ip))?,
-        url::Host::Ipv6(ip) => allowed(config, IpAddr::V6(ip))?,
+        url::Host::Ipv4(ip) => check(IpAddr::V4(ip))?,
+        url::Host::Ipv6(ip) => check(IpAddr::V6(ip))?,
         url::Host::Domain(name) => {
             let addrs: Vec<SocketAddr> = tokio::net::lookup_host((name, port))
                 .await
-                .map_err(|_| refuse("The image host could not be found."))?
+                .map_err(|_| format!("The {what} host could not be found."))?
                 .collect();
             // Every answer must be allowed, so a name cannot mix a public and a private address.
             let first = *addrs
                 .first()
-                .ok_or_else(|| refuse("The image host could not be found."))?;
+                .ok_or_else(|| format!("The {what} host could not be found."))?;
             for addr in &addrs {
-                allowed(config, addr.ip())?;
+                check(addr.ip())?;
             }
             builder = builder.resolve(name, first);
         }
     }
     let client = builder
         .build()
-        .map_err(|_| refuse("The image could not be fetched."))?;
+        .map_err(|_| format!("The {what} could not be fetched."))?;
     client
         .get(url.clone())
-        .header(http::header::ACCEPT, TYPES.join(", "))
+        .header(http::header::ACCEPT, accept)
         .send()
         .await
-        .map_err(|_| refuse("The image could not be fetched."))
+        .map_err(|_| format!("The {what} could not be fetched."))
 }
 
-fn allowed(config: &ImagesConfig, ip: IpAddr) -> Result<(), ApiError> {
+fn allowed(networks: &[ipnet::IpNet], ip: IpAddr) -> bool {
     let ip = canonical(ip);
-    if is_public(ip)
-        || config
-            .fetch_allowed_networks
-            .iter()
-            .any(|n| n.contains(&ip))
-    {
-        Ok(())
-    } else {
-        Err(refuse(
-            "The image URL points to a private or local address.",
-        ))
-    }
+    is_public(ip) || networks.iter().any(|n| n.contains(&ip))
 }
 
 /// An IPv4 address written as IPv6 (mapped, NAT64, 6to4) is checked as IPv4.
@@ -317,10 +337,13 @@ mod tests {
     fn config_can_allow_a_network() {
         let mut config = ImagesConfig::default();
         let lan: IpAddr = "192.168.1.20".parse().unwrap();
-        assert!(allowed(&config, lan).is_err());
+        assert!(!allowed(&config.fetch_allowed_networks, lan));
         config.fetch_allowed_networks = vec!["192.168.1.0/24".parse().unwrap()];
-        assert!(allowed(&config, lan).is_ok());
-        assert!(allowed(&config, "127.0.0.1".parse().unwrap()).is_err());
+        assert!(allowed(&config.fetch_allowed_networks, lan));
+        assert!(!allowed(
+            &config.fetch_allowed_networks,
+            "127.0.0.1".parse().unwrap()
+        ));
     }
 
     #[test]

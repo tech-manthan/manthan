@@ -390,8 +390,14 @@ class _ChatSettingsRequired(TypedDict):
 
 class ChatSettings(_ChatSettingsRequired, total=False):
     """`GET /v1/me/chat-settings`."""
+    #: Chat tools this person can turn on now (`web_search`, `fetch_page`): their flag is on and
+    available_tools: List[str]
     #: Model for new chats.
     default_model: Optional[str]
+    #: Chats not changed for this many seconds are deleted (`chat.retention`); 0 = kept until
+    retention_seconds: int
+    #: Appearance of the chat for this person: `light`, `dark` or `system` (follow the device).
+    theme: str
 
 
 class ChoiceLogprobs(TypedDict, total=False):
@@ -550,6 +556,7 @@ class Conversation(_ConversationRequired, total=False):
     current_leaf_id: Optional["Id_msg"]
     org_id: Optional["Id_org"]
     project_id: Optional["Id_prj"]
+    user_id: Optional["Id_usr"]
 
 
 class ConversationDetail(TypedDict):
@@ -588,6 +595,14 @@ class ConversationExport(TypedDict):
     #: Every message.
     messages: List["StoredMessage"]
     #: Always `conversation_export`.
+    object: str
+
+
+class ConversationsDeleted(TypedDict):
+    """`DELETE /v1/conversations`: how many personal chats were deleted."""
+    #: Personal chats deleted (chats made in an organisation belong to it and stay).
+    deleted: int
+    #: Always `conversations.deleted`.
     object: str
 
 
@@ -748,6 +763,8 @@ class _CreateShareRequired(TypedDict):
 
 class CreateShare(_CreateShareRequired, total=False):
     """`POST /v1/conversations/{conversation_id}/shares`."""
+    #: Show the sharer's display name on the shared page (default `false`).
+    show_name: Optional[bool]
     upto_message_id: Optional["Id_msg"]
 
 
@@ -1873,6 +1890,8 @@ class RegenerateMessage(TypedDict, total=False):
     """`POST /v1/conversations/{conversation_id}/messages/{message_id}/regenerate`."""
     #: Another model.
     model: Optional[str]
+    #: As in [`SendMessage::reasoning_effort`].
+    reasoning_effort: Optional[str]
     #: Stream (default `true`).
     stream: Optional[bool]
 
@@ -2282,6 +2301,8 @@ class SendMessage(_SendMessageRequired, total=False):
     #: Model for this answer.
     model: Optional[str]
     parent_id: Optional["Id_msg"]
+    #: How hard a thinking model thinks: `low`, `medium` or `high`. Left out: the model's
+    reasoning_effort: Optional[str]
     #: Stream the answer as [`ConversationEvent`]s (default `true`).
     stream: Optional[bool]
     #: Chat tools to offer (`web_search`, `fetch_page`, `run_code`, MCP tool names); each needs its
@@ -2319,22 +2340,29 @@ class Share(_ShareRequired, total=False):
     org_id: Optional["Id_org"]
     #: Unix seconds.
     revoked_at: Optional[int]
+    #: The shared page shows the sharer's name.
+    show_name: bool
 
 
-class SharedConversation(TypedDict):
-    """`GET /public/shares/{token}`: a read-only copy. No ids of the owner, no files, no memory."""
+class _SharedConversationRequired(TypedDict):
     #: The path from the first message to `upto_message_id`, without system and tool messages.
     messages: List["StoredMessage"]
     #: Always `shared_conversation`.
     object: str
     #: Unix seconds.
     shared_at: int
-    #: Owner's display name.
+    #: Owner's display name, or empty when the sharer chose to hide it.
     shared_by: str
     #: Title.
     title: str
     #: Who can open it.
     visibility: "ShareVisibility"
+
+
+class SharedConversation(_SharedConversationRequired, total=False):
+    """`GET /public/shares/{token}`: a read-only copy. No ids of the owner, no files, no memory."""
+    #: Model of the last answer shown.
+    model: Optional[str]
 
 
 class SignInMethods(TypedDict):
@@ -2405,6 +2433,8 @@ class StoredMessage(_StoredMessageRequired, total=False):
     """One stored message. Messages form a tree through `parent_id`; editing or regenerating adds a"""
     #: Why it failed.
     error: Optional[str]
+    #: Why the model stopped (`stop`, `length`, `content_filter`, `tool_calls`), for answers.
+    finish_reason: Optional[str]
     #: Model, for assistant messages.
     model: Optional[str]
     parent_id: Optional["Id_msg"]
@@ -2730,6 +2760,8 @@ class UpdateChatSettings(TypedDict, total=False):
     default_model: Optional[str]
     #: Memory on or off.
     memory_enabled: Optional[bool]
+    #: `light`, `dark` or `system`.
+    theme: Optional[str]
 
 
 class UpdateConversation(TypedDict, total=False):
@@ -3147,7 +3179,7 @@ ChatRole = Literal["system", "user", "assistant", "tool"]
 ContentPart = Union["KnownContentPart", "ContentPartVariant1"]
 
 #: Kind of a [`ConversationEvent`].
-ConversationEventKind = Literal["message", "delta", "tool", "artifact", "done", "error"]
+ConversationEventKind = Literal["message", "delta", "reasoning", "tool", "artifact", "done", "error"]
 
 #: User decision on a device request.
 DeviceDecision = Literal["approve", "deny"]
@@ -3279,7 +3311,7 @@ MemorySource = Literal["user", "assistant"]
 MessageContent = Union[str, List["ContentPart"]]
 
 #: Where a message is.
-MessageState = Literal["complete", "streaming", "stopped", "error"]
+MessageState = Literal["complete", "streaming", "stopped", "error", "truncated", "filtered"]
 
 #: A second sign-in step.
 MfaMethod = Literal["totp", "recovery_code", "passkey"]

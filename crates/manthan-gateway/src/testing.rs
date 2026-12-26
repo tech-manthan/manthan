@@ -107,6 +107,9 @@ impl TestApp {
             ready: Arc::default(),
             catalog,
             files: Arc::new(manthan_db::testing::MemoryFileStore::default()),
+            chat: Arc::new(crate::chat::ChatRuntime::new(
+                crate::chat::FetchSettings::default(),
+            )),
             workers: Arc::new(manthan_backends::WorkerDirectory::new(
                 reqwest::Client::new(),
                 None,
