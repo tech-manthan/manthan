@@ -1,9 +1,12 @@
 //! One usage event per model request, whatever way it ends (streaming.md § Client disconnect).
+//! A refused request is counted per minute instead of stored as a row of its own while
+//! `usage.rejections.aggregate` is on.
 
 use std::sync::Arc;
 use std::time::Instant;
 
 use manthan_db::{NewUsageEvent, UsageStatus};
+use manthan_flags::{EvalContext, FlagsExt as _};
 use manthan_protocol::error::ErrorCode;
 use manthan_protocol::ids::RequestId;
 use manthan_protocol::openai::Usage;
@@ -27,6 +30,8 @@ pub struct Recorder {
     lease: Option<Lease>,
     stream: Option<StreamGuard>,
     log: bool,
+    /// `usage.rejections.aggregate` when the request arrived.
+    count_rejections: bool,
     output: String,
     /// Runs once with the tokens used, when the request ends (monthly quotas, budgets).
     after: Option<Box<dyn FnOnce(u64) + Send>>,
@@ -65,6 +70,9 @@ impl Recorder {
             lease: None,
             stream,
             log,
+            count_rejections: state
+                .flags
+                .usage_rejections_aggregate(&EvalContext::default()),
             output: String::new(),
             after: None,
         }
@@ -180,7 +188,11 @@ impl Recorder {
                 after(used);
             }
         }
-        self.sink.record(event);
+        if status == UsageStatus::Rejected && self.count_rejections {
+            self.sink.record_rejection(event);
+        } else {
+            self.sink.record(event);
+        }
     }
 }
 

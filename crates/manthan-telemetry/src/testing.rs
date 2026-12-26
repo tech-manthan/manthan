@@ -40,17 +40,28 @@ impl AuditSink for RecordingAuditSink {
 
 /// Keeps usage events in memory.
 #[derive(Debug, Default)]
-pub struct RecordingUsageSink(Mutex<Vec<NewUsageEvent>>);
+pub struct RecordingUsageSink(Mutex<Vec<NewUsageEvent>>, Mutex<Vec<NewUsageEvent>>);
 
 impl RecordingUsageSink {
-    /// Everything recorded so far, oldest first.
+    /// Everything recorded so far, oldest first: rows and counted refusals.
     pub fn events(&self) -> Vec<NewUsageEvent> {
         lock(&self.0).clone()
+    }
+
+    /// The events of [`Self::events`] that came as counted refusals
+    /// ([`UsageSink::record_rejection`]), oldest first.
+    pub fn counted_rejections(&self) -> Vec<NewUsageEvent> {
+        lock(&self.1).clone()
     }
 }
 
 impl UsageSink for RecordingUsageSink {
     fn record(&self, event: NewUsageEvent) {
+        lock(&self.0).push(event);
+    }
+
+    fn record_rejection(&self, event: NewUsageEvent) {
+        lock(&self.1).push(event.clone());
         lock(&self.0).push(event);
     }
 }

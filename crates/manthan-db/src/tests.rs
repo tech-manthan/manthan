@@ -172,6 +172,7 @@ suite!(
     orgs::removing_a_member_revokes_their_org_keys,
     orgs::scim_tokens_are_found_by_prefix_until_revoked,
     orgs::usage_events_carry_org_and_team,
+    orgs::counted_refusals_add_to_every_total,
 );
 
 mod web_chat {

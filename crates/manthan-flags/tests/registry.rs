@@ -100,7 +100,7 @@ fn catalogue_matches_the_spec() {
         .partition(|k| k.contains("<name>"));
     assert_eq!(fixed, spec_fixed);
     assert_eq!(templates, spec_templates);
-    assert_eq!((fixed.len(), templates.len()), (196, 5));
+    assert_eq!((fixed.len(), templates.len()), (197, 5));
 
     for row in &rows {
         let key = unquote(&row[0]);

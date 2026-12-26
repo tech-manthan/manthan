@@ -12,6 +12,7 @@ mod extra;
 mod orgs;
 mod planned;
 mod public;
+mod rejections;
 mod scim;
 mod server;
 mod signin;

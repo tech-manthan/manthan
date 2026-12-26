@@ -261,6 +261,9 @@ impl manthan_db::UsageRepo for FlakyUsage {
     async fn insert_batch(&self, e: Vec<manthan_db::NewUsageEvent>) -> Result<(), RepoError> {
         self.inner.insert_batch(e).await
     }
+    async fn add_rejections(&self, c: Vec<manthan_db::RejectionCount>) -> Result<(), RepoError> {
+        self.inner.add_rejections(c).await
+    }
     async fn tokens_since(
         &self,
         user_id: Uuid,

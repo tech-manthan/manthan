@@ -711,6 +711,79 @@ pub struct NewUsageEvent {
 /// Rows read back have exactly the inserted columns.
 pub type UsageEventRow = NewUsageEvent;
 
+/// One minute of one kind of refused request: a `usage_rejections` row without its count.
+///
+/// `user_id` `None` (and so the other ids) is the "other" bucket of its model, error and minute.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct RejectionBucket {
+    /// Start of the minute.
+    pub minute: UnixMillis,
+    pub user_id: Option<Uuid>,
+    pub api_key_id: Option<Uuid>,
+    pub org_id: Option<Uuid>,
+    pub team_id: Option<Uuid>,
+    pub model_name: String,
+    pub error_code: Option<ErrorCode>,
+}
+
+/// A minute in milliseconds.
+pub const MINUTE_MS: i64 = 60_000;
+
+impl RejectionBucket {
+    /// The bucket of a refused request.
+    pub fn of(event: &NewUsageEvent) -> Self {
+        Self {
+            minute: UnixMillis(event.created_at.0.div_euclid(MINUTE_MS) * MINUTE_MS),
+            user_id: Some(event.user_id),
+            api_key_id: event.api_key_id,
+            org_id: event.org_id,
+            team_id: event.team_id,
+            model_name: event.model_name.clone(),
+            error_code: event.error_code,
+        }
+    }
+
+    /// The same model, error and minute without the caller: the "other" bucket.
+    #[must_use]
+    pub fn other(&self) -> Self {
+        Self {
+            user_id: None,
+            api_key_id: None,
+            org_id: None,
+            team_id: None,
+            ..self.clone()
+        }
+    }
+
+    /// The row id: the same bucket always has the same id, so writes add to one row.
+    pub fn id(&self) -> Uuid {
+        use sha2::{Digest as _, Sha256};
+        let mut hash = Sha256::new();
+        hash.update(self.minute.0.to_be_bytes());
+        for id in [self.user_id, self.api_key_id, self.org_id, self.team_id] {
+            match id {
+                Some(id) => hash.update(id.as_bytes()),
+                None => hash.update([0_u8; 16]),
+            }
+        }
+        hash.update(self.model_name.as_bytes());
+        hash.update([0]);
+        hash.update(self.error_code.map_or("", ErrorCode::as_str).as_bytes());
+        let digest = hash.finalize();
+        let mut bytes = [0_u8; 16];
+        bytes.copy_from_slice(&digest[..16]);
+        uuid::Builder::from_custom_bytes(bytes).into_uuid()
+    }
+}
+
+/// Refused requests of one bucket, added to its `usage_rejections` row.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RejectionCount {
+    pub bucket: RejectionBucket,
+    /// At least 1.
+    pub requests: u64,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UsageGroupBy {
     /// Bucket = UTC date, `YYYY-MM-DD`.

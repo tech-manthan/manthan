@@ -46,6 +46,11 @@ impl UsageSink for DbUsageSink {
         self.metrics.usage(&event);
         self.writer.record(event);
     }
+
+    fn record_rejection(&self, event: NewUsageEvent) {
+        self.metrics.usage(&event);
+        self.writer.record_rejection(&event);
+    }
 }
 
 #[cfg(test)]
