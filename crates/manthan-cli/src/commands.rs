@@ -19,12 +19,24 @@ use crate::{CliError, approval, exec, login, sessions, trust, tui};
 pub async fn main(cli: Cli, started: Instant) -> i32 {
     match dispatch(cli, started).await {
         Ok(code) => code,
+        // The reader went away (`manthan exec ... | head`): stop quietly, as a program killed
+        // by SIGPIPE would (and with its exit code).
+        Err(CliError::Io { source, .. }) if source.kind() == std::io::ErrorKind::BrokenPipe => {
+            BROKEN_PIPE_EXIT
+        }
         Err(e) => {
             eprintln!("manthan: {e}");
             e.exit_code()
         }
     }
 }
+
+/// The exit code after the output's reader went away (128 + SIGPIPE).
+pub const BROKEN_PIPE_EXIT: i32 = 141;
+
+/// What `manthan` without a command says when it has no terminal to draw in.
+pub const NO_TERMINAL: &str = "the interactive interface needs a terminal; for scripts and \
+pipes use `manthan exec \"<task>\"` (or `manthan exec -` to read the task from standard input)";
 
 struct Context {
     home: ManthanHome,
@@ -210,6 +222,9 @@ fn parse_thread(text: &str) -> Result<ThreadId, CliError> {
 }
 
 async fn run_tui(ctx: Context, resume: tui::Resume, started: Instant) -> Result<i32, CliError> {
+    if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
+        return Err(CliError::Config(NO_TERMINAL.into()));
+    }
     let project = Project::current()?;
     let options = tui::TuiOptions {
         cli_rules: ctx.cli_rules(),

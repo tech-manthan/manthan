@@ -31,7 +31,7 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 futures = { workspace = true }
-clap = { workspace = true }
+clap = { workspace = true, features = ["wrap_help"] }
 figment = { workspace = true }
 toml = { workspace = true }
 url = { workspace = true }
@@ -52,6 +52,10 @@ manthan-permissions = { workspace = true, features = ["test-util"] }
 manthan-store = { workspace = true, features = ["test-util"] }
 pretty_assertions = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
+# The end-to-end tests run the real binary in a pseudo-terminal and read its screen.
+portable-pty = { workspace = true }
+vte = "0.14"
+
 
 [lints]
 workspace = true
