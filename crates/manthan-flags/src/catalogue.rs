@@ -2385,6 +2385,18 @@ pub static FIXED: &[FlagDef] = &[
         restart_required: false,
         description: "Usage dashboards per person, team and model in the admin console and the organisation pages",
     },
+    FlagDef {
+        key: "usage.rejections.aggregate",
+        flag_type: FlagType::Bool,
+        default_json: "true",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Global],
+        client_visible: false,
+        restart_required: false,
+        description: "Count refused requests (rate limits, full queues, quotas: status rejected) per person, key, model, error and minute instead of storing one usage row each. A fix, so on by default: a flood of refusals can no longer fill the disk. Totals stay exact. Off: one usage_events row per refused request, as before",
+    },
 ];
 
 /// The 5 per-model templates. `<name>` stands for the model name; the default shown here applies
@@ -3268,6 +3280,11 @@ pub trait FlagsExt: Flags {
     /// `features.usage_dashboards`
     fn features_usage_dashboards(&self, ctx: &EvalContext) -> bool {
         truth(self, "features.usage_dashboards", ctx)
+    }
+
+    /// `usage.rejections.aggregate`
+    fn usage_rejections_aggregate(&self, ctx: &EvalContext) -> bool {
+        truth(self, "usage.rejections.aggregate", ctx)
     }
 
     /// `ui.theme.*`: the web UI's theme as `GET /auth/config` publishes it; `None` while every

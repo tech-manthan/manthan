@@ -1,4 +1,5 @@
 use async_trait::async_trait;
+use manthan_protocol::error::ErrorCode;
 use manthan_protocol::manthan::TokenTotals;
 use manthan_protocol::manthan::admin::UsageBucket;
 use manthan_protocol::time::UnixMillis;
@@ -9,7 +10,7 @@ use tokio::time::{advance, sleep};
 use uuid::Uuid;
 
 use super::*;
-use crate::rows::{Page, PageReq, UsageEventRow, UsageQuery};
+use crate::rows::{Page, PageReq, UsageEventRow, UsageQuery, UsageStatus};
 use crate::testing::MemoryDb;
 use crate::tests::suite::{T0, new_model, new_usage, user};
 
@@ -21,6 +22,8 @@ struct Flaky {
     down: AtomicBool,
     gate: Semaphore,
     batches: std::sync::Mutex<Vec<usize>>,
+    /// Rows of each successful `add_rejections`.
+    counted: std::sync::Mutex<Vec<Vec<RejectionCount>>>,
 }
 
 impl Flaky {
@@ -32,6 +35,7 @@ impl Flaky {
             down: AtomicBool::new(false),
             gate: Semaphore::new(Semaphore::MAX_PERMITS),
             batches: std::sync::Mutex::default(),
+            counted: std::sync::Mutex::default(),
         });
         let repos = Repos {
             usage: flaky.clone(),
@@ -65,6 +69,13 @@ impl UsageRepo for Flaky {
         self.batches.lock().unwrap().push(events.len());
         self.inner.usage.insert_batch(events).await
     }
+    async fn add_rejections(&self, counts: Vec<RejectionCount>) -> Result<(), RepoError> {
+        self.gate.acquire().await.unwrap().forget();
+        self.check()?;
+        self.inner.usage.add_rejections(counts.clone()).await?;
+        self.counted.lock().unwrap().push(counts);
+        Ok(())
+    }
     async fn tokens_since(&self, u: Uuid, s: UnixMillis) -> Result<TokenTotals, RepoError> {
         self.inner.usage.tokens_since(u, s).await
     }
@@ -88,7 +99,31 @@ fn options(capacity: usize, max_batch: usize) -> UsageWriterOptions {
         max_batch,
         flush_interval: SECOND,
         shutdown_timeout: 10 * SECOND,
+        max_rejection_buckets: 10_000,
     }
+}
+
+fn refused(user_id: Uuid, at: UnixMillis, code: ErrorCode) -> NewUsageEvent {
+    NewUsageEvent {
+        status: UsageStatus::Rejected,
+        error_code: Some(code),
+        prompt_tokens: 0,
+        completion_tokens: 0,
+        ..new_usage(user_id, at)
+    }
+}
+
+/// Rows per successful write, each sorted by count.
+fn rows(db: &Flaky) -> Vec<Vec<u64>> {
+    let counted = db.counted.lock().unwrap();
+    counted
+        .iter()
+        .map(|write| {
+            let mut n: Vec<u64> = write.iter().map(|c| c.requests).collect();
+            n.sort_unstable();
+            n
+        })
+        .collect()
 }
 
 /// Lets the writer task run without moving the paused clock far.
@@ -286,4 +321,138 @@ async fn a_locked_database_loses_no_event_and_no_reference() {
     assert_eq!(stored.len(), 8);
     assert!(stored.iter().all(|e| e.model_id == Some(model)));
     db.close().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn refusals_are_counted_per_bucket_and_written_on_the_tick() {
+    let (db, repos, id) = Flaky::new().await;
+    let writer = UsageWriter::spawn(&repos, options(100, 10));
+    settle().await;
+    for _ in 0..1_000 {
+        writer.record_rejection(&refused(id, T0, ErrorCode::QueueFull));
+    }
+    // Same minute, other error; then the next minute.
+    writer.record_rejection(&refused(
+        id,
+        UnixMillis(T0.0 + 59_999),
+        ErrorCode::RateLimitExceeded,
+    ));
+    writer.record_rejection(&refused(
+        id,
+        UnixMillis(T0.0 + 60_000),
+        ErrorCode::QueueFull,
+    ));
+    settle().await;
+    assert!(rows(&db).is_empty(), "nothing is written before the tick");
+    assert!(
+        db.batches.lock().unwrap().is_empty(),
+        "no usage_events row at all"
+    );
+    advance(SECOND).await;
+    settle().await;
+    assert_eq!(rows(&db), [vec![1, 1, 1_000]]);
+    assert_eq!((writer.written(), writer.dropped()), (1_002, 0));
+    assert_eq!(db.stored().await, 1_002);
+    // The next write adds to the same rows.
+    writer.record_rejection(&refused(id, T0, ErrorCode::QueueFull));
+    advance(SECOND).await;
+    settle().await;
+    assert_eq!(rows(&db).len(), 2);
+    assert_eq!(db.stored().await, 1_003);
+    let q = UsageQuery {
+        from: T0,
+        to: UnixMillis(T0.0 + 60_000),
+        group_by: crate::rows::UsageGroupBy::User,
+        user_id: None,
+        model_name: None,
+        status: Some(UsageStatus::Rejected),
+        org_id: None,
+        team_id: None,
+    };
+    let buckets = repos.usage.aggregate(q).await.unwrap();
+    assert_eq!(
+        (buckets.len(), buckets[0].requests, buckets[0].rejected),
+        (1, 1_002, 1_002)
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn beyond_the_cap_refusals_fold_into_the_other_bucket() {
+    let (db, repos, a) = Flaky::new().await;
+    let b = user(&db.inner, "b@x").await;
+    let c = user(&db.inner, "c@x").await;
+    let writer = UsageWriter::spawn(
+        &repos,
+        UsageWriterOptions {
+            max_rejection_buckets: 2,
+            ..options(100, 10)
+        },
+    );
+    settle().await;
+    for who in [a, b, c, c, a] {
+        writer.record_rejection(&refused(who, T0, ErrorCode::QueueFull));
+    }
+    advance(SECOND).await;
+    settle().await;
+    let counted = db.counted.lock().unwrap().concat();
+    let mut seen: Vec<(Option<Uuid>, u64)> = counted
+        .iter()
+        .map(|r| (r.bucket.user_id, r.requests))
+        .collect();
+    seen.sort_unstable();
+    let mut named = vec![(None, 2), (Some(a), 2), (Some(b), 1)];
+    named.sort_unstable();
+    assert_eq!(seen, named, "c came after the cap: counted, without who");
+    assert_eq!(db.stored().await, 5);
+    // The cap is per write: the next one starts empty.
+    writer.record_rejection(&refused(c, T0, ErrorCode::QueueFull));
+    writer.shutdown().await;
+    let last = db.counted.lock().unwrap().last().unwrap().clone();
+    assert_eq!(last[0].bucket.user_id, Some(c));
+}
+
+#[tokio::test(start_paused = true)]
+async fn shutdown_writes_the_counted_refusals_and_later_ones_are_dropped() {
+    let (db, repos, id) = Flaky::new().await;
+    let writer = UsageWriter::spawn(&repos, options(100, 10));
+    for _ in 0..40 {
+        writer.record_rejection(&refused(id, T0, ErrorCode::QueueFull));
+    }
+    writer.record(new_usage(id, T0));
+    writer.shutdown().await;
+    assert_eq!(rows(&db), [vec![40]]);
+    assert_eq!(db.stored().await, 41);
+    writer.record_rejection(&refused(id, T0, ErrorCode::QueueFull));
+    writer.shutdown().await;
+    assert_eq!((writer.written(), writer.dropped()), (41, 1));
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_outage_keeps_the_counts_and_a_deleted_key_moves_to_the_other_bucket() {
+    let (db, repos, id) = Flaky::new().await;
+    let writer = UsageWriter::spawn(&repos, options(100, 10));
+    settle().await;
+    db.down.store(true, Ordering::SeqCst);
+    for _ in 0..7 {
+        writer.record_rejection(&refused(id, T0, ErrorCode::QueueFull));
+    }
+    writer.record_rejection(&NewUsageEvent {
+        api_key_id: Some(Uuid::now_v7()), // deleted since the request
+        ..refused(id, T0, ErrorCode::QueueFull)
+    });
+    advance(3 * SECOND).await;
+    settle().await;
+    assert_eq!((writer.written(), writer.dropped()), (0, 0));
+    db.down.store(false, Ordering::SeqCst);
+    advance(SECOND).await;
+    settle().await;
+    assert_eq!((writer.written(), writer.dropped()), (8, 0));
+    assert_eq!(db.stored().await, 8);
+
+    db.down.store(true, Ordering::SeqCst);
+    for _ in 0..5 {
+        writer.record_rejection(&refused(id, T0, ErrorCode::QueueFull));
+    }
+    writer.shutdown().await;
+    assert_eq!((writer.written(), writer.dropped()), (8, 5));
 }

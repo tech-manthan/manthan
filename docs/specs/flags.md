@@ -351,6 +351,7 @@ Added by the Server v1 contract ([server-v1.md](server-v1.md)). Every switch is 
 | `routing.kv_admission` | bool | `false` | global | no | no | Admit a request to a worker only when it reports enough free KV cache for the prompt; otherwise the request waits in the queue |
 | `routing.lora_adapters` | bool | `false` | global | no | no | Serve the LoRA adapters registered on a model as model names of their own (vLLM and SGLang workers) |
 | `features.usage_dashboards` | bool | `false` | global | yes | no | Usage dashboards per person, team and model in the admin console and the organisation pages |
+| `usage.rejections.aggregate` | bool | `true` | global | no | no | Count refused requests (rate limits, full queues, quotas: status `rejected`) per person, key, model, error and minute instead of storing one usage row each. A fix, so on by default: a flood of refusals can no longer fill the disk. Totals stay exact. Off: one `usage_events` row per refused request, as before |
 
 ## Login throttling semantics (GAP-23)
 

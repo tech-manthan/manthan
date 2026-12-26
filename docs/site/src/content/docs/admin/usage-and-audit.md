@@ -30,6 +30,32 @@ Organisation admins see their own organisation's use, by team, with
 The same data is at `GET /admin/usage` (grouped by `day`, `user`, `model`, `api_key`, `org` or `team`, filtered by `user`, `model`, `org` or `team`, up to 366 days) and `GET /admin/usage/events`.
 Usage records are kept for `privacy.usage_retention_days` (default 90) days.
 
+### Refused requests
+
+A refused request (status `rejected`: over a rate limit or a quota, a full queue, a prompt
+too long for the model) is counted, not stored as a record of its own. The server counts
+refusals per person, API key, organisation, team, model, error and minute, and writes one
+record for each of those groups. One client that sends thousands of refused requests a
+second therefore adds a few records a minute, not millions an hour, and cannot fill the disk.
+
+The totals do not change: every table, the chart, the dashboard's requests today and
+`GET /admin/usage` (also with `status=rejected`) count each refused request. Records that
+older versions wrote one per refusal are counted too. What changes:
+
+- The list of single requests (`GET /admin/usage/events`) and **Download CSV** no longer
+  show refused requests one by one. To see who is refused, open the table by person, or call
+  `GET /admin/usage?group_by=user&status=rejected`.
+- The counts are per minute, so a range that starts or ends inside a minute counts that
+  minute's refusals by its start.
+- When more than 10,000 groups are counted between two writes (one write a second), the
+  rest are counted per model, error and minute only, without the person. They show in the
+  table by person as a row with no name.
+- The Prometheus metric `manthan_requests_total{status="rejected"}` still counts every request.
+
+The flag `usage.rejections.aggregate` (on by default) controls this. Turn it off to store one
+record per refused request again. The counted records are deleted with the other usage
+records after `privacy.usage_retention_days`.
+
 Usage records hold counts and timings, never prompt or reply text.
 
 ## Audit log
