@@ -126,7 +126,19 @@ The Phase 1 and Phase 2 rules apply (see `PHASE-1-status.md`, `PHASE-2-status.md
 | Theme | merged 2026-12-26: one theme cookie and picker for the front page, sign-in, console, chat and docs, saved on the account; live database migrated (0011) |
 | 3.E | merged 2026-12-26: images (server, slim, vLLM/SGLang CUDA/ROCm workers), image workflow with SBOM and keyless signing (no push), compose stack tried on this Mac, Helm chart checked with `helm lint` and a kind cluster, Cloudflare Tunnel option; publishing images waits for the user ([compose](reports/PHASE-3-evidence/compose-run.md), [kind](reports/PHASE-3-evidence/helm-kind-run.md)) |
 | Fixes | merged 2026-12-26: refused requests counted per minute (migration 0012, flag `usage.rejections.aggregate` on); CLI follow-ups (retries, unreadable streams, sign-in hints, resume meter, redraw 47 ms → 2 ms per frame, one diff, test time limits) |
+| Console, smalls, cluster, abuse | merged 2026-12-26: org screens and per-plan web chat settings, Valkey concurrency slots and chat stop across replicas, abuse reports and moderation; live database migrated (0013) |
+| Monitoring | merged 2026-12-26: Prometheus, Alertmanager and Grafana for one server, the chart's alert rules; setting it up on this Mac is deferred (below) |
+| Database copy | merged 2026-12-27: `manthan-server db copy` moves a SQLite database into PostgreSQL and checks every row; the live switch to PostgreSQL is still to do |
+| Chat tools | merged 2026-12-27: run code in a sandbox and MCP connectors in the web chat, both off by default; live database migrated (0014) |
 | 3.V | next: verification of every checklist item, then `reports/PHASE-3-report.md` |
+
+## Pending until the end of the whole work (the user, 2026-12-27)
+The user decided to do these at the end of all the work, not in Phase 3. They do not block the Phase 3 report.
+- [ ] Publish the Docker images to Docker Hub: the user creates the repositories, an access token and the GitHub variables and secret; then a version tag runs the image workflow.
+- [ ] Set up monitoring and alerts on this Mac (`deploy/monitoring/`): needs the address for alert emails and an SMTP password file from the user.
+- [ ] Decide on SAML sign-in. Advice given: not needed now; it waits for an XML-signature library that passes `cargo deny` (request 155).
+- [ ] Decide whether to publish the Python, TypeScript and Rust client libraries (PyPI, npm, crates.io), and under which names.
+- [ ] Decide whether short tests may run a model in Docker on this Mac (the one-off compose test ran llama.cpp in Docker; the rule is native inference only; request 266).
 
 ## Known problems to fix
 - Done 2026-12-26: the CLI round (21 defects fixed with pty end-to-end tests, audit in `reports/PHASE-3-evidence/cli-audit.md`), the server's `<think>` split, `/readyz` with worker-only models, the `reasoning` capability, the console Workers page.
