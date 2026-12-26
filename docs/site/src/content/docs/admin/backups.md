@@ -50,6 +50,9 @@ cp -a data/jwt-ed25519.pem data/files <backup-folder>/
 
 ## PostgreSQL
 
+Moving a server from SQLite to PostgreSQL is a copy, not a restore: see
+[Move from SQLite to PostgreSQL](../sqlite-to-postgres/).
+
 ### Nightly dumps
 
 `pg_dump` makes a consistent copy while the servers keep running. The custom format (`-Fc`) is
