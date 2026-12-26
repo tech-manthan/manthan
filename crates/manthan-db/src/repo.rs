@@ -494,6 +494,8 @@ pub struct Repos {
     pub workers: Arc<dyn crate::cluster::WorkerRepo>,
     /// Stored `/v1/responses` objects.
     pub responses: Arc<dyn crate::chat::ResponseRepo>,
+    /// Abuse reports.
+    pub reports: Arc<dyn crate::reports::ReportRepo>,
     /// Units of work: admin writes with their audit rows.
     pub atomic: Arc<dyn AtomicRepo>,
 }

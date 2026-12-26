@@ -93,10 +93,10 @@ describe('live', { skip: BASE ? false : 'no live server (run sdk/clients/tests/l
   });
 
   it('reports placeholder routes as feature_disabled', async () => {
-    assert.equal(OPERATIONS.post_v1_reports.available, false);
-    const e = await user.call('post_v1_reports').catch((x: unknown) => x);
+    assert.equal(OPERATIONS.get_public_status.available, false);
+    const e = await user.call('get_public_status').catch((x: unknown) => x);
     assert.ok(e instanceof FeatureDisabledError, String(e));
-    assert.equal(e.flag, OPERATIONS.post_v1_reports.flags[0]);
+    assert.equal(e.flag, OPERATIONS.get_public_status.flags[0]);
   });
 
   it('reads the account and flags', async () => {

@@ -190,7 +190,10 @@ account, or content that breaks the Acceptable Use Policy.
 1. Find the account: console **Usage and audit** (top users), or `GET /admin/usage`.
 2. Stop it now: console **People** → the person → **Disable**. Their sessions are revoked and their
    API keys stop working. (Also possible with `PATCH /admin/users/{user_id}` and
-   `{"status":"disabled"}`.)
+   `{"status":"disabled"}`, or on the server host with
+   `manthan-server --config <config> admin disable-user --email <address>`; `admin revoke-keys` and
+   `admin sign-out` do the smaller steps.) If reports are on, check **People** → **Reports**, see
+   [Abuse reports](../abuse-reports/).
 3. Less drastic: move them to a smaller plan (**Plan** on the same page), or revoke only their
    keys.
 4. Many new accounts from bots: close or slow sign-up:

@@ -17,3 +17,11 @@ Your name is hidden unless you turn on **Your name**. Copy the link when it is s
 shown only once, and the secret part sits after `#`, so it never reaches a server log.
 
 The same window lists the chat's links, and **Delete link** stops a link working at once.
+
+## Reporting a shared chat or a message
+
+If your admin has turned on reports, signed-in people see **Report this chat** at the top of a
+shared page and a flag button under each message; in your own chats the flag button is under each
+answer. Pick a reason, add a note if you like, and send it. The admins see what you reported and
+your note; the person you report is not told who reported them. You can send a limited number of
+reports per day. Admins: see [Abuse reports](../../admin/abuse-reports/).

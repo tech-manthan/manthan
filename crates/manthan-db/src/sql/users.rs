@@ -64,6 +64,11 @@ const CLEAR_REDEMPTIONS: &str = "UPDATE invite_redemptions SET ip = '' WHERE use
 
 const CLEAR_AUDIT: &str = "UPDATE audit_log SET ip = '', user_agent = '' WHERE actor_user_id = $1";
 
+/// Reports the person filed lose who filed them and what they wrote; the report itself stays in
+/// the admin's queue.
+const FORGET_REPORTER: &str =
+    "UPDATE abuse_reports SET reporter_id = NULL, details = '' WHERE reporter_id = $1";
+
 /// A pending request is closed: nobody can be invited at a placeholder address.
 const ANONYMISE_WAITLIST: &str = "UPDATE waitlist SET email = 'deleted-' || id,
         email_normalized = 'deleted-' || id, display_name = '', message = '', ip = '',
@@ -348,9 +353,10 @@ impl Tx {
             args![id, now],
         )
         .await?;
-        for sql in DELETE_CREDENTIALS
-            .into_iter()
-            .chain([CLEAR_REDEMPTIONS, CLEAR_AUDIT])
+        for sql in
+            DELETE_CREDENTIALS
+                .into_iter()
+                .chain([CLEAR_REDEMPTIONS, CLEAR_AUDIT, FORGET_REPORTER])
         {
             self.execute(sql, args![id]).await?;
         }

@@ -12,6 +12,7 @@ mod concurrency;
 mod files;
 mod leases;
 mod orgs;
+mod reports;
 mod schema;
 pub mod suite;
 mod workers;
@@ -204,6 +205,18 @@ mod engines {
         "current_thread",
         workers::workers_register_beat_and_go_down_when_silent,
         workers::stored_responses_belong_to_their_owner_and_expire,
+    );
+}
+
+mod abuse {
+    use super::{MemoryDb, Repos, Target, reports};
+
+    suite!(
+        "current_thread",
+        reports::reports_are_capped_per_reporter_and_listed_newest_first,
+        reports::deciding_a_report_is_once_with_its_audit_row_and_share_revocation,
+        reports::report_subjects_name_the_owner_and_an_excerpt,
+        reports::erasure_removes_the_reporter_and_their_words,
     );
 }
 

@@ -84,6 +84,7 @@ pub fn check(c: &Config, env: &BTreeMap<String, String>, f: &mut Findings) {
     check_catalog(c, f);
     check_cluster(c, f);
     check_files(c, f);
+    check_moderation(c, env, f);
 }
 
 fn check_ranges(c: &Config, f: &mut Findings) {
@@ -118,6 +119,7 @@ fn check_ranges(c: &Config, f: &mut Findings) {
         ("images.fetch_timeout", c.images.fetch_timeout),
         ("chat.fetch_timeout", c.chat.fetch_timeout),
         ("web_search.searxng.timeout", c.web_search.searxng.timeout),
+        ("abuse.moderation.timeout", c.abuse.moderation.timeout),
     ] {
         f.require(value > Duration::ZERO, key, "must be longer than 0s");
     }
@@ -665,6 +667,24 @@ pub fn parse_port_range(text: &str) -> Option<(u16, u16)> {
     let (lo, hi) = text.split_once('-')?;
     let (lo, hi) = (lo.trim().parse().ok()?, hi.trim().parse().ok()?);
     (lo >= 1 && lo <= hi).then_some((lo, hi))
+}
+
+fn check_moderation(c: &Config, env: &BTreeMap<String, String>, f: &mut Findings) {
+    let m = &c.abuse.moderation;
+    check_url(&m.url, "abuse.moderation.url", f);
+    if let Some(name) = &m.api_key_env {
+        if !is_env_name(name) {
+            f.error(
+                "abuse.moderation.api_key_env",
+                "must be the name of an environment variable",
+            );
+        } else if env.get(name).is_none_or(String::is_empty) {
+            f.warn(
+                "abuse.moderation.api_key_env",
+                format!("environment variable {name} is not set"),
+            );
+        }
+    }
 }
 
 fn is_env_name(name: &str) -> bool {

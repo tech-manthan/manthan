@@ -476,6 +476,9 @@ impl Server {
             ))),
             chat,
             workers,
+            moderation: Arc::new(manthan_gateway::moderation::Moderator::from_config(
+                &config.abuse.moderation,
+            )),
             config,
         };
         manthan_gateway::body::watch_parse_limit(&state);

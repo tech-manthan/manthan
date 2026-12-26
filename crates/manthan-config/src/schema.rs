@@ -37,6 +37,7 @@ pub struct Config {
     pub telemetry: TelemetryConfig,
     pub secrets: SecretsConfig,
     pub cluster: ClusterConfig,
+    pub abuse: AbuseConfig,
     pub flags: BTreeMap<String, serde_json::Value>,
 }
 
@@ -752,6 +753,40 @@ impl Default for ChatConfig {
             fetch_timeout: Duration::from_secs(10),
             fetch_max_bytes: 2 * 1024 * 1024,
             fetch_max_redirects: 3,
+        }
+    }
+}
+
+/// `[abuse]`: infrastructure of the abuse controls (the switches are flags `abuse.*`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct AbuseConfig {
+    pub moderation: ModerationConfig,
+}
+
+/// `[abuse.moderation]`: an OpenAI-compatible `/v1/moderations` endpoint that checks prompts while
+/// flag `abuse.moderation.enabled` is on.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ModerationConfig {
+    /// Full URL of the endpoint, e.g. `http://127.0.0.1:8090/v1/moderations`. Empty = not set up.
+    pub url: String,
+    /// Name of the environment variable holding the endpoint's API key, sent as a bearer token.
+    pub api_key_env: Option<String>,
+    /// Sent as `model`; empty = left out.
+    pub model: String,
+    /// One check.
+    #[serde(with = "crate::duration")]
+    pub timeout: Duration,
+}
+
+impl Default for ModerationConfig {
+    fn default() -> Self {
+        Self {
+            url: String::new(),
+            api_key_env: None,
+            model: String::new(),
+            timeout: Duration::from_secs(3),
         }
     }
 }

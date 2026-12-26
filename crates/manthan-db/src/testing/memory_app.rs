@@ -2076,45 +2076,54 @@ impl WorkerRepo for MemoryAppDb {
     }
 }
 
-#[async_trait]
-impl ReportRepo for MemoryAppDb {
-    async fn create(&self, row: AbuseReportRow) -> Result<AbuseReportRow> {
+/// The report tables of [`super::MemoryReports`], which adds users and the audit log.
+impl MemoryAppDb {
+    pub(crate) fn report_create(
+        &self,
+        row: AbuseReportRow,
+        since: UnixMillis,
+        max: u64,
+    ) -> Result<AbuseReportRow> {
         self.write(|s| {
+            if let Some(reporter) = row.reporter_id {
+                let n = s
+                    .reports
+                    .iter()
+                    .filter(|r| r.reporter_id == Some(reporter) && r.created_at >= since)
+                    .count();
+                if n as u64 >= max {
+                    return Err(RepoError::Conflict("daily_limit"));
+                }
+            }
             s.reports.push(row.clone());
             Ok(row)
         })
     }
 
-    async fn get(&self, id: Uuid) -> Result<AbuseReportRow> {
+    pub(crate) fn report_get(&self, id: Uuid) -> Result<AbuseReportRow> {
         self.read(|s| found(s.reports.iter().find(|r| r.id == id).cloned()))
     }
 
-    async fn list(
+    pub(crate) fn report_list(
         &self,
-        status: Option<ReportStatus>,
+        filter: ReportFilter,
         req: PageReq,
     ) -> Result<Page<AbuseReportRow>> {
         self.read(|s| {
             let rows = s
                 .reports
                 .iter()
-                .filter(|r| status.is_none_or(|st| r.status == st))
+                .filter(|r| filter.status.is_none_or(|st| r.status == st))
+                .filter(|r| filter.kind.is_none_or(|k| r.target_kind == k))
                 .cloned();
             Ok(page(rows.collect(), |r| r.id, req))
         })
     }
 
-    async fn decide(
-        &self,
-        id: Uuid,
-        status: ReportStatus,
-        by: Uuid,
-        note: &str,
-        now: UnixMillis,
-    ) -> Result<AbuseReportRow> {
+    pub(crate) fn report_decide(&self, id: Uuid, d: &ReportDecision) -> Result<AbuseReportRow> {
         self.write(|s| {
-            if status == ReportStatus::Open {
-                return Err(RepoError::Constraint("status".into()));
+            if d.status == ReportStatus::Open {
+                return Err(RepoError::Constraint("abuse_reports.status".into()));
             }
             let r = s
                 .reports
@@ -2124,15 +2133,24 @@ impl ReportRepo for MemoryAppDb {
             if r.status != ReportStatus::Open {
                 return Err(RepoError::Conflict("already_decided"));
             }
-            r.status = status;
-            r.resolved_by = Some(by);
-            note.clone_into(&mut r.resolution_note);
-            r.resolved_at = Some(now);
-            Ok(r.clone())
+            r.status = d.status;
+            r.action = d.action;
+            r.resolved_by = Some(d.by);
+            d.note.clone_into(&mut r.resolution_note);
+            r.resolved_at = Some(d.now);
+            let row = r.clone();
+            if let Some(share) = d
+                .revoke_share
+                .filter(|_| d.action == ReportAction::RevokeShare)
+                && let Some(link) = s.shares.iter_mut().find(|l| l.id == share)
+            {
+                link.revoked_at.get_or_insert(d.now);
+            }
+            Ok(row)
         })
     }
 
-    async fn count_by_reporter(&self, reporter: Uuid, since: UnixMillis) -> Result<u64> {
+    pub(crate) fn report_count(&self, reporter: Uuid, since: UnixMillis) -> Result<u64> {
         self.read(|s| {
             let n = s
                 .reports
@@ -2140,6 +2158,50 @@ impl ReportRepo for MemoryAppDb {
                 .filter(|r| r.reporter_id == Some(reporter) && r.created_at >= since);
             Ok(n.count() as u64)
         })
+    }
+
+    /// Owner and excerpt of a chat, message or share link.
+    pub(crate) fn report_subject(&self, kind: ReportTarget, id: Uuid) -> Result<ReportSubject> {
+        self.read(|s| {
+            let conversation = |cid: Uuid| s.conversations.iter().find(|c| c.id == cid);
+            let (owner, excerpt) = match kind {
+                ReportTarget::User => return Err(RepoError::NotFound),
+                ReportTarget::Conversation => {
+                    let c = found(conversation(id))?;
+                    (c.user_id, cut(&c.title))
+                }
+                ReportTarget::Message => {
+                    let m = found(s.messages.iter().find(|m| m.id == id))?;
+                    let c = found(conversation(m.conversation_id))?;
+                    (c.user_id, message_excerpt(&m.content))
+                }
+                ReportTarget::ShareLink => {
+                    let l = found(s.shares.iter().find(|l| l.id == id))?;
+                    let c = found(conversation(l.conversation_id))?;
+                    (l.created_by, cut(&c.title))
+                }
+            };
+            Ok(ReportSubject {
+                owner_id: Some(owner),
+                excerpt,
+            })
+        })
+    }
+
+    /// Erasure of a reporter: the reports stay, without who filed them and what they wrote.
+    pub(crate) fn forget_reporter(&self, reporter: Uuid) {
+        self.write(|s| {
+            for r in s
+                .reports
+                .iter_mut()
+                .filter(|r| r.reporter_id == Some(reporter))
+            {
+                r.reporter_id = None;
+                r.details.clear();
+            }
+            Ok(())
+        })
+        .unwrap_or(());
     }
 }
 

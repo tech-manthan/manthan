@@ -3,6 +3,7 @@ import { api, type ApiClient } from './client';
 import type {
   Artifact, AuthConfig, ChatSettings, ClientFlags, Conversation, ConversationDetail, CreatedShare, FileObject,
   ListPage, MemoryItem, Model, Org, Project, Share, ShareVisibility, SharedConversation, User,
+  CreateReport, Report,
 } from './types';
 
 import type { Mode } from '@manthan/theme';
@@ -48,6 +49,7 @@ export function endpoints(c: ApiClient) {
     share: (id: string, body: { visibility: ShareVisibility; show_name: boolean; upto_message_id?: string }) =>
       c.request<CreatedShare>('POST', `/v1/conversations/${enc(id)}/shares`, { body }),
     revokeShare: (id: string) => c.request<unknown>('DELETE', `/v1/shares/${enc(id)}`),
+    report: (body: CreateReport) => c.request<Report>('POST', '/v1/reports', { body }),
     shared: (token: string) => c.request<SharedConversation>('GET', `/public/shares/${enc(token)}`),
     exportUrl: (id: string, format: 'markdown' | 'json') => `/v1/conversations/${enc(id)}/export?format=${format}`,
 

@@ -39,6 +39,7 @@ mod files;
 mod identity;
 mod leases;
 mod models;
+mod reports;
 mod tenancy;
 mod usage;
 mod users;
@@ -76,6 +77,7 @@ impl Database {
             chat: db.clone(),
             workers: db.clone(),
             responses: db.clone(),
+            reports: db.clone(),
             atomic: db,
         }
     }

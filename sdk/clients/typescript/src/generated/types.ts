@@ -661,7 +661,10 @@ export interface CreateReport {
   details?: string | null;
   /** Why. */
   reason: ReportReason;
-  /** Its public id (or a share token's id). */
+  /**
+   * Its public id: `cnv_…`, `msg_…`, `shr_…` (the share link's id, never its token) or
+   * `usr_…`.
+   */
   target_id: string;
   /** What. */
   target_kind: ReportTarget;
@@ -1952,12 +1955,20 @@ export interface RenamePasskey {
 
 /** A report. */
 export interface Report {
+  /** What the admin did on deciding (`none` while open). */
+  action?: ReportAction;
   /** Unix seconds. */
   created_at: number;
   /** Unix seconds. */
   decided_at?: number | null;
+  decided_by?: null | Id_usr;
   /** Details. */
   details: string;
+  /**
+   * A short text of the target (at most 500 characters): a message's text, a chat's title, a
+   * person's display name. Admins only; null once the target is gone.
+   */
+  excerpt?: string | null;
   /** `rpt_…`. */
   id: Id_rpt;
   /** Admin's note. */
@@ -1973,6 +1984,7 @@ export interface Report {
   target_id: string;
   /** What. */
   target_kind: ReportTarget;
+  target_user_id?: null | Id_usr;
 }
 
 /** What the admin did on resolving. */
@@ -2331,6 +2343,7 @@ export interface SharedConversation {
   model?: string | null;
   /** Always `shared_conversation`. */
   object: string;
+  share_id?: null | Id_shr;
   /** Unix seconds. */
   shared_at: number;
   /** Owner's display name, or empty when the sharer chose to hide it. */

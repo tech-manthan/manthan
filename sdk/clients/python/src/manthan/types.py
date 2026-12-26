@@ -705,7 +705,7 @@ class CreateProject(_CreateProjectRequired, total=False):
 class _CreateReportRequired(TypedDict):
     #: Why.
     reason: "ReportReason"
-    #: Its public id (or a share token's id).
+    #: Its public id: `cnv_…`, `msg_…`, `shr_…` (the share link's id, never its token) or
     target_id: str
     #: What.
     target_kind: "ReportTarget"
@@ -1960,11 +1960,17 @@ class _ReportRequired(TypedDict):
 
 class Report(_ReportRequired, total=False):
     """A report."""
+    #: What the admin did on deciding (`none` while open).
+    action: "ReportAction"
     #: Unix seconds.
     decided_at: Optional[int]
+    decided_by: Optional["Id_usr"]
+    #: A short text of the target (at most 500 characters): a message's text, a chat's title, a
+    excerpt: Optional[str]
     #: Admin's note.
     note: Optional[str]
     reporter_id: Optional["Id_usr"]
+    target_user_id: Optional["Id_usr"]
 
 
 class RerankDocument(TypedDict):
@@ -2373,6 +2379,7 @@ class SharedConversation(_SharedConversationRequired, total=False):
     """`GET /public/shares/{token}`: a read-only copy. No ids of the owner, no files, no memory."""
     #: Model of the last answer shown.
     model: Optional[str]
+    share_id: Optional["Id_shr"]
 
 
 class SignInMethods(TypedDict):

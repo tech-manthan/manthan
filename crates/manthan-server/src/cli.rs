@@ -219,6 +219,30 @@ pub enum AdminCommand {
         #[arg(long)]
         email: String,
     },
+    /// Disable an account: its sessions end and its API keys stop working (audited, as `cli`).
+    DisableUser {
+        /// The user's email address.
+        #[arg(long)]
+        email: String,
+    },
+    /// Enable a disabled account again.
+    EnableUser {
+        /// The user's email address.
+        #[arg(long)]
+        email: String,
+    },
+    /// End every session of a user (signed out everywhere).
+    SignOut {
+        /// The user's email address.
+        #[arg(long)]
+        email: String,
+    },
+    /// Revoke every API key of a user.
+    RevokeKeys {
+        /// The user's email address.
+        #[arg(long)]
+        email: String,
+    },
 }
 
 /// `flags …`.

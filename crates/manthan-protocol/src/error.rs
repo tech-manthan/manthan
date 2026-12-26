@@ -138,6 +138,8 @@ error_codes! {
     UnsupportedMediaType => "unsupported_media_type", 415, InvalidRequest;
     /// Semantically invalid admin change.
     InvalidStateChange => "invalid_state_change", 422, InvalidRequest;
+    /// The moderation check flagged the prompt (flag `abuse.moderation.enabled`).
+    ContentFlagged => "content_flagged", 400, InvalidRequest;
     /// No credentials.
     MissingCredentials => "missing_credentials", 401, Authentication;
     /// API key unknown, revoked or expired.
@@ -238,6 +240,8 @@ error_codes! {
     NotReady => "not_ready", 503, ServiceUnavailable;
     /// Draining for shutdown.
     ShuttingDown => "shutting_down", 503, ServiceUnavailable;
+    /// The moderation check could not be made and `abuse.moderation.fail_open` is off.
+    ModerationUnavailable => "moderation_unavailable", 503, ServiceUnavailable;
     /// Queue wait too long.
     QueueTimeout => "queue_timeout", 504, Server;
     /// Backend silent or request too long.

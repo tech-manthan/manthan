@@ -121,6 +121,11 @@
       "type": "invalid_request_error"
     },
     {
+      "code": "content_flagged",
+      "status": 400,
+      "type": "invalid_request_error"
+    },
+    {
       "code": "missing_credentials",
       "status": 401,
       "type": "authentication_error"
@@ -371,6 +376,11 @@
       "type": "service_unavailable_error"
     },
     {
+      "code": "moderation_unavailable",
+      "status": 503,
+      "type": "service_unavailable_error"
+    },
+    {
       "code": "queue_timeout",
       "status": 504,
       "type": "server_error"
@@ -388,27 +398,6 @@
       ],
       "method": "GET",
       "path": "/auth/saml/{provider}/metadata"
-    },
-    {
-      "flags": [
-        "abuse.reports.enabled"
-      ],
-      "method": "POST",
-      "path": "/v1/reports"
-    },
-    {
-      "flags": [
-        "abuse.reports.enabled"
-      ],
-      "method": "GET",
-      "path": "/admin/reports"
-    },
-    {
-      "flags": [
-        "abuse.reports.enabled"
-      ],
-      "method": "POST",
-      "path": "/admin/reports/{report_id}/resolve"
     },
     {
       "flags": [

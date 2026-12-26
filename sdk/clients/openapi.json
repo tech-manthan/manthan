@@ -2282,7 +2282,7 @@
             "description": "Why."
           },
           "target_id": {
-            "description": "Its public id (or a share token's id).",
+            "description": "Its public id: `cnv_…`, `msg_…`, `shr_…` (the share link's id, never its token) or\n`usr_…`.",
             "type": "string"
           },
           "target_kind": {
@@ -5837,6 +5837,10 @@
       "Report": {
         "description": "A report.",
         "properties": {
+          "action": {
+            "$ref": "#/components/schemas/ReportAction",
+            "description": "What the admin did on deciding (`none` while open)."
+          },
           "created_at": {
             "description": "Unix seconds.",
             "format": "int64",
@@ -5850,9 +5854,27 @@
               "null"
             ]
           },
+          "decided_by": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Id_usr",
+                "description": "The admin who decided; admins only."
+              }
+            ]
+          },
           "details": {
             "description": "Details.",
             "type": "string"
+          },
+          "excerpt": {
+            "description": "A short text of the target (at most 500 characters): a message's text, a chat's title, a\nperson's display name. Admins only; null once the target is gone.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "id": {
             "$ref": "#/components/schemas/Id_rpt",
@@ -5895,6 +5917,17 @@
           "target_kind": {
             "$ref": "#/components/schemas/ReportTarget",
             "description": "What."
+          },
+          "target_user_id": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Id_usr",
+                "description": "The person behind the target (the account itself, the chat's owner, the link's maker);\nadmins only, and only while the target exists."
+              }
+            ]
           }
         },
         "required": [
@@ -7014,6 +7047,17 @@
           "object": {
             "description": "Always `shared_conversation`.",
             "type": "string"
+          },
+          "share_id": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Id_shr",
+                "description": "The link's id (`shr_…`), so a signed-in reader can report it."
+              }
+            ]
           },
           "shared_at": {
             "description": "Unix seconds.",

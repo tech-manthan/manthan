@@ -346,7 +346,8 @@ Added by the Server v1 contract ([server-v1.md](server-v1.md)). Every switch is 
 | `ops.status_page.enabled` | bool | `false` | global | no | no | Serve the public status summary at GET /public/status |
 | `abuse.reports.enabled` | bool | `false` | role, plan, user | yes | no | People may report a chat, message, share link or person to the admins |
 | `abuse.reports.per_day` | int (1–1000) | `10` | role, plan, user | no | no | Reports one person may file per day |
-| `abuse.moderation.enabled` | bool | `false` | global | no | no | Check prompts with the moderation model from config before answering |
+| `abuse.moderation.enabled` | bool | `false` | global | no | no | Check prompts with the moderation service set in config abuse.moderation before they reach a model. Flagged prompts are refused with content_flagged |
+| `abuse.moderation.fail_open` | bool | `false` | global | no | no | When the moderation service cannot be reached, times out or answers with an error, let the prompt through (logged) instead of refusing it with moderation_unavailable |
 | `api.tool_call_normalisation` | bool | `false` | global | no | no | Turn tool calls that a model writes as plain text (Hermes, Qwen, Llama and Mistral formats) into structured tool_calls |
 | `api.think_tag_split` | bool | `true` | global | no | no | Move a <think>…</think> block that an OpenAI-compatible engine left at the start of content into reasoning_content |
 | `routing.kv_admission` | bool | `false` | global | no | no | Admit a request to a worker only when it reports enough free KV cache for the prompt; otherwise the request waits in the queue |

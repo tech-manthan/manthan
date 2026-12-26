@@ -73,4 +73,7 @@ pub struct AppState {
     /// The other replicas of a cluster (`GET /admin/cluster`, chat stops); `None` = this
     /// server alone.
     pub cluster: Option<Arc<dyn crate::cluster::ClusterPeers>>,
+    /// The moderation endpoint of config `abuse.moderation` (used while
+    /// `abuse.moderation.enabled` is on).
+    pub moderation: Arc<crate::moderation::Moderator>,
 }

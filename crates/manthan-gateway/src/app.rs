@@ -12,7 +12,7 @@ use tower_http::cors::{AllowOrigin, CorsLayer};
 use crate::{
     AppState, admin, admin_catalog as catalog, admin_flags as flags, admin_models as models,
     auth_routes as auth, docs, edge, extra_apis, files_api, health, me, messages_api, openapi,
-    orgs, planned, public, responses_api, scim, signin_routes as signin, ui, v1, workers,
+    orgs, planned, public, reports, responses_api, scim, signin_routes as signin, ui, v1, workers,
 };
 
 /// Headers a browser may send cross-origin.
@@ -397,6 +397,9 @@ fn admin_routes() -> Router<AppState> {
         .route("/admin/workers", get(workers::list))
         .route("/admin/cluster", get(crate::cluster::status))
         .route("/admin/workers/{worker_id}", delete(workers::remove))
+        .route("/v1/reports", post(reports::create))
+        .route("/admin/reports", get(reports::list))
+        .route("/admin/reports/{report_id}/resolve", post(reports::resolve))
         .route("/admin/users", get(admin::users).post(admin::create_user))
         .route(
             "/admin/users/{user_id}",

@@ -13,6 +13,7 @@ mod orgs;
 mod planned;
 mod public;
 mod rejections;
+mod reports;
 mod scim;
 mod server;
 mod signin;

@@ -1,7 +1,7 @@
 // One turn of the thread: the person's bubble (edit, copy, versions) or an answer (Markdown,
 // tool calls, artifacts, copy, regenerate, versions).
 import { useState } from 'react';
-import { ChevronLeft, ChevronRight, Copy, FileText, Globe, Pencil, RefreshCw, Check } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Copy, FileText, Flag, Globe, Pencil, RefreshCw, Check } from 'lucide-react';
 import { Markdown, type CodeHooks } from '../components/Markdown';
 import { Thinking } from './Thinking';
 import { reasoningOf, thoughtSeconds } from '../lib/thinking';
@@ -24,6 +24,15 @@ function CopyIcon({ text }: { text: string }) {
       }}
     >
       {done ? <Check size={14} /> : <Copy size={14} />}
+    </button>
+  );
+}
+
+/** The "Report" button of a message. */
+export function ReportButton({ onReport }: { onReport: () => void }) {
+  return (
+    <button type="button" className="ib sm" aria-label="Report" title="Report" onClick={onReport}>
+      <Flag size={14} />
     </button>
   );
 }
@@ -136,6 +145,7 @@ export function AnswerMessage({
   onOpenArtifact,
   onRegenerate,
   onContinue,
+  onReport,
   versions,
 }: {
   message: StoredMessage;
@@ -147,6 +157,8 @@ export function AnswerMessage({
   artifacts: Artifact[];
   onOpenArtifact?: (a: Artifact) => void;
   onRegenerate?: () => void;
+  /** Shown while reports are on. */
+  onReport?: () => void;
   versions?: { index: number; count: number; onPick: (i: number) => void };
 }) {
   const streaming = liveText !== undefined;
@@ -214,6 +226,7 @@ export function AnswerMessage({
               <RefreshCw size={14} />
             </button>
           ) : null}
+          {onReport ? <ReportButton onReport={onReport} /> : null}
           {versions ? <Versions {...versions} /> : null}
           {message.model ? <span className="mu mono" style={{ fontSize: 11.5, marginLeft: 6 }}>{message.model}</span> : null}
         </div>
