@@ -35,7 +35,7 @@ pub struct PublicInfo {
 pub struct PublicModel {
     /// Model name, as `model` in requests.
     pub id: String,
-    /// `chat`, `completions`, `embeddings`, `tools`, `vision`, `json_schema`.
+    /// `chat`, `completions`, `embeddings`, `tools`, `vision`, `json_schema`, `reasoning`.
     #[serde(default)]
     pub capabilities: Vec<String>,
     /// `ready` | `loading` | `unloaded` | `error`. `unloaded` models start on the first request.

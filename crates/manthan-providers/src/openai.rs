@@ -206,6 +206,7 @@ fn reported_of(model: &manthan_protocol::openai::Model) -> Reported {
         context_window: ext.max_context.map(u64::from),
         vision: Some(has("vision")),
         tool_calling: Some(has("tools")),
+        reasoning: Some(has("reasoning")),
         ..Reported::default()
     }
 }

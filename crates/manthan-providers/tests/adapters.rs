@@ -627,6 +627,27 @@ async fn a_401_refreshes_the_login_token_once() {
 
 // ---- Manthan Server --------------------------------------------------------------------------
 
+/// A model with the `reasoning` capability can reason, so the agent sends `reasoning_effort`.
+#[tokio::test]
+async fn manthan_reasoning_capability_reports_reasoning() {
+    let models = r#"{"object": "list", "data": [
+        {"id": "thinker", "object": "model", "created": 1797638400, "owned_by": "manthan",
+         "manthan": {"capabilities": ["chat", "tools", "reasoning"], "max_context": 8192, "state": "ready"}},
+        {"id": "plain", "object": "model", "created": 1797638400, "owned_by": "manthan",
+         "manthan": {"capabilities": ["chat"], "max_context": 8192, "state": "ready"}}
+    ]}"#;
+    let server = MockServer::start(vec![
+        Reply::json(200, models),
+        Reply::json(200, r#"{"plan": {"max_output_tokens": 2048}}"#),
+        Reply::json(200, models),
+    ])
+    .await;
+    let cfg = config("manthan-server", &server, json!({}));
+    let provider = build("manthan", &cfg, &key("k")).unwrap();
+    assert!(provider.capabilities("thinker").await.unwrap().reasoning);
+    assert!(!provider.capabilities("plain").await.unwrap().reasoning);
+}
+
 #[tokio::test]
 async fn manthan_capabilities_come_from_models_and_the_plan() {
     let models = protocol_fixture("manthan/models_with_alias.json");
