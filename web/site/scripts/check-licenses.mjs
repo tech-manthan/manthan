@@ -3,10 +3,10 @@
 // fails unless each package's licence is on the permissive allow-list from CLAUDE.md.
 //  - OFL-1.1 is allowed for font packages under `@fontsource/` only (bundled web fonts).
 //  - BY_NAME allows one more licence for one named package, each listed in
-//    docs/phases/requests.md. Request 129 (Astro's own dependencies, build time only, nothing of
+//    docs/phases/requests.md. Approved 2026-12-24 (Astro's own dependencies, build time only, nothing of
 //    them is shipped): BlueOak-1.0.0 (a permissive licence) for lru-cache, sax and
 //    common-ancestor-path; CC0-1.0 (a public-domain dedication) for mdn-data (CSS data used by
-//    svgo). `isbot` (request 121) is allowed by name too, should a dependency bring it in.
+//    svgo). `isbot` (approved 2026-12-24) is allowed by name too, should a dependency bring it in.
 //  - sharp is replaced by an empty local stub (stubs/sharp, package.json `overrides`): its
 //    libvips binaries are LGPL-3.0, and the site uses no image processing.
 //  - The stub itself is our own code: local packages (lock entries outside node_modules, or
@@ -28,11 +28,11 @@ const SCOPED = [{ prefix: '@fontsource/', licences: new Set(['OFL-1.1']) }];
 
 /** Approved for one package only: name → [licence, request row]. */
 export const BY_NAME = new Map([
-  ['isbot', ['Unlicense', 'request 121']],
-  ['lru-cache', ['BlueOak-1.0.0', 'request 129']],
-  ['sax', ['BlueOak-1.0.0', 'request 129']],
-  ['common-ancestor-path', ['BlueOak-1.0.0', 'request 129']],
-  ['mdn-data', ['CC0-1.0', 'request 129']],
+  ['isbot', ['Unlicense', 'approved 2026-12-24']],
+  ['lru-cache', ['BlueOak-1.0.0', 'approved 2026-12-24, build time only']],
+  ['sax', ['BlueOak-1.0.0', 'approved 2026-12-24, build time only']],
+  ['common-ancestor-path', ['BlueOak-1.0.0', 'approved 2026-12-24, build time only']],
+  ['mdn-data', ['CC0-1.0', 'approved 2026-12-24, build time only']],
 ]);
 
 /** True when an SPDX expression is satisfied by allowed licences. */

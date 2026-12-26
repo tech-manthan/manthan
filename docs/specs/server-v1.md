@@ -101,8 +101,10 @@ erDiagram
   `Retry-After` until the next UTC month (`param: tokens_per_month` for the monthly plan cap).
   The first time in a month the org's total passes the alert percentage, the server sets
   `budget_alerted_at`, writes the audit row `org.budget.alert` (actor `system`, visible in the
-  admin console's audit log) and logs a warning. No email is sent yet; email to owners, sent by the
-  leader replica (§ 8), comes later. Changing the budget or the percentage clears
+  admin console's audit log) and logs a warning. With `orgs.budgets.alert_email` on, the replica that records the alert
+  also mails the org's active owners and admins with a verified address (`EmailKind::BudgetAlert`).
+  This is not leader-only: the once-a-month guard is `budget_alerted_at`, as for the audit row,
+  so two replicas passing the threshold at the same moment could both send. Changing the budget or the percentage clears
   `budget_alerted_at`.
 - **Usage.** `usage_events` has `org_id` and `team_id` (migration 0005, index in 0007), written
   from `NewUsageEvent` for every request that acts in an org. A request names its team with

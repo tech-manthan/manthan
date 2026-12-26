@@ -117,12 +117,18 @@ pub struct StaticAuth {
     principals: Mutex<HashMap<String, Principal>>,
     failure: Mutex<Option<AuthError>>,
     device_failure: Mutex<Option<DeviceTokenErrorCode>>,
+    budget_alerts: Mutex<Vec<crate::BudgetAlertMail>>,
 }
 
 impl StaticAuth {
     /// Knows nobody.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The budget alert mails asked for so far.
+    pub fn budget_alerts(&self) -> Vec<crate::BudgetAlertMail> {
+        lock(&self.budget_alerts).clone()
     }
 
     /// Accepts `bearer` as `principal`.
@@ -596,6 +602,10 @@ impl Accounts for StaticAuth {
     async fn admin_user_view(&self, id: UserId) -> Result<AdminUser, AuthError> {
         let user = self.known(id)?;
         self.outcome(admin_view(user))
+    }
+
+    fn mail_budget_alert(&self, alert: crate::BudgetAlertMail) {
+        lock(&self.budget_alerts).push(alert);
     }
 }
 

@@ -57,6 +57,17 @@ fn all(c: &Composer<'_>) -> Vec<(&'static str, EmailMessage)> {
             "test",
             c.test(to, "admin@example.test", "2026-12-19 08:00 UTC"),
         ),
+        (
+            "budget_alert",
+            c.budget_alert(
+                to,
+                "Acme <Labs>",
+                4_100_000,
+                5_000_000,
+                80,
+                "2026-12-19 08:00 UTC",
+            ),
+        ),
     ]
 }
 
@@ -162,4 +173,12 @@ fn the_flag_off_sends_plain_text_only() {
              If you did not sign up, ignore this message."
         )
     );
+}
+
+#[test]
+fn numbers_are_grouped_by_thousands() {
+    assert_eq!(super::grouped(0), "0");
+    assert_eq!(super::grouped(999), "999");
+    assert_eq!(super::grouped(1_000), "1,000");
+    assert_eq!(super::grouped(4_100_000), "4,100,000");
 }

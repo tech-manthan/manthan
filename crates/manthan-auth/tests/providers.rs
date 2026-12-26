@@ -43,6 +43,8 @@ struct Fake {
     issuer: String,
     key: EcdsaKeyPair,
     next: Mutex<Programmed>,
+    /// The public key (uncompressed P-256 point) Apple's client secrets must be signed with.
+    apple_key: Mutex<Vec<u8>>,
 }
 
 fn now() -> i64 {
@@ -165,6 +167,83 @@ async fn gh_orgs(headers: HeaderMap) -> Result<Json<Value>, StatusCode> {
     Ok(Json(json!([{"login": "acme"}])))
 }
 
+// Microsoft's endpoints: `/ms/{tenant}/v2.0`. The multi-tenant `common` issuer is a template
+// with `{tenantid}`, as login.microsoftonline.com publishes it.
+async fn ms_discovery(
+    State(f): State<Arc<Fake>>,
+    axum::extract::Path(tenant): axum::extract::Path<String>,
+) -> Json<Value> {
+    let i = &f.issuer;
+    let shown = if tenant == "common" {
+        "{tenantid}"
+    } else {
+        &tenant
+    };
+    Json(json!({
+        "issuer": format!("{i}/ms/{shown}/v2.0"), "authorization_endpoint": format!("{i}/authorize"),
+        "token_endpoint": format!("{i}/token"), "jwks_uri": format!("{i}/jwks"),
+        "token_endpoint_auth_methods_supported": ["client_secret_basic", "client_secret_post"],
+    }))
+}
+
+// Apple's endpoints: the client secret is posted in the form, and is an ES256 JWT.
+async fn apple_discovery(State(f): State<Arc<Fake>>) -> Json<Value> {
+    let i = &f.issuer;
+    Json(json!({
+        "issuer": format!("{i}/apple"), "authorization_endpoint": format!("{i}/apple/auth/authorize"),
+        "token_endpoint": format!("{i}/apple/token"), "jwks_uri": format!("{i}/jwks"),
+        "token_endpoint_auth_methods_supported": ["client_secret_post"],
+    }))
+}
+
+async fn apple_token(
+    State(f): State<Arc<Fake>>,
+    Form(form): Form<BTreeMap<String, String>>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let refused = |e: &str| (StatusCode::BAD_REQUEST, Json(json!({"error": e})));
+    if form.get("client_id").map(String::as_str) != Some(CLIENT) {
+        return Err(refused("invalid_client"));
+    }
+    // The client secret: header.claims.signature, signed by the team's key, for Apple.
+    let secret = form.get("client_secret").cloned().unwrap_or_default();
+    let parts: Vec<&str> = secret.split('.').collect();
+    let [header, claims, signature] = parts[..] else {
+        return Err(refused("invalid_client"));
+    };
+    let decode = |part: &str| URL_SAFE_NO_PAD.decode(part).unwrap_or_default();
+    let header: Value = serde_json::from_slice(&decode(header)).unwrap_or_default();
+    let claims: Value = serde_json::from_slice(&decode(claims)).unwrap_or_default();
+    let key = aws_lc_rs::signature::UnparsedPublicKey::new(
+        &aws_lc_rs::signature::ECDSA_P256_SHA256_FIXED,
+        f.apple_key.lock().unwrap().clone(),
+    );
+    let signed = &secret[..secret.rfind('.').unwrap()];
+    let good = header["alg"] == "ES256"
+        && header["kid"] == APPLE_KEY_ID
+        && claims["iss"] == APPLE_TEAM
+        && claims["sub"] == CLIENT
+        && claims["aud"] == "https://appleid.apple.com"
+        && claims["exp"].as_i64().is_some_and(|exp| exp > now())
+        && key.verify(signed.as_bytes(), &decode(signature)).is_ok();
+    if !good {
+        return Err(refused("invalid_client"));
+    }
+    if form.get("code").map(String::as_str) != Some(CODE) {
+        return Err(refused("invalid_grant"));
+    }
+    let verifier = form.get("code_verifier").cloned().unwrap_or_default();
+    let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
+    if challenge != f.next.lock().unwrap().challenge {
+        return Err(refused("invalid_grant"));
+    }
+    Ok(Json(
+        json!({"access_token": "at", "token_type": "Bearer", "id_token": f.id_token()}),
+    ))
+}
+
+const APPLE_TEAM: &str = "TEAM123456";
+const APPLE_KEY_ID: &str = "KEY1234567";
+
 async fn fake_provider() -> Arc<Fake> {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let issuer = format!("http://{}", listener.local_addr().unwrap());
@@ -176,6 +255,7 @@ async fn fake_provider() -> Arc<Fake> {
         issuer,
         key,
         next: Mutex::default(),
+        apple_key: Mutex::default(),
     });
     let app = Router::new()
         .route("/.well-known/openid-configuration", get(discovery))
@@ -186,6 +266,15 @@ async fn fake_provider() -> Arc<Fake> {
         .route("/api/user", get(gh_user))
         .route("/api/user/emails", get(gh_emails))
         .route("/api/user/orgs", get(gh_orgs))
+        .route(
+            "/ms/{tenant}/v2.0/.well-known/openid-configuration",
+            get(ms_discovery),
+        )
+        .route(
+            "/apple/.well-known/openid-configuration",
+            get(apple_discovery),
+        )
+        .route("/apple/token", post(apple_token))
         .with_state(Arc::clone(&fake));
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     fake
@@ -319,6 +408,160 @@ async fn github_signs_in_with_the_primary_verified_address_and_orgs() {
     let cb = callback(&[("state", &start.pending.state), ("code", CODE)]);
     let refused = gh.finish(&redirect(), &start.pending, &cb).await;
     assert_eq!(refused.unwrap_err(), IdentityError::Denied);
+}
+
+/// Starts a sign-in and programs the fake with its challenge, nonce and the claims to change;
+/// returns the start and the state to send back.
+async fn begin(
+    fake: &Fake,
+    idp: &OidcProvider,
+    claims: Value,
+) -> manthan_auth::identity::AuthorizationStart {
+    let start = idp.start(&redirect()).await.unwrap();
+    let to = &start.redirect_to;
+    let mut next = fake.next.lock().unwrap();
+    next.challenge = query(to, "code_challenge");
+    next.nonce = query(to, "nonce");
+    next.claims = claims;
+    drop(next);
+    start
+}
+
+#[tokio::test]
+async fn apple_signs_in_with_a_form_post_and_the_name_of_the_first_sign_in() {
+    let fake = fake_provider().await;
+    let pkcs8 =
+        EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &SystemRandom::new())
+            .unwrap();
+    let team_key =
+        EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, pkcs8.as_ref()).unwrap();
+    *fake.apple_key.lock().unwrap() = team_key.public_key().as_ref().to_vec();
+    let pem = format!(
+        "-----BEGIN PRIVATE KEY-----\n{}\n-----END PRIVATE KEY-----\n",
+        STANDARD.encode(pkcs8.as_ref())
+    );
+    let apple = |pem: &str| {
+        let settings = json!({"issuer": format!("{}/apple", fake.issuer), "client_id": CLIENT,
+            "team_id": APPLE_TEAM, "key_id": APPLE_KEY_ID});
+        OidcProvider::new(
+            "apple",
+            OidcSettings::parse(&settings, OidcFlavor::Apple).unwrap(),
+            Some(Secret::new(pem.to_owned())),
+            reqwest::Client::new(),
+            Arc::new(SystemClock),
+        )
+    };
+    let idp = apple(&pem);
+    // Apple's ID token has no name, and says `email_verified` as a string.
+    let apple_claims = json!({"iss": format!("{}/apple", fake.issuer), "name": null,
+        "groups": null, "email": "ada@privaterelay.example.test", "email_verified": "true"});
+
+    // The first sign-in: Apple posts the form with `user`, which holds the name.
+    let start = begin(&fake, &idp, apple_claims.clone()).await;
+    let to = &start.redirect_to;
+    assert!(
+        to.as_str()
+            .starts_with(&format!("{}/apple/auth/authorize?", fake.issuer))
+    );
+    assert_eq!(query(to, "response_mode"), "form_post");
+    assert_eq!(query(to, "scope"), "openid email name");
+    let user = json!({"name": {"firstName": "Ada", "lastName": "Lovelace"},
+        "email": "ada@privaterelay.example.test"})
+    .to_string();
+    let cb = callback(&[
+        ("state", &start.pending.state),
+        ("code", CODE),
+        ("user", &user),
+    ]);
+    let who = idp.finish(&redirect(), &start.pending, &cb).await.unwrap();
+    assert_eq!(who.subject, "user-1");
+    assert_eq!(who.email, "ada@privaterelay.example.test");
+    assert!(who.email_verified);
+    assert_eq!(who.display_name, "Ada Lovelace");
+    assert!(who.groups.is_empty());
+
+    // Later sign-ins carry no `user`: the same person, without a name.
+    let start = begin(&fake, &idp, apple_claims.clone()).await;
+    let cb = callback(&[("state", &start.pending.state), ("code", CODE)]);
+    let who = idp.finish(&redirect(), &start.pending, &cb).await.unwrap();
+    assert_eq!(
+        (who.subject.as_str(), who.display_name.as_str()),
+        ("user-1", "")
+    );
+
+    // A client secret signed with another key is refused by Apple's token endpoint.
+    let other =
+        EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &SystemRandom::new())
+            .unwrap();
+    let wrong = format!(
+        "-----BEGIN PRIVATE KEY-----\n{}\n-----END PRIVATE KEY-----\n",
+        STANDARD.encode(other.as_ref())
+    );
+    let idp = apple(&wrong);
+    let start = begin(&fake, &idp, apple_claims).await;
+    let cb = callback(&[("state", &start.pending.state), ("code", CODE)]);
+    assert!(idp.finish(&redirect(), &start.pending, &cb).await.is_err());
+}
+
+fn microsoft(fake: &Fake, tenant: &str) -> OidcProvider {
+    let settings = json!({"issuer": format!("{}/ms/{tenant}/v2.0", fake.issuer),
+        "client_id": CLIENT});
+    OidcProvider::new(
+        "microsoft",
+        OidcSettings::parse(&settings, OidcFlavor::Microsoft).unwrap(),
+        Some(Secret::new(SECRET.to_owned())),
+        reqwest::Client::new(),
+        Arc::new(SystemClock),
+    )
+}
+
+#[tokio::test]
+async fn microsoft_checks_the_tenant_issuer_single_and_multi_tenant() {
+    const TENANT: &str = "9188040d-6c67-4c5b-b112-36a304b66dad";
+    const OTHER: &str = "72f988bf-86f1-41af-91ab-2d7cd011db47";
+    let fake = fake_provider().await;
+    let iss = |tenant: &str| format!("{}/ms/{tenant}/v2.0", fake.issuer);
+    let run = |idp: OidcProvider, claims: Value| {
+        let fake = Arc::clone(&fake);
+        async move {
+            let start = begin(&fake, &idp, claims).await;
+            let cb = callback(&[("state", &start.pending.state), ("code", CODE)]);
+            idp.finish(&redirect(), &start.pending, &cb).await
+        }
+    };
+
+    // One tenant: the issuer is that tenant's, exactly.
+    let ok = json!({"iss": iss(TENANT), "tid": TENANT});
+    let who = run(microsoft(&fake, TENANT), ok).await.unwrap();
+    assert_eq!(who.email, "ada@example.test");
+    assert_eq!(who.display_name, "Ada");
+    let other = json!({"iss": iss(OTHER), "tid": OTHER});
+    let refused = run(microsoft(&fake, TENANT), other.clone()).await;
+    assert_eq!(refused.unwrap_err(), IdentityError::InvalidResponse("iss"));
+
+    // `common`: discovery's issuer is `.../{tenantid}/v2.0`; the token's tenant fills it in, and
+    // the issuer must then name that same tenant.
+    let who = run(microsoft(&fake, "common"), other).await.unwrap();
+    assert_eq!(who.subject, "user-1");
+    let who = run(
+        microsoft(&fake, "common"),
+        json!({"iss": iss(TENANT), "tid": TENANT}),
+    )
+    .await;
+    assert!(who.is_ok());
+    for claims in [
+        json!({"iss": iss(OTHER), "tid": TENANT}),
+        json!({"iss": iss(TENANT)}),
+        json!({"iss": iss("{tenantid}")}),
+        json!({"iss": iss("{tenantid}"), "tid": "{tenantid}"}),
+    ] {
+        let refused = run(microsoft(&fake, "common"), claims.clone()).await;
+        assert_eq!(
+            refused.unwrap_err(),
+            IdentityError::InvalidResponse("iss"),
+            "{claims}"
+        );
+    }
 }
 
 // --- a minimal LDAP server -----------------------------------------------------------------------

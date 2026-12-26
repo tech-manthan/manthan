@@ -26,7 +26,7 @@ use serde_json::{Value, json};
 
 use crate::boot::{Error, fail};
 
-pub use local::{ModelInfo, is_login_uid};
+pub use local::{ModelInfo, is_login_uid, is_login_user};
 
 /// Every check, in the order they run. `--skip` takes these names.
 pub const CHECKS: &[&str] = &[

@@ -101,3 +101,24 @@ async fn test_mails_are_admin_only_rate_limited_and_checked() {
         assert_eq!(mails.last().unwrap().html_body, None);
     }
 }
+
+#[tokio::test]
+async fn a_budget_alert_mails_each_address_once() {
+    for w in worlds().await {
+        let alert = crate::BudgetAlertMail {
+            org_name: "Acme".into(),
+            used: 41,
+            budget: 50,
+            percent: 80,
+            to: vec!["owner@x.test".into(), "admin@x.test".into()],
+        };
+        w.svc.mail_budget_alert(alert);
+        let mails = w.mails(EmailKind::BudgetAlert).await;
+        let to: Vec<&str> = mails.iter().map(|m| m.to.as_str()).collect();
+        assert_eq!(to, ["owner@x.test", "admin@x.test"]);
+        let mail = &mails[0];
+        assert_eq!(mail.subject, "Acme has used 80% of its token budget");
+        assert!(mail.text_body.contains("41 tokens"), "{}", mail.text_body);
+        assert!(mail.text_body.contains("50 tokens a month"));
+    }
+}

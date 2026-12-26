@@ -2,7 +2,7 @@
 title: Upgrades and backups with containers
 description: Update Manthan Server in Docker Compose or Kubernetes, roll back, and back up and restore the database, the secrets and the uploaded files.
 sidebar:
-  order: 6
+  order: 7
 ---
 
 What to back up is the same as without containers ([Backups](../../admin/backups/)): the

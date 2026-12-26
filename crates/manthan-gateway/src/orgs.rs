@@ -1322,8 +1322,8 @@ impl Scope {
     }
 }
 
-/// Records the budget alert of this month once: an audit row (visible in the admin console) and
-/// a log line. No email is sent.
+/// Records the budget alert of this month once: an audit row (visible in the admin console), a
+/// log line and, with flag `orgs.budgets.alert_email`, a mail to the org's owners and admins.
 async fn budget_alert(state: &AppState, org_id: uuid::Uuid, total: u64, budget: u64) {
     let now = state.clock.now();
     let Ok(org) = state.repos.orgs.get(org_id).await else {
@@ -1356,6 +1356,56 @@ async fn budget_alert(state: &AppState, org_id: uuid::Uuid, total: u64, budget: 
     };
     if let Err(error) = state.audit.record(event).await {
         tracing::warn!(%error, "budget alert not audited");
+    }
+    if state
+        .flags
+        .orgs_budgets_alert_email(&EvalContext::default())
+    {
+        match budget_alert_recipients(state, org_id).await {
+            Ok(to) if to.is_empty() => {
+                tracing::warn!(org = %public_org(org_id), "no owner or admin with a verified address to tell about the budget");
+            }
+            Ok(to) => state
+                .accounts
+                .mail_budget_alert(manthan_auth::BudgetAlertMail {
+                    org_name: org.display_name.clone(),
+                    used: total,
+                    budget,
+                    percent: org.budget_alert_percent,
+                    to,
+                }),
+            Err(error) => tracing::warn!(%error, "budget alert recipients not found"),
+        }
+    }
+}
+
+/// The verified addresses of the active owners and admins of an org.
+async fn budget_alert_recipients(
+    state: &AppState,
+    org_id: uuid::Uuid,
+) -> Result<Vec<String>, RepoError> {
+    let mut to = Vec::new();
+    let mut after = None;
+    loop {
+        let page = manthan_db::PageReq { limit: 100, after };
+        let page = state.repos.orgs.members(org_id, page).await?;
+        for m in &page.items {
+            if !matches!(m.role, DbRole::Owner | DbRole::Admin) {
+                continue;
+            }
+            let Ok(user) = state.repos.users.get(m.user_id).await else {
+                continue;
+            };
+            let active = user.deleted_at.is_none()
+                && user.status == manthan_protocol::manthan::common::UserStatus::Active;
+            if active && user.email_verified_at.is_some() && !to.contains(&user.email) {
+                to.push(user.email);
+            }
+        }
+        after = page.items.last().map(|m| m.id);
+        if !page.has_more {
+            return Ok(to);
+        }
     }
 }
 

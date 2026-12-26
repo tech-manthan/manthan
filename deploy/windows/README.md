@@ -29,7 +29,7 @@ deploy\windows\uninstall.ps1
 ## Service or task
 
 The service is the default since `manthan-server service run` answers the Service Control
-Manager (request 78, `windows-service` crate): `Stop-Service` and a system shutdown ask the server
+Manager (through the `windows-service` crate): `Stop-Service` and a system shutdown ask the server
 to stop, it drains streams for `server.shutdown_grace`, stops its `llama-server` sidecars and exits.
 Sidecars run in a Job Object, so they die with the server even if it is killed. The task mode is
 kept for machines where a service is not wanted; stopping the task kills the process, so in-flight

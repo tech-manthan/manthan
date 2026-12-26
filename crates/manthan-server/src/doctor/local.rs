@@ -384,7 +384,7 @@ fn client_ip(report: &mut Report, config: &Config) {
         report.warn(
             "config",
             format!("{text}; any local process can set its client IP"),
-            "bind to unix:<path> or set server.proxy_secret_file (T-NET-03)",
+            "bind to unix:<path> or set server.proxy_secret_file",
         );
     } else {
         report.ok("config", text);
@@ -398,6 +398,28 @@ pub fn is_login_uid(uid: u32) -> bool {
     // Login accounts start at 501 on macOS and at 1000 (UID_MIN) on Linux and the BSDs.
     let first = if cfg!(target_os = "macos") { 501 } else { 1000 };
     uid >= first && uid != 65534
+}
+
+/// Whether `uid` is a login user, given the text of `/etc/passwd` when it can be read. An
+/// account whose shell is `nologin` or `false` (a container's or a service account's user)
+/// cannot log in, whatever its uid; an account not in the file (macOS keeps people in its
+/// directory service) falls back to [`is_login_uid`].
+#[must_use]
+pub fn is_login_user(uid: u32, passwd: Option<&str>) -> bool {
+    let shell = passwd.and_then(|text| {
+        text.lines().find_map(|line| {
+            let fields: Vec<&str> = line.split(':').collect();
+            (fields.len() >= 7 && fields[2].parse::<u32>().ok() == Some(uid))
+                .then(|| fields[6].trim())
+        })
+    });
+    match shell {
+        Some(shell) => {
+            let program = shell.rsplit('/').next().unwrap_or(shell);
+            !matches!(program, "nologin" | "false" | "") && is_login_uid(uid)
+        }
+        None => is_login_uid(uid),
+    }
 }
 
 #[cfg(unix)]
@@ -420,13 +442,13 @@ fn service_user(report: &mut Report, config: &Config, env: &BTreeMap<String, Str
             "run doctor as the user the server runs as",
         );
     } else if config.exposure.provider != manthan_config::ExposureProvider::None
-        && is_login_uid(uid)
+        && is_login_user(uid, std::fs::read_to_string("/etc/passwd").ok().as_deref())
     {
         report.warn(
             "files",
             format!("{text}: a login user, and the server is exposed"),
-            "every app this user runs can read data.dir; a dedicated service user is GAP-28 \
-             (docs/ops/hosting.md)",
+            "every app this user runs can read data.dir; run the server as a dedicated service \
+             user without a login shell (docs/ops/hosting.md)",
         );
     } else {
         report.ok("files", text);

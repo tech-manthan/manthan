@@ -69,8 +69,23 @@ curl -s -X PATCH https://<your public URL>/v1/orgs/<org_id> \
   UTC month. Personal requests of the same people are not affected. `0` means no budget.
 - The first time in a month the organisation passes `budget_alert_percent` (default 80) of its
   budget, Manthan records it once: an `org.budget.alert` entry in the audit log
-  (**Settings** → **Audit log**) and a warning in the server log. No email is sent yet.
-  Changing the budget or the percentage allows a new alert that month.
+  (**Settings** → **Audit log**) and a warning in the server log. Changing the budget or the
+  percentage allows a new alert that month.
+- With the flag `orgs.budgets.alert_email` on as well (off by default), the same alert also
+  emails the organisation's owners and admins, once a month with the audit entry. Only active
+  accounts with a verified address get it, and it needs a working mailer
+  ([Email](../email/)). The mail says how many tokens were used, the budget and the time.
+
+### Turn on the budget email
+
+1. Set up email delivery and send a test mail from **Settings** → **Email** (see [Email](../email/)).
+2. Make sure the owners and admins have verified their addresses.
+3. Turn on `orgs.budgets.enabled` and `orgs.budgets.alert_email` (**Settings** → **Feature flags**,
+   or `alert_email = true` under `[flags.orgs.budgets]` in the config file).
+4. Check it works: on a test organisation set a small budget and a low percentage (for example
+   `{"budget_tokens_per_month": 1000, "budget_alert_percent": 1}`), send one chat request in it
+   (header `x-manthan-org: <org_id>`), and look for the `org.budget.alert` entry in the audit
+   log and the mail in the owners' inboxes. Then set the real budget again.
 - Admins see the month so far with `GET /v1/orgs/{org_id}/usage`, by team.
 
 Monthly counters live in the server's memory and are rebuilt from the usage records when the

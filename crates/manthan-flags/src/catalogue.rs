@@ -76,7 +76,7 @@ pub static FIXED: &[FlagDef] = &[
         scopes: &[FlagScope::Global],
         client_visible: false,
         restart_required: false,
-        description: "Sign-up + waitlist attempts per client IP per window. 0 = unlimited",
+        description: "Sign-up + waitlist attempts per client IP per window, including accounts made on a first sign-in with a social or company provider. 0 = unlimited",
     },
     FlagDef {
         key: "auth.signup.per_ip_window",
@@ -1831,7 +1831,19 @@ pub static FIXED: &[FlagDef] = &[
         scopes: &[FlagScope::Global],
         client_visible: false,
         restart_required: false,
-        description: "Monthly token budgets per organisation: requests stop at the budget, and owners get an email at the alert percentage",
+        description: "Monthly token budgets per organisation: requests stop at the budget, and passing the alert percentage is recorded once a month in the audit log",
+    },
+    FlagDef {
+        key: "orgs.budgets.alert_email",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Global],
+        client_visible: false,
+        restart_required: false,
+        description: "When an organisation passes its budget alert percentage, also email its owners and admins (once a month, with the audit entry). Needs orgs.budgets.enabled and a mailer",
     },
     FlagDef {
         key: "plans.monthly_quota.enabled",
@@ -3050,6 +3062,11 @@ pub trait FlagsExt: Flags {
     /// `orgs.budgets.enabled`
     fn orgs_budgets_enabled(&self, ctx: &EvalContext) -> bool {
         truth(self, "orgs.budgets.enabled", ctx)
+    }
+
+    /// `orgs.budgets.alert_email`
+    fn orgs_budgets_alert_email(&self, ctx: &EvalContext) -> bool {
+        truth(self, "orgs.budgets.alert_email", ctx)
     }
 
     /// `plans.monthly_quota.enabled`

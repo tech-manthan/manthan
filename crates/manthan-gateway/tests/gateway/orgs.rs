@@ -713,6 +713,70 @@ async fn budgets_refuse_and_alert_once() {
         .await
         .unwrap();
     assert!(org.budget_alerted_at.is_some());
+    // The email flag is off by default: no mail.
+    assert!(t.app.auth.budget_alerts().is_empty());
+}
+
+#[tokio::test]
+async fn a_budget_alert_mails_the_owners_and_admins_once() {
+    let t = two().await;
+    let a = &t.a;
+    let dave = person(&t.app, "dave", Role::Member).await;
+    add(&t.app, a, "alice", &dave, "admin").await;
+    // An admin without a verified address is left out.
+    let mut erin = user(Role::Member);
+    erin.email = "erin@example.test".into();
+    let now = t.app.clock.now();
+    let new = NewUser {
+        id: erin.id,
+        email: erin.email.clone(),
+        email_normalized: erin.email.clone(),
+        display_name: "erin".into(),
+        role: Role::Member,
+        plan_id: erin.plan.plan_id,
+        signup_source: SignupSource::Admin,
+        invited_by: None,
+        email_verified_at: None,
+        created_at: now,
+    };
+    t.app
+        .state
+        .repos
+        .users
+        .create(new, None, None)
+        .await
+        .unwrap();
+    add(&t.app, a, "alice", &erin, "admin").await;
+    let (status, _) = call(
+        &t.app,
+        "PATCH",
+        &format!("/v1/orgs/{a}"),
+        "alice",
+        Some(json!({"budget_tokens_per_month": 100, "budget_alert_percent": 10})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    t.app.flags.set("orgs.budgets.enabled", json!(true));
+    t.app.flags.set("orgs.budgets.alert_email", json!(true));
+    // 6, 12 and 18 tokens: past 10 % on the second request, then no second mail this month.
+    for _ in 0..3 {
+        assert_eq!(
+            send(&t.app.state, chat("alice", &[("x-manthan-org", a)]))
+                .await
+                .status(),
+            StatusCode::OK
+        );
+        settle().await;
+    }
+    let mails = t.app.auth.budget_alerts();
+    assert_eq!(mails.len(), 1, "{mails:?}");
+    let mail = &mails[0];
+    let mut to = mail.to.clone();
+    to.sort();
+    assert_eq!(to, ["alice@example.test", "dave@example.test"]);
+    assert_eq!(mail.org_name, "org-a");
+    assert_eq!((mail.budget, mail.percent), (100, 10));
+    assert!(mail.used >= 10, "{mail:?}");
 }
 
 #[tokio::test]

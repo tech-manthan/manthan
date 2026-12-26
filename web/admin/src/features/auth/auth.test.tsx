@@ -106,7 +106,7 @@ describe('sign up', () => {
     await waitFor(() => expect(calls.find((c) => c.path === '/auth/signup')?.body).toMatchObject({ captcha_token: 'tok-1' }));
   });
 
-  it.each(['new@x.test', 'taken@x.test'])('says check your email for %s, a new or a taken address alike (request 10)', async (email) => {
+  it.each(['new@x.test', 'taken@x.test'])('says check your email for %s, a new or a taken address alike', async (email) => {
     const { calls } = await renderApp('/signup', { handler: (c) => (c.path === '/auth/signup' ? [202, { status: 'check_email' }] : undefined) });
     await userEvent.type(await screen.findByLabelText('Email'), email);
     await userEvent.type(screen.getByLabelText('Password'), 'long-enough-pw');

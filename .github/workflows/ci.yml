@@ -2,7 +2,14 @@
 #   check    macOS arm64, Linux x86_64, Windows x86_64: fmt, clippy -D warnings, test, release build,
 #            and the tooling checks (scripts/test-tooling.sh on macOS and Linux, where Linux also has
 #            shellcheck, systemd-analyze and pwsh; scripts/test-tooling.ps1 on Windows)
+#   postgres manthan-db against a Postgres 16 service
+#   cluster  Linux: the Valkey and S3 tests of manthan-cluster and the two-replica server test, on a
+#            Postgres 16 service and a valkey-server binary (`just test-cluster`)
 #   deny     Linux only: cargo deny check (licences, advisories, bans, sources; config in deny.toml)
+#   clients  the Python and TypeScript client libraries: unit tests (mocked HTTP), and for
+#            TypeScript also typecheck, build and licences
+#   deploy   packaging checks without building: Dockerfile lint, bake plan, compose config, Helm
+#            lint and template (`just deploy-check`)
 #   web      the admin SPA (web/admin): source lint, svelte-check, vitest, build + bundle check, licences
 #   chat     the web chat (web/chat): the same checks
 #   docs     the documentation site (docs/site): source check, build + dist check, links, licences
@@ -121,6 +128,49 @@ jobs:
       - name: test
         run: cargo test -p manthan-db --features pg-tests --locked
 
+  cluster:
+    name: cluster mode (Valkey, Postgres)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: manthan_test
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U manthan_test"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      # The server test makes a database of its own on this server and drops it after.
+      MANTHAN_TEST_POSTGRES_URL: postgres://manthan_test@127.0.0.1:5432/postgres
+      MANTHAN_TEST_VALKEY_SERVER: ${{ github.workspace }}/.valkey/valkey-server
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+        with:
+          cache: false
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
+
+      # The tests start and kill valkey-server processes of their own, so they need the binary,
+      # not a service container. It is copied out of the official Debian-based image (glibc).
+      - name: valkey-server
+        run: |
+          mkdir -p .valkey
+          id="$(docker create valkey/valkey:8-bookworm)"
+          docker cp "$id:/usr/local/bin/valkey-server" .valkey/valkey-server
+          docker rm "$id"
+          .valkey/valkey-server --version
+
+      - name: test
+        run: just test-cluster
+
   deny:
     name: cargo-deny
     runs-on: ubuntu-latest
@@ -134,6 +184,60 @@ jobs:
         with:
           command: check
           arguments: --all-features
+
+  clients:
+    name: client libraries (sdk/clients)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: sdk/clients/typescript/package-lock.json
+
+      # Standard library only, with the runner's python3 (the client needs 3.10 or newer).
+      - name: python unit tests
+        run: |
+          python3 --version
+          python3 -m unittest discover -s sdk/clients/python/tests -p 'test_unit.py'
+
+      # No install scripts run.
+      - name: typescript install
+        working-directory: sdk/clients/typescript
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      # Typecheck, unit tests, build, licences.
+      - name: typescript ci
+        working-directory: sdk/clients/typescript
+        run: npm run ci
+
+  deploy:
+    name: packaging (deploy)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.3
+
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
+
+      # Lints both Dockerfiles, prints the bake plan, checks the compose file for every profile
+      # and lints and renders the Helm chart with each file in deploy/helm/manthan/ci/. Builds
+      # nothing (images.yml builds the images).
+      - name: deploy-check
+        run: just deploy-check
 
   web:
     name: admin UI (web/admin)

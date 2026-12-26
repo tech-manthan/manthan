@@ -1,6 +1,6 @@
 # Bundled breached-password list
 
-`xato-net-100k.txt` is used by `../breached.rs` for `auth.password.breached_check` (R4-4).
+`xato-net-100k.txt` is used by `../breached.rs` for `auth.password.breached_check`.
 
 ## Source
 

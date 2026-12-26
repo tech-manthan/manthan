@@ -296,7 +296,7 @@ The request and response bodies named above, with their fields. Required fields 
 <tr><th scope="row"><code>mmproj_path</code></th><td class="ref-type">string | null</td><td>Vision projector path.</td></tr>
 <tr><th scope="row"><code>name</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>OpenAI-visible name.</td></tr>
 <tr><th scope="row"><code>object</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td><code>model</code>.</td></tr>
-<tr><th scope="row"><code>origin</code></th><td class="ref-type">any</td><td>Where a catalog-installed model came from (<code>settings.origin</code>, api.md § Model catalog).</td></tr>
+<tr><th scope="row"><code>origin</code></th><td class="ref-type">any</td><td>Where a catalog-installed model came from (<code>settings.origin</code>).</td></tr>
 <tr><th scope="row"><code>owned_by</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td><code>owned_by</code>.</td></tr>
 <tr><th scope="row"><code>parallel</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td><code>--parallel</code>.</td></tr>
 <tr><th scope="row"><code>path</code></th><td class="ref-type">string | null</td><td>GGUF path relative to the models dir.</td></tr>
@@ -393,7 +393,7 @@ The request and response bodies named above, with their fields. Required fields 
 <p>One audit-log entry.</p>
 
 <div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
-<tr><th scope="row"><code>action</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Dotted action (api.md § Audit actions).</td></tr>
+<tr><th scope="row"><code>action</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Dotted action.</td></tr>
 <tr><th scope="row"><code>actor_api_key_id</code></th><td class="ref-type">null | <a href="#schema-id_key">Id_key</a></td><td></td></tr>
 <tr><th scope="row"><code>actor_kind</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td><code>user</code> | <code>api_key</code> | <code>system</code> | <code>cli</code> | <code>anonymous</code>.</td></tr>
 <tr><th scope="row"><code>actor_user_id</code></th><td class="ref-type">null | <a href="#schema-id_usr">Id_usr</a></td><td></td></tr>
@@ -1498,7 +1498,7 @@ The request and response bodies named above, with their fields. Required fields 
 <tr><th scope="row"><code>object</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Always <code>identity_provider</code>.</td></tr>
 <tr><th scope="row"><code>org_id</code></th><td class="ref-type">null | <a href="#schema-id_org">Id_org</a></td><td></td></tr>
 <tr><th scope="row"><code>preset</code></th><td class="ref-type">null | <a href="#schema-providerpreset">ProviderPreset</a></td><td></td></tr>
-<tr><th scope="row"><code>settings</code> <span class="ref-req">required</span></th><td class="ref-type">any</td><td>Protocol settings: issuer, client id, scopes, claim names, SAML metadata, LDAP server and search base, <code>group_roles</code>, allowed email domains (server-v1.md § Provider settings).</td></tr>
+<tr><th scope="row"><code>settings</code> <span class="ref-req">required</span></th><td class="ref-type">any</td><td>Protocol settings: issuer, client id, scopes, claim names, SAML metadata, LDAP server and search base, <code>group_roles</code>, allowed email domains.</td></tr>
 <tr><th scope="row"><code>slug</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Lowercase slug, used in sign-in paths.</td></tr>
 <tr><th scope="row"><code>source</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td><code>config</code> (read-only except <code>enabled</code>) or <code>admin</code>.</td></tr>
 <tr><th scope="row"><code>updated_at</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Unix seconds.</td></tr>

@@ -529,10 +529,33 @@ async fn doctor_reports_service_user_and_file_modes() {
         let warned = details(&report, "files", Status::Warn)
             .iter()
             .any(|d| d.contains("a login user, and the server is exposed"));
-        assert_eq!(warned, doctor::is_login_uid(uid));
+        let passwd = std::fs::read_to_string("/etc/passwd").ok();
+        assert_eq!(warned, doctor::is_login_user(uid, passwd.as_deref()));
     }
     assert!(doctor::is_login_uid(1000) && !doctor::is_login_uid(0));
     assert!(!doctor::is_login_uid(65534));
+}
+
+/// A user without a login shell (the container image's uid 10001, a service account) is not
+/// called a login user, whatever its uid; a user missing from the file falls back to the uid.
+#[test]
+fn a_user_without_a_login_shell_is_not_a_login_user() {
+    let passwd = "root:x:0:0:root:/root:/bin/bash\n\
+                  manthan:x:10001:10001::/home/manthan:/usr/sbin/nologin\n\
+                  svc:x:10002:10002::/:/bin/false\n\
+                  alice:x:10003:10003:Alice:/home/alice:/bin/zsh\n";
+    assert!(!doctor::is_login_user(10001, Some(passwd)));
+    assert!(!doctor::is_login_user(10002, Some(passwd)));
+    assert!(doctor::is_login_user(10003, Some(passwd)));
+    assert!(!doctor::is_login_user(0, Some(passwd)));
+    assert_eq!(
+        doctor::is_login_user(10004, Some(passwd)),
+        doctor::is_login_uid(10004)
+    );
+    assert_eq!(
+        doctor::is_login_user(10001, None),
+        doctor::is_login_uid(10001)
+    );
 }
 
 /// T-LOCAL-02: a config file other users may write is a warning naming the file.

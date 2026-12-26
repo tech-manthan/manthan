@@ -538,10 +538,19 @@ impl OidcProvider {
             return Err(IdentityError::InvalidResponse("signature"));
         }
         let claims = jws.claims;
-        // Multi-tenant Microsoft issuers carry the tenant of the signed-in account.
-        let expected = discovery
-            .issuer
-            .replace("{tenantid}", claims["tid"].as_str().unwrap_or("{tenantid}"));
+        // Multi-tenant Microsoft issuers carry the tenant of the signed-in account; a token
+        // without a plain tenant id cannot match such an issuer.
+        let expected = if discovery.issuer.contains("{tenantid}") {
+            let tid = claims["tid"].as_str().filter(|t| {
+                !t.is_empty() && t.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            });
+            let Some(tid) = tid else {
+                return Err(IdentityError::InvalidResponse("iss"));
+            };
+            discovery.issuer.replace("{tenantid}", tid)
+        } else {
+            discovery.issuer.clone()
+        };
         if claims["iss"].as_str() != Some(expected.as_str()) {
             return Err(IdentityError::InvalidResponse("iss"));
         }
