@@ -270,3 +270,60 @@ impl std::fmt::Debug for CreatedInvite {
             .finish()
     }
 }
+
+/// The person's light, dark or system choice for the server's pages.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum ThemeChoice {
+    /// Always light.
+    Light,
+    /// Always dark.
+    Dark,
+    /// Follow the device's light or dark setting.
+    System,
+}
+
+impl ThemeChoice {
+    /// The stored and wire name: `light`, `dark` or `system`.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Light => "light",
+            Self::Dark => "dark",
+            Self::System => "system",
+        }
+    }
+
+    /// The choice named `s`, or `None` for anything else (case matters).
+    #[must_use]
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "light" => Some(Self::Light),
+            "dark" => Some(Self::Dark),
+            "system" => Some(Self::System),
+            _ => None,
+        }
+    }
+}
+
+/// `GET /v1/me/preferences`: what the person chose for themselves, kept with the account.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct Preferences {
+    /// Always `preferences`.
+    pub object: String,
+    /// Light, dark or system for the console, the front page and the web chat; `null` until the
+    /// person chooses (the pages then follow the server's `ui.theme.mode`).
+    #[serde(default)]
+    pub theme: Option<ThemeChoice>,
+}
+
+/// `PATCH /v1/me/preferences`: fields left out stay as they are.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct UpdatePreferences {
+    /// `light`, `dark` or `system`.
+    #[serde(default)]
+    pub theme: Option<ThemeChoice>,
+}

@@ -119,7 +119,7 @@ impl Index {
     /// The page, with `data-theme` on `<html>` when the person chose light or dark (the
     /// `manthan_theme` cookie the app writes), so the first paint has the right colours.
     fn response(&self, headers: &HeaderMap) -> Response {
-        let html = with_theme(&self.0, theme_choice(headers, &[THEME_COOKIE]));
+        let html = with_theme(&self.0, theme_choice(headers));
         let mut response = with_headers(
             Cow::Owned(html.into_bytes()),
             "text/html; charset=utf-8",
@@ -136,33 +136,24 @@ impl Index {
 /// console and the web chat. Not secret; written by the apps with `Path=/`.
 pub const THEME_COOKIE: &str = "manthan_theme";
 
-/// The person's light or dark choice from the first of the cookies `names` that holds a valid
-/// choice; `None` for `system`, no choice, or a value that is not a choice.
+/// The person's light or dark choice from the [`THEME_COOKIE`] cookie; `None` for `system`, no
+/// choice, or a value that is not a choice. The first cookie of that name with a choice counts.
 #[must_use]
-pub fn theme_choice(headers: &HeaderMap, names: &[&str]) -> Option<&'static str> {
-    let pairs: Vec<(&str, &str)> = headers
+pub fn theme_choice(headers: &HeaderMap) -> Option<&'static str> {
+    headers
         .get_all(header::COOKIE)
         .iter()
         .filter_map(|v| v.to_str().ok())
         .flat_map(|v| v.split(';'))
         .filter_map(|pair| pair.trim().split_once('='))
-        .map(|(name, value)| (name.trim(), value.trim()))
-        .collect();
-    for name in names {
-        let found = pairs
-            .iter()
-            .filter(|(n, _)| n == name)
-            .find_map(|(_, value)| match *value {
-                "light" => Some(Some("light")),
-                "dark" => Some(Some("dark")),
-                "system" => Some(None),
-                _ => None,
-            });
-        if let Some(mode) = found {
-            return mode;
-        }
-    }
-    None
+        .filter(|(name, _)| name.trim() == THEME_COOKIE)
+        .find_map(|(_, value)| match value.trim() {
+            "light" => Some(Some("light")),
+            "dark" => Some(Some("dark")),
+            "system" => Some(None),
+            _ => None,
+        })
+        .flatten()
 }
 
 /// `html` with `data-theme="{mode}"` on its `<html>` tag, or unchanged for `None`.
@@ -327,17 +318,16 @@ mod tests {
 
     #[test]
     fn theme_choice_reads_light_or_dark_and_ignores_the_rest() {
-        let names = [THEME_COOKIE];
         assert_eq!(
-            theme_choice(&cookies(&["manthan_theme=dark"]), &names),
+            theme_choice(&cookies(&["manthan_theme=dark"])),
             Some("dark")
         );
         assert_eq!(
-            theme_choice(&cookies(&["a=b; manthan_theme = light ; c=d"]), &names),
+            theme_choice(&cookies(&["a=b; manthan_theme = light ; c=d"])),
             Some("light")
         );
         assert_eq!(
-            theme_choice(&cookies(&["a=b", "manthan_theme=dark"]), &names),
+            theme_choice(&cookies(&["a=b", "manthan_theme=dark"])),
             Some("dark")
         );
         for bad in [
@@ -348,26 +338,24 @@ mod tests {
             "other_manthan_theme=dark",
             "xmanthan_theme=dark",
         ] {
-            assert_eq!(theme_choice(&cookies(&[bad]), &names), None, "{bad}");
+            assert_eq!(theme_choice(&cookies(&[bad])), None, "{bad}");
         }
-        assert_eq!(theme_choice(&HeaderMap::new(), &names), None);
+        assert_eq!(theme_choice(&HeaderMap::new()), None);
+        assert_eq!(THEME_COOKIE, "manthan_theme");
     }
 
     #[test]
-    fn theme_choice_takes_the_first_cookie_with_a_choice() {
-        let names = ["manthan_chat_theme", THEME_COOKIE];
-        let h = cookies(&["manthan_theme=dark; manthan_chat_theme=light"]);
-        assert_eq!(theme_choice(&h, &names), Some("light"));
+    fn only_the_one_theme_cookie_counts() {
+        // The web chat's old cookie is ignored: the chat moves it into the shared one itself.
+        assert_eq!(theme_choice(&cookies(&["manthan_chat_theme=dark"])), None);
+        let h = cookies(&["manthan_chat_theme=dark; manthan_theme=light"]);
+        assert_eq!(theme_choice(&h), Some("light"));
         // An explicit system choice stops there: the device decides.
-        let h = cookies(&["manthan_theme=dark; manthan_chat_theme=system"]);
-        assert_eq!(theme_choice(&h, &names), None);
-        // A bad or missing first value falls back to the next cookie.
-        let h = cookies(&["manthan_chat_theme=purple; manthan_theme=dark"]);
-        assert_eq!(theme_choice(&h, &names), Some("dark"));
-        assert_eq!(
-            theme_choice(&cookies(&["manthan_theme=light"]), &names),
-            Some("light")
-        );
+        let h = cookies(&["manthan_theme=system; manthan_theme=dark"]);
+        assert_eq!(theme_choice(&h), None);
+        // A value that is not a choice is skipped.
+        let h = cookies(&["manthan_theme=purple; manthan_theme=dark"]);
+        assert_eq!(theme_choice(&h), Some("dark"));
     }
 
     #[test]

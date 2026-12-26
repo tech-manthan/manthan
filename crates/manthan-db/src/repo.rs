@@ -79,6 +79,12 @@ pub trait UserRepo: Send + Sync + 'static {
     /// `(all non-deleted users, those with last_login_at or usage since `since`)` for the dashboard.
     async fn counts(&self, since: UnixMillis) -> Result<(u64, u64), RepoError>;
     async fn touch_login(&self, id: Uuid, now: UnixMillis) -> Result<(), RepoError>;
+    /// The person's own light, dark or system choice (`users.theme`), or `None` when they never
+    /// chose. `NotFound` for a deleted or unknown user.
+    async fn theme(&self, id: Uuid) -> Result<Option<String>, RepoError>;
+    /// Saves the choice (`light`, `dark` or `system`; anything else is `Constraint`). `NotFound` for
+    /// a deleted or unknown user.
+    async fn set_theme(&self, id: Uuid, theme: &str) -> Result<(), RepoError>;
 }
 
 #[async_trait]

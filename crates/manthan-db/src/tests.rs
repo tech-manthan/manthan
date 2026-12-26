@@ -164,6 +164,7 @@ suite!(
     suite::passkeys_count_up_and_keep_a_way_in,
     suite::totp_enrols_once_and_steps_only_forward,
     suite::sign_in_challenges_are_single_use_and_count_attempts,
+    suite::the_account_theme_is_saved_and_erased_with_the_account,
     orgs::orgs_are_created_found_listed_and_updated,
     orgs::members_and_the_last_owner,
     orgs::external_ids_are_unique_in_an_org,
@@ -251,5 +252,6 @@ mod tables {
         totals_survive_a_restart,
         unreadable_flag_rows_are_reported_and_can_be_repaired,
         org_identity_and_chat_tables_keep_their_rules,
+        the_chat_theme_moves_to_the_account,
     );
 }

@@ -244,6 +244,16 @@ async fn me_routes_check_credentials() {
         error(response).await,
         (StatusCode::FORBIDDEN, "api_key_not_allowed".to_owned())
     );
+    // The person's preferences are for the apps they sign in to, not for API keys.
+    let response = send(&app.state, get("/v1/me/preferences", Some(KEY))).await;
+    assert_eq!(error(response).await.1, "api_key_not_allowed");
+    let body = json!({"theme": "dark"});
+    let response = send(
+        &app.state,
+        json_req("PATCH", "/v1/me/preferences", Some(KEY), &body),
+    )
+    .await;
+    assert_eq!(error(response).await.1, "api_key_not_allowed");
     let response = send(&app.state, get("/v1/me/api-keys?limit=0", Some(MEMBER))).await;
     assert_eq!(error(response).await.1, "invalid_body");
     let response = send(&app.state, get("/v1/me/api-keys?after=usr_x", Some(MEMBER))).await;

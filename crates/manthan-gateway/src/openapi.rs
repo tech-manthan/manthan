@@ -1078,7 +1078,7 @@ fn bodies(verb: &str, path: &str, s: &mut Schemas) -> Bodies {
     };
     use manthan_protocol::manthan::me::{
         ApiKey, CreateApiKeyRequest, CreateInviteRequest, CreatedApiKey, CreatedInvite, Invite,
-        Plan, User,
+        Plan, Preferences, UpdatePreferences, User,
     };
     use manthan_protocol::manthan::public::PublicInfo;
     use manthan_protocol::openai::audio::{Transcription, TranscriptionUpload};
@@ -1124,6 +1124,10 @@ fn bodies(verb: &str, path: &str, s: &mut Schemas) -> Bodies {
         ("GET", "/v1/models/{model}") => b.json("200", s.of::<Model>()),
         ("GET", "/v1/flags") => b.json("200", s.of::<ClientFlags>()),
         ("GET", "/v1/me") => b.json("200", s.of::<User>()),
+        ("GET", "/v1/me/preferences") => b.json("200", s.of::<Preferences>()),
+        ("PATCH", "/v1/me/preferences") => b
+            .request(s.of::<UpdatePreferences>())
+            .json("200", s.of::<Preferences>()),
         ("GET", "/v1/me/api-keys" | "/admin/users/{user_id}/api-keys") => {
             b.json("200", s.page::<ApiKey>())
         }

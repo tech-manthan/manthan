@@ -292,6 +292,10 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/models/{model}", get(v1::model))
         .route("/v1/flags", get(me::flags))
         .route("/v1/me", get(me::me))
+        .route(
+            "/v1/me/preferences",
+            get(me::preferences).patch(me::update_preferences),
+        )
         .route("/v1/me/api-keys", get(me::list_keys).post(me::create_key))
         .route("/v1/me/api-keys/{key_id}", delete(me::revoke_key))
         .route(

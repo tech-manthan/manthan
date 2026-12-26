@@ -32,6 +32,7 @@ async fn migrations_are_pending_once_and_the_check_writes_nothing() {
         "0008_files_expiry_index",
         "0009_web_chat",
         "0010_leader_lease_terms",
+        "0011_account_theme",
     ];
     assert_eq!(db.pending_migrations().await.unwrap(), all);
     assert_eq!(db.pending_migrations().await.unwrap(), all);

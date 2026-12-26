@@ -122,6 +122,8 @@ struct State {
     plans: Vec<PlanRow>,
     users: Vec<UserRow>,
     passwords: BTreeMap<Uuid, String>,
+    /// `users.theme`, the person's light, dark or system choice.
+    themes: BTreeMap<Uuid, String>,
     sessions: Vec<SessionRow>,
     api_keys: Vec<ApiKeyRow>,
     invites: Vec<InviteRow>,
@@ -652,6 +654,7 @@ impl UserRepo for MemoryDb {
             user.deleted_at.get_or_insert(now);
             user.updated_at = now;
             s.passwords.remove(&id);
+            s.themes.remove(&id);
             s.sessions.retain(|r| r.user_id != id);
             s.email_tokens.retain(|r| r.user_id != id);
             s.device_codes.retain(|r| r.user_id != Some(id));
@@ -724,6 +727,24 @@ impl UserRepo for MemoryDb {
     async fn touch_login(&self, id: Uuid, now: UnixMillis) -> Result<()> {
         self.write(|s| {
             get_mut(&mut s.users, id)?.last_login_at = Some(now);
+            Ok(())
+        })
+    }
+
+    async fn theme(&self, id: Uuid) -> Result<Option<String>> {
+        self.read(|s| {
+            s.live_user(id)?;
+            Ok(s.themes.get(&id).cloned())
+        })
+    }
+
+    async fn set_theme(&self, id: Uuid, theme: &str) -> Result<()> {
+        if !matches!(theme, "light" | "dark" | "system") {
+            return Err(RepoError::Constraint("users.theme".to_owned()));
+        }
+        self.write(|s| {
+            s.live_user(id)?;
+            s.themes.insert(id, theme.to_owned());
             Ok(())
         })
     }

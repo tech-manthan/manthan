@@ -524,7 +524,8 @@ pub struct ChatSettings {
     /// deleted.
     #[serde(default)]
     pub retention_seconds: u64,
-    /// Appearance of the chat for this person: `light`, `dark` or `system` (follow the device).
+    /// Deprecated: the account's light, dark or system choice, as `GET /v1/me/preferences`
+    /// shows it (`system` until the person chooses).
     #[serde(default = "system_theme")]
     pub theme: String,
 }
@@ -556,7 +557,8 @@ pub struct UpdateChatSettings {
     /// Default model.
     #[serde(default)]
     pub default_model: Option<String>,
-    /// `light`, `dark` or `system`.
+    /// Deprecated: sets the account's choice, as `PATCH /v1/me/preferences` does. `light`,
+    /// `dark` or `system`.
     #[serde(default)]
     pub theme: Option<String>,
 }
