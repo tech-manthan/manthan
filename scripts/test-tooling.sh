@@ -301,4 +301,8 @@ if git ls-files -z crates web sdk deploy docs/site | xargs -0 grep -nIE "$label_
   grep -vE "$label_allow"; then
   fail "plan labels in the lines above; say what is meant in plain words"
 fi
+# The monitoring files: metric names exist in the code, every alert is tested and documented,
+# dashboards are well formed. Offline and fast; the promtool checks run in `just deploy-check`.
+python3 deploy/monitoring/check-files.py >/dev/null || fail "deploy/monitoring/check-files.py"
+
 echo "tooling checks passed"

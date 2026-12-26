@@ -1,0 +1,80 @@
+# Prometheus for one Manthan Server, outside Kubernetes. Paths are relative to this file.
+# Addresses of Manthan come from the target files in targets/ (copied from the *.example
+# files); the monitoring tools themselves listen on loopback on their usual ports.
+global:
+  scrape_interval: 30s
+  evaluation_interval: 30s
+
+rule_files:
+  # The server rules are shared with the Helm chart.
+  - ../../helm/manthan/alerts/*.yaml
+  - rules/*.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["127.0.0.1:9093"]
+
+scrape_configs:
+  # The metrics listener of Manthan Server (telemetry.metrics.bind). The alert rules need
+  # job="manthan".
+  - job_name: manthan
+    metrics_path: /metrics
+    file_sd_configs:
+      - files: [targets/manthan.yml]
+    # If you set telemetry.metrics.token, write it to ../secrets/metrics-token and remove the
+    # comment marks:
+    # authorization:
+    #   type: Bearer
+    #   credentials_file: ../secrets/metrics-token
+
+  # The public URL, fetched through the blackbox exporter. One job per check so the alerts can
+  # tell them apart.
+  - job_name: blackbox-healthz
+    metrics_path: /probe
+    params:
+      module: [http_healthz]
+    file_sd_configs:
+      - files: [targets/public.yml]
+    relabel_configs:
+      - source_labels: [probe]
+        regex: healthz
+        action: keep
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: 127.0.0.1:9115
+  - job_name: blackbox-readyz
+    metrics_path: /probe
+    params:
+      module: [http_readyz]
+    file_sd_configs:
+      - files: [targets/public.yml]
+    relabel_configs:
+      - source_labels: [probe]
+        regex: readyz
+        action: keep
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: 127.0.0.1:9115
+
+  # Disk, memory and CPU of this machine.
+  - job_name: node
+    static_configs:
+      - targets: ["127.0.0.1:9100"]
+
+  # The monitoring tools themselves, so a broken Alertmanager is noticed.
+  - job_name: prometheus
+    static_configs:
+      - targets: ["127.0.0.1:9090"]
+  - job_name: alertmanager
+    static_configs:
+      - targets: ["127.0.0.1:9093"]
+  - job_name: blackbox
+    static_configs:
+      - targets: ["127.0.0.1:9115"]

@@ -9,7 +9,9 @@ This page sets up three things: a check from outside that tells you when the ser
 reached, alerts from the server's own metrics, and a status page your users can look at. Every
 option here has a free plan; free plans change, so confirm the limits on the provider's site.
 
-When something does go wrong, follow the [incident runbook](../incidents/).
+When something does go wrong, follow the [incident runbook](../incidents/). For a ready-made
+Prometheus, Alertmanager and Grafana setup with tested alert rules, see
+[Monitoring and alerts](../monitoring/).
 
 ## What the server offers
 
@@ -75,7 +77,9 @@ curl -s http://127.0.0.1:9464/metrics | grep '^manthan_'
 | `manthan_mail_failed_total` | any rise | sign-up and reset emails are failing |
 | `manthan_audit_failures_total`, `manthan_usage_events_dropped_total` | any rise | the database is refusing writes (disk full, locked) |
 
-A full Prometheus and Grafana setup is not needed on one Mac. Two simple ways:
+The ready-made way is [Monitoring and alerts](../monitoring/): Prometheus, Alertmanager and
+Grafana on the server machine (Homebrew on a Mac, docker compose on Linux), with these alerts and
+more already written and tested. Two lighter ways:
 
 - **Grafana Cloud free tier**: run Grafana Alloy (or the Prometheus agent) on the server machine,
   scrape the loopback metrics address and send them out; alert rules and email are in Grafana
@@ -101,6 +105,7 @@ not built yet, so the route answers "not available".
 - [ ] Monitor on `/healthz` of the public URL, alerting by email to you.
 - [ ] Monitor on `/readyz` of the public URL.
 - [ ] Optional: a monitor that gets a real answer from a model.
-- [ ] Metric alerts for `manthan_backend_up`, `manthan_worker_up` and the mail and audit failures.
+- [ ] Metric alerts for `manthan_backend_up`, `manthan_worker_up` and the mail and audit failures
+  ([Monitoring and alerts](../monitoring/) has them all).
 - [ ] A status page, linked from your terms.
 - [ ] Healthchecks.io (or similar) on the backup job: see [Backups](../backups/).

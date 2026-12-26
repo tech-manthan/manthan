@@ -1,0 +1,109 @@
+# Unit tests for the machine and public URL rules: promtool test rules host.test.yml
+rule_files:
+  - ../rules/host.rules.yml
+evaluation_interval: 1m
+
+tests:
+  - name: public URL down and not ready
+    interval: 1m
+    input_series:
+      - series: 'probe_success{job="blackbox-healthz", instance="https://manthan.example/healthz"}'
+        values: "1 0 0 0 0 0"
+      - series: 'probe_success{job="blackbox-readyz", instance="https://manthan.example/readyz"}'
+        values: "1 0 0 0 0 0"
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: ManthanPublicUrlDown
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: ManthanPublicUrlDown
+        exp_alerts:
+          - exp_labels: { severity: critical, job: blackbox-healthz, instance: "https://manthan.example/healthz" }
+            exp_annotations:
+              summary: "The public URL does not answer"
+              description: "https://manthan.example/healthz failed for 3 minutes: the server, the tunnel, DNS or TLS is broken. Runbook: admin/incidents, Tunnel down."
+      - eval_time: 5m
+        alertname: ManthanReadyzFailing
+        exp_alerts:
+          - exp_labels: { severity: critical, job: blackbox-readyz, instance: "https://manthan.example/readyz" }
+            exp_annotations:
+              summary: "/readyz says not ready"
+              description: "https://manthan.example/readyz has not answered 200 ready for 3 minutes. GET it to see which check fails (database, models, valkey)."
+
+  - name: certificate
+    interval: 1m
+    input_series:
+      # Expires 5 days after the start of the test.
+      - series: 'probe_ssl_earliest_cert_expiry{job="blackbox-healthz", instance="https://manthan.example/healthz"}'
+        values: "432000x100"
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: ManthanCertificateExpiring
+        exp_alerts:
+          - exp_labels: { severity: warning, instance: "https://manthan.example/healthz" }
+            exp_annotations:
+              summary: "The TLS certificate of the public URL expires soon"
+              description: "The certificate of https://manthan.example/healthz expires in 4.938 days. Tailscale and Cloudflare renew theirs on their own; if this fires, renewal is stuck."
+
+  - name: certificate far from expiry stays quiet
+    interval: 1m
+    input_series:
+      - series: 'probe_ssl_earliest_cert_expiry{job="blackbox-healthz", instance="https://manthan.example/healthz"}'
+        values: "5184000x100"
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: ManthanCertificateExpiring
+        exp_alerts: []
+
+  - name: disk
+    interval: 1m
+    input_series:
+      # 5% free and shrinking by 100 MB a minute.
+      - series: 'node_filesystem_avail_bytes{mountpoint="/System/Volumes/Data", fstype="apfs"}'
+        values: "50e9-1e8x500"
+      - series: 'node_filesystem_size_bytes{mountpoint="/System/Volumes/Data", fstype="apfs"}'
+        values: "1000e9x500"
+      - series: 'node_filesystem_avail_bytes{mountpoint="/dev", fstype="devfs"}'
+        values: "0x500"
+      - series: 'node_filesystem_size_bytes{mountpoint="/dev", fstype="devfs"}'
+        values: "1e6x500"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: HostDiskAlmostFull
+        exp_alerts:
+          - exp_labels: { severity: critical, mountpoint: /System/Volumes/Data, fstype: apfs }
+            exp_annotations:
+              summary: "Disk /System/Volumes/Data is almost full"
+              description: "Less than 10% free on /System/Volumes/Data. The database stops taking writes when it is full. Runbook: admin/incidents, Disk full."
+      - eval_time: 8h
+        alertname: HostDiskFillingUp
+        exp_alerts:
+          - exp_labels: { severity: warning, mountpoint: /System/Volumes/Data, fstype: apfs }
+            exp_annotations:
+              summary: "Disk /System/Volumes/Data will be full within a day"
+              description: "At the rate of the last 6 hours, /System/Volumes/Data runs out of space within 24 hours."
+
+  - name: monitoring parts
+    interval: 1m
+    input_series:
+      - series: 'up{job="alertmanager", instance="127.0.0.1:9093"}'
+        values: "0x10"
+      - series: 'up{job="node", instance="127.0.0.1:9100"}'
+        values: "1x10"
+      - series: 'alertmanager_notifications_failed_total{integration="email"}'
+        values: "0 0 1 1"
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: MonitoringTargetDown
+        exp_alerts:
+          - exp_labels: { severity: warning, job: alertmanager, instance: "127.0.0.1:9093" }
+            exp_annotations:
+              summary: "Monitoring part alertmanager is down"
+              description: "Prometheus cannot scrape alertmanager at 127.0.0.1:9093, so some alerts cannot fire."
+      - eval_time: 3m
+        alertname: AlertNotificationsFailing
+        exp_alerts:
+          - exp_labels: { severity: critical, integration: email }
+            exp_annotations:
+              summary: "Alertmanager cannot send through email"
+              description: "Alert notifications failed in the last 15 minutes. Check the SMTP password and the webhook URL in deploy/monitoring/secrets."

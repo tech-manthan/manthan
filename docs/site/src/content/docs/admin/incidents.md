@@ -15,7 +15,8 @@ seconds.
 ## First steps for any incident
 
 1. Look at the outside check and your status page (see
-   [Uptime checks](../uptime-and-status/)). Post "investigating" on the status page if users are
+   [Uptime checks](../uptime-and-status/)), and at the firing alerts and dashboards (see
+   [Monitoring and alerts](../monitoring/); each alert names the section of this page to read). Post "investigating" on the status page if users are
    affected.
 2. Run the read-only check on the server machine:
 

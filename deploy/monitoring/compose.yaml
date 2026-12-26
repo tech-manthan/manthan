@@ -1,0 +1,78 @@
+# Monitoring for one Manthan Server on a Linux host: Prometheus, Alertmanager, Grafana, the
+# blackbox exporter and the node exporter. Every container uses the host network and listens on
+# 127.0.0.1 only, so the files work unchanged for a native (Homebrew) setup and Prometheus can
+# reach the server's loopback metrics listener. Not for macOS: Docker Desktop has no host network.
+#
+#   cd deploy/monitoring
+#   mkdir -p data/prometheus data/alertmanager data/grafana
+#   export MONITORING_UID="$(id -u)" MONITORING_GID="$(id -g)"
+#   docker compose up -d
+#
+# The whole deploy folder is mounted read-only at /srv/deploy, so the server alert rules and the
+# dashboard are read from the Helm chart, the same files Kubernetes uses. Step by step: the docs
+# page "Monitoring and alerts".
+name: manthan-monitoring
+
+x-common: &common
+  user: "${MONITORING_UID:?run: export MONITORING_UID=$(id -u)}:${MONITORING_GID:?run: export MONITORING_GID=$(id -g)}"
+  network_mode: host
+  restart: unless-stopped
+
+services:
+  prometheus:
+    <<: *common
+    image: prom/prometheus:v3.5.0
+    command:
+      - --config.file=/srv/deploy/monitoring/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=30d
+      - --web.listen-address=127.0.0.1:9090
+    volumes:
+      - ..:/srv/deploy:ro
+      - ./data/prometheus:/prometheus
+
+  alertmanager:
+    <<: *common
+    image: prom/alertmanager:v0.28.1
+    command:
+      - --config.file=/srv/deploy/monitoring/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+      - --web.listen-address=127.0.0.1:9093
+      - --cluster.listen-address=
+    volumes:
+      - ..:/srv/deploy:ro
+      - ./data/alertmanager:/alertmanager
+
+  blackbox:
+    <<: *common
+    image: prom/blackbox-exporter:v0.27.0
+    command:
+      - --config.file=/srv/deploy/monitoring/blackbox/blackbox.yml
+      - --web.listen-address=127.0.0.1:9115
+    volumes:
+      - ..:/srv/deploy:ro
+
+  node-exporter:
+    <<: *common
+    image: prom/node-exporter:v1.9.1
+    pid: host
+    command:
+      - --path.rootfs=/host
+      - --web.listen-address=127.0.0.1:9100
+    volumes:
+      - /:/host:ro,rslave
+
+  grafana:
+    <<: *common
+    image: grafana/grafana-oss:12.0.2
+    environment:
+      GF_SERVER_HTTP_ADDR: 127.0.0.1
+      GF_SERVER_HTTP_PORT: "3000"
+      GF_PATHS_PROVISIONING: /srv/deploy/monitoring/grafana/provisioning
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /srv/deploy/monitoring/secrets/grafana-admin
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - ..:/srv/deploy:ro
+      - ./data/grafana:/var/lib/grafana

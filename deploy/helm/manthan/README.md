@@ -3,7 +3,7 @@
 Manthan Server on Kubernetes: gateway replicas (with HPA, PDB and a Caddy container that adds
 the proxy secret), GPU workers (vLLM or SGLang StatefulSet, optional KEDA scaling), optional
 CloudNativePG and Valkey, Ingress with cert-manager and external-dns, Cloudflare Tunnel,
-ServiceMonitor and Grafana dashboard, NetworkPolicies. Guide: the docs site, **Deploy with
+ServiceMonitor, PrometheusRule (`alerts/manthan.rules.yaml`, shared with `deploy/monitoring`) and Grafana dashboard, NetworkPolicies. Guide: the docs site, **Deploy with
 containers > Kubernetes (Helm)** (`docs/site/src/content/docs/deploy/kubernetes.md`).
 
 Required values: `config.publicUrl` and `secrets.existingSecret` (a Secret you make; the chart

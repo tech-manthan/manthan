@@ -16,7 +16,7 @@ The chart is in `deploy/helm/manthan` of the repository. It installs:
 | Valkey | StatefulSet | no (`valkey.enabled`); otherwise an external Valkey |
 | Ingress with TLS from cert-manager and DNS from external-dns | Ingress, Certificate | no (`ingress.enabled`) |
 | Cloudflare Tunnel connector | Deployment | no (`cloudflared.enabled`) |
-| Metrics for Prometheus and a Grafana dashboard | ServiceMonitor, ConfigMap | no (`metrics.*`) |
+| Metrics for Prometheus, alert rules and a Grafana dashboard | ServiceMonitor, PrometheusRule, ConfigMap | no (`metrics.*`) |
 | Network policies | NetworkPolicy | no (`networkPolicy.enabled`) |
 
 The chart never makes a Secret: you make one, and the chart refers to it.
@@ -182,14 +182,17 @@ waiting at the gateway). The Secret's `worker-tokens` must have at least `maxRep
 metrics:
   enabled: true
   serviceMonitor: { enabled: true, labels: { release: kube-prometheus-stack } }
+  prometheusRule: { enabled: true, labels: { release: kube-prometheus-stack } }
   grafanaDashboard: { enabled: true }
 ```
 
 Each gateway pod then serves `/metrics` on `metrics.port`, protected by the `metrics-token`
 bearer token, which the ServiceMonitor sends. The dashboard ConfigMap carries the label
 Grafana's dashboard sidecar watches (`grafana_dashboard: "1"`) and shows requests, errors, time
-to first token, tokens per second, queue depth and wait, rate limits, and backend and worker
-health.
+to first token, tokens per second, queue depth and wait, rate limits, backend and worker
+health, sign-in failures, mail and lost writes. `prometheusRule` adds the alert rules described
+in [Monitoring and alerts](../../admin/monitoring/#the-alerts); the ServiceMonitor sets
+`job="manthan"`, which they select.
 
 ## Network policies
 
