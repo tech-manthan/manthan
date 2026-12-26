@@ -416,8 +416,9 @@ impl Inner {
         Ok(linked.user_id)
     }
 
-    /// A just-in-time account. Sign-up mode and the email domain lists apply, except for a
-    /// provider bound to an organisation, whose admins decide who it lets in.
+    /// A just-in-time account. Sign-up mode, the email domain lists and the per-IP sign-up
+    /// limit apply, except for a provider bound to an organisation, whose admins decide who it
+    /// lets in.
     async fn create_external_account(
         &self,
         row: &IdentityProviderRow,
@@ -429,6 +430,13 @@ impl Inner {
         if row.org_id.is_none() {
             if self.flags.auth_signup_mode(&cx) != SignupMode::Open {
                 return Err(ErrorCode::SignupClosed.into());
+            }
+            // The same counter as password sign-up, so social accounts cannot be farmed
+            // from one address faster than the sign-up form allows.
+            let max = self.flags.auth_signup_per_ip_limit(&cx);
+            if max > 0 {
+                let window = self.flags.auth_signup_per_ip_window(&cx);
+                self.attempt("signup_ip", ip_subject(meta), max, window)?;
             }
             let listed = |list: Vec<String>| list.iter().any(|d| d == email.domain());
             let allow = self.flags.auth_signup_email_domains_allow(&cx);

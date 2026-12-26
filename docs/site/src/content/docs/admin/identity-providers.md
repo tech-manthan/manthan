@@ -91,7 +91,8 @@ someone else's address cannot take over theirs.
 **New accounts.** A new account is made on first sign-in only when both **Make accounts on
 first sign-in** (`auth.sso.jit_provisioning`) and the provider's own **Make an account on
 first sign-in** are on, and sign-up is open (`auth.signup.mode = "open"`). The email domain
-lists of sign-up (`auth.signup.email_domains_allow` and `_deny`) apply, and the new account
+lists of sign-up (`auth.signup.email_domains_allow` and `_deny`) and its per-address limit
+(`auth.signup.per_ip_limit` per `auth.signup.per_ip_window`) apply, and the new account
 gets the `plans.open_signup` plan. `allowed_email_domains` on the provider narrows it further.
 
 People see their linked sign-ins on **Your account** and can unlink them, except the last way

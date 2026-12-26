@@ -427,6 +427,34 @@ async fn email_links_and_codes_sign_in_and_tell_nothing() {
     }
 }
 
+/// T-SIGN-01: accounts made on first sign-in with a provider share the per-IP sign-up limit.
+#[tokio::test]
+async fn external_sign_up_counts_toward_the_per_ip_limit() {
+    for w in worlds().await {
+        let admin = w.admin().await;
+        let idp = w.fake_idp("google", IdpKind::Oidc, "g-1", "one@x.test");
+        w.provider(&admin, "google", "oidc", json!("google"), true)
+            .await;
+        w.flags.set("auth.providers.social.enabled", json!(true));
+        w.flags.set("auth.sso.jit_provisioning", json!(true));
+        w.flags.set("auth.signup.mode", json!("open"));
+        w.flags.set("auth.signup.per_ip_limit", json!(1));
+        tokens(w.sso("google").await.unwrap());
+        // The same account signs in again: no new sign-up, so the limit does not apply.
+        tokens(w.sso("google").await.unwrap());
+        idp.set_identity(ExternalIdentity {
+            subject: "g-2".into(),
+            email: "two@x.test".into(),
+            email_verified: true,
+            display_name: String::new(),
+            groups: vec![],
+        });
+        let blocked = w.sso("google").await.unwrap_err();
+        assert_eq!(blocked.code, ErrorCode::TooManyAttempts);
+        assert!(w.repos.users.get_by_email("two@x.test").await.is_err());
+    }
+}
+
 #[tokio::test]
 async fn external_sign_in_links_makes_accounts_and_maps_groups() {
     for w in worlds().await {
