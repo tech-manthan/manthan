@@ -488,14 +488,22 @@ impl ChunkDecoder {
         }
     }
 
-    fn finish(&mut self, out: &mut Vec<ProviderEvent>) -> Result<(), ProviderError> {
+    /// Ends the answer; `closed`: the connection closed without `[DONE]`.
+    fn finish(&mut self, out: &mut Vec<ProviderEvent>, closed: bool) -> Result<(), ProviderError> {
         if let Some(splitter) = &mut self.think {
             push_pieces(splitter.finish(), out);
         }
         let Some(reason) = self.finish.take() else {
-            return Err(ProviderError::Protocol(
-                "the connection closed before the answer was complete (the stream had no finish_reason)".into(),
-            ));
+            // Cut off: the connection closed early, as when the network drops, so it may work
+            // when tried again. A `[DONE]` without any finish reason is a server that does not
+            // follow the protocol.
+            return Err(if closed {
+                ProviderError::Unavailable(
+                    "the connection closed before the answer was complete (the stream had no finish_reason)".into(),
+                )
+            } else {
+                ProviderError::Protocol("the stream ended with [DONE] but no finish_reason".into())
+            });
         };
         self.end_tools(None, out)?;
         if let Some(usage) = self.usage.take() {
@@ -562,6 +570,22 @@ fn usage_of(usage: &manthan_protocol::openai::Usage) -> Usage {
     }
 }
 
+/// Most characters of an unreadable stream event quoted in its error.
+const QUOTED_CHUNK_CHARS: usize = 80;
+
+/// The error for a stream event that is not a chunk: what the parser said and the start of
+/// what came, so the person can see what the server sent. Not retried: the same server sends
+/// the same thing again.
+pub(crate) fn unreadable(data: &str, e: &serde_json::Error) -> ProviderError {
+    let mut quoted: String = data.chars().take(QUOTED_CHUNK_CHARS).collect();
+    if data.chars().count() > QUOTED_CHUNK_CHARS {
+        quoted.push('…');
+    }
+    ProviderError::Protocol(format!(
+        "the server sent a stream event that could not be read ({e}): {quoted:?}"
+    ))
+}
+
 impl EventDecoder for ChunkDecoder {
     fn data(&mut self, json: &str, out: &mut Vec<ProviderEvent>) -> Result<(), ProviderError> {
         let chunk: ChatCompletionChunk = match decode_data(json) {
@@ -571,7 +595,7 @@ impl EventDecoder for ChunkDecoder {
                     ErrorDetail::from_value(&serde_json::to_value(&body.error).unwrap_or_default());
                 return Err(http::classify(None, &detail, None, None));
             }
-            Err(e) => return Err(ProviderError::Protocol(format!("bad chunk: {e}"))),
+            Err(e) => return Err(unreadable(json, &e)),
         };
         if let Some(Some(usage)) = &chunk.usage {
             self.usage = Some(usage_of(usage));
@@ -625,14 +649,14 @@ impl EventDecoder for ChunkDecoder {
     }
 
     fn done(&mut self, out: &mut Vec<ProviderEvent>) -> Result<(), ProviderError> {
-        self.finish(out)
+        self.finish(out, false)
     }
 
     fn eof(&mut self, out: &mut Vec<ProviderEvent>) -> Result<(), ProviderError> {
         if self.finished {
             return Ok(());
         }
-        self.finish(out)
+        self.finish(out, true)
     }
 
     fn finished(&self) -> bool {

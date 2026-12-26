@@ -558,8 +558,8 @@ impl EventMapper {
 
 impl EventDecoder for EventMapper {
     fn data(&mut self, json: &str, out: &mut Vec<ProviderEvent>) -> Result<(), ProviderError> {
-        let event: Event = serde_json::from_str(json)
-            .map_err(|e| ProviderError::Protocol(format!("bad event: {e}")))?;
+        let event: Event =
+            serde_json::from_str(json).map_err(|e| crate::openai::unreadable(json, &e))?;
         match event {
             Event::MessageStart { message } => {
                 if let Some(usage) = message.usage {
@@ -612,7 +612,7 @@ impl EventDecoder for EventMapper {
         if self.finished {
             Ok(())
         } else {
-            Err(ProviderError::Protocol(
+            Err(ProviderError::Unavailable(
                 "the connection closed before the answer was complete (the stream had no message_stop)".into(),
             ))
         }

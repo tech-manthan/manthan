@@ -30,7 +30,7 @@ use manthan_agent_protocol::{
 };
 use manthan_permissions::{ApprovalUi, CliRules, PermissionRequest, RuleEffect, RuleSource};
 use manthan_providers::ModelProvider;
-use manthan_store::{ManthanHome, ProjectKey, TranscriptEntry, TranscriptStore};
+use manthan_store::{ManthanHome, ProjectKey, TranscriptStore};
 use ratatui::Terminal;
 use ratatui::backend::Backend;
 use tokio::sync::mpsc;
@@ -195,7 +195,9 @@ fn restore() {
     ratatui::restore();
 }
 
-fn draw<B: Backend>(terminal: &mut Terminal<B>, app: &App) -> Result<(), CliError> {
+fn draw<B: Backend>(terminal: &mut Terminal<B>, app: &mut App) -> Result<(), CliError> {
+    app.frames += 1;
+    let app = &*app;
     terminal
         .draw(|f| render::draw(f, app))
         .map(|_| ())
@@ -267,15 +269,8 @@ impl Session {
         let thread = match resume {
             Some(id) => {
                 let entries = self.runtime.transcripts.load(id).await?;
-                let items: Vec<_> = entries
-                    .into_iter()
-                    .filter_map(|e| match e {
-                        TranscriptEntry::Item { item } => Some(item),
-                        _ => None,
-                    })
-                    .collect();
                 app.blocks.clear();
-                app.replay(&items);
+                app.resume(&entries);
                 app.notice(format!("resumed {id}"));
                 self.runtime.agent.resume_thread(id, options).await?
             }
@@ -475,8 +470,14 @@ pub async fn run_loop<B: Backend>(
     }
 
     let mut tick = tokio::time::interval(Duration::from_millis(200));
+    // Draw only after something changed: an agent event, a key, a question, background
+    // work, or a tick that changed the state. An idle screen is not drawn again (nothing on
+    // it moves by itself: no spinner or clock).
+    let mut changed = true;
     loop {
-        draw(terminal, app)?;
+        if changed {
+            draw(terminal, app)?;
+        }
         let events = async {
             match session.as_mut().and_then(|s| s.events.as_mut()) {
                 Some(events) => events.next().await,
@@ -523,8 +524,12 @@ pub async fn run_loop<B: Backend>(
                     on_background(app, session.as_mut(), done);
                 }
             }
-            _ = tick.tick() => app.tick(),
+            _ = tick.tick() => {
+                changed = app.tick();
+                continue;
+            }
         }
+        changed = true;
         if app.history_dirty {
             app.history_dirty = false;
             if app.settings.save_history

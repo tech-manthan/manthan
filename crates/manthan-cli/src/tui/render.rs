@@ -130,34 +130,125 @@ pub fn menu_lines(app: &App, theme: &Theme, width: usize) -> Vec<Line<'static>> 
     lines
 }
 
+/// The transcript's blocks wrapped to the width they were last drawn at, one entry per block
+/// in order. A frame renders (markdown, diffs, wrapping) only the blocks whose content or
+/// look changed since the frame before, so a long session costs little per frame; a new
+/// width or colour setting starts it afresh.
+#[derive(Debug, Default)]
+pub struct TranscriptCache {
+    width: usize,
+    color: bool,
+    entries: Vec<CachedBlock>,
+    /// Blocks rendered so far (not taken from the cache), for tests and measurements.
+    rendered: u64,
+}
+
+#[derive(Debug)]
+struct CachedBlock {
+    /// Hash of the block and of the app state its drawing depends on.
+    key: u64,
+    /// Its rows at `width`.
+    rows: Vec<Line<'static>>,
+}
+
+impl TranscriptCache {
+    /// Blocks rendered so far rather than reused.
+    pub fn rendered(&self) -> u64 {
+        self.rendered
+    }
+
+    /// Brings the cache up to date with `app`'s blocks at `width`; returns the total row count.
+    fn update(&mut self, app: &App, theme: &Theme, width: usize) -> usize {
+        if self.width != width || self.color != app.color {
+            self.width = width;
+            self.color = app.color;
+            self.entries.clear();
+        }
+        self.entries.truncate(app.blocks.len());
+        let mut total = 0;
+        for (i, block) in app.blocks.iter().enumerate() {
+            let key = block_key(block, app);
+            let fresh = self.entries.get(i).is_some_and(|c| c.key == key);
+            if !fresh {
+                let rows = wrap_all(&block_lines(block, app, theme), width);
+                self.rendered += 1;
+                let entry = CachedBlock { key, rows };
+                if i < self.entries.len() {
+                    self.entries[i] = entry;
+                } else {
+                    self.entries.push(entry);
+                }
+            }
+            total += self.entries[i].rows.len();
+        }
+        total
+    }
+
+    /// Rows `start..end` of the whole transcript.
+    fn rows(&self, start: usize, end: usize) -> Vec<Line<'static>> {
+        let mut out = Vec::with_capacity(end - start);
+        let mut offset = 0;
+        for entry in &self.entries {
+            let len = entry.rows.len();
+            if offset + len > start && offset < end {
+                let from = start.saturating_sub(offset);
+                let to = (end - offset).min(len);
+                out.extend_from_slice(&entry.rows[from..to]);
+            }
+            offset += len;
+            if offset >= end {
+                break;
+            }
+        }
+        out
+    }
+}
+
+/// What a block's drawing depends on: the block itself, whether thinking is shown open, and
+/// for a tool call whether the open question shows its change.
+fn block_key(block: &Block, app: &App) -> u64 {
+    use std::hash::{Hash as _, Hasher as _};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    block.hash(&mut hasher);
+    match block {
+        Block::Reasoning { .. } | Block::Assistant { .. } => app.show_reasoning.hash(&mut hasher),
+        Block::Tool(tool) => diff_in_question(app, tool).hash(&mut hasher),
+        _ => {}
+    }
+    hasher.finish()
+}
+
 fn draw_transcript(frame: &mut Frame<'_>, app: &App, theme: &Theme, area: Rect) {
     let width = area.width.max(1) as usize;
-    let mut lines = Vec::new();
-    if app.blocks.is_empty() {
-        lines.push(Line::from(vec![
-            Span::styled("Manthan", theme.accent),
-            Span::styled(format!("  {}", app.project), theme.dim),
-        ]));
-        lines.push(Line::from(Span::styled(
-            if app.starting {
-                "starting…"
-            } else {
-                "Type a task and press Enter. /help lists commands and keys."
-            },
-            theme.dim,
-        )));
-    }
-    for block in &app.blocks {
-        lines.extend(block_lines(block, app, theme));
-    }
-    let wrapped = wrap_all(&lines, width);
     let height = area.height as usize;
-    let max_scroll = wrapped.len().saturating_sub(height);
+    if app.blocks.is_empty() {
+        let lines = vec![
+            Line::from(vec![
+                Span::styled("Manthan", theme.accent),
+                Span::styled(format!("  {}", app.project), theme.dim),
+            ]),
+            Line::from(Span::styled(
+                if app.starting {
+                    "starting…"
+                } else {
+                    "Type a task and press Enter. /help lists commands and keys."
+                },
+                theme.dim,
+            )),
+        ];
+        app.render_cache.borrow_mut().update(app, theme, width);
+        let wrapped = wrap_all(&lines, width);
+        let visible: Vec<Line<'static>> = wrapped.into_iter().take(height).collect();
+        frame.render_widget(Paragraph::new(visible), area);
+        return;
+    }
+    let mut cache = app.render_cache.borrow_mut();
+    let total = cache.update(app, theme, width);
+    let max_scroll = total.saturating_sub(height);
     let scroll = app.scroll.min(max_scroll);
-    let end = wrapped.len() - scroll;
+    let end = total - scroll;
     let start = end.saturating_sub(height);
-    let visible: Vec<Line<'static>> = wrapped[start..end].to_vec();
-    frame.render_widget(Paragraph::new(visible), area);
+    frame.render_widget(Paragraph::new(cache.rows(start, end)), area);
 }
 
 /// The transcript lines of one block (unwrapped).
@@ -203,7 +294,7 @@ pub fn block_lines(block: &Block, app: &App, theme: &Theme) -> Vec<Line<'static>
             app.show_reasoning,
             theme,
         )),
-        Block::Tool(tool) => lines.extend(tool_lines(tool, theme)),
+        Block::Tool(tool) => lines.extend(tool_lines(tool, theme, diff_in_question(app, tool))),
         Block::Notice(text) => lines.push(Line::from(Span::styled(
             format!("  · {text}"),
             theme.notice,
@@ -237,7 +328,17 @@ pub fn block_lines(block: &Block, app: &App, theme: &Theme) -> Vec<Line<'static>
     lines
 }
 
-fn tool_lines(tool: &ToolBlock, theme: &Theme) -> Vec<Line<'static>> {
+/// Whether the open approval question shows `tool`'s change: then the question has the diff
+/// (all of it, scrollable, against the file as it is) and the tool block leaves it out, so it
+/// is not on screen twice. Once answered, the block shows it again.
+pub fn diff_in_question(app: &App, tool: &ToolBlock) -> bool {
+    app.approval.as_ref().is_some_and(|a| {
+        a.request.call_id.0 == tool.call_id
+            && matches!(a.request.prompt.detail, ApprovalDetail::FileChange { .. })
+    })
+}
+
+fn tool_lines(tool: &ToolBlock, theme: &Theme, diff_in_question: bool) -> Vec<Line<'static>> {
     let mut lines = Vec::new();
     let (mark, style) = if !tool.done {
         ("◌ ", theme.tool)
@@ -251,7 +352,14 @@ fn tool_lines(tool: &ToolBlock, theme: &Theme) -> Vec<Line<'static>> {
         Span::styled(tool.summary.clone(), theme.tool),
     ]));
     if let Some(diff) = &tool.diff {
-        lines.extend(diff_lines(diff, theme, DIFF_LINES, "  "));
+        if diff_in_question {
+            lines.push(Line::from(Span::styled(
+                "  │ the change is shown in the question below",
+                theme.dim,
+            )));
+        } else {
+            lines.extend(diff_lines(diff, theme, DIFF_LINES, "  "));
+        }
     }
     let output = tool.output.trim_end();
     if !output.is_empty() && tool.tool != "edit" && tool.tool != "write" {

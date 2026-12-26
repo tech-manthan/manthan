@@ -44,7 +44,9 @@ path overrides one.
 
 ## Answering an approval
 
-When the agent asks, the prompt shows the command, the diff or the URL. Press `y` to allow
+When the agent asks, the prompt shows the command, the diff or the URL. A file change's diff is
+shown once, in the prompt (scroll it with Up/Down); the tool call above it says so, and shows
+the diff again once you have answered. Press `y` to allow
 once, `s` to allow for the rest of the session, `a` to allow always in this project, `n` to
 deny, `d` to deny with a note for the model, or `e` to edit the proposed action and then allow
 it. Only a plain `y` allows: Enter answers nothing. `Esc` denies and stops the turn.

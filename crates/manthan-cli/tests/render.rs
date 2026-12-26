@@ -142,6 +142,18 @@ fn a_conversation_at_three_sizes() {
 fn an_approval_question_at_three_sizes() {
     let mut app = base_app();
     app.blocks.push(Block::User("write the file".into()));
+    let diff = "--- a/new.txt\n+++ b/new.txt\n@@ -0,0 +1,2 @@\n+line one\n+\tindented line\n";
+    // The call waiting for the answer, with its change: the diff is drawn once, in the
+    // question (it was drawn in the tool block too).
+    app.blocks.push(Block::Tool(ToolBlock {
+        call_id: "c1".into(),
+        tool: "write".into(),
+        summary: "write new.txt".into(),
+        diff: Some(diff.into()),
+        output: String::new(),
+        is_error: false,
+        done: false,
+    }));
     app.running = true;
     let (reply, _answer) = tokio::sync::oneshot::channel();
     app.ask(PendingAsk {
@@ -158,7 +170,7 @@ fn an_approval_question_at_three_sizes() {
                 reason: "write changes /work/project/new.txt".into(),
                 detail: ApprovalDetail::FileChange {
                     path: "/work/project/new.txt".into(),
-                    diff: "--- a/new.txt\n+++ b/new.txt\n@@ -0,0 +1,2 @@\n+line one\n+\tindented line\n".into(),
+                    diff: diff.into(),
                 },
                 suggested_rules: vec!["Edit(./new.txt)".into()],
             },
@@ -172,8 +184,14 @@ fn an_approval_question_at_three_sizes() {
             screen.contains("waiting for your answer") || w < 100,
             "{screen}"
         );
+        assert_eq!(screen.matches("+line one").count(), 1, "{screen}");
         snapshot(&format!("approval-{w}x{h}"), &screen);
     }
+    // Answered: the tool block shows the change again.
+    app.approval = None;
+    let screen = draw(&app, 100, 30);
+    assert_eq!(screen.matches("+line one").count(), 1, "{screen}");
+    assert!(!screen.contains("shown in the question"), "{screen}");
 }
 
 #[test]
@@ -187,4 +205,128 @@ fn the_commands_menu_at_three_sizes() {
         fits(&screen, w);
         snapshot(&format!("menu-{w}x{h}"), &screen);
     }
+}
+
+/// A long session: `messages` messages, each a user line and a markdown answer, every fifth
+/// with a tool call and its output.
+fn long_conversation(messages: usize) -> App {
+    let mut app = base_app();
+    for n in 0..messages {
+        if n % 2 == 0 {
+            app.blocks.push(Block::User(format!(
+                "question {n}: what does module {n} do?"
+            )));
+        } else {
+            app.blocks.push(Block::Assistant {
+                id: ItemId::new_v7(),
+                text: format!(
+                    "## Module {n}\n\nIt reads **the config**, checks `flags` and writes a \
+                     report. A sentence long enough to wrap on a narrow screen, with a \
+                     [link](https://example.invalid/{n}).\n\n- first point\n- second point\n\n\
+                     ```rust\nfn main() {{ println!(\"{n}\"); }}\n```"
+                ),
+            });
+        }
+        if n % 5 == 0 {
+            app.blocks.push(Block::Tool(ToolBlock {
+                call_id: format!("c{n}"),
+                tool: "bash".into(),
+                summary: format!("bash cargo test -p crate{n}"),
+                diff: None,
+                output: "test t ... ok\n".repeat(12),
+                is_error: false,
+                done: true,
+            }));
+        }
+    }
+    app
+}
+
+fn rendered(app: &App) -> u64 {
+    app.render_cache.borrow().rendered()
+}
+
+fn grow_last_answer(app: &mut App, more: &str) {
+    if let Some(Block::Assistant { text, .. }) = app
+        .blocks
+        .iter_mut()
+        .rev()
+        .find(|b| matches!(b, Block::Assistant { .. }))
+    {
+        text.push_str(more);
+    }
+}
+
+/// A frame renders only the blocks that changed (it rendered the whole conversation every
+/// frame), and what it draws is the same as drawing from scratch.
+#[test]
+fn a_frame_renders_only_the_blocks_that_changed() {
+    let mut app = long_conversation(2000);
+    let blocks = app.blocks.len() as u64;
+    let first = draw(&app, 100, 30);
+    assert_eq!(rendered(&app), blocks);
+    assert_eq!(draw(&app, 100, 30), first);
+    assert_eq!(rendered(&app), blocks, "nothing changed, nothing rendered");
+
+    // A streaming answer: only the growing block is rendered again.
+    grow_last_answer(&mut app, " and one more sentence that streams in.");
+    let screen = draw(&app, 100, 30);
+    assert_eq!(rendered(&app), blocks + 1);
+    let mut fresh = long_conversation(2000);
+    grow_last_answer(&mut fresh, " and one more sentence that streams in.");
+    assert_eq!(screen, draw(&fresh, 100, 30));
+
+    // Scrolling reuses every block; the rows are those of a fresh render.
+    app.scroll = 500;
+    fresh.scroll = 500;
+    assert_eq!(draw(&app, 100, 30), draw(&fresh, 100, 30));
+    assert_eq!(rendered(&app), blocks + 1);
+
+    // A new block renders that block; a new width renders them all again.
+    app.blocks.push(Block::Notice("allowed once".into()));
+    draw(&app, 100, 30);
+    assert_eq!(rendered(&app), blocks + 2);
+    draw(&app, 60, 20);
+    assert_eq!(rendered(&app), 2 * blocks + 3);
+
+    // Ctrl+O (thinking shown open) and an answered question change how blocks look.
+    let mut app = conversation();
+    let closed = draw(&app, 200, 60);
+    app.show_reasoning = true;
+    let open = draw(&app, 200, 60);
+    assert_ne!(open, closed);
+    assert!(open.contains("▾ Thought for 3s"), "{open}");
+}
+
+/// Time per frame of a 2,000-message conversation, the first frame and the frames after it.
+/// `cargo test -p manthan-cli --test render -- --ignored --nocapture frame_time` prints it.
+#[test]
+#[ignore = "a measurement; run it by hand"]
+fn frame_time_of_a_long_conversation() {
+    let mut app = long_conversation(2000);
+    let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
+    let started = std::time::Instant::now();
+    terminal.draw(|f| render::draw(f, &app)).unwrap();
+    let first = started.elapsed();
+    let frames = 50u32;
+    let started = std::time::Instant::now();
+    for _ in 0..frames {
+        terminal.draw(|f| render::draw(f, &app)).unwrap();
+    }
+    let steady = started.elapsed() / frames;
+    // A streaming answer: the last block grows between frames.
+    let started = std::time::Instant::now();
+    for n in 0..frames {
+        grow_last_answer(&mut app, &format!(" word{n}"));
+        terminal.draw(|f| render::draw(f, &app)).unwrap();
+    }
+    let streaming = started.elapsed() / frames;
+    println!(
+        "2000 messages, {} blocks, 100x30: first frame {:.2} ms, then {:.3} ms per frame, \
+         {:.3} ms per frame while the last answer streams",
+        app.blocks.len(),
+        first.as_secs_f64() * 1e3,
+        steady.as_secs_f64() * 1e3,
+        streaming.as_secs_f64() * 1e3,
+    );
 }

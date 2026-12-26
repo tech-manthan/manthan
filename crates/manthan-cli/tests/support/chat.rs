@@ -1,6 +1,7 @@
 //! A scripted OpenAI-compatible server for the end-to-end tests, on 127.0.0.1 with an
 //! OS-chosen port, on plain threads (the tests need no runtime). `GET …/models` always lists
-//! the models; each `POST …/chat/completions` takes the next [`Step`]: a stream sent chunk by
+//! the models, `POST /auth/refresh` hands out a new token; each `POST …/chat/completions`
+//! takes the next [`Step`]: a stream sent chunk by
 //! chunk (with a pause between chunks, optionally cut off), or an error status.
 
 use std::collections::VecDeque;
@@ -214,6 +215,13 @@ fn serve(
         ]})
         .to_string();
         return respond(&mut out, 200, "application/json", &list);
+    }
+    if first.starts_with("POST") && path.ends_with("/auth/refresh") {
+        // A Manthan Server token refresh that works (the next chat request decides).
+        let token = json!({"access_token": "refreshed-token", "expires_in": 3600,
+            "refresh_token": "refresh-2"})
+        .to_string();
+        return respond(&mut out, 200, "application/json", &token);
     }
     if !path.ends_with("/chat/completions") {
         return respond(

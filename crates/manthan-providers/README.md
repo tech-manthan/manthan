@@ -22,7 +22,8 @@ docs of `openai.rs` and `anthropic.rs` list the exact mappings.
 Base URLs and model ids come only from `[providers.<name>]` in `~/.manthan/config.toml`;
 `base_url` includes the version path (`.../v1`) for every kind. Settings: `api_key_env`,
 `headers` (no secrets), `first_byte_timeout` (also the stall timeout between stream chunks),
-`max_retries`, `retry_initial_backoff_ms`, `retry_max_backoff_ms`, `retry_max_wait_secs`,
+`max_retries` (the one retry count: this crate retries before a stream starts, the agent
+retries streams that break before anything was shown; `0` means none), `retry_initial_backoff_ms`, `retry_max_backoff_ms`, `retry_max_wait_secs`,
 `prompt_cache`, and per-model `models."<id>"` overrides (`context_window`, `max_output_tokens`,
 `vision`, `tool_calling`).
 

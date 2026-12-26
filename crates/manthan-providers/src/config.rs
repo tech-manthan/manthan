@@ -38,7 +38,10 @@ pub struct ProviderConfig {
     /// Per-request timeout until the first byte.
     #[serde(default = "default_connect_timeout", with = "duration_secs")]
     pub first_byte_timeout: Duration,
-    /// Retries on 429/5xx before giving up.
+    /// Retries of a failed model call before giving up: 408, 429 and 5xx answers and
+    /// connection failures (here, before the response starts), and streams that break before
+    /// anything of them was shown (by the agent, unless `agent.stream_retries` is set). `0`:
+    /// no retry at all.
     #[serde(default = "default_max_retries")]
     pub max_retries: u32,
     /// First backoff between retries, in milliseconds; it doubles per attempt (with jitter) up
@@ -85,8 +88,11 @@ fn default_connect_timeout() -> Duration {
     Duration::from_secs(120)
 }
 
+/// `max_retries` when the config leaves it out.
+pub const DEFAULT_MAX_RETRIES: u32 = 4;
+
 fn default_max_retries() -> u32 {
-    4
+    DEFAULT_MAX_RETRIES
 }
 
 fn default_retry_initial_backoff_ms() -> u64 {

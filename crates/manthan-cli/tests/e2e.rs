@@ -461,11 +461,91 @@ fn errors_are_shown_and_the_session_goes_on() {
     ]);
     let term = rig.tui(&[], 100, 30);
     ask(&term, "first");
-    term.wait_for("authentication failed: bad key");
+    // A 401 says what to do: this provider has no API key configured.
+    term.wait_for("authentication failed: bad key; the server wants an API key");
     ask(&term, "second");
     term.wait_for("boom");
     ask(&term, "third");
     term.wait_for("Back to normal.");
+}
+
+/// A Manthan Server that rejects the login (after a token refresh that worked) says to run
+/// `manthan login` (it said only "authentication failed: ..."), in the TUI and in `exec`,
+/// which exits 2 like a missing login.
+#[test]
+fn a_rejected_login_says_to_run_manthan_login() {
+    let rig = Rig::new(vec![
+        Step::error(401, "token revoked"),
+        Step::error(401, "token revoked"),
+        Step::error(401, "token revoked"),
+        Step::error(401, "token revoked"),
+    ]);
+    let manthan = rig.home.0.join(".manthan");
+    let config = std::fs::read_to_string(manthan.join("config.toml"))
+        .unwrap()
+        .replace("kind = \"openai-compatible\"", "kind = \"manthan-server\"");
+    std::fs::write(manthan.join("config.toml"), config).unwrap();
+    std::fs::write(
+        manthan.join("credentials.json"),
+        json!({"servers": {rig.mock.url(): {
+            "access_token": "old-token", "refresh_token": "refresh-1", "expires_at": 0}}})
+        .to_string(),
+    )
+    .unwrap();
+    let term = rig.tui(&[], 100, 30);
+    ask(&term, "first");
+    term.wait_for("authentication failed: token revoked; run `manthan login` to sign in");
+    drop(term);
+    let (code, _, err) = rig.run(&["exec", "go"], Stdio::null());
+    assert_eq!(code, 2, "{err}");
+    assert!(
+        err.contains("token revoked; run `manthan login` to sign in again"),
+        "{err}"
+    );
+}
+
+/// `max_retries = 0` means no retry at all: the agent retried a broken stream on its own
+/// count ("attempt 1 of 2") and the second request got an answer.
+#[test]
+fn max_retries_zero_sends_one_request() {
+    let rig = Rig::new(vec![
+        Step::text("never shown").cut_after(1),
+        Step::text("A retry answered."),
+    ]);
+    let (code, out, err) = rig.run(&["exec", "go"], Stdio::null());
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(!err.contains("retrying"), "{err}");
+    assert!(
+        err.contains("connection closed before the answer was complete"),
+        "{err}"
+    );
+    assert!(!out.contains("A retry answered."), "{out}");
+    assert_eq!(rig.mock.requests().len(), 1);
+}
+
+/// A stream chunk that does not parse is not retried even with retries on (it was retried
+/// like a dropped connection), and the error quotes what the server sent.
+#[test]
+fn an_unreadable_chunk_is_not_retried_and_says_what_came() {
+    let mut rig = Rig::new(vec![
+        Step::Stream {
+            chunks: vec!["data: <html>proxy error</html>\n\n".to_owned()],
+            pause: Duration::ZERO,
+            cut: true,
+        },
+        Step::text("A retry answered."),
+    ]);
+    rig.extra_env
+        .push(("MANTHAN_CLI_AGENT__STREAM_RETRIES", "3".to_owned()));
+    let (code, out, err) = rig.run(&["exec", "go"], Stdio::null());
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(!err.contains("retrying"), "{err}");
+    assert!(
+        err.contains("the server sent a stream event that could not be read")
+            && err.contains("<html>proxy error</html>"),
+        "{err}"
+    );
+    assert_eq!(rig.mock.requests().len(), 1);
 }
 
 /// A multi-line paste (terminals send its line breaks as `\r`) is one message.
@@ -610,7 +690,8 @@ fn help_wraps_to_the_terminal() {
     assert!(out.contains("Exit codes:"), "{out}");
 }
 
-/// Sessions resume with their conversation, thinking folded and tool calls shown.
+/// Sessions resume with their conversation, thinking folded, tool calls shown and the context
+/// meter filled.
 #[test]
 fn a_resumed_session_shows_its_conversation() {
     let rig = Rig::new(vec![Step::content_in_pieces(
@@ -626,6 +707,9 @@ fn a_resumed_session_shows_its_conversation() {
     let text = term.wait_for("First answer.").text();
     assert!(text.contains("› first question"), "{text}");
     assert!(!text.contains("<think>"), "{text}");
+    // The context meter shows the session's fill at once (it stayed empty until a turn ran).
+    let text = term.wait_for("ctx ").text();
+    assert!(text.contains("/8.2k"), "{text}");
 }
 
 /// `/model` lists the providers' models without holding up the input (it awaited the

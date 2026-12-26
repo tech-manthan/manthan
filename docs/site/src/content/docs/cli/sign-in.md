@@ -52,6 +52,12 @@ To use a Manthan Server API key instead of the device login, add
 `api_key_env = "<VARIABLE>"` to `[providers.manthan]` and put the key in that environment
 variable; the key itself never goes in the file.
 
+When the server rejects the login (an expired or revoked sign-in), the error ends with what to
+do: `authentication failed: …; run \`manthan login\` to sign in again`. With an API key it names
+the variable to check (`check the API key in <VARIABLE>`); a provider without a key that asks
+for one says to set `api_key_env`. `manthan exec` exits with `2` for these, as for a missing
+login.
+
 Other provider kinds are `anthropic`, `openai` and `openai-compatible` (any OpenAI-compatible
 endpoint); each takes a
 `base_url` and `api_key_env`, the name of the environment variable holding its key. Settings can

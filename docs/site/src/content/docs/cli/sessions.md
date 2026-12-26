@@ -17,7 +17,8 @@ The files are readable only by you. You can:
 
 - **resume** a session where it stopped (`manthan resume [<session id>]`, `/resume`, or
   `manthan exec --resume <session id> "<task>"`); an interrupted turn is kept and the next one
-  continues from it;
+  continues from it, and the context meter shows how full the context was when the session
+  stopped (a session saved by an older version fills it after its next turn);
 - **list** and **search** past sessions (`manthan sessions list`, `manthan sessions search <words>`).
 
 Forking a session from an earlier point is built into the engine but has no command yet.

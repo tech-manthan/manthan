@@ -36,11 +36,14 @@ pub struct AgentConfig {
 pub struct LoopConfig {
     /// Most model calls in one turn; the turn ends with a warning after that.
     pub max_steps: u32,
-    /// Extra attempts of a model call that failed with a transient error (unavailable, rate
-    /// limited, broken stream) before anything of it was shown. The provider retries 429/5xx
-    /// itself first.
-    pub stream_retries: u32,
-    /// Wait before the first such retry, in milliseconds; doubles per attempt.
+    /// Extra attempts of a model call whose stream broke (the connection dropped, the stream
+    /// stalled, the server sent an overload error inside it) before anything of it was shown.
+    /// `None` (the default): the provider's `max_retries`, so that one setting counts every
+    /// retry and `max_retries = 0` means none at all. Failures before a stream starts (429,
+    /// 5xx, a refused connection) are retried by the provider alone, never again here. A
+    /// stream the client cannot read (a bad chunk) is not retried.
+    pub stream_retries: Option<u32>,
+    /// Wait before the first retry of a broken stream, in milliseconds; doubles per attempt.
     pub retry_backoff_ms: u64,
     /// Output cap per model call (`None`: the model's own).
     pub max_output_tokens: Option<u64>,
@@ -59,7 +62,7 @@ impl Default for LoopConfig {
     fn default() -> Self {
         Self {
             max_steps: 200,
-            stream_retries: 2,
+            stream_retries: None,
             retry_backoff_ms: 1_000,
             max_output_tokens: None,
             reasoning: None,

@@ -58,16 +58,9 @@ codes, `--help`, no terminal, `NO_COLOR`.
 
 - Soft line breaks inside a paragraph are joined (CommonMark rule); many models mean them as
   line breaks. A setting to keep them would help.
-- The screen redraws on every 200 ms tick and re-renders the whole conversation each frame;
-  caching rendered blocks by width would cut CPU on long sessions.
-- The context meter is empty after `manthan resume` until the first turn reports usage; the
-  stored usage could fill it.
-- With `max_retries = 0` the agent still retries a failed request once ("attempt 1 of 2"):
-  the agent's own retry count is separate from the provider's. Worth one setting, or saying so
-  in the docs.
-- A bad stream chunk (protocol error) is retried like a network error; it is not transient.
-- A 401 could suggest `manthan login`.
-- A file change shows its diff both in the tool block and in the approval prompt.
+- Done (see "Follow-ups done" below): redraw on every tick, the empty context meter after
+  resume, retries with `max_retries = 0`, bad stream chunks retried, a 401 without a next step,
+  the diff shown twice, TUI tests that could hang.
 - `manthan "task"` (a positional prompt that opens the TUI with it) is a common habit from
   other tools.
 - Emoji with modifiers (skin tones, ZWJ sequences) are measured as one width; some terminals draw
@@ -131,3 +124,33 @@ Documentation updated: `cli/keyboard.md`, `cli/permissions.md`, `cli/settings.md
 - Throwaway server with the 0.8B model, 100×30: real thinking folds to "▸ Thought for under a
   second", the answer follows, the meter and turn usage show; Ctrl+D exits 0. `manthan exec`
   answered and exited 0.
+
+## Follow-ups done (2026-12-26)
+
+The proposals above that were taken up, on `ws/p3-cli-followups`. Each test fails before the
+change and passes after: the new end-to-end tests were run against a `main` build
+(`MANTHAN_E2E_BIN=<old binary>`): 5 of 26 fail there (the 4 new ones and the resume test that
+gained the meter check), all 26 pass on the branch.
+
+| Follow-up | Fixed in | What changed | Tests |
+|---|---|---|---|
+| Retries with `max_retries = 0` | `113a05e` | `providers.<name>.max_retries` is the one count: the provider retries before a stream starts, the agent only a stream that broke before anything was shown, and never again a call the provider already retried. `agent.stream_retries` still works, now as an optional override for broken streams. Documented on the CLI settings page | agent-core `max_retries_zero_means_no_retry_at_all`, `broken_streams_are_retried_up_to_max_retries`, `a_call_that_failed_before_streaming_is_not_retried_again`, `transient_errors_are_retried_with_a_warning_and_others_fail_the_turn`; e2e `max_retries_zero_sends_one_request`, `errors_are_shown_and_the_session_goes_on` (a 500 was answered by the agent's retry) |
+| Bad stream chunks retried | `113a05e` | A stream event that does not parse is a protocol error, not retried; the message quotes what came (`the server sent a stream event that could not be read (…): "<html>…"`). A stream cut off early is a broken connection (`Unavailable`), which may be retried | agent-core `an_unreadable_stream_is_not_retried`; providers `an_unreadable_chunk_is_a_protocol_error_that_quotes_it`, `a_stream_cut_before_finish_is_a_broken_stream`; e2e `an_unreadable_chunk_is_not_retried_and_says_what_came` (with `stream_retries = 3`) |
+| 401 without a next step | `c3fa646` | Each provider is wrapped so authentication failures end with the fix: `run \`manthan login\` to sign in again` (Manthan Server login), `check the API key in <VAR>`, or set `api_key_env`. `manthan exec` exits `2` for it, like a missing login (help text and docs say so) | unit `each_kind_of_login_gets_its_own_next_step`, `only_authentication_failures_get_the_hint_and_only_once`, `the_wrapper_adds_the_hint_before_and_inside_a_stream`; e2e `a_rejected_login_says_to_run_manthan_login` (TUI and exec exit 2) |
+| Context meter empty after resume | `17d4e90` | `turn_completed` transcript entries keep the turn's last context fill; resume starts the meter from it, adjusted by a later summary or `/clear`. Sessions saved before this fill it after their next turn | unit `a_resumed_session_fills_the_context_meter`; agent-core `the_turn_entry_keeps_the_context_fill`; e2e `a_resumed_session_shows_its_conversation` (meter on screen at once) |
+| Redraw on every tick, whole conversation per frame | `bdf65f3` | The loop draws only after something changed (no spinner or clock moves by itself); rendered blocks are kept by block content, width, colour and the settings they depend on | tui `an_idle_screen_is_not_redrawn_on_every_tick` (10 frames in 2 s idle before, 0 after; a key draws 1); render `a_frame_renders_only_the_blocks_that_changed` (2,400 blocks: a second frame renders 0, a streaming answer 1, a new width all; screens equal to a fresh render); measurement `frame_time_of_a_long_conversation` (ignored, run by hand) |
+| Diff shown twice | `a0e5bdf` | While a file change waits for its answer, the question shows the diff and the tool block says "the change is shown in the question below"; after the answer the block shows the diff again. No setting: the approval box already decides what it repeats (`shown_once`) without one | render `an_approval_question_at_three_sizes` (diff once at 60×20, 100×30, 200×60; snapshots updated) |
+| TUI tests could hang | `b1440c6` | Every wait for an approval answer, and for a turn and the loop to end, in `tests/tui.rs` gives up after 20 s with a message | tui `a_wait_that_never_ends_fails_the_test` |
+
+Frame time, 2,000 messages (2,400 blocks) at 100×30, debug build on the test Mac
+(`cargo test -p manthan-cli --test render -- --ignored --nocapture frame_time`):
+
+| | Before | After |
+|---|---|---|
+| First frame | 45 ms | 47–83 ms (fills the cache) |
+| Each later frame | 47 ms | 1.6–2.1 ms |
+| While the last answer streams | 47 ms | 1.7–2.7 ms |
+| Frames drawn in 2 s idle | 10 | 0 |
+
+What is left of a frame is hashing each block to see whether it changed. Contract notes for the
+specs are requests 280–282 in `docs/phases/requests.md`.

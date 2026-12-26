@@ -37,6 +37,9 @@ pub(crate) struct TurnCtx {
     pub id: TurnId,
     pub model: ModelRef,
     pub usage: Usage,
+    /// The context fill the last `token_usage` event of this turn reported (kept in the
+    /// transcript so a resumed session can show it).
+    pub context: Option<ContextUsage>,
     /// Items of this turn start here in `ThreadState::items`.
     pub first_item: usize,
 }
@@ -53,6 +56,7 @@ pub(crate) async fn run(
         id: TurnId::new_v7(),
         model: model.clone(),
         usage: Usage::default(),
+        context: None,
         first_item: state.items.len(),
     };
     let at = inner.deps().clock.now();
@@ -114,6 +118,7 @@ async fn end(
                 status,
                 usage: turn.usage,
                 error: err.clone(),
+                context: turn.context,
                 at,
             }],
         )
@@ -266,13 +271,28 @@ pub(crate) async fn unknown_model_error(
     error(AgentErrorCode::ProviderInvalidRequest, message)
 }
 
+/// Whether a stream that failed with `e` may work when tried again: a dropped connection, a
+/// stalled stream, an overload or rate-limit error sent inside it. A stream the client could
+/// not read ([`ProviderError::Protocol`]) fails the same way again, so it is not retried.
 fn transient(e: &ProviderError) -> bool {
     matches!(
         e,
-        ProviderError::Unavailable(_)
-            | ProviderError::RateLimited { .. }
-            | ProviderError::Protocol(_)
+        ProviderError::Unavailable(_) | ProviderError::RateLimited { .. }
     )
+}
+
+/// How often a broken stream of `model` is tried again: `agent.stream_retries` when set,
+/// else the provider's `max_retries` (one count for both kinds of retry).
+fn stream_retries(inner: &Inner, model: &ModelRef) -> u32 {
+    let config = &inner.deps().config;
+    config.agent.stream_retries.unwrap_or_else(|| {
+        config
+            .providers
+            .get(&model.provider)
+            .map_or(manthan_providers::config::DEFAULT_MAX_RETRIES, |p| {
+                p.max_retries
+            })
+    })
 }
 
 pub(crate) fn provider(
@@ -380,6 +400,7 @@ async fn body(
         let caps = capabilities(state, provider.as_ref(), &turn.model).await?;
         let mut compacted = false;
         let mut attempt = 0;
+        let retries = stream_retries(inner, &turn.model);
         let outcome = loop {
             let (req, tokens) =
                 compact::prepare(inner, state, turn, provider.as_ref(), &caps, cancel).await?;
@@ -387,7 +408,11 @@ async fn body(
                 return Ok(TurnStatus::Interrupted);
             }
             match stream(inner, state, turn, provider.as_ref(), req, cancel).await? {
-                Step::Failed { error: e, shown } => {
+                Step::Failed {
+                    error: e,
+                    shown,
+                    started,
+                } => {
                     if !shown && matches!(e, ProviderError::ContextLength(_)) && !compacted {
                         compacted = true;
                         if compact::auto(
@@ -404,16 +429,17 @@ async fn body(
                             continue;
                         }
                     }
-                    if !shown && transient(&e) && attempt < cfg.stream_retries {
+                    // The provider already retried a call that failed before its stream
+                    // started; only a stream that broke later is tried again here.
+                    if started && !shown && transient(&e) && attempt < retries {
                         attempt += 1;
                         let wait = Duration::from_millis(
                             cfg.retry_backoff_ms
                                 .saturating_mul(1 << (attempt - 1).min(16)),
                         );
                         inner.warn(format!(
-                            "model call failed ({e}); retrying in {} ms (attempt {attempt} of {})",
+                            "model call failed ({e}); retrying in {} ms (attempt {attempt} of {retries})",
                             wait.as_millis(),
-                            cfg.stream_retries
                         ));
                         tokio::select! {
                             () = tokio::time::sleep(wait) => {}
@@ -426,15 +452,17 @@ async fn body(
                 Step::Interrupted => return Ok(TurnStatus::Interrupted),
                 Step::Done { calls, usage, stop } => {
                     add(&mut turn.usage, usage);
+                    let context = ContextUsage {
+                        used_tokens: tokens.tokens + usage.output_tokens,
+                        limit_tokens: caps.context_window,
+                        exact: tokens.exact,
+                    };
+                    turn.context = Some(context);
                     inner.events.emit(Event::TokenUsage {
                         turn_id: turn.id,
                         last: usage,
                         turn_total: turn.usage,
-                        context: ContextUsage {
-                            used_tokens: tokens.tokens + usage.output_tokens,
-                            limit_tokens: caps.context_window,
-                            exact: tokens.exact,
-                        },
+                        context,
                     });
                     break (calls, stop);
                 }
@@ -472,6 +500,9 @@ enum Step {
         error: ProviderError,
         /// Something of this response was already shown (and recorded).
         shown: bool,
+        /// The stream had started (the provider answered); `false` for a call that failed
+        /// before, after the provider's own retries.
+        started: bool,
     },
 }
 
@@ -636,6 +667,7 @@ async fn stream(
             return Ok(Step::Failed {
                 error: e,
                 shown: false,
+                started: false,
             });
         }
     };
@@ -660,7 +692,11 @@ async fn stream(
             Some(Err(e)) => {
                 let why = format!("The response broke off ({e}); this call did not run.");
                 open.abandon(inner, state, &turn.id, &why).await?;
-                return Ok(Step::Failed { error: e, shown });
+                return Ok(Step::Failed {
+                    error: e,
+                    shown,
+                    started: true,
+                });
             }
         };
         match event {
@@ -774,7 +810,11 @@ async fn stream(
         }
     }
     let Some(stop) = stop else {
-        let e = ProviderError::Protocol("the response ended without a stop event".to_owned());
+        // A stream that just ends was cut off (providers end a complete one with a stop
+        // event): a broken stream, not one that could not be read.
+        let e = ProviderError::Unavailable(
+            "the stream ended before the answer was complete".to_owned(),
+        );
         open.abandon(
             inner,
             state,
@@ -782,7 +822,11 @@ async fn stream(
             "The response broke off; this call did not run.",
         )
         .await?;
-        return Ok(Step::Failed { error: e, shown });
+        return Ok(Step::Failed {
+            error: e,
+            shown,
+            started: true,
+        });
     };
     open.close_text(inner, state, &turn.id).await?;
     let unfinished: Vec<u32> = open.calls.keys().copied().collect();

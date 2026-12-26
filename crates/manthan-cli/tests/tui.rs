@@ -31,6 +31,24 @@ use serde_json::json;
 use support::TempDir;
 use tokio::sync::mpsc;
 
+/// Longest wait for an approval answer, or for a turn and the loop to end: a regression fails
+/// the test with a message instead of hanging it.
+const WAIT: Duration = Duration::from_secs(20);
+
+/// `future`, or a panic naming `what` after [`WAIT`].
+async fn within<T>(what: &str, future: impl std::future::Future<Output = T>) -> T {
+    tokio::time::timeout(WAIT, future)
+        .await
+        .unwrap_or_else(|_| panic!("timed out after {}s waiting for {what}", WAIT.as_secs()))
+}
+
+/// A wait that never ends fails the test (tests here used to hang forever on a regression).
+#[tokio::test(start_paused = true)]
+#[should_panic(expected = "timed out after 20s waiting for an answer that never comes")]
+async fn a_wait_that_never_ends_fails_the_test() {
+    within("an answer that never comes", std::future::pending::<()>()).await;
+}
+
 fn screen(terminal: &Terminal<TestBackend>) -> String {
     let buffer = terminal.backend().buffer();
     let mut out = String::new();
@@ -206,7 +224,7 @@ async fn approval_keys_answer_and_edit() {
     let answer = ask(&mut app, command(), &["Bash(npm test:*)"]);
     app.on_key(key('s'));
     assert_eq!(
-        answer.await.unwrap(),
+        within("the approval answer", answer).await.unwrap(),
         manthan_agent_protocol::ApprovalDecision::AllowSession {
             rule: "Bash(npm test:*)".into()
         }
@@ -220,7 +238,7 @@ async fn approval_keys_answer_and_edit() {
     }
     app.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
     assert_eq!(
-        answer.await.unwrap(),
+        within("the approval answer", answer).await.unwrap(),
         manthan_agent_protocol::ApprovalDecision::Deny {
             note: Some("use cargo".into())
         }
@@ -238,7 +256,7 @@ async fn approval_keys_answer_and_edit() {
     assert!(text.contains("command: npm run lint"), "{text}");
     app.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
     assert_eq!(
-        answer.await.unwrap(),
+        within("the approval answer", answer).await.unwrap(),
         manthan_agent_protocol::ApprovalDecision::EditThenAllow {
             input: json!({"command": "npm run lint"})
         }
@@ -252,7 +270,7 @@ async fn approval_keys_answer_and_edit() {
     );
     let actions = app.on_key(key('a'));
     assert!(matches!(
-        answer.await.unwrap(),
+        within("the approval answer", answer).await.unwrap(),
         manthan_agent_protocol::ApprovalDecision::AllowAlways { .. }
     ));
     assert!(matches!(
@@ -546,7 +564,10 @@ async fn edit_is_approved_in_the_prompt_and_shown_as_a_diff() {
         tokio::time::sleep(Duration::from_millis(100)).await;
         quit(&tx);
     };
-    let (exit, ()) = tokio::join!(run_loop(&mut terminal, &mut app, options, rx), driver);
+    let (exit, ()) = within("the turn and the loop to end", async {
+        tokio::join!(run_loop(&mut terminal, &mut app, options, rx), driver)
+    })
+    .await;
     let exit = exit.unwrap();
     assert!(exit.thread.is_some());
     assert_eq!(
@@ -612,7 +633,10 @@ async fn esc_interrupts_a_running_command() {
         tokio::time::sleep(Duration::from_millis(100)).await;
         quit(&tx);
     };
-    let (exit, ()) = tokio::join!(run_loop(&mut terminal, &mut app, options, rx), driver);
+    let (exit, ()) = within("the turn and the loop to end", async {
+        tokio::join!(run_loop(&mut terminal, &mut app, options, rx), driver)
+    })
+    .await;
     exit.unwrap();
     assert!(started.elapsed() < Duration::from_secs(15));
     assert!(
@@ -645,7 +669,10 @@ async fn untrusted_project_settings_only_tighten() {
         tokio::time::sleep(Duration::from_millis(200)).await;
         quit(&tx);
     };
-    let (exit, ()) = tokio::join!(run_loop(&mut terminal, &mut app, options, rx), driver);
+    let (exit, ()) = within("the turn and the loop to end", async {
+        tokio::join!(run_loop(&mut terminal, &mut app, options, rx), driver)
+    })
+    .await;
     exit.unwrap();
     let answers = std::fs::read_to_string(home.join("trusted-projects.json")).unwrap();
     assert!(answers.contains("\"trusted\": false"), "{answers}");
@@ -724,7 +751,10 @@ async fn ctrl_c_at_the_trust_prompt_does_not_trust() {
         rig.wait_for("\"thread\"").await;
         quit(&tx);
     };
-    let (exit, ()) = tokio::join!(run_loop(&mut terminal, &mut app, options, rx), driver);
+    let (exit, ()) = within("the turn and the loop to end", async {
+        tokio::join!(run_loop(&mut terminal, &mut app, options, rx), driver)
+    })
+    .await;
     exit.unwrap();
     let answers = std::fs::read_to_string(home.join("trusted-projects.json")).unwrap();
     assert!(answers.contains("\"trusted\": false"), "{answers}");
@@ -757,7 +787,10 @@ async fn always_in_an_untrusted_project_lasts_for_this_session_only() {
         tokio::time::sleep(Duration::from_millis(100)).await;
         quit(&tx);
     };
-    let (exit, ()) = tokio::join!(run_loop(&mut terminal, &mut app, options, rx), driver);
+    let (exit, ()) = within("the turn and the loop to end", async {
+        tokio::join!(run_loop(&mut terminal, &mut app, options, rx), driver)
+    })
+    .await;
     exit.unwrap();
     assert!(app.always_session_only);
     assert!(rig.repo.0.join("made").is_dir(), "the command ran");
@@ -812,7 +845,10 @@ async fn menu_shell_mentions_and_context_in_the_loop() {
         drop(tx);
         rig
     };
-    let (exit, rig) = tokio::join!(run_loop(&mut terminal, &mut app, options, rx), driver);
+    let (exit, rig) = within("the turn and the loop to end", async {
+        tokio::join!(run_loop(&mut terminal, &mut app, options, rx), driver)
+    })
+    .await;
     exit.unwrap();
     let all = transcripts(&rig.home.0.join(".manthan/projects"));
     assert!(all.contains("$ echo shell-hi"), "{all}");
@@ -925,7 +961,10 @@ async fn session_and_project_commands_in_the_loop() {
         drop(tx);
         rig
     };
-    let (exit, rig) = tokio::join!(run_loop(&mut terminal, &mut app, options, rx), driver);
+    let (exit, rig) = within("the turn and the loop to end", async {
+        tokio::join!(run_loop(&mut terminal, &mut app, options, rx), driver)
+    })
+    .await;
     exit.unwrap();
     let all = transcripts(&rig.home.0.join(".manthan/projects"));
     assert!(all.contains("Review the uncommitted changes"), "{all}");
@@ -1031,4 +1070,96 @@ fn the_command_menu_scrolls_through_every_command() {
         draw(&app, 100, 30)
     };
     assert!(text.contains("/bug"), "{text}");
+}
+
+/// A [`TestBackend`] that counts the frames drawn on it (`Terminal::draw` flushes once per
+/// frame).
+struct CountingBackend {
+    inner: TestBackend,
+    frames: Arc<std::sync::atomic::AtomicU64>,
+}
+
+impl ratatui::backend::Backend for CountingBackend {
+    type Error = <TestBackend as ratatui::backend::Backend>::Error;
+
+    fn draw<'a, I>(&mut self, content: I) -> Result<(), Self::Error>
+    where
+        I: Iterator<Item = (u16, u16, &'a ratatui::buffer::Cell)>,
+    {
+        self.inner.draw(content)
+    }
+    fn hide_cursor(&mut self) -> Result<(), Self::Error> {
+        self.inner.hide_cursor()
+    }
+    fn show_cursor(&mut self) -> Result<(), Self::Error> {
+        self.inner.show_cursor()
+    }
+    fn get_cursor_position(&mut self) -> Result<ratatui::layout::Position, Self::Error> {
+        self.inner.get_cursor_position()
+    }
+    fn set_cursor_position<P: Into<ratatui::layout::Position>>(
+        &mut self,
+        position: P,
+    ) -> Result<(), Self::Error> {
+        self.inner.set_cursor_position(position)
+    }
+    fn clear(&mut self) -> Result<(), Self::Error> {
+        self.inner.clear()
+    }
+    fn clear_region(&mut self, clear_type: ratatui::backend::ClearType) -> Result<(), Self::Error> {
+        self.inner.clear_region(clear_type)
+    }
+    fn size(&self) -> Result<ratatui::layout::Size, Self::Error> {
+        self.inner.size()
+    }
+    fn window_size(&mut self) -> Result<ratatui::backend::WindowSize, Self::Error> {
+        self.inner.window_size()
+    }
+    fn flush(&mut self) -> Result<(), Self::Error> {
+        self.frames
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.inner.flush()
+    }
+}
+
+/// An idle screen is not drawn again: the loop drew every 200 ms tick (five frames a second
+/// of a whole-conversation render) even when nothing changed. A key still draws at once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_idle_screen_is_not_redrawn_on_every_tick() {
+    let rig = Rig::new();
+    let mut options = rig.options(vec![text("Hello there.")], CliRules::default());
+    // No background suggestions arriving while it idles.
+    options.config.ui.suggestions = false;
+    options.config.ui.file_suggestions = false;
+    let frames = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let backend = CountingBackend {
+        inner: TestBackend::new(100, 30),
+        frames: Arc::clone(&frames),
+    };
+    let mut terminal = Terminal::new(backend).unwrap();
+    let mut app = App::new("repo".into(), true, false);
+    let (tx, rx) = mpsc::unbounded_channel();
+    let count = || frames.load(std::sync::atomic::Ordering::SeqCst);
+    let driver = async {
+        send_text(&tx, "hi");
+        rig.wait_for("turn_completed").await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let before = count();
+        // Two seconds idle: ten ticks.
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        let idle = count() - before;
+        tx.send(key(KeyCode::Char('x'))).unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let after_key = count() - before - idle;
+        tx.send(key(KeyCode::Backspace)).unwrap();
+        quit(&tx);
+        (idle, after_key)
+    };
+    let (exit, (idle, after_key)) = within("the turn and the loop to end", async {
+        tokio::join!(run_loop(&mut terminal, &mut app, options, rx), driver)
+    })
+    .await;
+    exit.unwrap();
+    assert_eq!(idle, 0, "frames drawn in 2 s of idle");
+    assert_eq!(after_key, 1, "a key draws one frame");
 }

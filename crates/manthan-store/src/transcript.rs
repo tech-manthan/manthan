@@ -8,8 +8,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use async_trait::async_trait;
 use manthan_agent_protocol::{
-    AgentError, Item, ModelRef, PermissionMode, Thread, ThreadId, TurnId, TurnStatus, UnixMillis,
-    Usage,
+    AgentError, ContextUsage, Item, ModelRef, PermissionMode, Thread, ThreadId, TurnId, TurnStatus,
+    UnixMillis, Usage,
 };
 use serde::{Deserialize, Serialize};
 
@@ -51,6 +51,11 @@ pub enum TranscriptEntry {
         /// Error, when failed.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         error: Option<AgentError>,
+        /// How full the context window was after the turn's last model call, as the turn's
+        /// last `token_usage` event said (`None`: no model call reported it, or a transcript
+        /// written before this was kept). A resumed session's context meter starts from it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        context: Option<ContextUsage>,
         /// When.
         at: UnixMillis,
     },
