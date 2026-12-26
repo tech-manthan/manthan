@@ -50,9 +50,36 @@ Counters are kept in memory and reset when the server restarts.
 
 ## CAPTCHA (Cloudflare Turnstile)
 
-1. Create a Turnstile widget in Cloudflare and note the site key and secret.
-2. In the config: `auth.turnstile.site_key = "<site key>"`; the secret goes in
-   `MANTHAN_AUTH__TURNSTILE__SECRET` or `..._SECRET_FILE`. Restart.
+Turnstile is free. You need a Cloudflare account; your site does not have to use Cloudflare.
+
+1. Create the widget. Sign in at `dash.cloudflare.com`, open **Turnstile** in the left menu
+   (under **Application security** on newer dashboards), and choose **Add widget** (or
+   **Add widget manually**). Fill in:
+   - **Widget name**: anything you will recognise, such as `Manthan Server`.
+   - **Hostnames**: the host of your `public_url`, without `https://` or a path (for example
+     `chat.example.com`). Add `localhost` too only if you test sign-up on your own machine.
+   - **Widget mode**: **Managed** (Cloudflare shows a check box only when it is unsure).
+   - Leave pre-clearance off, then choose **Create**.
+
+   The next page shows a **Site key** (public; it goes in the page) and a **Secret key**
+   (private). You can open them again later from the widget's settings.
+2. Give the server the keys. The site key goes in the config file; the secret goes in a file
+   only the server's account can read, never in the config file or in git:
+
+   ```sh
+   # Copy the Secret key in Cloudflare (click the field), then:
+   pbpaste > ~/.manthan/turnstile-secret      # Linux: paste it with your editor instead
+   chmod 600 ~/.manthan/turnstile-secret
+   ```
+
+   ```toml
+   [auth.turnstile]
+   site_key = "<site key>"
+   secret_file = "<absolute path to the secret file>"
+   ```
+
+   Instead of `secret_file` you can set `MANTHAN_AUTH__TURNSTILE__SECRET_FILE` (a path) or
+   `MANTHAN_AUTH__TURNSTILE__SECRET` (the value). Restart the server.
 3. Set the flag `auth.signup.captcha` to `turnstile` to require it on sign-up and the waitlist.
    Sign-in asks for it only past the global failure limit above.
 4. Check it works: open the sign-up page (`{public_url}/ui/signup`, or the waitlist form) in a
@@ -66,6 +93,10 @@ Counters are kept in memory and reset when the server restarts.
    longer warn about a missing CAPTCHA.
 
 `doctor` warns when the server is public without a CAPTCHA.
+
+To change the secret (for example after it was shown somewhere it should not be), open the
+widget in Cloudflare, choose **Rotate secret key**, write the new value to the same file and
+restart. To turn CAPTCHA off again, set `auth.signup.captcha` to `off`.
 
 ## Device login
 
