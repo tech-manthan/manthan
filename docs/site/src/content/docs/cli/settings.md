@@ -50,6 +50,7 @@ save_history = true            # input history per project, never lines that loo
 history_size = 1000
 multiline = true               # Shift+Enter and \ Enter add a line
 paste_collapse_lines = 10      # show a paste this long as [pasted N lines]; 0: never
+approval_key_delay_ms = 500    # keys typed sooner after an approval prompt opens do not answer it
 shell_mode = true              # !command runs through the bash tool and the permission rules
 init_command = true            # /init
 context_command = true         # /context

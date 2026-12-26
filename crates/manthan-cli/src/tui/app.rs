@@ -120,10 +120,16 @@ pub struct Approval {
     /// First line of the prompt shown when it is taller than its box (Up/Down scroll it;
     /// the renderer clamps it).
     pub scroll: usize,
+    /// When it opened, or when the last key that came too soon after that was ignored.
+    pub quiet_since: Instant,
 }
 
 /// What the approval prompt says after a key that does not answer it (Enter).
 pub const ANSWER_HINT: &str = "press y to allow, n to deny";
+
+/// What the approval prompt says when a key came while the user was still typing.
+pub const EARLY_KEY_HINT: &str =
+    "this question just opened: keys typed right away are ignored; press your answer again";
 
 /// The answer to "trust this folder?" for a key: `Some(true)` only for a plain `y`;
 /// `n`, Esc, Ctrl+C and Ctrl+D are "don't trust"; anything else (Enter included) is no answer.
@@ -634,6 +640,8 @@ pub struct App {
     /// Tool inputs by call id (for edit-then-allow and diffs).
     call_inputs: HashMap<String, Value>,
     ctrl_c_armed: bool,
+    /// A short note in the status line until the next key ("press Ctrl+C again to quit").
+    pub status_notice: Option<String>,
     /// The terminal settings (`[ui]`).
     pub settings: UiConfig,
     /// The suggestions menu, if open.
@@ -738,6 +746,7 @@ impl App {
             project,
             call_inputs: HashMap::new(),
             ctrl_c_armed: false,
+            status_notice: None,
             settings: UiConfig::default(),
             menu: None,
             menu_dismissed: false,
@@ -863,6 +872,7 @@ impl App {
             error: None,
             hint: None,
             scroll: 0,
+            quiet_since: Instant::now(),
         });
         self.scroll = 0;
     }
@@ -918,11 +928,18 @@ impl App {
             Event::Compacted {
                 tokens_before,
                 tokens_after,
-            } => self.notice(format!(
-                "context compacted: {} → {} tokens",
-                super::format::tokens(*tokens_before),
-                super::format::tokens(*tokens_after)
-            )),
+            } => {
+                // The meter shows the context as it is now, not before the summary.
+                if let Some(context) = &mut self.context {
+                    context.used_tokens = *tokens_after;
+                    context.exact = false;
+                }
+                self.notice(format!(
+                    "context compacted: {} → {} tokens",
+                    super::format::tokens(*tokens_before),
+                    super::format::tokens(*tokens_after)
+                ));
+            }
             Event::ModeChanged { mode } => {
                 self.mode = *mode;
             }
@@ -965,11 +982,34 @@ impl App {
                             self.error(message);
                         }
                     }
-                    TurnStatus::Completed | TurnStatus::InProgress => {}
+                    TurnStatus::Completed => {
+                        if self.turn_was_silent() {
+                            self.notice("the model sent an empty answer");
+                        }
+                    }
+                    TurnStatus::InProgress => {}
                 }
             }
             _ => {}
         }
+    }
+
+    /// Whether nothing at all (no text, thinking, tool call or message) came after the
+    /// user's last message.
+    fn turn_was_silent(&self) -> bool {
+        let mut after = self
+            .blocks
+            .iter()
+            .rev()
+            .take_while(|b| !matches!(b, Block::User(_)));
+        let shown = after.any(|b| match b {
+            Block::Assistant { text, .. } | Block::Reasoning { text, .. } => {
+                !text.trim().is_empty()
+            }
+            Block::User(_) => false,
+            _ => true,
+        });
+        !shown && self.blocks.iter().any(|b| matches!(b, Block::User(_)))
     }
 
     fn find_text(&mut self, item_id: ItemId) -> Option<&mut String> {
@@ -1045,6 +1085,7 @@ impl App {
         }
     }
 
+    #[allow(clippy::too_many_lines)] // one arm per item kind
     fn item_completed(&mut self, item: &Item) {
         match &item.kind {
             ItemKind::UserMessage { content } => {
@@ -1140,6 +1181,8 @@ impl App {
                 if summary.text.is_empty() {
                     self.blocks.clear();
                     self.todos.clear();
+                    // The next turn reports the new size.
+                    self.context = None;
                     self.notice("conversation cleared");
                 } else {
                     self.notice("older turns summarised");
@@ -1179,6 +1222,7 @@ impl App {
         if key.kind == KeyEventKind::Release {
             return Vec::new();
         }
+        self.status_notice = None;
         if self.trust_prompt.is_some() {
             return Vec::new(); // the loop reads the answer itself
         }
@@ -1490,7 +1534,7 @@ impl App {
                     return vec![Action::Quit];
                 }
                 self.ctrl_c_armed = true;
-                self.notice("press Ctrl+C again to quit");
+                self.status_notice = Some("press Ctrl+C again to quit".into());
                 Vec::new()
             }
             KeyCode::Char('d') if ctrl && self.input.is_empty() => vec![Action::Quit],
@@ -1774,6 +1818,17 @@ impl App {
             return Vec::new();
         }
         let rules = approval.request.prompt.suggested_rules.clone();
+        // Keys typed into the input just as the question opened (the user was writing a
+        // message) are not answers: an answer counts once the keyboard was quiet for
+        // `ui.approval_key_delay_ms`. Every key that comes too soon restarts the wait.
+        let delay = std::time::Duration::from_millis(self.settings.approval_key_delay_ms);
+        let answers = matches!(key.code, KeyCode::Char(_) | KeyCode::Esc | KeyCode::Enter)
+            && !key.modifiers.contains(KeyModifiers::CONTROL);
+        if answers && approval.quiet_since.elapsed() < delay {
+            approval.quiet_since = Instant::now();
+            approval.hint = Some(EARLY_KEY_HINT.into());
+            return Vec::new();
+        }
         // Answer letters count only unmodified (Shift is fine): Ctrl+A, Ctrl+E, ... are line
         // editing habits and must not approve anything.
         let plain = !key
@@ -1802,8 +1857,13 @@ impl App {
             KeyCode::Char('y' | 'Y') => self.answer(ApprovalDecision::AllowOnce),
             KeyCode::Char('s' | 'S') if !rules.is_empty() => self.answer_rules(&rules, false),
             KeyCode::Char('a' | 'A') if !rules.is_empty() => self.answer_rules(&rules, true),
-            KeyCode::Char('n' | 'N') | KeyCode::Esc => {
-                self.answer(ApprovalDecision::Deny { note: None })
+            KeyCode::Char('n' | 'N') => self.answer(ApprovalDecision::Deny { note: None }),
+            KeyCode::Esc => {
+                // Esc stops the agent, as everywhere else: the call is denied and the turn
+                // interrupted.
+                let mut actions = self.answer(ApprovalDecision::Deny { note: None });
+                actions.push(Action::Interrupt);
+                actions
             }
             KeyCode::Char('d' | 'D') => {
                 approval.editing = Some((EditKind::Note, String::new()));
@@ -2084,7 +2144,17 @@ mod tests {
             },
             reply,
         });
+        age_prompt(app);
         answer
+    }
+
+    /// The question has been open a while (its answer keys count).
+    fn age_prompt(app: &mut App) {
+        if let Some(a) = &mut app.approval {
+            a.quiet_since = Instant::now()
+                .checked_sub(std::time::Duration::from_secs(5))
+                .unwrap_or_else(Instant::now);
+        }
     }
 
     /// Enter (and modified letters such as Ctrl+A or Ctrl+Y, which are line-editing
@@ -2642,5 +2712,171 @@ mod tests {
         );
         typed(&mut app, "/copy ");
         assert_eq!(menu_values(&app), ["all"]);
+    }
+
+    fn event(event: Event) -> EventEnvelope {
+        use manthan_agent_protocol::{ThreadId, UnixMillis};
+        EventEnvelope {
+            thread_id: ThreadId::new_v7(),
+            seq: 0,
+            at: UnixMillis(0),
+            event,
+        }
+    }
+
+    fn completed(status: TurnStatus) -> Event {
+        Event::TurnCompleted {
+            turn_id: manthan_agent_protocol::TurnId::new_v7(),
+            status,
+            usage: Usage::default(),
+            error: None,
+        }
+    }
+
+    /// `/mode` typed in full and Enter is `/mode`, not the longer `/model` listed first.
+    #[test]
+    fn a_command_typed_in_full_is_picked_over_longer_ones() {
+        let mut app = App::new("p".into(), true, false);
+        typed(&mut app, "/mode");
+        assert_eq!(
+            app.menu
+                .as_ref()
+                .and_then(Menu::current)
+                .map(|s| s.value.as_str()),
+            Some("/mode")
+        );
+        app.on_key(key(KeyCode::Enter));
+        // `/mode` waits for its argument with the modes listed.
+        assert_eq!(app.input, "/mode ");
+        assert!(matches!(
+            app.menu.as_ref().map(|m| &m.kind),
+            Some(MenuKind::Argument(c)) if c == "/mode"
+        ));
+        app.set_input(String::new());
+        typed(&mut app, "/mod");
+        assert_eq!(
+            app.menu
+                .as_ref()
+                .and_then(Menu::current)
+                .map(|s| s.value.as_str()),
+            Some("/model")
+        );
+    }
+
+    /// Keys that come as a question opens are not answers; once the keyboard was quiet they
+    /// are. Every early key restarts the wait.
+    #[test]
+    fn early_keys_do_not_answer_a_question() {
+        let mut app = App::new("p".into(), true, false);
+        app.settings.approval_key_delay_ms = 10_000;
+        let mut answer = open_ask(&mut app, &["Bash(npm test:*)"]);
+        // Opened just now (`open_ask` aged it; make it new again).
+        app.approval.as_mut().unwrap().quiet_since = Instant::now();
+        for c in ['s', 'a', 'y', 'n'] {
+            assert!(app.on_key(key(KeyCode::Char(c))).is_empty());
+        }
+        assert!(app.on_key(key(KeyCode::Esc)).is_empty());
+        assert!(answer.try_recv().is_err(), "nothing was answered");
+        let approval = app.approval.as_ref().unwrap();
+        assert_eq!(approval.hint.as_deref(), Some(EARLY_KEY_HINT));
+        // Ctrl+C still interrupts at once.
+        assert_eq!(app.on_key(ctrl('c')), vec![Action::Interrupt]);
+        // After the quiet time the answer counts.
+        app.settings.approval_key_delay_ms = 0;
+        app.on_key(key(KeyCode::Char('n')));
+        assert_eq!(
+            answer.try_recv().unwrap(),
+            ApprovalDecision::Deny { note: None }
+        );
+    }
+
+    /// Esc on a question denies the call and interrupts the turn.
+    #[test]
+    fn esc_on_a_question_denies_and_interrupts() {
+        let mut app = App::new("p".into(), true, false);
+        let mut answer = open_ask(&mut app, &[]);
+        assert_eq!(app.on_key(key(KeyCode::Esc)), vec![Action::Interrupt]);
+        assert_eq!(
+            answer.try_recv().unwrap(),
+            ApprovalDecision::Deny { note: None }
+        );
+        assert!(app.approval.is_none());
+    }
+
+    /// The Ctrl+C reminder lives in the status line until the next key, not in the
+    /// conversation.
+    #[test]
+    fn the_ctrl_c_reminder_is_a_status_note() {
+        let mut app = App::new("p".into(), true, false);
+        assert!(app.on_key(ctrl('c')).is_empty());
+        assert_eq!(
+            app.status_notice.as_deref(),
+            Some("press Ctrl+C again to quit")
+        );
+        assert!(app.blocks.is_empty());
+        assert_eq!(app.on_key(ctrl('c')), vec![Action::Quit]);
+        app.on_key(ctrl('c'));
+        app.on_key(key(KeyCode::Char('x')));
+        assert_eq!(app.status_notice, None);
+    }
+
+    /// The meter shows the size after a summary, and nothing after `/clear` until the next
+    /// turn reports it (it kept showing the old size).
+    #[test]
+    fn the_context_meter_follows_compaction_and_clear() {
+        use manthan_agent_protocol::{ContextSummary, Item, ItemId, UnixMillis};
+        let mut app = App::new("p".into(), true, false);
+        app.context = Some(ContextUsage {
+            used_tokens: 6000,
+            limit_tokens: 8000,
+            exact: true,
+        });
+        app.on_event(&event(Event::Compacted {
+            tokens_before: 6000,
+            tokens_after: 2000,
+        }));
+        let context = app.context.unwrap();
+        assert_eq!((context.used_tokens, context.exact), (2000, false));
+        let summary = ContextSummary {
+            text: String::new(),
+            replaces_through: ItemId::new_v7(),
+            tokens_before: 2000,
+            tokens_after: 0,
+        };
+        app.on_event(&event(Event::ItemCompleted {
+            item: Item {
+                id: ItemId::new_v7(),
+                turn_id: manthan_agent_protocol::TurnId::new_v7(),
+                created_at: UnixMillis(0),
+                kind: ItemKind::ContextSummary(summary),
+            },
+        }));
+        assert_eq!(app.context, None);
+    }
+
+    /// A turn with nothing in it says so; one with an answer does not.
+    #[test]
+    fn an_empty_answer_gets_a_notice() {
+        let mut app = App::new("p".into(), true, false);
+        app.blocks.push(Block::User("hi".into()));
+        app.on_event(&event(completed(TurnStatus::Completed)));
+        assert_eq!(
+            app.blocks.last(),
+            Some(&Block::Notice("the model sent an empty answer".into()))
+        );
+        app.blocks.push(Block::User("again".into()));
+        app.blocks.push(Block::Assistant {
+            id: ItemId::new_v7(),
+            text: "an answer".into(),
+        });
+        app.on_event(&event(completed(TurnStatus::Completed)));
+        assert!(matches!(app.blocks.last(), Some(Block::Assistant { .. })));
+        // Interrupted turns say "interrupted", not "empty".
+        app.blocks.push(Block::User("third".into()));
+        app.on_event(&event(completed(TurnStatus::Interrupted)));
+        assert_eq!(
+            app.blocks.last(),
+            Some(&Block::Notice("interrupted".into()))
+        );
     }
 }

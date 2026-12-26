@@ -152,7 +152,7 @@ allowed: that takes `/mode bypass` and `MANTHAN_CLI_ALLOW_BYPASS=1` ([Modes](../
 | `@` | mention a file |
 | `!command` | run a shell command |
 | Tab | complete the highlighted suggestion |
-| Esc | close the menu; else interrupt the agent; else clear the input |
+| Esc | close the menu; on an approval prompt deny and stop the turn; else interrupt the agent; else clear the input |
 | Shift+Tab | next mode |
 | Up / Down | menu choice, or input history |
 | Ctrl+R | search the history |
@@ -164,7 +164,18 @@ allowed: that takes `/mode bypass` and `MANTHAN_CLI_ALLOW_BYPASS=1` ([Modes](../
 | Ctrl+O | show or hide the model's thinking |
 
 The status line under the input reminds you of the keys that apply: the menu's keys while it is
-open, the search keys during Ctrl+R, and that a `!` line runs in your shell.
+open, the search keys during Ctrl+R, and that a `!` line runs in your shell. On a narrow terminal
+it leaves out whole parts, least needed first (plan, turn usage, context meter, key hint, mode
+cycle), and never cuts a word.
+
+Answers are drawn as Markdown: headings, lists (wrapped rows keep their indent), task boxes,
+code blocks, tables with aligned columns, and links with their address after the text. Tabs in
+tool output are shown as spaces and other control characters as visible symbols, so command
+output cannot move the cursor or change colours.
+
+A thinking model's reasoning shows as "Thinking…" while it streams and folds to "Thought" once
+the answer starts (Ctrl+O opens it). This works both when the server sends the reasoning
+separately and when it is left in the answer between `<think>` and `</think>`.
 
 ## Settings
 
@@ -182,6 +193,7 @@ which wins.
 | `history_size` | `1000` | most history entries per project |
 | `multiline` | `true` | Shift+Enter and `\` Enter add a line (Alt+Enter and Ctrl+J always do) |
 | `paste_collapse_lines` | `10` | collapse a paste of this many lines or more; `0`: never |
+| `approval_key_delay_ms` | `500` | keys count as an approval answer only after the keyboard was quiet this long; `0`: at once |
 | `shell_mode` | `true` | `!` runs a shell command (off: a `!` line is an ordinary message) |
 | `init_command` | `true` | the `/init` command |
 | `context_command` | `true` | the `/context` command |

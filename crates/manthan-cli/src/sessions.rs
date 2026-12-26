@@ -9,10 +9,15 @@ use crate::config::model_label;
 /// One line per session: id, age, turns, model, title.
 pub fn line(meta: &SessionMeta, now: UnixMillis) -> String {
     format!(
-        "{}  {:>8}  {:>3} turns  {}  {}",
+        "{}  {:>8}  {:>3} {:<5}  {}  {}",
         meta.id,
         age(now, meta.updated_at),
         meta.turn_count,
+        if meta.turn_count == 1 {
+            "turn"
+        } else {
+            "turns"
+        },
         model_label(&meta.model),
         meta.title.as_deref().unwrap_or("(untitled)")
     )
@@ -83,5 +88,32 @@ mod tests {
         ] {
             assert_eq!(age(now, UnixMillis(then)), text);
         }
+    }
+
+    #[test]
+    fn one_turn_is_singular() {
+        use manthan_agent_protocol::{ModelRef, PermissionMode, ThreadId, Usage};
+        let mut meta = SessionMeta {
+            id: ThreadId::new_v7(),
+            project: ProjectKey("p-0".into()),
+            project_root: "/p".into(),
+            cwd: "/p".into(),
+            title: Some("fix it".into()),
+            model: ModelRef {
+                provider: "local".into(),
+                model: "tiny".into(),
+            },
+            mode: PermissionMode::Default,
+            created_at: UnixMillis(0),
+            updated_at: UnixMillis(0),
+            turn_count: 1,
+            usage: Usage::default(),
+            forked_from: None,
+        };
+        let one = line(&meta, UnixMillis(5_000));
+        assert!(one.contains("  1 turn   local/tiny  fix it"), "{one}");
+        meta.turn_count = 12;
+        let many = line(&meta, UnixMillis(5_000));
+        assert!(many.contains(" 12 turns  local/tiny"), "{many}");
     }
 }

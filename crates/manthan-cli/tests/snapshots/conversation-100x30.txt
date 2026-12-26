@@ -1,0 +1,30 @@
+› Read the readme and summarise it
+
+▸ Thought for 3s  (Ctrl+O to show)
+● read README.md
+  │      1  hello world
+  │      2  second  line
+
+## Summary
+The readme says hello. See the docs (https://example.invalid/docs).
+
+• a list item long enough that it has to wrap on the narrowest of the three screens
+• code item
+
+File      │ Lines
+──────────┼──────
+README.md │     2
+
+  sh
+  cargo test
+
+▸ Thought  (Ctrl+O to show)
+An answer from an older session: 你好 🎉.
+
+  · allowed once
+✗ provider unavailable: could not connect to http://127.0.0.1:9 (Connection refused)
+
+ ───────────────────────────────────────────────────────────────────────────────────────────────────
+ Ask Manthan to do something  (/ commands, @ files, ! shell, /help)
+ ───────────────────────────────────────────────────────────────────────────────────────────────────
+ default  (shift+tab) local/tiny  ctx 25% ~2.1k/8.2k  turn ↑2.5k ↓49
