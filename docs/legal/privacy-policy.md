@@ -54,8 +54,9 @@ to produce an answer. Whether they are stored depends on the feature:
 - Uploaded files (Files API, chat uploads): stored until you delete them or they expire.
 - Memory [IF TURNED ON]: memory is **off by default**. When it is on, you have your own switch and
   can see and delete everything remembered.
-- Web search and page fetching in chat [IF TURNED ON]: the search words or page address are sent to
-  [SEARCH PROVIDER NAME], whose privacy policy applies.
+- Web search and page fetching in chat [IF TURNED ON]: the search words go to our search service
+  [SEARXNG INSTANCE, which passes them on to search engines such as ...], and the page address is
+  fetched from the website itself.
 
 **Email.** We send account emails (verification, password reset, sign-in links and codes,
 invites, security notices) through [EMAIL PROVIDER NAME]. They receive your address and the

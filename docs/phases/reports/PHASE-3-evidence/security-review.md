@@ -1,8 +1,9 @@
 # Security review against the threat model (2026-12-26)
 
 Reviewed: `main` at `1e7c14f` (sign-in methods, organisations and SCIM, Files API, rerank,
-transcription, image links, cluster mode, GPU workers, Responses and Messages APIs merged; web chat
-not merged yet). Against: [`docs/specs/threat-model.md`](../../../specs/threat-model.md) (87
+transcription, image links, cluster mode, GPU workers, Responses and Messages APIs), then rechecked
+after `main` merged the web chat (`ed5b367`) for its page fetching, share links and artifact
+previews only; the rest of the web chat was not reviewed here. Against: [`docs/specs/threat-model.md`](../../../specs/threat-model.md) (87
 threats from Phase 1, IDs `T-*`) plus the surfaces Phase 3 added, which the threat model does not
 list yet.
 
@@ -21,7 +22,7 @@ person is still advisable before open sign-up.
 
 | Severity | Open | Fixed here |
 |---|---|---|
-| High | 0 today; 1 that becomes High the moment server-side page fetching is built (S-3) | 0 |
+| High | 0 (S-3 was a concern before the web chat merged; its fetch tool turned out sound) | 0 |
 | Medium | 3 (S-2, S-4, S-6) | 1 (S-1) |
 | Low | 5 (S-5, S-7, S-8, S-9, S-10) | 0 |
 
@@ -30,8 +31,7 @@ a Phase 1 mitigation.
 
 **Launch blockers for `auth.signup.mode = open`** (my recommendation): S-2 (no way for users to
 report abuse and no moderation hook), S-6 (one console warning), and the items in the launch
-checklist that are the user's (legal review, status page, uptime alerts). S-3 blocks the
-server-side fetch tool from being turned on, not the launch.
+checklist that are the user's (legal review, status page, uptime alerts).
 
 ## Findings
 
@@ -59,17 +59,18 @@ server-side fetch tool from being turned on, not the launch.
   check; the operator relies on email reports and usage graphs.
 - **Requests:** 230, 231.
 
-### S-3 High once built, not reachable today: server-side page fetching must not reuse the agent's fetch tool
-- **Where:** `crates/manthan-tools/src/web_fetch.rs` (`is_non_public`, `check_resolved`). It runs on
-  the user's own machine in the CLI, where it is meant to allow `localhost` names and literal
-  private IP addresses (with a permission prompt), and it does not unwrap NAT64 (`64:ff9b::/96`) or
-  6to4 (`2002::/16`) addresses.
-- **Risk:** the web chat's planned `chat.tools.fetch_page` runs **on the server**. If it reuses this
-  tool, any signed-in user could make the server fetch `http://127.0.0.1:<sidecar port>/props`,
-  the metrics listener, the tailnet or the cloud metadata address (T-SSRF-01 class).
-- **Fix to require:** use the gateway's image fetcher rules (`crates/manthan-gateway/src/images.rs`:
-  every resolved address checked, connection pinned to the checked address, every redirect
-  checked again, CGNAT and NAT64/6to4 refused), with a test per range. Request 234.
+### S-3 Checked, sound: the web chat's server-side page fetching
+- **Concern:** the agent's `web_fetch` tool (`crates/manthan-tools/src/web_fetch.rs`) runs on the
+  user's own machine and allows `localhost` names and literal private addresses by design; reusing
+  it on the server would have let any signed-in user reach the sidecars, the metrics listener, the
+  tailnet or cloud metadata.
+- **Found after the web chat merge:** `fetch_page` (`crates/manthan-gateway/src/chat/tools.rs`
+  lines 61–97) does not reuse it: every request, redirects included, goes through
+  `images::guarded_get` (`crates/manthan-gateway/src/images.rs` line 129), with the same public-address
+  rules, pinned connection, size and time limits. Test `fetch_page_refuses_local_addresses`
+  (same file, line 314). Web search goes only to the configured SearXNG URL with redirects off
+  (lines 141–160). Nothing to fix; request 234 asks only for a test per refused range on the chat
+  path.
 
 ### S-4 Medium, open: worker registration is reachable through the public tunnel
 - **Where:** `POST /internal/workers/register` and `/heartbeat` (`crates/manthan-gateway/src/workers.rs`).
@@ -131,6 +132,9 @@ server-side fetch tool from being turned on, not the launch.
 | Email sign-in links and codes | enumeration, brute force | per-address and per-IP counters, CAPTCHA, code attempts capped by `auth.providers.email_code.max_attempts` | `service/signin/email_login.rs` lines 51–66, 173 |
 | SCIM | auth, tenancy | the token alone picks the org; stored as SHA-256 and compared in constant time | `crates/manthan-gateway/src/scim.rs` lines 3, 116–157; `orgs.rs` 1055 |
 | Disabled accounts | access control | a disabled user's sessions are revoked, and both access tokens and API keys are refused from the next request | `service/users.rs` lines 241–288; `service/sessions.rs` 201–204 |
+| Web chat share links | token guessing, leaks | 32 random bytes, only the SHA-256 stored, token carried in the URL fragment so it never reaches logs or a `Referer`; revocable; public links behind `chat.share.public.enabled` | `crates/manthan-gateway/src/chat/shares.rs` lines 3, 104–123 |
+| Web chat artifact previews | stored XSS | HTML artifacts render in `<iframe sandbox="" srcDoc=…>` (no scripts, no same origin) under the console CSP `script-src 'self'` | `web/chat/src/chat/Canvas.tsx` line 85; `crates/manthan-gateway/src/edge.rs` line 24 |
+| Web chat access | IDOR, tenancy | org rows need live membership; org owners' and admins' reads are audited | `crates/manthan-gateway/src/chat/access.rs` |
 | Worker base URLs | SSRF | allow-list, no user info | `workers.rs` 106–125 (see S-4 for the rest) |
 | Secrets | storage | sealed provider and authenticator secrets (`secrets.sealing_key*`, ChaCha20-Poly1305), `doctor` warns about providers without a sealing key | `crates/manthan-auth/src/sealer.rs`; `crates/manthan-server/src/doctor/` |
 | Logs and PII | T-PRIV-01, -05 | prompt text only with `privacy.log_prompts` (audited, visible to the user); new worker logs carry name and base URL only | `workers.rs` 196; tests in `crates/manthan-gateway/tests/logs.rs`, `tests/e2e/tests/logs.rs` |
@@ -143,7 +147,7 @@ server-side fetch tool from being turned on, not the launch.
 | 231 | Medium | Moderation hook: a `[moderation]` model setting and the code behind `abuse.moderation.enabled` |
 | 232 | Low | `manthan-server admin disable-user`, `revoke-keys`, `sign-out` |
 | 233 | Low | Self-service account deletion and data export |
-| 234 | High (before building) | Server-side page fetching and web search use the gateway's address checks |
+| 234 | Low | Tests on the chat `fetch_page` path for each refused range (NAT64, 6to4, CGNAT, mapped IPv4), as the image path has |
 | 235 | Medium | Optional source-network allow-list for `/internal/*`, wrong worker tokens counted per address |
 | 236 | Low | `doctor` warns about `http://` worker base URLs on public addresses |
 | 237 | Medium | Console warning when a provider's addresses are trusted and linking by email is on |
