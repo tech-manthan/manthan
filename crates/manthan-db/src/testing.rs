@@ -24,6 +24,9 @@ pub use memory_app::{MemoryAppDb, MemoryFileStore, MemoryLeader, MemoryLeases};
 pub use memory_orgs::MemoryOrgs;
 
 use crate::pool::Pool;
+use crate::reports::{
+    AbuseReportRow, ReportDecision, ReportFilter, ReportRepo, ReportSubject, ReportTarget, cut,
+};
 use crate::{Database, DbError};
 #[allow(clippy::wildcard_imports)]
 use crate::{repo::*, rows::*};
@@ -63,8 +66,11 @@ impl MemoryDb {
 
     /// Every repository backed by this one database.
     pub fn into_repos(self: Arc<Self>) -> Repos {
-        // One store for orgs, files and chat, so project files and org rows see each other.
-        let app = MemoryAppDb::new();
+        // One store for sign-in methods, orgs, files, chat and reports, so project files, org
+        // rows, shares and reports see each other, and erasure reaches the reports.
+        let app = self
+            .read(|s| Ok(Arc::clone(&s.identity)))
+            .unwrap_or_default();
         Repos {
             users: self.clone(),
             credentials: self.clone(),
@@ -90,6 +96,7 @@ impl MemoryDb {
             chat: app.clone(),
             workers: app.clone(),
             responses: app,
+            reports: Arc::new(MemoryReports(self.clone())),
             atomic: Arc::new(MemoryAtomic(self)),
         }
     }
@@ -672,6 +679,7 @@ impl UserRepo for MemoryDb {
                 a.ip.clear();
                 a.user_agent.clear();
             }
+            s.identity.forget_reporter(id);
             for w in &mut s.waitlist {
                 if w.email_normalized != address || !theirs(w.created_at, w.invite_id) {
                     continue;
@@ -2056,6 +2064,64 @@ impl MemoryWork {
             Box::pin(async move { run.await.map(drop) })
         }));
         Ok(out)
+    }
+}
+
+/// What `Repos::reports` holds for a [`MemoryDb`]: the report tables are in the other fake,
+/// users and the audit log here.
+struct MemoryReports(Arc<MemoryDb>);
+
+impl MemoryReports {
+    fn app(&self) -> Arc<MemoryAppDb> {
+        self.0
+            .read(|s| Ok(Arc::clone(&s.identity)))
+            .unwrap_or_default()
+    }
+}
+
+#[async_trait]
+impl ReportRepo for MemoryReports {
+    async fn create(
+        &self,
+        row: AbuseReportRow,
+        since: UnixMillis,
+        max: u64,
+    ) -> Result<AbuseReportRow> {
+        self.app().report_create(row, since, max)
+    }
+
+    async fn get(&self, id: Uuid) -> Result<AbuseReportRow> {
+        self.app().report_get(id)
+    }
+
+    async fn list(&self, filter: ReportFilter, req: PageReq) -> Result<Page<AbuseReportRow>> {
+        self.app().report_list(filter, req)
+    }
+
+    async fn decide(&self, id: Uuid, decision: ReportDecision) -> Result<AbuseReportRow> {
+        // Checked first, so a refused audit row changes nothing.
+        let audit = decision.audit.clone();
+        if !audit.details.is_object() {
+            return Err(RepoError::Constraint("audit_log.details".into()));
+        }
+        let row = self.app().report_decide(id, &decision)?;
+        AuditRepo::insert(&*self.0, audit).await?;
+        Ok(row)
+    }
+
+    async fn count_by_reporter(&self, reporter: Uuid, since: UnixMillis) -> Result<u64> {
+        self.app().report_count(reporter, since)
+    }
+
+    async fn subject(&self, kind: ReportTarget, id: Uuid) -> Result<ReportSubject> {
+        if kind == ReportTarget::User {
+            let user = self.0.read(|s| s.live_user(id).cloned())?;
+            return Ok(ReportSubject {
+                owner_id: Some(user.id),
+                excerpt: cut(&user.display_name),
+            });
+        }
+        self.app().report_subject(kind, id)
     }
 }
 
