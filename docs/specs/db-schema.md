@@ -311,3 +311,4 @@ with that `org_id`, in the same transaction.
 - Files are named `NNNN_name.sql`, are forward-only, and are applied by `sqlx migrate run` or `manthan-server migrate` (embedded with `sqlx::migrate!`).
 - Never edit an applied migration; add a new one. Every new migration must pass the SQLite and Postgres apply test.
 - `manthan-server serve` refuses to start while migrations are pending, unless `database.auto_migrate = true`.
+- `db copy` reads the table list, columns and foreign keys from the SQLite schema. Every table needs a primary key, column types must be TEXT, BIGINT, INTEGER or BOOLEAN, and a table may refer to itself through at most one foreign key; otherwise the copy refuses. The test `the_fixture_fills_every_table_and_the_plan_puts_parents_first` fails when a migration adds a table without rows in `crates/manthan-db/src/tests/copy_fixture.sql`: add them there.
