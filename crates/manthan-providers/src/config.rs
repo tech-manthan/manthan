@@ -56,6 +56,12 @@ pub struct ProviderConfig {
     /// [`crate::CachePoint`]s. `false` sends none.
     #[serde(default = "default_prompt_cache")]
     pub prompt_cache: bool,
+    /// Read `<think>…</think>` at the start of an answer (open-weight models whose server
+    /// leaves the model's thinking in the text) as the model's reasoning, shown folded like
+    /// any other thinking. `false` keeps the text as the model wrote it. OpenAI-format
+    /// providers only.
+    #[serde(default = "default_think_tags")]
+    pub think_tags: bool,
     /// Per-model capability overrides, keyed by model id.
     #[serde(default)]
     pub models: BTreeMap<String, ModelOverrides>,
@@ -96,6 +102,10 @@ fn default_retry_max_wait_secs() -> u64 {
 }
 
 fn default_prompt_cache() -> bool {
+    true
+}
+
+fn default_think_tags() -> bool {
     true
 }
 

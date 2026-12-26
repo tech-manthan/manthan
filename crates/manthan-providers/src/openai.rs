@@ -31,6 +31,7 @@ use serde_json::Value;
 
 use crate::caps::{self, CapsCache, Reported};
 use crate::http::{self, ErrorDetail, EventDecoder, Http};
+use crate::think::{Piece, ThinkSplitter};
 use crate::{
     ChatRequest, ContentBlock, ModelCapabilities, ModelInfo, ModelProvider, PromptCache,
     ProviderConfig, ProviderError, ProviderEvent, ProviderStream, ReasoningEffort, Role,
@@ -72,7 +73,8 @@ impl OpenAiProvider {
     }
 
     async fn model_list(&self) -> Result<ModelList, ProviderError> {
-        self.http.json(Method::GET, "models", None, None).await
+        let value: Value = self.http.json(Method::GET, "models", None, None).await?;
+        model_list_of(value)
     }
 
     /// Manthan Server: the caller's plan caps output tokens; best effort.
@@ -148,7 +150,10 @@ impl ModelProvider for OpenAiProvider {
                 Some(&request.model),
             )
             .await?;
-        Ok(http::event_stream(response, ChunkDecoder::new()))
+        Ok(http::event_stream(
+            response,
+            ChunkDecoder::new(self.config.think_tags),
+        ))
     }
 
     async fn count_tokens(&self, request: &ChatRequest) -> Result<TokenCount, ProviderError> {
@@ -377,19 +382,22 @@ pub(crate) struct ChunkDecoder {
     finish: Option<StopReason>,
     usage: Option<Usage>,
     finished: bool,
+    /// Splits `<think>…</think>` out of the answer text (`think_tags`); `None` when off.
+    think: Option<ThinkSplitter>,
 }
 
 /// Streams started by this process, so made-up tool call ids never repeat within it.
 static STREAMS: AtomicU64 = AtomicU64::new(0);
 
 impl ChunkDecoder {
-    fn new() -> Self {
+    fn new(think_tags: bool) -> Self {
         let millis = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.as_millis());
         let stream = STREAMS.fetch_add(1, Ordering::Relaxed);
         Self {
             id_prefix: format!("call_{millis:x}{stream:x}_"),
+            think: think_tags.then(ThinkSplitter::new),
             ..Self::default()
         }
     }
@@ -469,7 +477,21 @@ impl ChunkDecoder {
         Ok(())
     }
 
+    /// Answer text, with `<think>…</think>` at its start given out as reasoning.
+    fn text(&mut self, text: &str, out: &mut Vec<ProviderEvent>) {
+        match &mut self.think {
+            Some(splitter) => {
+                let pieces = splitter.push(text);
+                push_pieces(pieces, out);
+            }
+            None => out.push(ProviderEvent::TextDelta { text: text.into() }),
+        }
+    }
+
     fn finish(&mut self, out: &mut Vec<ProviderEvent>) -> Result<(), ProviderError> {
+        if let Some(splitter) = &mut self.think {
+            push_pieces(splitter.finish(), out);
+        }
         let Some(reason) = self.finish.take() else {
             return Err(ProviderError::Protocol(
                 "the stream ended without a finish_reason".into(),
@@ -482,6 +504,34 @@ impl ChunkDecoder {
         out.push(ProviderEvent::Stop { reason });
         self.finished = true;
         Ok(())
+    }
+}
+
+/// Reads a `/models` answer. Only `data[].id` is needed: compatible servers that leave out
+/// `object`, `created` or `owned_by` (or send the list without its `object`) are read too.
+fn model_list_of(mut value: Value) -> Result<ModelList, ProviderError> {
+    if let Some(list) = value.as_object_mut() {
+        list.entry("object").or_insert_with(|| Value::from("list"));
+        if let Some(Value::Array(models)) = list.get_mut("data") {
+            for model in models.iter_mut().filter_map(Value::as_object_mut) {
+                model
+                    .entry("object")
+                    .or_insert_with(|| Value::from("model"));
+                model.entry("created").or_insert_with(|| Value::from(0));
+                model.entry("owned_by").or_insert_with(|| Value::from(""));
+            }
+        }
+    }
+    serde_json::from_value(value)
+        .map_err(|e| ProviderError::Protocol(format!("invalid JSON from models: {e}")))
+}
+
+fn push_pieces(pieces: Vec<Piece>, out: &mut Vec<ProviderEvent>) {
+    for piece in pieces {
+        out.push(match piece {
+            Piece::Reasoning(text) => ProviderEvent::ReasoningDelta { text },
+            Piece::Text(text) => ProviderEvent::TextDelta { text },
+        });
     }
 }
 
@@ -535,10 +585,11 @@ impl EventDecoder for ChunkDecoder {
             if let Some(text) = reasoning.filter(|t| !t.is_empty()) {
                 out.push(ProviderEvent::ReasoningDelta { text: text.into() });
             }
-            for text in [&delta.content, &delta.refusal].into_iter().flatten() {
-                if !text.is_empty() {
-                    out.push(ProviderEvent::TextDelta { text: text.clone() });
-                }
+            if let Some(text) = delta.content.as_ref().filter(|t| !t.is_empty()) {
+                self.text(text, out);
+            }
+            if let Some(text) = delta.refusal.as_ref().filter(|t| !t.is_empty()) {
+                out.push(ProviderEvent::TextDelta { text: text.clone() });
             }
             for call in delta.tool_calls.iter().flatten() {
                 let id = call.id.as_ref().filter(|id| !id.is_empty());

@@ -18,6 +18,7 @@ mod openai;
 mod sse;
 #[cfg(any(test, feature = "test-util"))]
 pub mod testing;
+pub mod think;
 
 use std::sync::Arc;
 

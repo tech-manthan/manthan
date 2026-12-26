@@ -201,10 +201,7 @@ impl Http {
                     retry_after: None,
                 },
                 Ok(Err(e)) => Failure {
-                    error: ProviderError::Unavailable(format!(
-                        "request failed: {}",
-                        e.without_url()
-                    )),
+                    error: ProviderError::Unavailable(describe_send_error(e, &self.base)),
                     retryable: true,
                     retry_after: None,
                 },
@@ -821,4 +818,40 @@ mod tests {
         let detail = ErrorDetail::parse(&long);
         assert_eq!(detail.message.chars().count(), MAX_MESSAGE_CHARS + 1);
     }
+}
+
+/// What went wrong sending a request, for the user: where it went (scheme, host and port of
+/// the provider's base URL, never a path, query or credentials) and the innermost cause, such
+/// as "Connection refused" or a DNS or TLS failure, which reqwest's own message leaves out.
+pub(crate) fn describe_send_error(e: reqwest::Error, base: &str) -> String {
+    let place = url::Url::parse(base).ok().and_then(|u| {
+        let host = u.host_str()?.to_owned();
+        Some(match u.port_or_known_default() {
+            Some(port) => format!("{}://{host}:{port}", u.scheme()),
+            None => format!("{}://{host}", u.scheme()),
+        })
+    });
+    let mut cause: Option<String> = None;
+    let mut source = std::error::Error::source(&e);
+    while let Some(inner) = source {
+        cause = Some(inner.to_string());
+        source = inner.source();
+    }
+    let what = if e.is_connect() {
+        "could not connect"
+    } else if e.is_timeout() {
+        "timed out"
+    } else {
+        "request failed"
+    };
+    let mut text = match place {
+        Some(place) => format!("{what} to {place}"),
+        None => what.to_owned(),
+    };
+    let cause = cause
+        .filter(|c| !c.is_empty())
+        .unwrap_or_else(|| e.without_url().to_string());
+    text.push_str(": ");
+    text.push_str(&cause);
+    text
 }
