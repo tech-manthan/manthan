@@ -821,7 +821,7 @@ The request and response bodies named above, with their fields. Required fields 
 <div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
 <tr><th scope="row"><code>details</code></th><td class="ref-type">string | null</td><td>At most 2000 characters.</td></tr>
 <tr><th scope="row"><code>reason</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-reportreason">ReportReason</a></td><td>Why.</td></tr>
-<tr><th scope="row"><code>target_id</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Its public id (or a share token's id).</td></tr>
+<tr><th scope="row"><code>target_id</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Its public id: <code>cnv_…</code>, <code>msg_…</code>, <code>shr_…</code> (the share link's id, never its token) or <code>usr_…</code>.</td></tr>
 <tr><th scope="row"><code>target_kind</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-reporttarget">ReportTarget</a></td><td>What.</td></tr>
 </tbody></table></div>
 
@@ -2130,9 +2130,12 @@ The request and response bodies named above, with their fields. Required fields 
 <p>A report.</p>
 
 <div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>action</code></th><td class="ref-type"><a href="#schema-reportaction">ReportAction</a></td><td>What the admin did on deciding (<code>none</code> while open).</td></tr>
 <tr><th scope="row"><code>created_at</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Unix seconds.</td></tr>
 <tr><th scope="row"><code>decided_at</code></th><td class="ref-type">integer | null</td><td>Unix seconds.</td></tr>
+<tr><th scope="row"><code>decided_by</code></th><td class="ref-type">null | <a href="#schema-id_usr">Id_usr</a></td><td></td></tr>
 <tr><th scope="row"><code>details</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Details.</td></tr>
+<tr><th scope="row"><code>excerpt</code></th><td class="ref-type">string | null</td><td>A short text of the target (at most 500 characters): a message's text, a chat's title, a person's display name. Admins only; null once the target is gone.</td></tr>
 <tr><th scope="row"><code>id</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-id_rpt">Id_rpt</a></td><td><code>rpt_…</code>.</td></tr>
 <tr><th scope="row"><code>note</code></th><td class="ref-type">string | null</td><td>Admin's note.</td></tr>
 <tr><th scope="row"><code>object</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Always <code>report</code>.</td></tr>
@@ -2141,6 +2144,7 @@ The request and response bodies named above, with their fields. Required fields 
 <tr><th scope="row"><code>status</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-reportstatus">ReportStatus</a></td><td>State.</td></tr>
 <tr><th scope="row"><code>target_id</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Its id.</td></tr>
 <tr><th scope="row"><code>target_kind</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-reporttarget">ReportTarget</a></td><td>What.</td></tr>
+<tr><th scope="row"><code>target_user_id</code></th><td class="ref-type">null | <a href="#schema-id_usr">Id_usr</a></td><td></td></tr>
 </tbody></table></div>
 
 <h3 id="schema-reportaction" class="ref-schema"><code>ReportAction</code></h3>
@@ -2498,6 +2502,7 @@ The request and response bodies named above, with their fields. Required fields 
 <tr><th scope="row"><code>messages</code> <span class="ref-req">required</span></th><td class="ref-type">array of <a href="#schema-storedmessage">StoredMessage</a></td><td>The path from the first message to <code>upto_message_id</code>, without system and tool messages.</td></tr>
 <tr><th scope="row"><code>model</code></th><td class="ref-type">string | null</td><td>Model of the last answer shown.</td></tr>
 <tr><th scope="row"><code>object</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Always <code>shared_conversation</code>.</td></tr>
+<tr><th scope="row"><code>share_id</code></th><td class="ref-type">null | <a href="#schema-id_shr">Id_shr</a></td><td></td></tr>
 <tr><th scope="row"><code>shared_at</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Unix seconds.</td></tr>
 <tr><th scope="row"><code>shared_by</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Owner's display name, or empty when the sharer chose to hide it.</td></tr>
 <tr><th scope="row"><code>title</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Title.</td></tr>

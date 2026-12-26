@@ -20,19 +20,18 @@ ban tools, optional moderation hook", on `main` at `1e7c14f` plus the fix on thi
 | Disable (ban) a user | Built: console **People** → Disable, or `PATCH /admin/users/{user_id}` `{"status":"disabled"}`; sessions revoked, tokens and keys refused | `service/users.rs` lines 241–288; `service/sessions.rs` 201–204 | |
 | Revoke keys, sign out everywhere, delete, anonymise | Built | `crates/manthan-gateway/src/admin.rs`; routes `/admin/api-keys/{key_id}`, `/admin/users/{user_id}/revoke-sessions`, `/anonymise` | |
 | Kill switches | Built: all API keys (`auth.api_keys.enabled`), maintenance mode (`ops.maintenance.enabled`), each sign-in method | `crates/manthan-flags/src/catalogue.rs` | |
-| Ban and kill switches from the command line | Partly: flags yes (`manthan-server flags set`), disable user and revoke keys no | `crates/manthan-server/src/cli.rs` | request 232 |
-| Abuse reports | **Not built**: table `abuse_reports` and repo exist (`crates/manthan-db/src/reports.rs`), flags `abuse.reports.enabled` and `abuse.reports.per_day` exist, the routes are placeholders (`crates/manthan-gateway/src/planned.rs` lines 130–135) | | request 230 |
-| Moderation hook | **Not built**: flag `abuse.moderation.enabled` exists, nothing reads it, no moderation model setting | | request 231 |
+| Ban and kill switches from the command line | Built: flags (`manthan-server flags set`) and `manthan-server admin disable-user`, `enable-user`, `sign-out`, `revoke-keys` (`--email`), audited as `cli` | `crates/manthan-server/src/cli.rs`, `commands.rs` `ban_tools`; test `admin_disable_enable_sign_out_and_revoke_keys_by_email` | requests 232, 308 |
+| Abuse reports | Built: `POST /v1/reports` (signed-in sessions; chat, message, shared link or person; reason and a note up to 2,000 chars; no self-reports; daily cap), `GET /admin/reports` (filters status and kind, with an excerpt and the owner), `POST /admin/reports/{report_id}/resolve` (dismiss, or resolve with no action, revoke the shared link or disable the owner; audited `report.resolve`; once only). Console **People** → **Reports**; **Report** in the web chat on shared pages and under answers. Erasure removes the reporter and their note. Migration `0013_abuse_report_actions` | `crates/manthan-gateway/src/reports.rs`, `crates/manthan-db/src/reports.rs`, `sql/reports.rs`; tests `crates/manthan-gateway/tests/gateway/reports.rs`, db suite `abuse::*` | off (`abuse.reports.enabled`), 10 per day (`abuse.reports.per_day`) |
+| Moderation hook | Built: the newest user turn of chat/completions, responses, messages and web chat sends is checked with an OpenAI-format `/v1/moderations` endpoint from config `[abuse.moderation]` (url, api_key_env, model, timeout 3 s) before it reaches a model. Flagged: `400 content_flagged`, counted as refused, audit `moderation.flagged` with categories only. Check failed: `503 moderation_unavailable`, or passed with a warning when `abuse.moderation.fail_open` is on. Tested against a local fake endpoint only | `crates/manthan-gateway/src/moderation.rs`; set-up guide `docs/site/.../admin/moderation.md` | off (`abuse.moderation.enabled`), fail closed |
 | Audit trail of admin actions | Built | `audit_log`, `privacy.audit_retention_days` (365) | |
 | Abuse signals in metrics | Built: `manthan_rate_limited_total`, `manthan_auth_failures_total`, per-user usage in the console | `docs/site/.../admin/uptime-and-status.md` lists alerts | |
 
 ## Gaps
 
-1. **Reports** (Medium): needed so users can flag content; request 230.
-2. **Moderation hook** (Medium, optional by the checklist): request 231. A small classifier model
-   (for example a Qwen-based guard model; check its licence first, see `model-licences.md`) checked
-   before answering, behind the flag, failing open or closed by a setting.
-3. **Command-line ban tools** (Low): request 232.
+1. **Reports**: built (requests 230, 300–303, 309).
+2. **Moderation hook**: built (requests 231, 304–307). The server ships no guard model; the set-up
+   guide shows a self-hosted one behind a small adapter (check its licence first).
+3. **Command-line ban tools**: built (requests 232, 308).
 4. **Disposable email domains** (Low): only hand-made deny lists; a shipped list of throwaway
    domains would help open sign-up. Not filed: the deny list flag covers it by hand.
 5. **IP block list** (Low): no address block list; Cloudflare in front (if the user moves to
@@ -53,5 +52,6 @@ auth.signup.per_ip_limit       = 3
 auth.signup.hide_existing_accounts = true
 plans.open_signup              = "free"        # check its limits: small rpm and tokens per day
 plans.monthly_quota.enabled    = true
-abuse.reports.enabled          = true          # once request 230 is built
+abuse.reports.enabled          = true
+abuse.moderation.enabled       = true          # optional, with [abuse.moderation] url set
 ```

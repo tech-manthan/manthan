@@ -245,6 +245,15 @@ One `[[models]]` table per model. These keys cannot be set by environment variab
 <tr><th scope="row"><a class="ref-key" id="cfg-web_search.searxng.timeout" href="#cfg-web_search.searxng.timeout">web_search.searxng.timeout</a></th><td class="ref-type">duration</td><td><code class="ref-default">8s</code></td><td class="ref-env"><code>MANTHAN_WEB_SEARCH__SEARXNG__TIMEOUT</code></td><td>Time for one search</td></tr>
 </tbody></table></div>
 
+## `[abuse.moderation]` (the moderation hook, flag `abuse.moderation.enabled`)
+
+<div class="ref-scroll"><table class="ref-table" data-ref="settings"><thead><tr><th scope="col">Key</th><th scope="col">Type</th><th scope="col">Default</th><th scope="col">Environment</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><a class="ref-key" id="cfg-abuse.moderation.url" href="#cfg-abuse.moderation.url">abuse.moderation.url</a></th><td class="ref-type">URL</td><td><code class="ref-default">&quot;&quot;</code></td><td class="ref-env"><code>MANTHAN_ABUSE__MODERATION__URL</code></td><td>Full URL of an OpenAI-compatible moderation endpoint, e.g. <code>http://127.0.0.1:8090/v1/moderations</code>. It gets <code>{&quot;input&quot;: [texts], &quot;model&quot;}</code> and answers <code>{&quot;results&quot;: [{&quot;flagged&quot;, &quot;categories&quot;}]}</code>. Empty = not set up: while the flag is on, every check counts as failed (see <code>abuse.moderation.fail_open</code>)</td></tr>
+<tr><th scope="row"><a class="ref-key" id="cfg-abuse.moderation.api_key_env" href="#cfg-abuse.moderation.api_key_env">abuse.moderation.api_key_env</a></th><td class="ref-type">env var name</td><td>—</td><td class="ref-env"><code>MANTHAN_ABUSE__MODERATION__API_KEY_ENV</code></td><td>Name of the environment variable that holds the endpoint's API key, sent as <code>Authorization: Bearer</code>. <code>doctor</code> and <code>config check</code> warn when it is not set</td></tr>
+<tr><th scope="row"><a class="ref-key" id="cfg-abuse.moderation.model" href="#cfg-abuse.moderation.model">abuse.moderation.model</a></th><td class="ref-type">string</td><td><code class="ref-default">&quot;&quot;</code></td><td class="ref-env"><code>MANTHAN_ABUSE__MODERATION__MODEL</code></td><td>Sent as <code>model</code>; empty = left out</td></tr>
+<tr><th scope="row"><a class="ref-key" id="cfg-abuse.moderation.timeout" href="#cfg-abuse.moderation.timeout">abuse.moderation.timeout</a></th><td class="ref-type">duration</td><td><code class="ref-default">3s</code></td><td class="ref-env"><code>MANTHAN_ABUSE__MODERATION__TIMEOUT</code></td><td>Time for one check; past it the check counts as failed</td></tr>
+</tbody></table></div>
+
 ## `[images]` (image URLs in chat, api.md § Images)
 
 <div class="ref-scroll"><table class="ref-table" data-ref="settings"><thead><tr><th scope="col">Key</th><th scope="col">Type</th><th scope="col">Default</th><th scope="col">Environment</th><th scope="col">Description</th></tr></thead><tbody>
