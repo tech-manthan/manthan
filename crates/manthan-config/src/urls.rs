@@ -313,3 +313,117 @@ mod tests {
         assert_eq!(c.client_ip_header(), ClientIpHeader::None);
     }
 }
+
+/// One entry of `cluster.workers.allowed_base_urls`: the only addresses the server connects to
+/// for registered workers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BaseUrlPattern {
+    scheme: String,
+    /// Lowercase; a leading `*.` matches any name under the rest (not the rest itself).
+    host: String,
+    port: Option<u16>,
+    /// Ends with `/`.
+    path: String,
+}
+
+impl BaseUrlPattern {
+    /// Parses `http(s)://host[:port][/path]`; `None` for anything else: other schemes, user
+    /// info, queries or fragments.
+    #[must_use]
+    pub fn parse(pattern: &str) -> Option<Self> {
+        let (wild, text) = match pattern.split_once("://*.") {
+            Some((scheme, rest)) => (true, format!("{scheme}://wildcard.{rest}")),
+            None => (false, pattern.to_owned()),
+        };
+        let url = Url::parse(&text).ok()?;
+        if !matches!(url.scheme(), "http" | "https")
+            || !url.username().is_empty()
+            || url.password().is_some()
+            || url.query().is_some()
+            || url.fragment().is_some()
+        {
+            return None;
+        }
+        let mut host = url.host_str()?.to_ascii_lowercase();
+        if wild {
+            host = format!("*.{}", host.strip_prefix("wildcard.")?);
+        }
+        let mut path = url.path().to_owned();
+        if !path.ends_with('/') {
+            path.push('/');
+        }
+        Some(Self {
+            scheme: url.scheme().to_owned(),
+            host,
+            port: url.port_or_known_default(),
+            path,
+        })
+    }
+
+    /// Whether a worker's announced base URL is covered.
+    #[must_use]
+    pub fn matches(&self, url: &Url) -> bool {
+        let Some(host) = url.host_str().map(str::to_ascii_lowercase) else {
+            return false;
+        };
+        let host_ok = match self.host.strip_prefix("*.") {
+            Some(domain) => host
+                .strip_suffix(domain)
+                .is_some_and(|sub| sub.len() > 1 && sub.ends_with('.')),
+            None => host == self.host,
+        };
+        let mut path = url.path().to_owned();
+        if !path.ends_with('/') {
+            path.push('/');
+        }
+        url.scheme() == self.scheme
+            && host_ok
+            && url.port_or_known_default() == self.port
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.query().is_none()
+            && url.fragment().is_none()
+            && path.starts_with(&self.path)
+    }
+}
+
+#[cfg(test)]
+mod base_url_tests {
+    use super::*;
+
+    fn allowed(pattern: &str, url: &str) -> bool {
+        let url: Url = url.parse().unwrap();
+        BaseUrlPattern::parse(pattern).unwrap().matches(&url)
+    }
+
+    #[test]
+    fn worker_urls_match_only_their_pattern() {
+        assert!(allowed("http://10.0.0.5:8000", "http://10.0.0.5:8000/v1"));
+        assert!(!allowed("http://10.0.0.5:8000", "http://10.0.0.5:8001/v1"));
+        assert!(!allowed("http://10.0.0.5:8000", "https://10.0.0.5:8000/v1"));
+        assert!(allowed(
+            "http://*.example.ts.net:8000",
+            "http://gpu-1.example.ts.net:8000/v1"
+        ));
+        assert!(!allowed(
+            "http://*.example.ts.net:8000",
+            "http://example.ts.net:8000/v1"
+        ));
+        assert!(!allowed(
+            "http://*.example.ts.net:8000",
+            "http://evilexample.ts.net:8000/"
+        ));
+        assert!(allowed(
+            "https://gpu.example.com/pool/",
+            "https://gpu.example.com/pool/a/v1"
+        ));
+        assert!(!allowed(
+            "https://gpu.example.com/pool/",
+            "https://gpu.example.com/other/v1"
+        ));
+        assert!(!allowed("http://h:1", "http://user@h:1/"));
+        for bad in ["ftp://h", "http://h/?q=1", "not a url", "http://u:p@h"] {
+            assert!(BaseUrlPattern::parse(bad).is_none(), "{bad}");
+        }
+    }
+}

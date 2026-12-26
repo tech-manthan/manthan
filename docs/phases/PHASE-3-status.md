@@ -118,3 +118,14 @@ The Phase 1 and Phase 2 rules apply (see `PHASE-1-status.md`, `PHASE-2-status.md
 | GPU early run | 2026-12-25: RTX 4090 on RunPod, vLLM, Qwen3-8B through Manthan Server: 50 concurrent, 100 % success, 50 streams 100 % ([evidence](reports/PHASE-3-evidence/gpu-load-test-2026-12-25.md)). Repeat after the GPU-engine work merges |
 | 3.A | merged 2026-12-25 (`966baf3`): authenticator apps, passkeys, email link and code, Google, Microsoft, Apple, GitLab, GitHub, any OpenID Connect provider, LDAP/AD, sealed secrets, admin provider editor, set-up guides; no migration needed; every method off by default; requests 150–157 (155: SAML waits for an XML-signature library that passes `cargo deny`) |
 | Wave 2 | started 2026-12-25: 3.F web chat, 3.D cluster mode, 3.C GPU engines (migrations 0009, 0010, 0011; requests 190–219) |
+| 3.D | merged 2026-12-26: cluster mode (Postgres, Valkey, two replicas, leader lease, S3 files); live database migrated (0010); retention job checked first: nothing older than its windows |
+| 3.C | merged 2026-12-26: vLLM and SGLang, self-registering workers, routing, tool-call normalisation, `/v1/responses`, `/v1/messages`; no migration |
+| GPU workers run | 2026-12-26: two RTX 4090 pods as workers: 128 at once, 1,865/1,865 succeeded, even split, failover with no failed request ([evidence](reports/PHASE-3-evidence/gpu-workers-2026-12-26.md)) |
+
+## Known problems to fix
+- **The CLI needs a proper round of work** (the user, 2026-12-26: it is not behaving correctly). First items: thinking from a vLLM worker shows as raw `<think>` text; collect the rest with the user before the fix round.
+- The server should split `<think>…</think>` into reasoning for OpenAI-compatible engines.
+- `/readyz` reports not ready when a model is served only by workers.
+- A server-side "thinking model" setting, so `/thinking` sends an effort level to models that think.
+- Console page for workers (request 213).
+

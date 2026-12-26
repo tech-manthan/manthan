@@ -3073,8 +3073,16 @@ class _WorkerRequired(TypedDict):
 
 class Worker(_WorkerRequired, total=False):
     """A worker as admins see it."""
+    #: KV cache in use at the last heartbeat, 0–1.
+    kv_cache_usage: Optional[float]
     #: Unix seconds.
     last_seen_at: Optional[int]
+    #: LoRA adapters loaded.
+    loras: List[str]
+    #: Requests waiting inside the engine at the last heartbeat.
+    queued: int
+    #: Ready and heard from within `ops.workers.heartbeat_timeout`: gets requests.
+    routable: bool
     #: Engine version.
     version: Optional[str]
 
@@ -3094,8 +3102,18 @@ class _WorkerHeartbeatRequired(TypedDict):
 
 class WorkerHeartbeat(_WorkerHeartbeatRequired, total=False):
     """`POST /internal/workers/heartbeat`."""
+    #: Tokens per KV cache block (16 when unset).
+    kv_block_size: Optional[int]
+    #: Free KV cache blocks: with `kv_block_size`, how many more prompt tokens fit.
+    kv_blocks_free: Optional[int]
+    #: KV cache blocks in all, if the engine reports them.
+    kv_blocks_total: Optional[int]
     #: KV cache in use, 0–1, if the engine reports it.
     kv_cache_usage: Optional[float]
+    #: LoRA adapters loaded, by the name requests use.
+    loras: List[str]
+    #: Requests it can run at once, if changed since registration.
+    max_concurrency: Optional[int]
 
 
 class _AdminUserRequired(User):

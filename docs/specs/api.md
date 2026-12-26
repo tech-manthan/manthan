@@ -239,8 +239,8 @@ The gateway calls the sidecar's `/health`, `/props`, `/slots`, `/metrics`, `/tok
 | 193 | POST | `/v1/messages` | key[inference]\|jwt | anthropic-style messages; Anthropic error body; usage endpoint `messages`; flag `features.anthropic_messages` |
 | 194 | POST | `/internal/workers/register` | worker token | register an inference worker; worker token; flag `ops.workers.registration` |
 | 195 | POST | `/internal/workers/heartbeat` | worker token | worker heartbeat; flag `ops.workers.registration` |
-| 196 | GET | `/admin/workers` | admin | inference workers; answers 501 until built |
-| 197 | DELETE | `/admin/workers/{worker_id}` | admin | remove a worker; answers 501 until built |
+| 196 | GET | `/admin/workers` | admin | inference workers, by name; a worker silent past `ops.workers.heartbeat_timeout` shows `down` |
+| 197 | DELETE | `/admin/workers/{worker_id}` | admin | remove a worker (204); audited `worker.remove` |
 | 198 | GET | `/admin/cluster` | admin | replicas and the shared store; answers 501 until built |
 | 199 | POST | `/v1/reports` | jwt | report abuse; `abuse.reports.per_day`; flag `abuse.reports.enabled` |
 | 200 | GET | `/admin/reports` | admin | abuse reports; flag `abuse.reports.enabled` |
@@ -408,6 +408,27 @@ Flag `features.files`; scope `inference`. Metadata in `files`, bytes in the file
 - `GET /v1/files/{file_id}`, `DELETE /v1/files/{file_id}` (→ `{"id","object":"file","deleted":true}`): another person's file, a malformed id and an expired file all answer 404 `not_found`.
 - `GET /v1/files/{file_id}/content`: the bytes, with `Content-Type` as stored, `Content-Disposition: attachment; filename="…"; filename*=UTF-8''…`, `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-store`.
 Expired files are deleted (bytes, then row) by a sweep every 5 minutes.
+
+### `POST /v1/responses`, `GET` / `DELETE /v1/responses/{response_id}`
+Flag `features.responses_api`; scope `inference`; body limit `limits.max_request_bytes`. Translated onto the chat path (same admission, quotas, queue and model checks; usage endpoint `responses`).
+- Request: `model`, `input` (a string, or items: `message` with role `user`/`assistant`/`system`/`developer` and content a string or `input_text`/`output_text`/`input_image` parts; `function_call`; `function_call_output`; `reasoning` and `item_reference` are skipped), `instructions` (a system message, not carried to later turns), `previous_response_id`, `store` (default `true`), `stream`, `tools` (only `{"type":"function", name, description, parameters, strict}`; other types → 400 `unsupported_parameter`, `param` `tools[i].type`), `tool_choice`, `max_output_tokens` (→ `max_tokens`), `temperature`, `top_p`, `text.format` (`text`, `json_object`, `json_schema` → `response_format`), `metadata`. Anything else malformed → 400 `invalid_body` with `param`.
+- Response: `{"id":"resp_<32 hex>","object":"response","created_at","status":"completed"|"incomplete","model","output":[{"type":"message","id":"msg_…","status","role":"assistant","content":[{"type":"output_text","text","annotations":[]}]} | {"type":"function_call","id":"fc_…","call_id","name","arguments","status"}],"previous_response_id","incomplete_details":{"reason":"max_output_tokens"}|null,"usage":{"input_tokens","output_tokens","total_tokens"},"metadata"}`.
+- Stored responses (`stored_responses`, owner = the caller's user) keep the response and the conversation without instructions; `expires_at` = now + `api.responses.store_ttl`. `previous_response_id` of another user, unknown or expired → 404 `not_found`, `param` `previous_response_id`. `GET` answers the stored response; `DELETE` answers `{"id","object":"response","deleted":true}`; both 404 for anything not the caller's. Expired rows are purged hourly.
+- Streaming (`stream: true`): `event: <type>` frames with JSON `{type, sequence_number, …}`: `response.created`, `response.in_progress`, `response.output_item.added`, `response.content_part.added`, `response.output_text.delta`, `response.output_text.done`, `response.content_part.done`, `response.function_call_arguments.delta` / `.done`, `response.output_item.done`, then `response.completed` or `response.incomplete`. No `[DONE]`. A mid-stream error is `event: error` with `{type:"error", code, message, param, sequence_number}`. A streamed response is stored when it ends.
+
+### `POST /v1/messages`
+Flag `features.anthropic_messages`; scope `inference`; the key may come as `x-api-key` (used when `Authorization` is absent); `anthropic-version` is accepted and ignored. Translated onto the chat path; usage endpoint `messages`.
+- Request: `model`, `max_tokens`, `messages` (role `user`/`assistant`; content a string or blocks `text`, `image` (base64 or url source), `tool_use` (assistant), `tool_result` (user; `is_error` prefixes `Error: `), `thinking` skipped), `system` (string or text blocks), `stop_sequences`, `stream`, `temperature`, `top_p`, `top_k` (ignored), `tools` (custom tools `{name, description, input_schema}`; other types → 400 `unsupported_parameter`), `tool_choice` (`auto`, `any` → `required`, `none`, `tool`; `disable_parallel_tool_use`), `metadata.user_id` (→ `user`).
+- Response: `{"id":"msg_…","type":"message","role":"assistant","model","content":[{"type":"text","text"} | {"type":"tool_use","id","name","input"}],"stop_reason":"end_turn"|"max_tokens"|"tool_use","stop_sequence":null,"usage":{"input_tokens","output_tokens"}}`.
+- Streaming: `message_start`, `content_block_start`, `content_block_delta` (`text_delta`, `input_json_delta`), `content_block_stop`, `message_delta` (`stop_reason`, `usage`), `message_stop`; no `[DONE]`. A mid-stream error is `event: error` with the error body below.
+- Errors (every status ≥ 400 of this route, the caller checks included): `{"type":"error","error":{"type","message"}}` with `type` from the status (400/405/415/422 `invalid_request_error`, 401 `authentication_error`, 403 `permission_error`, 404 `not_found_error`, 413 `request_too_large`, 429 `rate_limit_error`, 503 `overloaded_error`, else `api_error`), the Manthan code in `x-manthan-error-code`, and `Retry-After` as usual.
+
+### Workers (`/internal/workers/*`, `/admin/workers*`)
+Flag `ops.workers.registration` for the two worker routes. The bearer is a worker token from config `cluster.workers.tokens` (missing → 401 `missing_credentials`, unknown → 401 `invalid_credentials`); it is stored only as SHA-256.
+- `POST /internal/workers/register` `{name, engine, base_url, models, version?, max_concurrency?}`: `name` 1–64 of letters, digits, `-_.:/@`; `base_url` must be covered by `cluster.workers.allowed_base_urls` and carry no user info (else 400 `invalid_body`, `param` `base_url`). A worker of the same name is replaced; a token held by another worker → 409 `already_exists`. 200 `{"worker_id":"wrk_…","heartbeat_interval_secs"}` (a third of `ops.workers.heartbeat_timeout`).
+- `POST /internal/workers/heartbeat` `{worker_id, status, models, active, queued, kv_cache_usage?, kv_blocks_total?, kv_blocks_free?, kv_block_size?, max_concurrency?, loras?}` → 204. A `worker_id` that is not the token's worker → 404 `not_found`.
+- `GET /admin/workers` → page of `{id, object:"worker", name, engine, base_url, status, models, active, queued, kv_cache_usage, loras, routable, version, registered_at, last_seen_at}`. `DELETE /admin/workers/{worker_id}` → 204.
+- Every replica reads the `workers` table every third of the heartbeat timeout and marks workers silent for longer `down`; routing ignores a worker that is not `ready` or was not heard from within the timeout.
 
 ### `GET /v1/models`
 Lists the models the caller may use, plus aliases when the flag `models.list_aliases` is on.
@@ -768,7 +789,7 @@ Admins browse Hugging Face for GGUF models and install one in one step (download
   "mmproj": [ { "path": "mmproj-Qwen3-0.6B-f16.gguf", "size": 1000, "sha256": "<64 hex>", "quantization": "F16" } ],
   "other_files": 3 }
 ```
-A **variant** is one installable model: a single `.gguf` file, or a split model whose shards are named `<stem>-00001-of-0000N.gguf` (all `N` shards make one variant; `complete: false` when one is missing, and such a variant cannot be downloaded). `id` is the first file. `quantization` is parsed from the file name (`Q4_K_M`, `IQ4_XS`, `Q8_0`, `F16`, `BF16`, …) or null. Files whose name contains `mmproj` are vision projectors, listed apart. `memory_estimate_mb` = file size × 1.2 + the KV estimate for `ctx_size` (query parameter, default 8192), the formula config.md gives for `memory_estimate_mb`; `fits` = `memory_estimate_mb ≤ models.memory_budget_mb`. Files without an LFS SHA-256 are not offered.
+A **variant** is one installable model: a single `.gguf` file, or a split model whose shards are named `<stem>-00001-of-0000N.gguf` (all `N` shards make one variant; `complete: false` when one is missing, and such a variant cannot be downloaded). `id` is the first file. `quantization` is parsed from the file name (`Q4_K_M`, `IQ4_XS`, `Q8_0`, `F16`, `BF16`, …) or null. Files whose name contains `mmproj` are vision projectors, listed apart. `memory_estimate_mb` = file size × 1.2 + the KV estimate for `ctx_size` (query parameter, default 8192) with one slot, the formula config.md gives for `memory_estimate_mb`; a model registered with `parallel` N needs the KV part N times, and the download job's estimate uses `ctx_size × parallel`; `fits` = `memory_estimate_mb ≤ models.memory_budget_mb`. Files without an LFS SHA-256 are not offered.
 
 **Download** (rows 83–86; also the result of row 88):
 ```json

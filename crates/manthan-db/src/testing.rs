@@ -87,7 +87,9 @@ impl MemoryDb {
                 app: app.clone(),
             }),
             files: app.clone(),
-            chat: app,
+            chat: app.clone(),
+            workers: app.clone(),
+            responses: app,
             atomic: Arc::new(MemoryAtomic(self)),
         }
     }

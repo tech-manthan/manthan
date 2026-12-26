@@ -7,6 +7,7 @@ mod chat;
 mod common;
 mod docs;
 mod edge;
+mod engines;
 mod extra;
 mod orgs;
 mod planned;

@@ -480,6 +480,10 @@ pub struct Repos {
     pub files: Arc<dyn crate::files::FileRepo>,
     /// Web chat: projects, conversations, messages, artifacts, shares, memory, chat settings.
     pub chat: Arc<dyn crate::chat::ConversationRepo>,
+    /// Registered inference workers.
+    pub workers: Arc<dyn crate::cluster::WorkerRepo>,
+    /// Stored `/v1/responses` objects.
+    pub responses: Arc<dyn crate::chat::ResponseRepo>,
     /// Units of work: admin writes with their audit rows.
     pub atomic: Arc<dyn AtomicRepo>,
 }

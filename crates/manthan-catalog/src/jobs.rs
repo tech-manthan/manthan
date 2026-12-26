@@ -637,7 +637,9 @@ fn register_body(row: &DownloadRow) -> RegisterModel {
     let mmproj = row.files.iter().find(|f| f.kind == "mmproj");
     let ctx = req["ctx_size"].as_u64().unwrap_or(8192);
     let total: u64 = row.files.iter().map(|f| f.size).sum();
-    let estimate = manthan_flags::estimate_memory_mb(total, u32::try_from(ctx).unwrap_or(u32::MAX));
+    let slots = u32::try_from(req["parallel"].as_u64().unwrap_or(1)).unwrap_or(u32::MAX);
+    let kv = manthan_flags::kv_tokens(u32::try_from(ctx).unwrap_or(u32::MAX), slots);
+    let estimate = manthan_flags::estimate_memory_mb(total, kv);
     let mut settings = json!({ "memory_estimate_mb": estimate });
     if let Some(m) = mmproj {
         settings["mmproj_sha256"] = json!(m.sha256);

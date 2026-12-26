@@ -110,6 +110,12 @@ impl TestApp {
             chat: Arc::new(crate::chat::ChatRuntime::new(
                 crate::chat::FetchSettings::default(),
             )),
+            workers: Arc::new(manthan_backends::WorkerDirectory::new(
+                reqwest::Client::new(),
+                None,
+                flags.clone(),
+                clock.clone(),
+            )),
         };
         registrar.bind(state.clone());
         Self {

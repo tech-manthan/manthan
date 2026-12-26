@@ -37,6 +37,26 @@ pub trait Router: Send + Sync + 'static {
 
     /// Re-reads models and aliases after they changed.
     async fn reload_models(&self) -> Result<(), RepoError>;
+
+    /// What the gateway needs beyond [`ResolvedModel`] to send a request and to recover from a
+    /// failure: the LoRA adapter named, the fallback chain, the tool-call format. Empty by default.
+    fn details(&self, resolved: &ResolvedModel) -> ModelDetails {
+        let _ = resolved;
+        ModelDetails::default()
+    }
+}
+
+/// See [`Router::details`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ModelDetails {
+    /// The LoRA adapter the request named (`routing.lora_adapters`): sent upstream as `model`.
+    pub adapter: Option<String>,
+    /// Model names (aliases resolved) to try in order when this one cannot serve.
+    pub fallbacks: Vec<String>,
+    /// How the model writes tool calls as text.
+    pub tool_call_format: Option<manthan_config::ToolCallFormat>,
+    /// The engine behind the model, when known.
+    pub engine: Option<manthan_config::ModelEngine>,
 }
 
 /// Result of resolving `model` in a request.

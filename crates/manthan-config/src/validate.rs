@@ -11,7 +11,10 @@ use manthan_protocol::manthan::admin::BackendKind;
 use url::Url;
 
 use crate::urls::{is_localhost, parse_http_url};
-use crate::{BindAddr, ClientIpHeader, Config, ExposureProvider, MailerKind, ModelConfig, SmtpTls};
+use crate::{
+    BindAddr, ClientIpHeader, Config, ExposureProvider, MailerKind, ModelConfig, ModelEngine,
+    SmtpTls,
+};
 
 /// Problems and warnings as `(key, message)`.
 #[derive(Default)]
@@ -75,6 +78,8 @@ pub fn check(c: &Config, env: &BTreeMap<String, String>, f: &mut Findings) {
     check_telemetry(c, f);
     check_backends(c, f);
     check_models(c, env, f);
+    check_fallbacks(c, f);
+    check_workers(c, f);
     check_catalog(c, f);
     check_cluster(c, f);
     check_files(c, f);
@@ -678,6 +683,7 @@ fn check_models(c: &Config, env: &BTreeMap<String, String>, f: &mut Findings) {
         check_model(model, env, &key, f);
         for (field, name) in std::iter::once(("name", &model.name))
             .chain(model.aliases.iter().map(|a| ("aliases", a)))
+            .chain(model.lora_adapters.iter().map(|a| ("lora_adapters", a)))
         {
             if !is_model_name(name) {
                 f.error(
@@ -764,12 +770,30 @@ fn check_model_files(m: &ModelConfig, key: &impl Fn(&str) -> String, f: &mut Fin
         }
         BackendKind::OpenaiCompat => {
             require(
-                m.url.is_some(),
+                m.url.is_some() || m.engine.is_some(),
                 "url",
-                "is required for backend openai_compat",
+                "is required for backend openai_compat unless `engine` says how it is served",
+            );
+            let managed = matches!(m.engine, Some(ModelEngine::Vllm | ModelEngine::Sglang));
+            require(
+                m.path.is_none() || (managed && m.url.is_none()),
+                "path",
+                "is only for an engine started here: engine vllm or sglang, without url",
             );
         }
         BackendKind::Mock => {}
+    }
+    if m.backend != BackendKind::OpenaiCompat {
+        require(
+            m.engine.is_none() || m.engine == Some(ModelEngine::LlamaServer),
+            "engine",
+            "is only for backend openai_compat",
+        );
+        require(
+            m.lora_adapters.is_empty(),
+            "lora_adapters",
+            "need an engine that serves adapters (backend openai_compat, engine vllm or sglang)",
+        );
     }
     for (field, path) in [("path", &m.path), ("mmproj_path", &m.mmproj_path)] {
         let inside = path.as_ref().is_none_or(|p| {
@@ -869,6 +893,55 @@ fn check_capabilities(m: &ModelConfig, key: &impl Fn(&str) -> String, f: &mut Fi
             m.pooling.is_none(),
             &key("pooling"),
             "is only for embedding models",
+        );
+    }
+}
+
+/// Every fallback names another model or alias of the config.
+fn check_fallbacks(c: &Config, f: &mut Findings) {
+    let known: BTreeSet<&str> = c
+        .models
+        .iter()
+        .flat_map(|m| std::iter::once(&m.name).chain(&m.aliases))
+        .map(String::as_str)
+        .collect();
+    for (index, model) in c.models.iter().enumerate() {
+        let key = format!("models[{index}].fallbacks");
+        let own: BTreeSet<&str> = std::iter::once(&model.name)
+            .chain(&model.aliases)
+            .map(String::as_str)
+            .collect();
+        for name in &model.fallbacks {
+            if own.contains(name.as_str()) {
+                f.error(&key, format!("`{name}` is this model itself"));
+            } else if !known.contains(name.as_str()) {
+                f.error(
+                    &key,
+                    format!("`{name}` is not a model or alias of this config"),
+                );
+            }
+        }
+        if model.fallbacks.len() > 8 {
+            f.error(&key, "may list at most 8 models");
+        }
+    }
+}
+
+/// `cluster.workers.allowed_base_urls`: each a valid pattern.
+fn check_workers(c: &Config, f: &mut Findings) {
+    for (index, entry) in c.cluster.workers.allowed_base_urls.iter().enumerate() {
+        if crate::urls::BaseUrlPattern::parse(entry).is_none() {
+            f.error(
+                format!("cluster.workers.allowed_base_urls[{index}]"),
+                "must be http(s)://host[:port][/path], the host may start with `*.`",
+            );
+        }
+    }
+    let tokens = c.cluster.workers.token_list();
+    if tokens.iter().any(|t| t.len() < 32) {
+        f.error(
+            "cluster.workers.tokens",
+            "each token must be at least 32 characters",
         );
     }
 }

@@ -936,8 +936,7 @@ async fn the_retention_sweep_deletes_old_chats_only_when_set() {
     app.flags.set("features.web_chat_ui", json!(true));
     person(&app, "ann", Role::Member).await;
     let old = new_chat(&app, "ann", None).await;
-    app.clock
-        .advance(std::time::Duration::from_hours(10 * 24));
+    app.clock.advance(std::time::Duration::from_hours(10 * 24));
     let fresh = new_chat(&app, "ann", None).await;
     assert_eq!(
         manthan_gateway::chat::retention_sweep_once(&app.state)

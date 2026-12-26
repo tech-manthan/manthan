@@ -18,8 +18,8 @@ use tokio::sync::watch;
 use uuid::Uuid;
 
 use crate::{
-    Admission, AdmissionError, Lease, LeaseGuard, QueueStats, QueueStatus, QueueTicket,
-    RateLimitSnapshot, RateLimitStore, ResolvedModel, Router,
+    Admission, AdmissionError, Lease, LeaseGuard, ModelDetails, QueueStats, QueueStatus,
+    QueueTicket, RateLimitSnapshot, RateLimitStore, ResolvedModel, Router,
 };
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -34,6 +34,7 @@ pub struct AdmitAll {
     refusal: Mutex<Option<AdmissionError>>,
     active: Arc<AtomicU32>,
     finished: Arc<Mutex<Vec<(u32, u32)>>>,
+    details: Vec<(String, ModelDetails)>,
 }
 
 impl AdmitAll {
@@ -45,7 +46,15 @@ impl AdmitAll {
             refusal: Mutex::default(),
             active: Arc::default(),
             finished: Arc::default(),
+            details: Vec::new(),
         }
+    }
+
+    /// The [`Router::details`] of requests for `requested`.
+    #[must_use]
+    pub fn with_details(mut self, requested: &str, details: ModelDetails) -> Self {
+        self.details.push((requested.to_owned(), details));
+        self
     }
 
     /// Adds a chat, completions and tools model with an 8192-token context.
@@ -122,6 +131,14 @@ impl Router for AdmitAll {
     ) -> Result<ResolvedModel, ErrorCode> {
         let model = self.models.iter().find(|m| m.requested == requested);
         model.cloned().ok_or(ErrorCode::ModelNotFound)
+    }
+
+    fn details(&self, resolved: &ResolvedModel) -> ModelDetails {
+        self.details
+            .iter()
+            .find(|(r, _)| *r == resolved.requested)
+            .map(|(_, d)| d.clone())
+            .unwrap_or_default()
     }
 
     fn list_models(&self, _who: &EvalContext, _plan: &PlanLimits) -> ModelList {

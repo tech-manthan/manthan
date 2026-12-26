@@ -43,6 +43,7 @@ mod tenancy;
 mod usage;
 mod users;
 mod work;
+mod workers;
 
 type Result<T> = std::result::Result<T, RepoError>;
 
@@ -73,6 +74,8 @@ impl Database {
             orgs: db.clone(),
             files: db.clone(),
             chat: db.clone(),
+            workers: db.clone(),
+            responses: db.clone(),
             atomic: db,
         }
     }
@@ -560,6 +563,7 @@ const CONFLICTS: &[(&str, &str, &str)] = &[
         "artifacts.conversation_id, artifacts.artifact_key, artifacts.version",
         "version",
     ),
+    ("workers_token_uq", "workers.token_hash", "token"),
 ];
 
 #[allow(clippy::needless_pass_by_value)] // for `map_err`

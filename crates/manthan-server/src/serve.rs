@@ -160,7 +160,14 @@ impl Running {
     /// stops accepting; streams get `server.shutdown_grace`; then sidecars stop, usage and mail
     /// are flushed and the database is closed, which together get another `shutdown_grace`:
     /// nothing waits longer, also not a hanging mail server.
-    pub async fn shutdown(self) {
+    ///
+    /// The future is boxed: it owns the whole server, config included, which is too large to
+    /// keep on the caller's stack.
+    pub fn shutdown(self) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> {
+        Box::pin(self.shutdown_now())
+    }
+
+    async fn shutdown_now(self) {
         tracing::info!("shutting down");
         let grace = self.state.config.server.shutdown_grace;
         self.state.shutdown.cancel();

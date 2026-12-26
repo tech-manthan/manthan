@@ -3021,16 +3021,24 @@ export interface Worker {
   engine: WorkerEngine;
   /** `wrk_…`. */
   id: Id_wrk;
+  /** KV cache in use at the last heartbeat, 0–1. */
+  kv_cache_usage?: number | null;
   /** Unix seconds. */
   last_seen_at?: number | null;
+  /** LoRA adapters loaded. */
+  loras?: Array<string>;
   /** Models. */
   models: Array<string>;
   /** Name. */
   name: string;
   /** Always `worker`. */
   object: string;
+  /** Requests waiting inside the engine at the last heartbeat. */
+  queued?: number;
   /** Unix seconds. */
   registered_at: number;
+  /** Ready and heard from within `ops.workers.heartbeat_timeout`: gets requests. */
+  routable?: boolean;
   /** State. */
   status: WorkerState;
   /** Engine version. */
@@ -3044,8 +3052,18 @@ export type WorkerEngine = "llama_server" | "vllm" | "sglang";
 export interface WorkerHeartbeat {
   /** Requests running. */
   active: number;
+  /** Tokens per KV cache block (16 when unset). */
+  kv_block_size?: number | null;
+  /** Free KV cache blocks: with `kv_block_size`, how many more prompt tokens fit. */
+  kv_blocks_free?: number | null;
+  /** KV cache blocks in all, if the engine reports them. */
+  kv_blocks_total?: number | null;
   /** KV cache in use, 0–1, if the engine reports it. */
   kv_cache_usage?: number | null;
+  /** LoRA adapters loaded, by the name requests use. */
+  loras?: Array<string>;
+  /** Requests it can run at once, if changed since registration. */
+  max_concurrency?: number | null;
   /** Models loaded now. */
   models: Array<string>;
   /** Requests waiting inside the engine. */

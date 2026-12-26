@@ -20,7 +20,12 @@ fresh random key. Manthan builds every request to it itself; clients never reach
   of all loaded models. Loading one more evicts the least recently used `on_demand` model, but
   never one loaded less than `models.min_resident` (default 60 s) ago. If nothing can be evicted,
   the request gets `503 model_unavailable` with `Retry-After`. A model's estimate is its file size
-  × 1.2 plus the context cache, or `memory_estimate_mb` if you set it.
+  × 1.2 plus the context cache, or `memory_estimate_mb` if you set it. The context cache is
+  for `ctx_size × parallel` tokens: about 1 GB per 8192 tokens per slot.
+- **Context window**: `ctx_size` is what **one** request may use (prompt and answer together).
+  Each of the `parallel` slots gets the whole window, so a model with `ctx_size = 8192` and
+  `parallel = 2` reserves a cache for 16384 tokens. To save memory, lower `parallel` or
+  `ctx_size`, or quantise the cache with `cache_type_k` / `cache_type_v`.
 - **Slots and queue**: `parallel` requests run at once per model; others wait in a queue of at
   most `ops.queue.max_depth` (default 16) for at most `ops.queue.max_wait` (default 120 s).
   Within a priority class users are served in turn (`ops.queue.fair_share`).

@@ -3135,11 +3135,15 @@ The request and response bodies named above, with their fields. Required fields 
 <tr><th scope="row"><code>base_url</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Its API base URL.</td></tr>
 <tr><th scope="row"><code>engine</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-workerengine">WorkerEngine</a></td><td>Engine.</td></tr>
 <tr><th scope="row"><code>id</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-id_wrk">Id_wrk</a></td><td><code>wrk_…</code>.</td></tr>
+<tr><th scope="row"><code>kv_cache_usage</code></th><td class="ref-type">number | null</td><td>KV cache in use at the last heartbeat, 0–1.</td></tr>
 <tr><th scope="row"><code>last_seen_at</code></th><td class="ref-type">integer | null</td><td>Unix seconds.</td></tr>
+<tr><th scope="row"><code>loras</code></th><td class="ref-type">array of string</td><td>LoRA adapters loaded.</td></tr>
 <tr><th scope="row"><code>models</code> <span class="ref-req">required</span></th><td class="ref-type">array of string</td><td>Models.</td></tr>
 <tr><th scope="row"><code>name</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Name.</td></tr>
 <tr><th scope="row"><code>object</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Always <code>worker</code>.</td></tr>
+<tr><th scope="row"><code>queued</code></th><td class="ref-type">integer</td><td>Requests waiting inside the engine at the last heartbeat.</td></tr>
 <tr><th scope="row"><code>registered_at</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Unix seconds.</td></tr>
+<tr><th scope="row"><code>routable</code></th><td class="ref-type">boolean</td><td>Ready and heard from within <code>ops.workers.heartbeat_timeout</code>: gets requests.</td></tr>
 <tr><th scope="row"><code>status</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-workerstate">WorkerState</a></td><td>State.</td></tr>
 <tr><th scope="row"><code>version</code></th><td class="ref-type">string | null</td><td>Engine version.</td></tr>
 </tbody></table></div>
@@ -3156,7 +3160,12 @@ The request and response bodies named above, with their fields. Required fields 
 
 <div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
 <tr><th scope="row"><code>active</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Requests running.</td></tr>
+<tr><th scope="row"><code>kv_block_size</code></th><td class="ref-type">integer | null</td><td>Tokens per KV cache block (16 when unset).</td></tr>
+<tr><th scope="row"><code>kv_blocks_free</code></th><td class="ref-type">integer | null</td><td>Free KV cache blocks: with <code>kv_block_size</code>, how many more prompt tokens fit.</td></tr>
+<tr><th scope="row"><code>kv_blocks_total</code></th><td class="ref-type">integer | null</td><td>KV cache blocks in all, if the engine reports them.</td></tr>
 <tr><th scope="row"><code>kv_cache_usage</code></th><td class="ref-type">number | null</td><td>KV cache in use, 0–1, if the engine reports it.</td></tr>
+<tr><th scope="row"><code>loras</code></th><td class="ref-type">array of string</td><td>LoRA adapters loaded, by the name requests use.</td></tr>
+<tr><th scope="row"><code>max_concurrency</code></th><td class="ref-type">integer | null</td><td>Requests it can run at once, if changed since registration.</td></tr>
 <tr><th scope="row"><code>models</code> <span class="ref-req">required</span></th><td class="ref-type">array of string</td><td>Models loaded now.</td></tr>
 <tr><th scope="row"><code>queued</code> <span class="ref-req">required</span></th><td class="ref-type">integer</td><td>Requests waiting inside the engine.</td></tr>
 <tr><th scope="row"><code>status</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-workerstate">WorkerState</a></td><td>The worker's own view.</td></tr>

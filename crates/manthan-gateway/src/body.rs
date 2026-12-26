@@ -13,8 +13,10 @@ use crate::error::ApiError;
 pub const SMALL_BODY: usize = 64 * 1024;
 
 /// The model routes, whose limit is the flag `limits.max_request_bytes`.
-pub const MODEL_ROUTES: [&str; 4] = [
+pub const MODEL_ROUTES: [&str; 6] = [
     "/v1/chat/completions",
+    "/v1/responses",
+    "/v1/messages",
     "/v1/completions",
     "/v1/embeddings",
     "/v1/rerank",

@@ -11,8 +11,8 @@ use tower_http::cors::{AllowOrigin, CorsLayer};
 
 use crate::{
     AppState, admin, admin_catalog as catalog, admin_flags as flags, admin_models as models,
-    auth_routes as auth, docs, edge, extra_apis, files_api, health, me, openapi, orgs, planned,
-    public, scim, signin_routes as signin, ui, v1,
+    auth_routes as auth, docs, edge, extra_apis, files_api, health, me, messages_api, openapi,
+    orgs, planned, public, responses_api, scim, signin_routes as signin, ui, v1, workers,
 };
 
 /// Headers a browser may send cross-origin.
@@ -279,6 +279,15 @@ pub fn router(state: AppState) -> Router {
             get(files_api::get_file).delete(files_api::delete_file),
         )
         .route("/v1/files/{file_id}/content", get(files_api::file_content))
+        .route("/v1/responses", post(responses_api::create))
+        .route(
+            "/v1/responses/{response_id}",
+            get(responses_api::get).delete(responses_api::delete),
+        )
+        .route(
+            "/v1/messages",
+            post(messages_api::messages).layer(axum::middleware::from_fn(messages_api::layer)),
+        )
         .route("/v1/models", get(v1::models))
         .route("/v1/models/{model}", get(v1::model))
         .route("/v1/flags", get(me::flags))
@@ -378,6 +387,10 @@ fn signin_routes() -> Router<AppState> {
 
 fn admin_routes() -> Router<AppState> {
     Router::new()
+        .route("/internal/workers/register", post(workers::register))
+        .route("/internal/workers/heartbeat", post(workers::heartbeat))
+        .route("/admin/workers", get(workers::list))
+        .route("/admin/workers/{worker_id}", delete(workers::remove))
         .route("/admin/users", get(admin::users).post(admin::create_user))
         .route(
             "/admin/users/{user_id}",

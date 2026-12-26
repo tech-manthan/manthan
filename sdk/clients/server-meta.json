@@ -390,58 +390,6 @@
       "path": "/auth/saml/{provider}/metadata"
     },
     {
-      "flags": [
-        "features.responses_api"
-      ],
-      "method": "POST",
-      "path": "/v1/responses"
-    },
-    {
-      "flags": [
-        "features.responses_api"
-      ],
-      "method": "GET",
-      "path": "/v1/responses/{response_id}"
-    },
-    {
-      "flags": [
-        "features.responses_api"
-      ],
-      "method": "DELETE",
-      "path": "/v1/responses/{response_id}"
-    },
-    {
-      "flags": [
-        "features.anthropic_messages"
-      ],
-      "method": "POST",
-      "path": "/v1/messages"
-    },
-    {
-      "flags": [
-        "ops.workers.registration"
-      ],
-      "method": "POST",
-      "path": "/internal/workers/register"
-    },
-    {
-      "flags": [
-        "ops.workers.registration"
-      ],
-      "method": "POST",
-      "path": "/internal/workers/heartbeat"
-    },
-    {
-      "flags": [],
-      "method": "GET",
-      "path": "/admin/workers"
-    },
-    {
-      "flags": [],
-      "method": "DELETE",
-      "path": "/admin/workers/{worker_id}"
-    },
-    {
       "flags": [],
       "method": "GET",
       "path": "/admin/cluster"

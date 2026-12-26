@@ -8,6 +8,27 @@
 // when MANTHAN_DEV_API is set (e.g. the local server's public_url), proxies the API to it.
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
+import type { ProxyOptions } from 'vite';
+
+/**
+ * One proxy entry of the dev server. The browser sends `Origin` of the dev server (its own host
+ * and port), but the server checks `Origin` against its `public_url` on cookie requests such as
+ * `/auth/refresh` (CSRF) and answers 403 to any other origin, which signs you out. So the proxy
+ * rewrites `Origin` to the server's own origin: the dev server then works with any `public_url`.
+ * Only for `npm run dev`; the built console is served by the server itself and needs none of this.
+ */
+export function devProxy(api: string): ProxyOptions {
+  const origin = new URL(api).origin;
+  return {
+    target: api,
+    changeOrigin: false,
+    configure: (proxy) => {
+      proxy.on('proxyReq', (req) => {
+        if (req.getHeader('origin')) req.setHeader('origin', origin);
+      });
+    },
+  };
+}
 
 export default defineConfig(({ command }) => {
   const api = process.env.MANTHAN_DEV_API;
@@ -33,7 +54,7 @@ export default defineConfig(({ command }) => {
         ? Object.fromEntries(
             ['/auth', '/v1', '/admin', '/healthz', '/readyz', '/openapi.json'].map((p) => [
               p,
-              { target: api, changeOrigin: false },
+              devProxy(api),
             ]),
           )
         : undefined,

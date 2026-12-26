@@ -32,8 +32,8 @@ use uuid::Uuid;
 use crate::registry::{self, Registry};
 use crate::schedule::Schedule;
 use crate::{
-    Admission, AdmissionError, Lease, LeaseGuard, QueueStats, QueueStatus, QueueTicket,
-    RateLimitSnapshot, RateLimitStore, ResolvedModel, Router,
+    Admission, AdmissionError, Lease, LeaseGuard, ModelDetails, QueueStats, QueueStatus,
+    QueueTicket, RateLimitSnapshot, RateLimitStore, ResolvedModel, Router,
 };
 
 const DAY: Duration = Duration::from_hours(24);
@@ -251,14 +251,17 @@ impl Router for QueueRouter {
         plan: &PlanLimits,
     ) -> Result<ResolvedModel, ErrorCode> {
         let registry = self.inner.registry.load();
-        let model = registry.find(requested).ok_or(ErrorCode::ModelNotFound)?;
         let flags = &*self.inner.deps.flags;
+        let adapters = flags.routing_lora_adapters(&EvalContext::default());
+        let model = registry
+            .find(requested, adapters)
+            .ok_or(ErrorCode::ModelNotFound)?;
         registry::check_access(flags, model, who, plan)?;
         Ok(ResolvedModel {
             model_id: model.id,
             name: model.name.clone(),
             requested: requested.to_owned(),
-            capabilities: model.capabilities.clone(),
+            capabilities: registry::capabilities(model),
             max_context: registry::max_context(flags, model, who, plan),
             max_output_tokens: registry::max_output_tokens(flags, model, who, plan),
         })
@@ -273,8 +276,14 @@ impl Router for QueueRouter {
             .filter(|_| flags.models_list_aliases(&EvalContext::default()))
             .filter_map(|(alias, name)| Some((alias, registry.models.get(name)?, true)));
         let models = registry.models.iter().map(|(name, m)| (name, m, false));
+        let adapters = registry
+            .adapters
+            .iter()
+            .filter(|_| flags.routing_lora_adapters(&EvalContext::default()))
+            .filter_map(|(adapter, base)| Some((adapter, registry.models.get(base)?, true)));
         let mut data: Vec<Model> = models
             .chain(aliases)
+            .chain(adapters)
             .filter(|(_, model, _)| registry::check_access(flags, model, who, plan).is_ok())
             .map(|(id, model, is_alias)| Model {
                 id: id.clone(),
@@ -324,6 +333,30 @@ impl Router for QueueRouter {
                 queued: count(q.schedule.len()),
                 active: q.active,
             })
+    }
+
+    fn details(&self, resolved: &ResolvedModel) -> ModelDetails {
+        let registry = self.inner.registry.load();
+        let Some(model) = registry.models.get(&resolved.name) else {
+            return ModelDetails::default();
+        };
+        let adapter = (resolved.requested != model.name
+            && model.settings.lora_adapters.contains(&resolved.requested))
+        .then(|| resolved.requested.clone());
+        let fallbacks = model
+            .settings
+            .fallbacks
+            .iter()
+            .filter_map(|f| registry.name_of(f))
+            .filter(|f| *f != model.name)
+            .map(str::to_owned)
+            .collect();
+        ModelDetails {
+            adapter,
+            fallbacks,
+            tool_call_format: model.settings.tool_call_format,
+            engine: model.settings.engine,
+        }
     }
 
     async fn reload_models(&self) -> Result<(), RepoError> {

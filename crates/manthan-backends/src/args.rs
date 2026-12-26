@@ -251,6 +251,102 @@ pub fn validate_whisper_args(args: &[String]) -> Result<(), Vec<String>> {
     }
 }
 
+/// Flags of vLLM and SGLang that Manthan sets itself, or that would expose the engine, load code
+/// or move its key: refused in `extra_args`. Both engines accept `_` for `-` in long flags.
+const GPU_RESERVED: &[&str] = &[
+    "host",
+    "port",
+    "api-key",
+    "config",
+    "served-model-name",
+    "model",
+    "model-path",
+    "tokenizer",
+    "tokenizer-path",
+    "max-model-len",
+    "context-length",
+    "max-num-seqs",
+    "max-running-requests",
+    "lora-modules",
+    "lora-paths",
+    "enable-lora",
+    "trust-remote-code",
+    "allowed-local-media-path",
+    "allowed-origins",
+    "root-path",
+    "ssl-keyfile",
+    "ssl-certfile",
+    "uds",
+    "chat-template",
+    "middleware",
+    "response-role",
+    "enable-auto-tool-choice",
+    "tool-call-parser",
+    "tool-parser-plugin",
+    "admin-api-key",
+];
+
+/// Checks `extra_args` of a vLLM or SGLang sidecar against the deny-list.
+///
+/// # Errors
+/// The refused arguments.
+pub fn validate_gpu_args(args: &[String]) -> Result<(), Vec<String>> {
+    let refused: Vec<String> = args
+        .iter()
+        .filter(|arg| {
+            let Some(flag) = arg.strip_prefix("--") else {
+                return false;
+            };
+            let name = flag.split('=').next().unwrap_or(flag).replace('_', "-");
+            GPU_RESERVED.contains(&name.as_str())
+        })
+        .cloned()
+        .collect();
+    if refused.is_empty() {
+        Ok(())
+    } else {
+        Err(refused)
+    }
+}
+
+#[cfg(test)]
+mod gpu_tests {
+    use super::validate_gpu_args;
+
+    #[test]
+    fn gpu_engine_args_keep_their_owned_flags() {
+        let ok: Vec<String> = [
+            "--gpu-memory-utilization",
+            "0.85",
+            "--dtype=half",
+            "--enforce-eager",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        assert_eq!(validate_gpu_args(&ok), Ok(()));
+        let bad: Vec<String> = [
+            "--api_key=x",
+            "--port",
+            "1",
+            "--trust-remote-code",
+            "--host=0.0.0.0",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        assert_eq!(
+            validate_gpu_args(&bad),
+            Err([
+                "--api_key=x",
+                "--port",
+                "--trust-remote-code",
+                "--host=0.0.0.0"
+            ]
+            .map(str::to_owned)
+            .to_vec())
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

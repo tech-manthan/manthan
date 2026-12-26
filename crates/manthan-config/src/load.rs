@@ -26,10 +26,12 @@ const TOOL_PREFIXES: [&str; 2] = ["MANTHAN_DOCTOR_", "MANTHAN_CLI_"];
 const DEFAULT_PATH: &str = "manthan.toml";
 
 /// Keys whose value is always a secret: never in the TOML file, never shown.
-const SECRET_KEYS: [&str; 7] = [
+const SECRET_KEYS: [&str; 9] = [
     "auth.turnstile.secret",
     "catalog.hf.token",
     "cluster.valkey_url",
+    "cluster.workers.engine_key",
+    "cluster.workers.tokens",
     "email.smtp.password",
     "files.s3.secret_access_key",
     "secrets.sealing_key",
@@ -470,6 +472,7 @@ impl Loader {
     }
 
     /// Reads every `*_file` secret. A file wins over the value itself (config.md § Secrets).
+    #[allow(clippy::too_many_lines)] // one table row per secret field
     fn read_secret_files(&mut self, config: &mut Config) -> Option<Secret<String>> {
         let mut read = |file: Option<&PathBuf>, file_key: &str, key: &str| {
             let path = file?;
@@ -541,6 +544,18 @@ impl Loader {
                 "files.s3.secret_access_key",
                 &mut c.files.s3.secret_access_key,
             ),
+            (
+                &c.cluster.workers.tokens_file,
+                "cluster.workers.tokens_file",
+                "cluster.workers.tokens",
+                &mut c.cluster.workers.tokens,
+            ),
+            (
+                &c.cluster.workers.engine_key_file,
+                "cluster.workers.engine_key_file",
+                "cluster.workers.engine_key",
+                &mut c.cluster.workers.engine_key,
+            ),
         ] {
             if let Some(secret) = read(file.as_ref(), file_key, key) {
                 *slot = Some(secret);
@@ -578,6 +593,8 @@ fn clear_empty_paths(c: &mut Config) {
         &mut c.secrets.sealing_key_file,
         &mut c.cluster.valkey_url_file,
         &mut c.files.s3.secret_access_key_file,
+        &mut c.cluster.workers.tokens_file,
+        &mut c.cluster.workers.engine_key_file,
     ] {
         path.take_if(|p| p.as_os_str().is_empty());
     }
@@ -589,6 +606,8 @@ fn clear_empty_paths(c: &mut Config) {
         &mut c.secrets.sealing_key,
         &mut c.cluster.valkey_url,
         &mut c.files.s3.secret_access_key,
+        &mut c.cluster.workers.tokens,
+        &mut c.cluster.workers.engine_key,
     ] {
         secret.take_if(|s| s.expose().is_empty());
     }

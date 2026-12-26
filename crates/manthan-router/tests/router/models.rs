@@ -85,7 +85,8 @@ async fn names_and_aliases_resolve() {
     let (who, plan) = (EvalContext::default(), plan());
     let m = s.router.resolve_model("org/fast:1", &who, &plan).unwrap();
     assert_eq!((m.name.as_str(), m.requested.as_str()), ("a", "org/fast:1"));
-    assert_eq!(m.capabilities, ["chat"]);
+    // The mock constrains output, so `json_schema` comes with `chat`.
+    assert_eq!(m.capabilities, ["chat", "json_schema"]);
     assert_eq!(s.resolve("b", &who, &plan), Ok("b".to_owned()));
     for unknown in ["", "c", "A", "Fast"] {
         assert_eq!(
@@ -183,7 +184,11 @@ async fn the_smallest_limit_applies() {
     };
     assert_eq!(limits(&wide), (4096, 2048), "the model");
     s.set("models.a.max_context", json!(50_000)).await;
-    assert_eq!(limits(&wide), (4096, 2048), "ctx_size / parallel");
+    assert_eq!(
+        limits(&wide),
+        (8192, 2048),
+        "ctx_size, the window of one request"
+    );
     s.set("models.a.max_context", json!(1000)).await;
     s.set("limits.max_output_tokens", json!(500)).await;
     assert_eq!(limits(&wide), (1000, 500), "the flags");
@@ -233,4 +238,57 @@ async fn requests_in_flight_survive_the_removal_of_their_model() {
     settle().await;
     bench.router.reload_models().await.unwrap();
     assert_eq!(bench.stats("a"), (0, 0));
+}
+
+#[tokio::test]
+async fn lora_adapters_and_fallbacks_resolve_behind_their_flags() {
+    let s = Setup::new().await;
+    let (who, plan) = (EvalContext::default(), plan());
+    let mut base = model("c");
+    base.backend = BackendKind::OpenaiCompat;
+    base.settings.engine = Some(manthan_config::ModelEngine::Vllm);
+    base.settings.lora_adapters = vec!["c-sql".to_owned()];
+    base.settings.fallbacks = vec!["fast".to_owned(), "gone".to_owned()];
+    base.settings.tool_call_format = Some(manthan_config::ToolCallFormat::Hermes);
+    let mut other = model("d");
+    other.backend = BackendKind::OpenaiCompat;
+    let aliases = vec![("fast".to_owned(), "a".to_owned())];
+    let sync = s
+        .repos
+        .models
+        .sync_config(vec![model("a"), base, other], aliases, MIDNIGHT);
+    sync.await.unwrap();
+    s.router.reload_models().await.unwrap();
+    assert_eq!(
+        s.resolve("c-sql", &who, &plan),
+        Err(ErrorCode::ModelNotFound)
+    );
+    assert!(!s.ids(&who, &plan).contains(&"c-sql".to_owned()));
+
+    s.set("routing.lora_adapters", json!(true)).await;
+    let adapter = s.router.resolve_model("c-sql", &who, &plan).unwrap();
+    assert_eq!(
+        (adapter.name.as_str(), adapter.requested.as_str()),
+        ("c", "c-sql")
+    );
+    assert!(s.ids(&who, &plan).contains(&"c-sql".to_owned()));
+    let details = s.router.details(&adapter);
+    assert_eq!(details.adapter.as_deref(), Some("c-sql"));
+    assert_eq!(
+        details.fallbacks,
+        ["a"],
+        "aliases resolved, unknown names dropped"
+    );
+    assert_eq!(
+        details.tool_call_format,
+        Some(manthan_config::ToolCallFormat::Hermes)
+    );
+    let base = s.router.resolve_model("c", &who, &plan).unwrap();
+    assert_eq!(s.router.details(&base).adapter, None);
+    assert!(
+        base.capabilities.contains(&"json_schema".to_owned()),
+        "vLLM"
+    );
+    let unknown_engine = s.router.resolve_model("d", &who, &plan).unwrap();
+    assert_eq!(unknown_engine.capabilities, ["chat"]);
 }

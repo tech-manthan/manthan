@@ -68,4 +68,6 @@ pub struct AppState {
     pub files: Arc<dyn FileStore>,
     /// The web chat's running answers and tool providers.
     pub chat: Arc<crate::chat::ChatRuntime>,
+    /// Registered inference workers, shared with the model manager.
+    pub workers: Arc<manthan_backends::WorkerDirectory>,
 }
