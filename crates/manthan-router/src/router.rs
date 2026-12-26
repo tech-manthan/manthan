@@ -57,6 +57,9 @@ pub struct ModelDetails {
     pub tool_call_format: Option<manthan_config::ToolCallFormat>,
     /// The engine behind the model, when known.
     pub engine: Option<manthan_config::ModelEngine>,
+    /// The model is served through the `openai_compat` backend (a remote engine, a vLLM or SGLang
+    /// sidecar, or registered workers).
+    pub openai_compat: bool,
 }
 
 /// Result of resolving `model` in a request.
@@ -68,7 +71,7 @@ pub struct ResolvedModel {
     pub name: String,
     /// What the client sent, name or alias, for `usage_events`.
     pub requested: String,
-    /// `chat`, `completions`, `embeddings`, `tools`, `vision`, `json_schema`.
+    /// `chat`, `completions`, `embeddings`, `tools`, `vision`, `json_schema`, `reasoning`.
     pub capabilities: Vec<String>,
     /// The smaller of the model's and the plan's.
     pub max_context: u32,

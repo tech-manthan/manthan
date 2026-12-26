@@ -1,0 +1,1 @@
+{"id":"chatcmpl-t3","object":"chat.completion","created":1798000010,"model":"Qwen/Qwen3-8B","choices":[{"index":0,"message":{"role":"assistant","content":"Hello! How can I help you today?","reasoning_content":"The user greets me.","tool_calls":[]},"logprobs":null,"finish_reason":"stop","stop_reason":null}],"usage":{"prompt_tokens":12,"total_tokens":60,"completion_tokens":48}}

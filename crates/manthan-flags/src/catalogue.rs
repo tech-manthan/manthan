@@ -2338,6 +2338,18 @@ pub static FIXED: &[FlagDef] = &[
         description: "Turn tool calls that a model writes as plain text (Hermes, Qwen, Llama and Mistral formats) into structured tool_calls",
     },
     FlagDef {
+        key: "api.think_tag_split",
+        flag_type: FlagType::Bool,
+        default_json: "true",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Global],
+        client_visible: false,
+        restart_required: false,
+        description: "Move a <think>…</think> block that an OpenAI-compatible engine left at the start of content into reasoning_content",
+    },
+    FlagDef {
         key: "routing.kv_admission",
         flag_type: FlagType::Bool,
         default_json: "false",
@@ -3236,6 +3248,11 @@ pub trait FlagsExt: Flags {
     /// `api.tool_call_normalisation`
     fn api_tool_call_normalisation(&self, ctx: &EvalContext) -> bool {
         truth(self, "api.tool_call_normalisation", ctx)
+    }
+
+    /// `api.think_tag_split`
+    fn api_think_tag_split(&self, ctx: &EvalContext) -> bool {
+        truth(self, "api.think_tag_split", ctx)
     }
 
     /// `routing.kv_admission`

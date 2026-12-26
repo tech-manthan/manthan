@@ -9,7 +9,7 @@ use axum::response::{IntoResponse, Response};
 use futures::FutureExt as _;
 use http::{HeaderMap, HeaderValue};
 use manthan_auth::AuthMethod;
-use manthan_backends::{Backend, BackendRequestCtx, retryable, tool_calls};
+use manthan_backends::{Backend, BackendRequestCtx, retryable, think, tool_calls};
 use manthan_config::ToolCallFormat;
 use manthan_db::{NewUsageEvent, UsageEndpoint, UsageStatus};
 use manthan_flags::{EvalContext, FlagsExt as _};
@@ -611,6 +611,7 @@ pub(crate) async fn run_chat(
     }
     let normalise = tool_names(&req).filter(|_| state.flags.api_tool_call_normalisation(&who));
     let format = details.tool_call_format.unwrap_or(ToolCallFormat::Auto);
+    let split_think = details.openai_compat && state.flags.api_think_tag_split(&who);
     let reasoning = state.flags.features_reasoning_content(&who);
     let primary = prep.resolved.name.clone();
     if stream {
@@ -633,6 +634,11 @@ pub(crate) async fn run_chat(
                     req.model.clone_from(name);
                     result = next.chat_stream(req, context.clone()).await;
                 }
+                let result = if split_think {
+                    result.map(think::split_stream)
+                } else {
+                    result
+                };
                 let result = match normalise {
                     Some(tools) => result.map(|s| tool_calls::normalise_stream(s, format, tools)),
                     None => result,
@@ -675,6 +681,9 @@ pub(crate) async fn run_chat(
                 result = next.chat(req, context.clone()).await;
             }
             let mut answer = result?;
+            if split_think {
+                think::split_completion(&mut answer);
+            }
             if let Some(tools) = normalise {
                 tool_calls::normalise_completion(&mut answer, format, &tools);
             }
