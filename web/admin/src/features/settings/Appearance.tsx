@@ -14,9 +14,9 @@ import { Button } from '../../components/ui/button';
 import { Field, Input } from '../../components/ui/field';
 import { Notice } from '../../components/ui/notice';
 import { SettingsFrame, Sec } from '../../app/shell/Section';
-import { accentInk, contrast, isHex, parseHex } from '../../lib/theme/color';
-import { useTheme } from '../../lib/theme/provider';
-import { DEFAULT_THEME, parseTheme, safeAssetUrl, type FontSet, type Mode, type Palette, type Theme } from '../../lib/theme/theme';
+import { accentInk, contrast, isHex, parseHex } from '@manthan/theme';
+import { useTheme } from '@manthan/theme';
+import { DEFAULT_THEME, parseTheme, safeAssetUrl, type FontSet, type Mode, type Palette, type Theme } from '@manthan/theme';
 import { FlagSetting, OVERRIDE_NOTE } from './FlagSetting';
 
 /** Prefix of the theme flags. */

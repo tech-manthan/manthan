@@ -5,7 +5,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider } from '@tanstack/react-router';
 import { makeQueryClient } from '../lib/query';
 import { restoreSession } from '../lib/session';
-import { ThemeProvider } from '../lib/theme/provider';
+import { AppTheme } from './AppTheme';
 import { makeRouter } from './router';
 
 export function App() {
@@ -16,9 +16,9 @@ export function App() {
   }, []);
   return (
     <QueryClientProvider client={client}>
-      <ThemeProvider>
+      <AppTheme>
         <RouterProvider router={router} />
-      </ThemeProvider>
+      </AppTheme>
     </QueryClientProvider>
   );
 }

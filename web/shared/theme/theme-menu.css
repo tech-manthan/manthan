@@ -1,0 +1,102 @@
+/* The theme picker (ThemeMenu.tsx), shared by the console and the web chat. Colours come from the
+   theme variables that apply.ts sets on :root. */
+.theme-pick {
+  position: relative;
+  display: inline-flex;
+}
+
+.theme-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  min-width: 36px;
+  justify-content: center;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.theme-btn:hover,
+.theme-btn[data-state='open'] {
+  color: var(--fg);
+  border-color: var(--field);
+}
+
+.theme-menu {
+  position: absolute;
+  top: 100%;
+  margin-top: 8px;
+  min-width: 180px;
+  padding: 6px;
+  background: var(--surface);
+  color: var(--fg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.16);
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+}
+
+.theme-menu-top {
+  top: auto;
+  bottom: 100%;
+  margin-top: 0;
+  margin-bottom: 8px;
+}
+
+.theme-menu-end {
+  right: 0;
+}
+
+.theme-menu-start {
+  left: 0;
+}
+
+.theme-menu-label {
+  padding: 6px 10px 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.theme-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+}
+
+.theme-item:hover,
+.theme-item:focus-visible,
+.theme-item:focus {
+  background: var(--hl);
+}
+
+.theme-item-l {
+  flex: 1;
+}
+
+@media (max-width: 700px) {
+  .theme-btn-l {
+    display: none;
+  }
+  .theme-btn {
+    padding: 0;
+    width: 40px;
+    min-height: 40px;
+  }
+}

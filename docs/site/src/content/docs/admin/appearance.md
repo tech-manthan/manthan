@@ -1,3 +1,19 @@
+Every page has a **Theme** button in its header: the front page, the sign-in and sign-up pages,
+the other signed-out pages, the console and the [web chat](../web-chat/) (next to the person's
+name). It offers **System** (follow the device's light or dark setting), **Light** and **Dark**,
+and the page changes at once, without a reload. The documentation's own theme select follows the
+same choice.
+
+- It is one choice for every page of the server, and wins over the **Light or dark** setting
+  above. Someone who never picks one sees your setting.
+- Your name, logo, accent colour, font and colours stay in both modes; only light or dark changes.
+- Signed in, the choice is saved with the person's account, so it follows them to other browsers
+  and devices: after signing in, the saved choice applies. An account without a saved choice
+  takes the one made in that browser.
+- Signed out, it is kept in a small cookie, `manthan_theme`, that holds nothing else and nothing
+  secret. The server reads it so the page opens in the right colours, with no flash of the other
+  mode. (The web chat's older cookie of its own, `manthan_chat_theme`, is moved into this one the
+  first time the chat opens, and then deleted.)
 ---
 title: Appearance and branding
 description: Put your own name, logo and colours on the web console, the sign-in pages and the front page, from Settings → Appearance or with flags.

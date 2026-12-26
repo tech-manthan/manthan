@@ -1,0 +1,29 @@
+---
+// Starlight's theme select, writing the choice to the `manthan_theme` cookie as well, so a choice
+// made in the docs is the same one choice as in the console and the web chat (see
+// ThemeProvider.astro and web/shared/theme/choice.ts).
+import StarlightThemeSelect from '@astrojs/starlight/components/ThemeSelect.astro';
+---
+
+<StarlightThemeSelect />
+
+<script>
+	import { readChoice, writeChoice } from '../../../../web/shared/theme/choice';
+
+	const toChoice = (v: string) => (v === 'light' || v === 'dark' ? v : 'system');
+
+	// A choice made in the docs before they shared the cookie becomes the shared one.
+	if (!readChoice()) {
+		let stored: string | null = null;
+		try {
+			stored = localStorage.getItem('starlight-theme');
+		} catch {
+			// No storage: nothing to carry over.
+		}
+		if (stored === 'light' || stored === 'dark') writeChoice(stored);
+	}
+
+	for (const select of document.querySelectorAll<HTMLSelectElement>('starlight-theme-select select')) {
+		select.addEventListener('change', () => writeChoice(toChoice(select.value)));
+	}
+</script>

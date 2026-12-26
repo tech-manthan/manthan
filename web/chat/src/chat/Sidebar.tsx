@@ -7,7 +7,7 @@ import { Archive, Folder, MoreHorizontal, PanelLeftClose, Pencil, Pin, PinOff, P
 import { ep } from '../lib/api/endpoints';
 import { api } from '../lib/api/client';
 import { qk } from '../lib/query';
-import { useTheme } from '../lib/theme/provider';
+import { ThemeMenu, useTheme } from '@manthan/theme';
 import { useFlags, useMe } from '../app/data';
 import { group } from './groups';
 import { Mark } from '../components/Mark';
@@ -158,6 +158,7 @@ export function Sidebar({ onClose }: { onClose: () => void }) {
               {user ? `${user.plan.display_name || user.plan.name} plan` : ''}
             </span>
           </span>
+          <ThemeMenu align="end" side="top" />
           <Link to="/settings" className="ib" aria-label="Settings">
             <Settings size={16} />
           </Link>

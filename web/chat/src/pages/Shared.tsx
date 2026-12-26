@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ep } from '../lib/api/endpoints';
 import { ApiError } from '../lib/api/client';
 import { base, signInUrl } from '../lib/base';
-import { useTheme } from '../lib/theme/provider';
+import { useTheme } from '@manthan/theme';
 import { useSession } from '../lib/session';
 import { Mark } from '../components/Mark';
 import { Markdown } from '../components/Markdown';

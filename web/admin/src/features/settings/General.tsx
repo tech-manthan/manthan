@@ -4,7 +4,7 @@ import { Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { ep } from '../../lib/api/endpoints';
 import { qk } from '../../lib/query';
-import { useTheme } from '../../lib/theme/provider';
+import { useTheme } from '@manthan/theme';
 import { SettingsFrame, Sec } from '../../app/shell/Section';
 import { runningFor } from '../overview/summary';
 import { FlagSetting } from './FlagSetting';
