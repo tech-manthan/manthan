@@ -71,6 +71,9 @@ docker run -d --name manthan \
   manthan-server:local
 ```
 
+To move such a try to PostgreSQL later, keep its data: stop the container and run `db copy`
+from the volume, as in [Move from SQLite to PostgreSQL](../../admin/sqlite-to-postgres/).
+
 Then make the first admin (the password is read from standard input, never from an argument):
 
 ```bash

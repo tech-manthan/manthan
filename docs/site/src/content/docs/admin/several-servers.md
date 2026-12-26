@@ -24,6 +24,8 @@ it stops, another takes over within `cluster.leader_lease` (30 seconds by defaul
 ## What you need
 
 - PostgreSQL 14 or newer, reachable from every replica. One database, one user that owns it.
+  A server that already runs on SQLite moves its data over with `db copy`: see
+  [Move from SQLite to PostgreSQL](../sqlite-to-postgres/).
 - Valkey 7 or newer (or Redis 7), reachable from every replica. See [Valkey](../valkey/).
 - An S3-compatible bucket for uploads. See [Upload storage](../file-storage/). (A folder that
   every replica mounts at the same path works too, for example NFS, but a bucket is simpler.)

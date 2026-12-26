@@ -1,6 +1,6 @@
 [package]
 name = "manthan-server"
-description = "The manthan-server binary: serve, migrate, admin, flags, doctor."
+description = "The manthan-server binary: serve, migrate, db copy, admin, flags, doctor."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -14,11 +14,18 @@ path = "src/main.rs"
 [features]
 # The two-replica test (`just test-cluster`): needs MANTHAN_TEST_POSTGRES_URL and valkey-server.
 cluster-tests = []
+# The SQLite-to-PostgreSQL copy end to end (`just test-pg`): needs MANTHAN_TEST_POSTGRES_URL.
+pg-tests = []
 
 [[test]]
 name = "cluster"
 path = "tests/cluster.rs"
 required-features = ["cluster-tests"]
+
+[[test]]
+name = "db_copy"
+path = "tests/db_copy.rs"
+required-features = ["pg-tests"]
 
 [dependencies]
 manthan-os = { workspace = true }

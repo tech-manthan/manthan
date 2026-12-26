@@ -26,6 +26,9 @@ pub enum Command {
     Service(ServiceCommand),
     /// Apply pending database migrations.
     Migrate(DbArgs),
+    /// Database tools: copy a SQLite database into PostgreSQL.
+    #[command(subcommand)]
+    Db(DbCommand),
     /// Accounts, from the command line (full rights, audited as `cli`).
     #[command(subcommand)]
     Admin(AdminCommand),
@@ -146,6 +149,45 @@ pub struct DbArgs {
     /// visible to other processes.
     #[arg(long, value_name = "URL")]
     pub database_url: Option<String>,
+}
+
+/// `db …`.
+#[derive(Debug, Subcommand)]
+pub enum DbCommand {
+    /// Copy every row of a SQLite database into a new, empty PostgreSQL database, then check
+    /// that both hold the same rows. Stop the server first: the copy refuses while another
+    /// program writes the SQLite file. Neither database's URL is printed.
+    Copy(DbCopyArgs),
+}
+
+/// `db copy` flags.
+#[derive(Debug, Args)]
+pub struct DbCopyArgs {
+    /// The SQLite database: a `sqlite:` URL or a file path. Default: `database.url` (or
+    /// `database.url_file`) of the config.
+    #[arg(long, value_name = "URL|PATH", conflicts_with = "from_file")]
+    pub from: Option<String>,
+    /// Read `--from` from the first line of this file.
+    #[arg(long, value_name = "PATH")]
+    pub from_file: Option<PathBuf>,
+    /// The PostgreSQL database, `postgres://user:password@host:port/name`. Prefer `--to-file`:
+    /// arguments are visible to other processes.
+    #[arg(
+        long,
+        value_name = "URL",
+        conflicts_with = "to_file",
+        required_unless_present = "to_file"
+    )]
+    pub to: Option<String>,
+    /// Read `--to` from the first line of this file (keep it mode 0600).
+    #[arg(long, value_name = "PATH")]
+    pub to_file: Option<PathBuf>,
+    /// Check both databases and count the rows to copy; write nothing.
+    #[arg(long)]
+    pub dry_run: bool,
+    /// Rows sent to PostgreSQL in one statement.
+    #[arg(long, value_name = "N", default_value_t = 1000, value_parser = clap::value_parser!(u32).range(1..=100_000))]
+    pub batch_rows: u32,
 }
 
 /// `telemetry.log_format`.

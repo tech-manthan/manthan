@@ -9,6 +9,9 @@ What to back up is the same as without containers ([Backups](../../admin/backups
 database, the JWT signing key, the sealing key, the settings, and uploaded files when
 `files.store = "local"`. Models and Valkey need no backup.
 
+A server that started on SQLite moves to the stack's Postgres with `manthan-server db copy`
+([Move from SQLite to PostgreSQL](../../admin/sqlite-to-postgres/)).
+
 ## Upgrade
 
 The server applies new database migrations when it starts (`database.auto_migrate`, on in the

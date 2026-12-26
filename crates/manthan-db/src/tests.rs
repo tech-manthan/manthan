@@ -9,6 +9,7 @@ use crate::{Database, Repos};
 mod app_fakes;
 mod chat;
 mod concurrency;
+mod copy;
 mod files;
 mod leases;
 mod orgs;
