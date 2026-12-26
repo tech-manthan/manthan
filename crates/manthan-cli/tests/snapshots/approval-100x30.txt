@@ -1,7 +1,7 @@
 › write the file
 
-
-
+◌ write new.txt
+  │ the change is shown in the question below
 
 
 

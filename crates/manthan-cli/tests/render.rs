@@ -142,6 +142,18 @@ fn a_conversation_at_three_sizes() {
 fn an_approval_question_at_three_sizes() {
     let mut app = base_app();
     app.blocks.push(Block::User("write the file".into()));
+    let diff = "--- a/new.txt\n+++ b/new.txt\n@@ -0,0 +1,2 @@\n+line one\n+\tindented line\n";
+    // The call waiting for the answer, with its change: the diff is drawn once, in the
+    // question (it was drawn in the tool block too).
+    app.blocks.push(Block::Tool(ToolBlock {
+        call_id: "c1".into(),
+        tool: "write".into(),
+        summary: "write new.txt".into(),
+        diff: Some(diff.into()),
+        output: String::new(),
+        is_error: false,
+        done: false,
+    }));
     app.running = true;
     let (reply, _answer) = tokio::sync::oneshot::channel();
     app.ask(PendingAsk {
@@ -158,7 +170,7 @@ fn an_approval_question_at_three_sizes() {
                 reason: "write changes /work/project/new.txt".into(),
                 detail: ApprovalDetail::FileChange {
                     path: "/work/project/new.txt".into(),
-                    diff: "--- a/new.txt\n+++ b/new.txt\n@@ -0,0 +1,2 @@\n+line one\n+\tindented line\n".into(),
+                    diff: diff.into(),
                 },
                 suggested_rules: vec!["Edit(./new.txt)".into()],
             },
@@ -172,8 +184,14 @@ fn an_approval_question_at_three_sizes() {
             screen.contains("waiting for your answer") || w < 100,
             "{screen}"
         );
+        assert_eq!(screen.matches("+line one").count(), 1, "{screen}");
         snapshot(&format!("approval-{w}x{h}"), &screen);
     }
+    // Answered: the tool block shows the change again.
+    app.approval = None;
+    let screen = draw(&app, 100, 30);
+    assert_eq!(screen.matches("+line one").count(), 1, "{screen}");
+    assert!(!screen.contains("shown in the question"), "{screen}");
 }
 
 #[test]

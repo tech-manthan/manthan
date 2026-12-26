@@ -203,7 +203,7 @@ pub fn block_lines(block: &Block, app: &App, theme: &Theme) -> Vec<Line<'static>
             app.show_reasoning,
             theme,
         )),
-        Block::Tool(tool) => lines.extend(tool_lines(tool, theme)),
+        Block::Tool(tool) => lines.extend(tool_lines(tool, theme, diff_in_question(app, tool))),
         Block::Notice(text) => lines.push(Line::from(Span::styled(
             format!("  · {text}"),
             theme.notice,
@@ -237,7 +237,17 @@ pub fn block_lines(block: &Block, app: &App, theme: &Theme) -> Vec<Line<'static>
     lines
 }
 
-fn tool_lines(tool: &ToolBlock, theme: &Theme) -> Vec<Line<'static>> {
+/// Whether the open approval question shows `tool`'s change: then the question has the diff
+/// (all of it, scrollable, against the file as it is) and the tool block leaves it out, so it
+/// is not on screen twice. Once answered, the block shows it again.
+pub fn diff_in_question(app: &App, tool: &ToolBlock) -> bool {
+    app.approval.as_ref().is_some_and(|a| {
+        a.request.call_id.0 == tool.call_id
+            && matches!(a.request.prompt.detail, ApprovalDetail::FileChange { .. })
+    })
+}
+
+fn tool_lines(tool: &ToolBlock, theme: &Theme, diff_in_question: bool) -> Vec<Line<'static>> {
     let mut lines = Vec::new();
     let (mark, style) = if !tool.done {
         ("◌ ", theme.tool)
@@ -251,7 +261,14 @@ fn tool_lines(tool: &ToolBlock, theme: &Theme) -> Vec<Line<'static>> {
         Span::styled(tool.summary.clone(), theme.tool),
     ]));
     if let Some(diff) = &tool.diff {
-        lines.extend(diff_lines(diff, theme, DIFF_LINES, "  "));
+        if diff_in_question {
+            lines.push(Line::from(Span::styled(
+                "  │ the change is shown in the question below",
+                theme.dim,
+            )));
+        } else {
+            lines.extend(diff_lines(diff, theme, DIFF_LINES, "  "));
+        }
     }
     let output = tool.output.trim_end();
     if !output.is_empty() && tool.tool != "edit" && tool.tool != "write" {
