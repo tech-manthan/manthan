@@ -1562,7 +1562,7 @@ class ModelExtension(TypedDict, total=False):
     """`manthan` extension object on a model entry."""
     #: Set when this entry is an alias.
     alias_of: Optional[str]
-    #: Capabilities (`chat`, `completions`, `embeddings`, `tools`, `vision`, `json_schema`).
+    #: Capabilities (`chat`, `completions`, `embeddings`, `tools`, `vision`, `json_schema`, `reasoning`).
     capabilities: List[str]
     #: Effective context cap for the caller.
     max_context: Optional[int]
@@ -1839,7 +1839,7 @@ class _PublicModelRequired(TypedDict):
 
 class PublicModel(_PublicModelRequired, total=False):
     """One entry of [`PublicInfo::models`]: a model, never an alias."""
-    #: `chat`, `completions`, `embeddings`, `tools`, `vision`, `json_schema`.
+    #: `chat`, `completions`, `embeddings`, `tools`, `vision`, `json_schema`, `reasoning`.
     capabilities: List[str]
 
 
