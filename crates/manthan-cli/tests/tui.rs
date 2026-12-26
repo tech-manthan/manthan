@@ -31,6 +31,24 @@ use serde_json::json;
 use support::TempDir;
 use tokio::sync::mpsc;
 
+/// Longest wait for an approval answer, or for a turn and the loop to end: a regression fails
+/// the test with a message instead of hanging it.
+const WAIT: Duration = Duration::from_secs(20);
+
+/// `future`, or a panic naming `what` after [`WAIT`].
+async fn within<T>(what: &str, future: impl std::future::Future<Output = T>) -> T {
+    tokio::time::timeout(WAIT, future)
+        .await
+        .unwrap_or_else(|_| panic!("timed out after {}s waiting for {what}", WAIT.as_secs()))
+}
+
+/// A wait that never ends fails the test (tests here used to hang forever on a regression).
+#[tokio::test(start_paused = true)]
+#[should_panic(expected = "timed out after 20s waiting for an answer that never comes")]
+async fn a_wait_that_never_ends_fails_the_test() {
+    within("an answer that never comes", std::future::pending::<()>()).await;
+}
+
 fn screen(terminal: &Terminal<TestBackend>) -> String {
     let buffer = terminal.backend().buffer();
     let mut out = String::new();
@@ -206,7 +224,7 @@ async fn approval_keys_answer_and_edit() {
     let answer = ask(&mut app, command(), &["Bash(npm test:*)"]);
     app.on_key(key('s'));
     assert_eq!(
-        answer.await.unwrap(),
+        within("the approval answer", answer).await.unwrap(),
         manthan_agent_protocol::ApprovalDecision::AllowSession {
             rule: "Bash(npm test:*)".into()
         }
@@ -220,7 +238,7 @@ async fn approval_keys_answer_and_edit() {
     }
     app.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
     assert_eq!(
-        answer.await.unwrap(),
+        within("the approval answer", answer).await.unwrap(),
         manthan_agent_protocol::ApprovalDecision::Deny {
             note: Some("use cargo".into())
         }
@@ -238,7 +256,7 @@ async fn approval_keys_answer_and_edit() {
     assert!(text.contains("command: npm run lint"), "{text}");
     app.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
     assert_eq!(
-        answer.await.unwrap(),
+        within("the approval answer", answer).await.unwrap(),
         manthan_agent_protocol::ApprovalDecision::EditThenAllow {
             input: json!({"command": "npm run lint"})
         }
@@ -252,7 +270,7 @@ async fn approval_keys_answer_and_edit() {
     );
     let actions = app.on_key(key('a'));
     assert!(matches!(
-        answer.await.unwrap(),
+        within("the approval answer", answer).await.unwrap(),
         manthan_agent_protocol::ApprovalDecision::AllowAlways { .. }
     ));
     assert!(matches!(
@@ -546,7 +564,10 @@ async fn edit_is_approved_in_the_prompt_and_shown_as_a_diff() {
         tokio::time::sleep(Duration::from_millis(100)).await;
         quit(&tx);
     };
-    let (exit, ()) = tokio::join!(run_loop(&mut terminal, &mut app, options, rx), driver);
+    let (exit, ()) = within("the turn and the loop to end", async {
+        tokio::join!(run_loop(&mut terminal, &mut app, options, rx), driver)
+    })
+    .await;
     let exit = exit.unwrap();
     assert!(exit.thread.is_some());
     assert_eq!(
@@ -612,7 +633,10 @@ async fn esc_interrupts_a_running_command() {
         tokio::time::sleep(Duration::from_millis(100)).await;
         quit(&tx);
     };
-    let (exit, ()) = tokio::join!(run_loop(&mut terminal, &mut app, options, rx), driver);
+    let (exit, ()) = within("the turn and the loop to end", async {
+        tokio::join!(run_loop(&mut terminal, &mut app, options, rx), driver)
+    })
+    .await;
     exit.unwrap();
     assert!(started.elapsed() < Duration::from_secs(15));
     assert!(
@@ -645,7 +669,10 @@ async fn untrusted_project_settings_only_tighten() {
         tokio::time::sleep(Duration::from_millis(200)).await;
         quit(&tx);
     };
-    let (exit, ()) = tokio::join!(run_loop(&mut terminal, &mut app, options, rx), driver);
+    let (exit, ()) = within("the turn and the loop to end", async {
+        tokio::join!(run_loop(&mut terminal, &mut app, options, rx), driver)
+    })
+    .await;
     exit.unwrap();
     let answers = std::fs::read_to_string(home.join("trusted-projects.json")).unwrap();
     assert!(answers.contains("\"trusted\": false"), "{answers}");
@@ -724,7 +751,10 @@ async fn ctrl_c_at_the_trust_prompt_does_not_trust() {
         rig.wait_for("\"thread\"").await;
         quit(&tx);
     };
-    let (exit, ()) = tokio::join!(run_loop(&mut terminal, &mut app, options, rx), driver);
+    let (exit, ()) = within("the turn and the loop to end", async {
+        tokio::join!(run_loop(&mut terminal, &mut app, options, rx), driver)
+    })
+    .await;
     exit.unwrap();
     let answers = std::fs::read_to_string(home.join("trusted-projects.json")).unwrap();
     assert!(answers.contains("\"trusted\": false"), "{answers}");
@@ -757,7 +787,10 @@ async fn always_in_an_untrusted_project_lasts_for_this_session_only() {
         tokio::time::sleep(Duration::from_millis(100)).await;
         quit(&tx);
     };
-    let (exit, ()) = tokio::join!(run_loop(&mut terminal, &mut app, options, rx), driver);
+    let (exit, ()) = within("the turn and the loop to end", async {
+        tokio::join!(run_loop(&mut terminal, &mut app, options, rx), driver)
+    })
+    .await;
     exit.unwrap();
     assert!(app.always_session_only);
     assert!(rig.repo.0.join("made").is_dir(), "the command ran");
@@ -812,7 +845,10 @@ async fn menu_shell_mentions_and_context_in_the_loop() {
         drop(tx);
         rig
     };
-    let (exit, rig) = tokio::join!(run_loop(&mut terminal, &mut app, options, rx), driver);
+    let (exit, rig) = within("the turn and the loop to end", async {
+        tokio::join!(run_loop(&mut terminal, &mut app, options, rx), driver)
+    })
+    .await;
     exit.unwrap();
     let all = transcripts(&rig.home.0.join(".manthan/projects"));
     assert!(all.contains("$ echo shell-hi"), "{all}");
@@ -925,7 +961,10 @@ async fn session_and_project_commands_in_the_loop() {
         drop(tx);
         rig
     };
-    let (exit, rig) = tokio::join!(run_loop(&mut terminal, &mut app, options, rx), driver);
+    let (exit, rig) = within("the turn and the loop to end", async {
+        tokio::join!(run_loop(&mut terminal, &mut app, options, rx), driver)
+    })
+    .await;
     exit.unwrap();
     let all = transcripts(&rig.home.0.join(".manthan/projects"));
     assert!(all.contains("Review the uncommitted changes"), "{all}");
