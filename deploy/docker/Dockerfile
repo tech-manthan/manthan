@@ -30,6 +30,7 @@ ARG LLAMA_CPP_IMAGE=ghcr.io/ggml-org/llama.cpp:server-b13709
 FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS web
 WORKDIR /src
 COPY assets/brand assets/brand
+COPY web/shared web/shared
 COPY web/admin web/admin
 COPY web/chat web/chat
 COPY docs/site docs/site

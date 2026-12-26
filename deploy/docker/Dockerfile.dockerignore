@@ -3,6 +3,7 @@
 **
 !assets/brand/**
 !web/admin/**
+!web/shared/**
 !web/chat/**
 !docs/site/**
 !docs/specs/**
