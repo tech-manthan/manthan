@@ -128,7 +128,7 @@ The Phase 1 and Phase 2 rules apply (see `PHASE-1-status.md`, `PHASE-2-status.md
 | Fixes | merged 2026-12-26: refused requests counted per minute (migration 0012, flag `usage.rejections.aggregate` on); CLI follow-ups (retries, unreadable streams, sign-in hints, resume meter, redraw 47 ms → 2 ms per frame, one diff, test time limits) |
 | Console, smalls, cluster, abuse | merged 2026-12-26: org screens and per-plan web chat settings, Valkey concurrency slots and chat stop across replicas, abuse reports and moderation; live database migrated (0013) |
 | Monitoring | merged 2026-12-26: Prometheus, Alertmanager and Grafana for one server, the chart's alert rules; setting it up on this Mac is deferred (below) |
-| Database copy | merged 2026-12-27: `manthan-server db copy` moves a SQLite database into PostgreSQL and checks every row; the live switch to PostgreSQL is still to do |
+| Database copy | merged 2026-12-27: `manthan-server db copy` moves a SQLite database into PostgreSQL and checks every row; the live server moved to PostgreSQL 16 the same night (its own instance on port 5433, a login service, 3,672 rows in 43 tables copied and checked; the SQLite file is kept for rolling back) |
 | Chat tools | merged 2026-12-27: run code in a sandbox and MCP connectors in the web chat, both off by default; live database migrated (0014) |
 | 3.V | next: verification of every checklist item, then `reports/PHASE-3-report.md` |
 
