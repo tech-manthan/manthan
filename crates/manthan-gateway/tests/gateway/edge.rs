@@ -288,3 +288,73 @@ async fn parse_limit_follows_the_flag() {
     app.state.shutdown.cancel();
     task.await.unwrap();
 }
+
+fn readiness_model(
+    name: &str,
+    backend: manthan_protocol::manthan::admin::BackendKind,
+    url: Option<&str>,
+    now: manthan_protocol::time::UnixMillis,
+) -> manthan_db::NewModel {
+    manthan_db::NewModel {
+        id: uuid::Uuid::now_v7(),
+        name: name.to_owned(),
+        display_name: name.to_owned(),
+        source: manthan_db::ModelSource::Admin,
+        backend,
+        capabilities: vec!["chat".to_owned()],
+        path: None,
+        sha256: None,
+        mmproj_path: None,
+        mmproj_sha256: None,
+        url: url.map(str::to_owned),
+        settings: manthan_db::ModelSettings::default(),
+        ctx_size: 8192,
+        max_context: 4096,
+        max_output_tokens: 1024,
+        load_mode: manthan_protocol::manthan::admin::LoadMode::OnDemand,
+        idle_unload_ms: 600_000,
+        memory_estimate_mb: 1,
+        allowed_plans: vec!["*".to_owned()],
+        enabled: true,
+        owned_by: "manthan".to_owned(),
+        created_at: now,
+    }
+}
+
+/// A model that only registered workers serve does not make the server not ready; a local model
+/// whose file is missing still does.
+#[tokio::test]
+async fn worker_served_model_keeps_server_ready() {
+    use manthan_protocol::manthan::admin::BackendKind;
+    use manthan_protocol::time::Clock as _;
+    let app = app();
+    let models = app.state.repos.models.clone();
+    let now = app.clock.now();
+    for model in models.list(false).await.unwrap() {
+        models.soft_delete(model.id, now).await.unwrap();
+    }
+    models
+        .create(readiness_model("local", BackendKind::Mock, None, now))
+        .await
+        .unwrap();
+    models
+        .create(readiness_model(
+            "on-workers",
+            BackendKind::OpenaiCompat,
+            None,
+            now,
+        ))
+        .await
+        .unwrap();
+    assert!(manthan_gateway::health::models_ready(&app.state).await);
+    models
+        .create(readiness_model(
+            "missing",
+            BackendKind::LlamaServer,
+            None,
+            now,
+        ))
+        .await
+        .unwrap();
+    assert!(!manthan_gateway::health::models_ready(&app.state).await);
+}
