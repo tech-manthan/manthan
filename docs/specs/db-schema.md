@@ -286,7 +286,7 @@ erDiagram
 | `stored_responses` | `/v1/responses` objects for `previous_response_id`; `body` JSON; `expires_at` |
 | `leader_leases` | PK `name` (the job); `holder`, `lease_until`, `acquired_at`; `term` (migration 0010) grows by one each time another holder takes the lease, a fencing token. A release sets `lease_until` to 0 and keeps the row |
 | `workers` | `engine` llama_server/vllm/sglang; `status` ready/draining/down; `name` and `token_hash` unique; `models` JSON; `last_heartbeat_at` |
-| `abuse_reports` | `target_kind` conversation/message/share_link/user; `reason` spam/harassment/illegal/sexual/other; `status` open/resolved/dismissed |
+| `abuse_reports` | `target_kind` conversation/message/share_link/user; `reason` spam/harassment/illegal/sexual/other; `status` open/resolved/dismissed; `action` none/revoke_share/disable_user (default none; migration `0013_abuse_report_actions`). Indexes `(reporter_id, created_at)` for the daily cap and `(target_kind, status, id)` for the admin filter. Erasing an account sets `reporter_id = NULL` and `details = ''` on that person's reports |
 
 **Migration 0005** rebuilds `usage_events` (create the new table, copy, drop, rename, recreate the
 indexes: the one portable way to change a CHECK) so that `endpoint` also allows `rerank`,

@@ -242,9 +242,9 @@ The gateway calls the sidecar's `/health`, `/props`, `/slots`, `/metrics`, `/tok
 | 196 | GET | `/admin/workers` | admin | inference workers, by name; a worker silent past `ops.workers.heartbeat_timeout` shows `down` |
 | 197 | DELETE | `/admin/workers/{worker_id}` | admin | remove a worker (204); audited `worker.remove` |
 | 198 | GET | `/admin/cluster` | admin | replicas and the shared store (`ClusterStatus`): mode, replicas seen recently with the jobs each leads, whether Valkey answers; one node on a single server |
-| 199 | POST | `/v1/reports` | jwt | report abuse; `abuse.reports.per_day`; flag `abuse.reports.enabled` |
-| 200 | GET | `/admin/reports` | admin | abuse reports; flag `abuse.reports.enabled` |
-| 201 | POST | `/admin/reports/{report_id}/resolve` | admin | resolve a report; audited; flag `abuse.reports.enabled` |
+| 199 | POST | `/v1/reports` | jwt | report abuse (sessions only, not API keys); `abuse.reports.per_day`; flag `abuse.reports.enabled` |
+| 200 | GET | `/admin/reports` | admin | abuse reports (`status`, `kind`, `limit`, `after`); not gated by the flag, so earlier reports stay reachable |
+| 201 | POST | `/admin/reports/{report_id}/resolve` | admin | resolve or dismiss, with action none/revoke_share/disable_user; audited `report.resolve`; 409 `already_decided`; not gated by the flag |
 | 202 | GET | `/public/status` | none | public service status; flag `ops.status_page.enabled` |
 | 203 | DELETE | `/v1/conversations` | jwt | delete all own personal conversations (not org ones); answers the count; flag `features.web_chat_ui` |
 | 204 | GET | `/v1/me/preferences` | jwt | own preferences: `{"object":"preferences","theme":"light"\|"dark"\|"system"\|null}`; `null` until chosen (pages follow `ui.theme.mode`) |
