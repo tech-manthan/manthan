@@ -123,9 +123,7 @@ The Phase 1 and Phase 2 rules apply (see `PHASE-1-status.md`, `PHASE-2-status.md
 | GPU workers run | 2026-12-26: two RTX 4090 pods as workers: 128 at once, 1,865/1,865 succeeded, even split, failover with no failed request ([evidence](reports/PHASE-3-evidence/gpu-workers-2026-12-26.md)) |
 
 ## Known problems to fix
-- **The CLI needs a proper round of work** (the user, 2026-12-26: it is not behaving correctly). First items: thinking from a vLLM worker shows as raw `<think>` text; collect the rest with the user before the fix round.
-- The server should split `<think>…</think>` into reasoning for OpenAI-compatible engines.
-- `/readyz` reports not ready when a model is served only by workers.
-- A server-side "thinking model" setting, so `/thinking` sends an effort level to models that think.
-- Console page for workers (request 213).
+- Done 2026-12-26: the CLI round (21 defects fixed with pty end-to-end tests, audit in `reports/PHASE-3-evidence/cli-audit.md`), the server's `<think>` split, `/readyz` with worker-only models, the `reasoning` capability, the console Workers page.
+- **Every rejected request is stored as one usage row.** The two-GPU load test left 2.48 million `rate_limit_exceeded` / `queue_full` rows (1.3 GB) in one hour; one misbehaving client can fill the disk. Count rejections per key and minute instead of one row each, or sample them. Cleaned on the live database 2026-12-26 after a backup.
+- CLI follow-ups proposed in the audit: the agent retries once with `max_retries = 0`, the context meter is empty after resume, whole-screen redraw every 200 ms.
 
