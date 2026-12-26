@@ -28,10 +28,40 @@ While `orgs.enabled` is off, every organisation route answers 403 `feature_disab
 `X-Manthan-Org` and `X-Manthan-Team` headers are ignored, and API keys bound to an organisation
 stop working.
 
+## In the console
+
+While `orgs.enabled` is on, the console shows **Organisations** in the top navigation, for
+everyone who is signed in. What each person can do there follows their role in each
+organisation (see [Roles](#roles)): viewers and members see the pages, and the buttons to change
+things appear only for admins and owners.
+
+- **Organisations** lists the organisations you are in, with your role. A server admin also sees
+  **Every organisation on this server**; they can open one only if they are a member of it.
+- **New organisation** (server admins, and everyone while `orgs.self_create` is on): give a name
+  and a short name (the slug, suggested from the name). A server admin may fill in
+  **Owner's email** to make it for someone else, whose account must already exist; left empty,
+  you own it yourself.
+- Open an organisation for its tabs:
+  - **Members**: everyone in it, their role and how they joined. Admins use **Add member**
+    (email of an existing account and a role), change a role in the **Role** list and
+    **Remove** people. Admins can give roles up to admin; only owners make, change or remove
+    owners. Everyone has **Leave** on their own row.
+  - **Teams**: teams and how many people are in each. **Members** opens a team's people. Admins
+    use **New team**, **Edit** and **Delete**, and add or remove a team's members there (only
+    members of the organisation can be added). Teams from SCIM are marked **SCIM**.
+  - **SCIM tokens** (admins and owners): see [SCIM provisioning](../scim/). **New token** shows
+    the token once; copy it into your identity provider, tick that you saved it, then **Done**.
+    **Revoke** stops a token at once. If `orgs.scim.enabled` is off, the tab says so.
+  - **Settings** (admins and owners): name, short name, whether members must use a second
+    sign-in step, the monthly token budget and the alert percentage. Owners also see
+    **Delete organisation**, which asks you to type the short name first.
+
+Everything below can also be done with the API.
+
 ## Create an organisation
 
-A server admin creates one for someone else with `POST /admin/orgs`; the owner's account must
-already exist:
+In the console: **Organisations → New organisation**. With the API, a server admin creates one
+for someone else with `POST /admin/orgs`; the owner's account must already exist:
 
 ```bash
 curl -s https://<your public URL>/admin/orgs \
@@ -65,6 +95,8 @@ organisations through `/admin/orgs` and can set an organisation's **plan** with
 `PATCH /v1/orgs/{org_id}` (`plan_id`) as a member of it.
 
 ## Members and teams
+
+In the console these are the **Members** and **Teams** tabs of an organisation. With the API:
 
 | Task | Route | Who |
 |---|---|---|
@@ -108,5 +140,6 @@ removed, or are deprovisioned by the identity provider:
 
 ## Delete an organisation
 
-An owner deletes it with `DELETE /v1/orgs/{org_id}`. It disappears from every route at once, and
+An owner deletes it in the console (**Settings → Delete organisation**) or with
+`DELETE /v1/orgs/{org_id}`. It disappears from every route at once, and
 its API keys and SCIM tokens stop working. Usage records stay, so server totals remain correct.

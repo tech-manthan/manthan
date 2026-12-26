@@ -28,6 +28,18 @@ the details it needs.
 
 Each organisation has its own tokens; a token can only see and change its own organisation.
 
+In the console:
+
+1. Open **Organisations**, then the organisation, then the **SCIM tokens** tab.
+2. Select **New token**, give it a name (for example the identity provider's) and select
+   **Create token**.
+3. Copy the token now: it is shown only once. Tick that you saved it and select **Done**.
+
+The tab also shows the base URL to give the identity provider, lists the tokens (name, first
+characters, last use) and has **Revoke** for each.
+
+Or with the API:
+
 ```bash
 curl -s https://<your public URL>/v1/orgs/<org_id>/scim-tokens \
   -H "authorization: Bearer $YOUR_TOKEN" -H "content-type: application/json" \
