@@ -1,0 +1,5 @@
+# Copy to manthan.yml and set the address of the server's metrics listener: the value of
+# telemetry.metrics.bind in your manthan.toml (default 127.0.0.1:9464). Prometheus re-reads
+# this file within a minute; no restart needed.
+- targets:
+    - "METRICS_LISTENER_ADDRESS"

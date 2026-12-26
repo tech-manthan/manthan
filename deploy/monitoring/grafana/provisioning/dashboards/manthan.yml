@@ -1,0 +1,18 @@
+# Dashboards from the repository. The paths below are where docker compose mounts the deploy
+# folder; for Homebrew Grafana the docs page "Monitoring and alerts" rewrites them to your
+# checkout.
+apiVersion: 1
+providers:
+  # The same dashboard the Helm chart ships.
+  - name: manthan-server
+    folder: Manthan
+    type: file
+    allowUiUpdates: false
+    options:
+      path: /srv/deploy/helm/manthan/dashboards
+  - name: manthan-host
+    folder: Manthan
+    type: file
+    allowUiUpdates: false
+    options:
+      path: /srv/deploy/monitoring/grafana/dashboards

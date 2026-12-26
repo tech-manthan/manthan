@@ -117,3 +117,5 @@ Windows specifics, is in `docs/ops/hosting.md` in the source repository.
 - Switch mail from `log` to SMTP so people get their links:
   [Send email from your own domain](../../admin/own-domain-email/).
 - Consider a CAPTCHA on sign-up and login: [Sign-in and security](../../admin/sign-in/).
+- Before you open sign-up to the public, set up alerts and an outside check:
+  [Monitoring and alerts](../../admin/monitoring/).

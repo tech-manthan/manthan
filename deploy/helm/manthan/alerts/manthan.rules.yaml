@@ -1,0 +1,193 @@
+# Alert rules for Manthan Server, from its own metrics. One source for both setups:
+# - the Helm chart puts these groups into a PrometheusRule (metrics.prometheusRule.enabled);
+# - the single-server setup in deploy/monitoring loads this file directly (rule_files).
+# Every scrape job of the server must carry the label job="manthan" (the ServiceMonitor of the
+# chart and deploy/monitoring/prometheus/prometheus.yml both set it).
+#
+# Thresholds are starting points for a small server; change them here, then run
+# deploy/monitoring/check.sh so the unit tests in deploy/monitoring/prometheus/tests still pass.
+# Every alert is described in the docs page admin/monitoring.md.
+groups:
+  - name: manthan-availability
+    rules:
+      - alert: ManthanDown
+        expr: up{job="manthan"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: Manthan Server metrics cannot be scraped
+          description: "Prometheus has not reached the metrics listener {{ $labels.instance }} for 2 minutes. The server process is probably down. Runbook: admin/incidents, Server down."
+      - alert: ManthanMetricsMissing
+        expr: absent(up{job="manthan"})
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: No Manthan Server scrape target
+          description: Prometheus has no target with job="manthan". Check the target file or the ServiceMonitor.
+      - alert: ManthanNoModelReady
+        expr: max(manthan_backend_up) == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: No model is ready
+          description: Every model reports manthan_backend_up 0 for 5 minutes, so /readyz answers 503 and chat requests fail.
+      - alert: ManthanModelError
+        expr: max by (model) (manthan_backend_state{state="error"}) == 1
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Model {{ $labels.model }} is in the error state"
+          description: "The sidecar of {{ $labels.model }} failed. Runbook: admin/incidents, A model crashed."
+      - alert: ManthanModelRestarting
+        expr: sum by (model) (increase(manthan_backend_restarts_total[10m])) > 3
+        labels:
+          severity: warning
+        annotations:
+          summary: "Model {{ $labels.model }} keeps restarting"
+          description: "The sidecar of {{ $labels.model }} was restarted more than 3 times in 10 minutes."
+      - alert: ManthanWorkerDown
+        expr: max by (worker) (manthan_worker_up) == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "GPU worker {{ $labels.worker }} is down"
+          description: "Worker {{ $labels.worker }} missed its heartbeats for 2 minutes. Runbook: admin/incidents, GPU worker down."
+
+  - name: manthan-traffic
+    rules:
+      - alert: ManthanHigh5xxRate
+        expr: |
+          (
+            sum(rate(manthan_http_requests_total{status=~"5.."}[5m]))
+              / sum(rate(manthan_http_requests_total[5m]))
+          ) > 0.05
+          and sum(rate(manthan_http_requests_total{status=~"5.."}[5m])) > 0.02
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: More than 5% of HTTP answers are server errors
+          description: "{{ $value | humanizePercentage }} of answers had a 5xx status over the last 5 minutes."
+      - alert: ManthanSlowFirstToken
+        expr: histogram_quantile(0.95, sum by (le) (rate(manthan_ttft_seconds_bucket[5m]))) > 15
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Answers start slowly
+          description: "95% of requests got their first token within {{ $value | humanizeDuration }}; the target is 15s."
+      - alert: ManthanSlowApi
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(manthan_http_request_duration_seconds_bucket{route=~"/healthz|/readyz|/auth/.*|/admin/.*|/v1/me.*|/v1/models.*"}[5m]))) > 2
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Account and admin routes are slow
+          description: "p95 latency of non-model routes is {{ $value | humanizeDuration }}; the target is 2s. Often the database is slow or the disk is full."
+      - alert: ManthanQueueBacklog
+        expr: max by (model) (manthan_queue_depth) > 10
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Requests are queueing for {{ $labels.model }}"
+          description: "{{ $value }} requests have been waiting for a slot of {{ $labels.model }} for 5 minutes: more load than capacity."
+      - alert: ManthanRequestsRejected
+        expr: sum(increase(manthan_requests_total{status="rejected"}[10m])) > 20
+        labels:
+          severity: warning
+        annotations:
+          summary: Many model requests are rejected
+          description: "{{ $value | humanize }} model requests were rejected in 10 minutes (full queue, quota or plan limits)."
+      - alert: ManthanRateLimitSpike
+        expr: sum by (code) (rate(manthan_rate_limited_total[5m])) > 1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Many answers are rate limited ({{ $labels.code }})"
+          description: "More than one 429 per second with code {{ $labels.code }} for 10 minutes: one user or a bot is hitting limits."
+
+  - name: manthan-abuse
+    rules:
+      - alert: ManthanAuthFailureSpike
+        expr: sum(rate(manthan_auth_failures_total[5m])) > 1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Many refused API keys and tokens
+          description: More than one refused credential per second for 10 minutes. A broken client or someone guessing keys.
+      - alert: ManthanLoginFailureSpike
+        expr: |
+          sum(increase(manthan_http_requests_total{route=~"/auth/(login|mfa/verify|email-login/finish|passkeys/login/finish|ldap/.*/login)", status=~"4.."}[10m])) > 50
+        labels:
+          severity: warning
+        annotations:
+          summary: Many failed sign-ins
+          description: "{{ $value | humanize }} sign-in attempts failed in 10 minutes. Possible password guessing. Runbook: admin/incidents, An abusive user."
+      - alert: ManthanLoginLockouts
+        expr: sum(increase(manthan_rate_limited_total{code="too_many_attempts"}[10m])) > 10
+        labels:
+          severity: warning
+        annotations:
+          summary: Sign-in lockouts are rising
+          description: "{{ $value | humanize }} sign-ins were locked out for too many attempts in 10 minutes."
+      - alert: ManthanSignupSpike
+        expr: sum(increase(manthan_http_requests_total{route="/auth/signup", status=~"2.."}[1h])) > 30
+        labels:
+          severity: warning
+        annotations:
+          summary: Unusually many sign-ups
+          description: "{{ $value | humanize }} accounts were created in the last hour. With open sign-up this can be a bot; consider a CAPTCHA or invite_only."
+      - alert: ManthanSignupFailureSpike
+        expr: sum(increase(manthan_http_requests_total{route="/auth/signup", status=~"4.."}[1h])) > 100
+        labels:
+          severity: warning
+        annotations:
+          summary: Many refused sign-ups
+          description: "{{ $value | humanize }} sign-ups were refused in the last hour (CAPTCHA, blocked domains, rate limits)."
+      - alert: ManthanAbuseReports
+        expr: sum(increase(manthan_abuse_reports_total[1h])) > 5
+        labels:
+          severity: warning
+        annotations:
+          summary: Several abuse reports in an hour
+          description: "{{ $value | humanize }} abuse reports arrived in the last hour. Review them under People, Reports."
+      - alert: ManthanModerationUnavailable
+        expr: sum(increase(manthan_moderation_checks_total{result="unavailable"}[10m])) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: The moderation endpoint does not answer
+          description: Moderation checks failed in the last 10 minutes. Chat requests are refused unless abuse.moderation.fail_open is on.
+
+  - name: manthan-storage-and-mail
+    rules:
+      - alert: ManthanMailFailing
+        expr: sum by (reason) (increase(manthan_mail_failed_total[15m])) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "Emails are failing ({{ $labels.reason }})"
+          description: "Mails were given up on in the last 15 minutes with reason {{ $labels.reason }}. Sign-up, invite and reset links do not arrive."
+      - alert: ManthanAuditWritesFailing
+        expr: increase(manthan_audit_failures_total[10m]) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: Audit entries are not stored
+          description: The database refused audit writes in the last 10 minutes (disk full or locked). Runbook admin/incidents, Disk full.
+      - alert: ManthanUsageEventsDropped
+        expr: increase(manthan_usage_events_dropped_total[10m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: Usage events are dropped
+          description: Usage events were not stored in the last 10 minutes, so quotas and usage pages undercount.

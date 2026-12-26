@@ -1,0 +1,6 @@
+# Your own values: copied from the *.example files, never committed.
+prometheus/targets/*.yml
+!prometheus/targets/*.yml.example
+secrets/*
+!secrets/README.txt
+data/

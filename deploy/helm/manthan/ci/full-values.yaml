@@ -34,5 +34,6 @@ ingress:
 metrics:
   enabled: true
   serviceMonitor: { enabled: true, labels: { release: kube-prometheus-stack } }
+  prometheusRule: { enabled: true, labels: { release: kube-prometheus-stack } }
   grafanaDashboard: { enabled: true }
 networkPolicy: { enabled: true }

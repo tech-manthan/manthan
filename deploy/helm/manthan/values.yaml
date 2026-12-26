@@ -203,6 +203,10 @@ metrics:
     enabled: false
     interval: 30s
     labels: {}                      # example: { release: kube-prometheus-stack }
+  # The alert rules of alerts/manthan.rules.yaml as a PrometheusRule (Prometheus Operator).
+  prometheusRule:
+    enabled: false
+    labels: {}                      # example: { release: kube-prometheus-stack }
   grafanaDashboard:
     enabled: false
     labels:

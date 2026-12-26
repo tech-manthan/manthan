@@ -1,0 +1,12 @@
+# Copy to public.yml and replace PUBLIC_URL with your exposure.public_url (for example the
+# https://<machine>.<tailnet>.ts.net address). The blackbox exporter fetches these addresses.
+# This checks the tunnel, TLS and the certificate from this machine; it does not replace an
+# outside uptime monitor (see the docs page "Monitoring and alerts").
+- targets:
+    - "PUBLIC_URL/healthz"
+  labels:
+    probe: healthz
+- targets:
+    - "PUBLIC_URL/readyz"
+  labels:
+    probe: readyz

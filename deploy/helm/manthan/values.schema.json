@@ -593,6 +593,18 @@
             }
           }
         },
+        "prometheusRule": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "labels": {
+              "type": "object"
+            }
+          }
+        },
         "grafanaDashboard": {
           "type": "object",
           "additionalProperties": false,

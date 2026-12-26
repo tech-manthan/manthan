@@ -1,0 +1,334 @@
+# Unit tests for the server alert rules: promtool test rules manthan.test.yml
+# (deploy/monitoring/check.sh runs them). Each alert fires on a sample series and stays quiet
+# on a healthy one.
+rule_files:
+  - ../../../helm/manthan/alerts/manthan.rules.yaml
+evaluation_interval: 1m
+
+tests:
+  - name: server down, then no target at all
+    interval: 1m
+    input_series:
+      - series: 'up{job="manthan", instance="127.0.0.1:9464"}'
+        values: "1 1 0 0 0 0"
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: ManthanDown
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: ManthanDown
+        exp_alerts:
+          - exp_labels: { severity: critical, job: manthan, instance: "127.0.0.1:9464" }
+            exp_annotations:
+              summary: Manthan Server metrics cannot be scraped
+              description: "Prometheus has not reached the metrics listener 127.0.0.1:9464 for 2 minutes. The server process is probably down. Runbook: admin/incidents, Server down."
+      - eval_time: 5m
+        alertname: ManthanMetricsMissing
+        exp_alerts: []
+
+  - name: no scrape target
+    interval: 1m
+    input_series:
+      - series: 'up{job="node"}'
+        values: "1x15"
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: ManthanMetricsMissing
+        exp_alerts:
+          - exp_labels: { severity: warning, job: manthan }
+            exp_annotations:
+              summary: "No Manthan Server scrape target"
+              description: "Prometheus has no target with job=\"manthan\". Check the target file or the ServiceMonitor."
+
+  - name: models
+    interval: 1m
+    input_series:
+      - series: 'manthan_backend_up{model="tiny"}'
+        values: "1 0 0 0 0 0 0 0"
+      - series: 'manthan_backend_up{model="big"}'
+        values: "0x7"
+      - series: 'manthan_backend_state{model="tiny", state="error"}'
+        values: "0 1 1 1 1 1 1 1"
+      - series: 'manthan_backend_state{model="big", state="error"}'
+        values: "0x7"
+      - series: 'manthan_backend_restarts_total{model="tiny"}'
+        values: "0 1 2 3 4 5 6 7"
+      - series: 'manthan_backend_restarts_total{model="big"}'
+        values: "0x7"
+    alert_rule_test:
+      - eval_time: 7m
+        alertname: ManthanNoModelReady
+        exp_alerts:
+          - exp_labels: { severity: critical }
+            exp_annotations:
+              summary: "No model is ready"
+              description: "Every model reports manthan_backend_up 0 for 5 minutes, so /readyz answers 503 and chat requests fail."
+      - eval_time: 4m
+        alertname: ManthanModelError
+        exp_alerts:
+          - exp_labels: { severity: critical, model: tiny }
+            exp_annotations:
+              summary: "Model tiny is in the error state"
+              description: "The sidecar of tiny failed. Runbook: admin/incidents, A model crashed."
+      - eval_time: 7m
+        alertname: ManthanModelRestarting
+        exp_alerts:
+          - exp_labels: { severity: warning, model: tiny }
+            exp_annotations:
+              summary: "Model tiny keeps restarting"
+              description: "The sidecar of tiny was restarted more than 3 times in 10 minutes."
+
+  - name: one model ready is enough
+    interval: 1m
+    input_series:
+      - series: 'manthan_backend_up{model="tiny"}'
+        values: "1x10"
+      - series: 'manthan_backend_up{model="big"}'
+        values: "0x10"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: ManthanNoModelReady
+        exp_alerts: []
+
+  - name: worker down
+    interval: 1m
+    input_series:
+      - series: 'manthan_worker_up{worker="gpu-1"}'
+        values: "1 0 0 0 0"
+      - series: 'manthan_worker_up{worker="gpu-2"}'
+        values: "1x4"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: ManthanWorkerDown
+        exp_alerts:
+          - exp_labels: { severity: critical, worker: gpu-1 }
+            exp_annotations:
+              summary: "GPU worker gpu-1 is down"
+              description: "Worker gpu-1 missed its heartbeats for 2 minutes. Runbook: admin/incidents, GPU worker down."
+
+  - name: server errors
+    interval: 1m
+    input_series:
+      # 10 requests per second, 2 of them 500.
+      - series: 'manthan_http_requests_total{method="POST", route="/v1/chat/completions", status="200"}'
+        values: "0+480x30"
+      - series: 'manthan_http_requests_total{method="POST", route="/v1/chat/completions", status="500"}'
+        values: "0+120x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ManthanHigh5xxRate
+        exp_alerts:
+          - exp_labels: { severity: critical }
+            exp_annotations:
+              summary: More than 5% of HTTP answers are server errors
+              description: "20% of answers had a 5xx status over the last 5 minutes."
+
+  - name: a few errors on little traffic stay quiet
+    interval: 1m
+    input_series:
+      - series: 'manthan_http_requests_total{method="GET", route="/v1/models", status="200"}'
+        values: "0+1x30"
+      - series: 'manthan_http_requests_total{method="GET", route="/v1/models", status="500"}'
+        values: "0+0.5x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ManthanHigh5xxRate
+        exp_alerts: []
+
+  - name: latency
+    interval: 1m
+    input_series:
+      # Every request takes between 30 and 60 seconds to its first token.
+      - series: 'manthan_ttft_seconds_bucket{model="tiny", le="30"}'
+        values: "0x30"
+      - series: 'manthan_ttft_seconds_bucket{model="tiny", le="60"}'
+        values: "0+60x30"
+      - series: 'manthan_ttft_seconds_bucket{model="tiny", le="+Inf"}'
+        values: "0+60x30"
+      # Login takes 5 to 10 seconds; chat routes are left out of the API alert.
+      - series: 'manthan_http_request_duration_seconds_bucket{method="POST", route="/auth/login", le="5"}'
+        values: "0x30"
+      - series: 'manthan_http_request_duration_seconds_bucket{method="POST", route="/auth/login", le="10"}'
+        values: "0+60x30"
+      - series: 'manthan_http_request_duration_seconds_bucket{method="POST", route="/auth/login", le="+Inf"}'
+        values: "0+60x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ManthanSlowFirstToken
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: "Answers start slowly"
+              description: "95% of requests got their first token within 58.5s; the target is 15s."
+      - eval_time: 20m
+        alertname: ManthanSlowApi
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: "Account and admin routes are slow"
+              description: "p95 latency of non-model routes is 9.75s; the target is 2s. Often the database is slow or the disk is full."
+
+  - name: long chat streams do not make the API slow
+    interval: 1m
+    input_series:
+      - series: 'manthan_http_request_duration_seconds_bucket{method="POST", route="/v1/chat/completions", le="60"}'
+        values: "0x30"
+      - series: 'manthan_http_request_duration_seconds_bucket{method="POST", route="/v1/chat/completions", le="+Inf"}'
+        values: "0+60x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ManthanSlowApi
+        exp_alerts: []
+
+  - name: queue and rejections
+    interval: 1m
+    input_series:
+      - series: 'manthan_queue_depth{model="tiny"}'
+        values: "0 12 12 12 12 12 12 12"
+      - series: 'manthan_requests_total{model="tiny", endpoint="chat", status="rejected"}'
+        values: "0+5x15"
+      - series: 'manthan_rate_limited_total{model="tiny", code="queue_full"}'
+        values: "0+120x20"
+    alert_rule_test:
+      - eval_time: 7m
+        alertname: ManthanQueueBacklog
+        exp_alerts:
+          - exp_labels: { severity: warning, model: tiny }
+            exp_annotations:
+              summary: "Requests are queueing for tiny"
+              description: "12 requests have been waiting for a slot of tiny for 5 minutes: more load than capacity."
+      - eval_time: 12m
+        alertname: ManthanRequestsRejected
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: "Many model requests are rejected"
+              description: "50 model requests were rejected in 10 minutes (full queue, quota or plan limits)."
+      - eval_time: 17m
+        alertname: ManthanRateLimitSpike
+        exp_alerts:
+          - exp_labels: { severity: warning, code: queue_full }
+            exp_annotations:
+              summary: "Many answers are rate limited (queue_full)"
+              description: "More than one 429 per second with code queue_full for 10 minutes: one user or a bot is hitting limits."
+
+  - name: abuse signals
+    interval: 1m
+    input_series:
+      - series: 'manthan_auth_failures_total{code="invalid_api_key"}'
+        values: "0+120x20"
+      - series: 'manthan_http_requests_total{method="POST", route="/auth/login", status="401"}'
+        values: "0+10x15"
+      - series: 'manthan_http_requests_total{method="POST", route="/auth/ldap/{provider}/login", status="401"}'
+        values: "0+1x15"
+      - series: 'manthan_rate_limited_total{code="too_many_attempts"}'
+        values: "0+2x15"
+      - series: 'manthan_http_requests_total{method="POST", route="/auth/signup", status="201"}'
+        values: "0+1x70"
+      - series: 'manthan_http_requests_total{method="POST", route="/auth/signup", status="400"}'
+        values: "0+3x70"
+      - series: 'manthan_abuse_reports_total{kind="message"}'
+        values: "0+1x70"
+      - series: 'manthan_moderation_checks_total{result="unavailable"}'
+        values: "0 0 1 1 1"
+      - series: 'manthan_moderation_checks_total{result="clean"}'
+        values: "0+10x4"
+    alert_rule_test:
+      - eval_time: 17m
+        alertname: ManthanAuthFailureSpike
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: "Many refused API keys and tokens"
+              description: "More than one refused credential per second for 10 minutes. A broken client or someone guessing keys."
+      - eval_time: 12m
+        alertname: ManthanLoginFailureSpike
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: "Many failed sign-ins"
+              description: "110 sign-in attempts failed in 10 minutes. Possible password guessing. Runbook: admin/incidents, An abusive user."
+      - eval_time: 12m
+        alertname: ManthanLoginLockouts
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: "Sign-in lockouts are rising"
+              description: "20 sign-ins were locked out for too many attempts in 10 minutes."
+      - eval_time: 65m
+        alertname: ManthanSignupSpike
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: "Unusually many sign-ups"
+              description: "60 accounts were created in the last hour. With open sign-up this can be a bot; consider a CAPTCHA or invite_only."
+      - eval_time: 65m
+        alertname: ManthanSignupFailureSpike
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: "Many refused sign-ups"
+              description: "180 sign-ups were refused in the last hour (CAPTCHA, blocked domains, rate limits)."
+      - eval_time: 65m
+        alertname: ManthanAbuseReports
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: "Several abuse reports in an hour"
+              description: "60 abuse reports arrived in the last hour. Review them under People, Reports."
+      - eval_time: 4m
+        alertname: ManthanModerationUnavailable
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: "The moderation endpoint does not answer"
+              description: "Moderation checks failed in the last 10 minutes. Chat requests are refused unless abuse.moderation.fail_open is on."
+
+  - name: a normal hour of sign-ins stays quiet
+    interval: 1m
+    input_series:
+      - series: 'manthan_http_requests_total{method="POST", route="/auth/login", status="401"}'
+        values: "0+1x70"
+      - series: 'manthan_http_requests_total{method="POST", route="/auth/signup", status="201"}'
+        values: "0+0.1x70"
+    alert_rule_test:
+      - eval_time: 65m
+        alertname: ManthanLoginFailureSpike
+        exp_alerts: []
+      - eval_time: 65m
+        alertname: ManthanSignupSpike
+        exp_alerts: []
+
+  - name: mail and storage
+    interval: 1m
+    input_series:
+      - series: 'manthan_mail_failed_total{reason="auth"}'
+        values: "0 0 1 1 1"
+      - series: 'manthan_mail_failed_total{reason="timeout"}'
+        values: "0x4"
+      - series: "manthan_audit_failures_total"
+        values: "0 0 2 2 2"
+      - series: "manthan_usage_events_dropped_total"
+        values: "0 0 3 3 3"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: ManthanMailFailing
+        exp_alerts:
+          - exp_labels: { severity: critical, reason: auth }
+            exp_annotations:
+              summary: "Emails are failing (auth)"
+              description: "Mails were given up on in the last 15 minutes with reason auth. Sign-up, invite and reset links do not arrive."
+      - eval_time: 4m
+        alertname: ManthanAuditWritesFailing
+        exp_alerts:
+          - exp_labels: { severity: critical }
+            exp_annotations:
+              summary: "Audit entries are not stored"
+              description: "The database refused audit writes in the last 10 minutes (disk full or locked). Runbook admin/incidents, Disk full."
+      - eval_time: 4m
+        alertname: ManthanUsageEventsDropped
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: "Usage events are dropped"
+              description: "Usage events were not stored in the last 10 minutes, so quotas and usage pages undercount."

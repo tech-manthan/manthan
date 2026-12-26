@@ -147,3 +147,4 @@ deploy-check:
     docker buildx bake -f deploy/docker/docker-bake.hcl --print default workers > /dev/null
     cd deploy/compose && docker compose --env-file .env.example --profile cpu --profile gpu --profile tunnel config -q
     for f in deploy/helm/manthan/ci/*.yaml; do helm lint deploy/helm/manthan --strict -f "$f" && helm template t deploy/helm/manthan -f "$f" > /dev/null; done
+    deploy/monitoring/check.sh

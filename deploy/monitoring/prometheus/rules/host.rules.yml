@@ -1,0 +1,69 @@
+# Alert rules for the machine and the public URL, used only by the single-server setup.
+# The server's own rules are in deploy/helm/manthan/alerts/manthan.rules.yaml.
+groups:
+  - name: manthan-public-url
+    rules:
+      - alert: ManthanPublicUrlDown
+        expr: probe_success{job="blackbox-healthz"} == 0
+        for: 3m
+        labels:
+          severity: critical
+        annotations:
+          summary: The public URL does not answer
+          description: "{{ $labels.instance }} failed for 3 minutes: the server, the tunnel, DNS or TLS is broken. Runbook: admin/incidents, Tunnel down."
+      - alert: ManthanReadyzFailing
+        expr: probe_success{job="blackbox-readyz"} == 0
+        for: 3m
+        labels:
+          severity: critical
+        annotations:
+          summary: /readyz says not ready
+          description: "{{ $labels.instance }} has not answered 200 ready for 3 minutes. GET it to see which check fails (database, models, valkey)."
+      - alert: ManthanCertificateExpiring
+        expr: (min by (instance) (probe_ssl_earliest_cert_expiry) - time()) / 86400 < 10
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: The TLS certificate of the public URL expires soon
+          description: "The certificate of {{ $labels.instance }} expires in {{ $value | humanize }} days. Tailscale and Cloudflare renew theirs on their own; if this fires, renewal is stuck."
+
+  - name: manthan-host
+    rules:
+      - alert: HostDiskAlmostFull
+        expr: |
+          node_filesystem_avail_bytes{fstype!~"tmpfs|devfs|autofs|overlay|squashfs|nullfs|ramfs"}
+            / node_filesystem_size_bytes{fstype!~"tmpfs|devfs|autofs|overlay|squashfs|nullfs|ramfs"} < 0.10
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Disk {{ $labels.mountpoint }} is almost full"
+          description: "Less than 10% free on {{ $labels.mountpoint }}. The database stops taking writes when it is full. Runbook: admin/incidents, Disk full."
+      - alert: HostDiskFillingUp
+        expr: |
+          predict_linear(node_filesystem_avail_bytes{fstype!~"tmpfs|devfs|autofs|overlay|squashfs|nullfs|ramfs"}[6h], 24 * 3600) < 0
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "Disk {{ $labels.mountpoint }} will be full within a day"
+          description: "At the rate of the last 6 hours, {{ $labels.mountpoint }} runs out of space within 24 hours."
+
+  - name: manthan-monitoring
+    rules:
+      - alert: MonitoringTargetDown
+        expr: up{job=~"node|alertmanager|blackbox"} == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Monitoring part {{ $labels.job }} is down"
+          description: "Prometheus cannot scrape {{ $labels.job }} at {{ $labels.instance }}, so some alerts cannot fire."
+      - alert: AlertNotificationsFailing
+        expr: sum by (integration) (increase(alertmanager_notifications_failed_total[15m])) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "Alertmanager cannot send through {{ $labels.integration }}"
+          description: Alert notifications failed in the last 15 minutes. Check the SMTP password and the webhook URL in deploy/monitoring/secrets.
