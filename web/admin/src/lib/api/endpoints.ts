@@ -8,7 +8,7 @@ import type {
   UsageBucket, UsageEvent, UsageGroupBy, Organization, CreateInviteRequest, DeviceLookup, FlagExplanation, FlagRule,
   FlagView, Invite, Json, ListPage, LoadMode, Plan, PublicInfo, Role, RuleRequest, TokenResponse, User, UserStatus,
   WaitlistEntry, SignInMethods, TotpSetup, RecoveryCodes, PasskeyOptions, Passkey, EmailLoginStarted,
-  LinkedIdentity, IdentityProvider, CreateIdentityProvider, UpdateIdentityProvider,
+  LinkedIdentity, IdentityProvider, CreateIdentityProvider, UpdateIdentityProvider, Worker,
 } from './types';
 
 /**
@@ -153,6 +153,10 @@ export function endpoints(c: ApiClient = api) {
     aliases: () => get<ListPage<ModelAlias>>('/admin/model-aliases'),
     setAlias: (alias: string, model: string) => put<ModelAlias>(`/admin/model-aliases/${enc(alias)}`, { model }),
     deleteAlias: (alias: string) => del(`/admin/model-aliases/${enc(alias)}`),
+
+    // Admin: inference workers
+    workers: () => get<ListPage<Worker>>('/admin/workers'),
+    removeWorker: (id: string) => del(`/admin/workers/${enc(id)}`),
 
     // Admin: plans (61–65)
     plans: () => get<ListPage<Plan>>('/admin/plans'),

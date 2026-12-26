@@ -4832,7 +4832,7 @@
             ]
           },
           "capabilities": {
-            "description": "Capabilities (`chat`, `completions`, `embeddings`, `tools`, `vision`, `json_schema`).",
+            "description": "Capabilities (`chat`, `completions`, `embeddings`, `tools`, `vision`, `json_schema`, `reasoning`).",
             "items": {
               "type": "string"
             },
@@ -5617,7 +5617,7 @@
         "description": "One entry of [`PublicInfo::models`]: a model, never an alias.",
         "properties": {
           "capabilities": {
-            "description": "`chat`, `completions`, `embeddings`, `tools`, `vision`, `json_schema`.",
+            "description": "`chat`, `completions`, `embeddings`, `tools`, `vision`, `json_schema`, `reasoning`.",
             "items": {
               "type": "string"
             },

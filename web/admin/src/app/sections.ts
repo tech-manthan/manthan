@@ -5,6 +5,7 @@ import type { TabLink } from './shell/PageHead';
 export const MODELS_TABS: TabLink[] = [
   { to: '/admin/models', label: 'On this server' },
   { to: '/admin/models/catalog', label: 'Catalog' },
+  { to: '/admin/models/workers', label: 'Workers' },
 ];
 
 export const PEOPLE_TABS: TabLink[] = [

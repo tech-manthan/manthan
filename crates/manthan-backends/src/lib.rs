@@ -22,6 +22,7 @@ mod sidecar_manager;
 mod sse;
 #[cfg(feature = "test-util")]
 pub mod testing;
+pub mod think;
 pub mod tool_calls;
 
 pub use args::{

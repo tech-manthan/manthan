@@ -147,6 +147,10 @@ vllm serve Qwen/Qwen3-1.7B \
 - `--enable-auto-tool-choice --tool-call-parser hermes` lets Qwen models call tools, which the
   `manthan` coding agent needs. Llama 3.x uses `llama3_json`, Mistral `mistral`. When a model
   writes tool calls as plain text anyway, Manthan can read them (Step 5, `tool_call_format`).
+- Qwen3 and other thinking models: add `--reasoning-parser qwen3` (`deepseek_r1` for
+  DeepSeek-R1), so vLLM returns the thinking as `reasoning_content`. Without it Manthan moves a
+  leading `<think>…</think>` block out of `content` itself (flag `api.think_tag_split`). Give
+  the model the `reasoning` capability in Step 5 ([Thinking models](../models/#thinking-models)).
 - The first start downloads the model. Wait for `Application startup complete`.
 
 Check it on the GPU machine:
@@ -182,8 +186,24 @@ On the machine that runs Manthan Server:
    export MANTHAN_CLUSTER__WORKERS__ENGINE_KEY='<engine key>'
    ```
 
-   Several workers: list one token per worker, separated by commas. The `…_FILE` variants
-   (`MANTHAN_CLUSTER__WORKERS__TOKENS_FILE`) read them from a file instead.
+   **One worker token per worker.** Two machines that share a token are refused
+   (`409 already_exists`), so make a new token with `openssl rand -hex 32` for each GPU machine
+   and list them all, separated by commas:
+
+   ```sh
+   export MANTHAN_CLUSTER__WORKERS__TOKENS='<token of gpu-pc>,<token of gpu-pod>'
+   ```
+
+   Or keep them in a file that only the server's user can read, again comma-separated on one
+   line, and point `cluster.workers.tokens_file` (`MANTHAN_CLUSTER__WORKERS__TOKENS_FILE`) at
+   it:
+
+   ```sh
+   printf '%s' '<token of gpu-pc>,<token of gpu-pod>' > /etc/manthan/worker-tokens
+   chmod 600 /etc/manthan/worker-tokens
+   ```
+
+   Adding a worker later means adding its token to the list and restarting the server.
 4. Add the model. No `url` and no `path`: the registered workers serve it.
 
    ```toml
@@ -192,7 +212,7 @@ On the machine that runs Manthan Server:
    display_name = "Qwen3 on the GPU PC"
    backend = "openai_compat"
    engine = "vllm"
-   capabilities = ["chat", "completions", "tools"]
+   capabilities = ["chat", "completions", "tools"]  # add "reasoning" for a thinking model
    max_context = 4096
    max_output_tokens = 2048
    parallel = 8                 # requests one worker runs at once, unless it reports its own
@@ -264,9 +284,42 @@ It prints `registered as wrk_…`. Metric names differ a little between engine v
 `active` stays 0 under load, look at `curl -s $LOCAL_URL/metrics` and adjust the names in the
 script. Older vLLM versions call the KV metric `vllm:gpu_cache_usage_perc`.
 
+### When the terminal cuts long pastes
+
+Some web terminals (RunPod, Vast.ai, cloud consoles) drop part of a long paste, so the script
+arrives broken. Copy it over in short pieces instead:
+
+1. On your own computer, where the script is saved, turn it into base64 and split it into
+   pieces of 1,000 characters:
+
+   ```sh
+   base64 < manthan-worker.sh | tr -d '\n' | fold -w 1000 > pieces.txt
+   wc -l pieces.txt
+   ```
+
+2. In the GPU machine's terminal, append each line of `pieces.txt` in turn, one paste each:
+
+   ```sh
+   printf '%s' '<line 1 of pieces.txt>' >> /tmp/worker.b64
+   printf '%s' '<line 2 of pieces.txt>' >> /tmp/worker.b64
+   ```
+
+3. Decode it and check it arrived whole (both commands print the same checksum):
+
+   ```sh
+   base64 -d /tmp/worker.b64 > ~/manthan-worker.sh && chmod +x ~/manthan-worker.sh
+   sha256sum ~/manthan-worker.sh        # on the GPU machine
+   shasum -a 256 manthan-worker.sh      # on your computer (macOS); sha256sum on Linux
+   ```
+
+If the machine has SSH, `scp manthan-worker.sh root@<machine>:` avoids pasting altogether, and
+a machine that can reach a web server you control can fetch the file with `curl -fsSLO`.
+
 ## Step 7: check that it serves
 
-1. List the workers with an admin's access token in `ADMIN_TOKEN`:
+1. Open **Models → Workers** in the console ([Workers page](../workers/)): the worker shows
+   as **Ready** with a heartbeat a few seconds old. Or list the workers with an admin's access
+   token in `ADMIN_TOKEN`:
 
    ```sh
    curl -s "$SERVER_URL/admin/workers" -H "Authorization: Bearer $ADMIN_TOKEN"
@@ -345,6 +398,9 @@ binary and extra arguments are the `backends.vllm.*` settings
 - **Registration answers `400 invalid_body` on `base_url`:** `WORKER_URL` is not covered by
   `cluster.workers.allowed_base_urls` (scheme, host, port and path must all match).
 - **Registration answers `401`:** `WORKER_TOKEN` is not one of `cluster.workers.tokens`.
-- **`409 already_exists`:** two machines use one token; give each worker its own.
+- **`409 already_exists`:** two machines use one token; give each worker its own and list them
+  all in `cluster.workers.tokens`, comma-separated (Step 5).
+- **The answer starts with `<think>` in `content`:** vLLM runs without `--reasoning-parser` and
+  `api.think_tag_split` is off. Turn the flag on or restart vLLM with the parser (Step 4).
 - **Tools are not called:** start vLLM with the tool-call flags from Step 4 and list `tools` in
   the model's `capabilities`.

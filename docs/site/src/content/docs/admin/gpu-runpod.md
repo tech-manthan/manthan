@@ -70,18 +70,26 @@ export VLLM_API_KEY='<engine key>'
 vllm serve Qwen/Qwen3-8B --served-model-name gpu-qwen \
   --host 127.0.0.1 --port 8000 \
   --max-model-len 16384 --gpu-memory-utilization 0.90 \
-  --enable-auto-tool-choice --tool-call-parser hermes
+  --enable-auto-tool-choice --tool-call-parser hermes \
+  --reasoning-parser qwen3
 ```
+
+`--reasoning-parser qwen3` returns Qwen3's thinking as `reasoning_content`; give the model the
+`reasoning` capability on the server ([Thinking models](../models/#thinking-models)).
 
 ## Step 5: register it
 
 On the server, the steps of [GPU worker, Step 5](../gpu-worker/#step-5-let-the-server-accept-workers)
 apply unchanged; `allowed_base_urls` must cover `http://gpu-pod.<your tailnet>.ts.net:8000/v1`,
-and give the model `max_context = 16384`.
+and give the model `max_context = 16384`. Each pod needs **its own worker token**: make one with
+`openssl rand -hex 32` and add it to `cluster.workers.tokens` next to the others,
+comma-separated (`'<token of gpu-pc>,<token of gpu-pod>'`), then restart the server.
 
 In a second web terminal of the pod, save the worker script of
 [GPU worker, Step 6](../gpu-worker/#step-6-run-the-worker-script-on-the-gpu-machine) as
-`/root/manthan-worker.sh` and run it. Inside the pod vLLM listens on `127.0.0.1`, so set
+`/root/manthan-worker.sh` and run it. The pod's web terminal cuts long pastes: copy the script in
+pieces as in [When the terminal cuts long pastes](../gpu-worker/#when-the-terminal-cuts-long-pastes).
+Inside the pod vLLM listens on `127.0.0.1`, so set
 `LOCAL_URL`:
 
 ```sh

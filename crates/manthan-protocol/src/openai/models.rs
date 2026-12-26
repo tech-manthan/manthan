@@ -42,7 +42,7 @@ pub struct ModelExtension {
     /// Set when this entry is an alias.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alias_of: Option<String>,
-    /// Capabilities (`chat`, `completions`, `embeddings`, `tools`, `vision`, `json_schema`).
+    /// Capabilities (`chat`, `completions`, `embeddings`, `tools`, `vision`, `json_schema`, `reasoning`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub capabilities: Vec<String>,
     /// Effective context cap for the caller.

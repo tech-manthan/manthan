@@ -1790,7 +1790,7 @@ The request and response bodies named above, with their fields. Required fields 
 
 <div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
 <tr><th scope="row"><code>alias_of</code></th><td class="ref-type">string | null</td><td>Set when this entry is an alias.</td></tr>
-<tr><th scope="row"><code>capabilities</code></th><td class="ref-type">array of string</td><td>Capabilities (<code>chat</code>, <code>completions</code>, <code>embeddings</code>, <code>tools</code>, <code>vision</code>, <code>json_schema</code>).</td></tr>
+<tr><th scope="row"><code>capabilities</code></th><td class="ref-type">array of string</td><td>Capabilities (<code>chat</code>, <code>completions</code>, <code>embeddings</code>, <code>tools</code>, <code>vision</code>, <code>json_schema</code>, <code>reasoning</code>).</td></tr>
 <tr><th scope="row"><code>max_context</code></th><td class="ref-type">integer | null</td><td>Effective context cap for the caller.</td></tr>
 <tr><th scope="row"><code>state</code></th><td class="ref-type">string | null</td><td><code>ready</code> | <code>loading</code> | <code>unloaded</code> | <code>error</code>.</td></tr>
 </tbody></table></div>
@@ -2041,7 +2041,7 @@ The request and response bodies named above, with their fields. Required fields 
 <p>One entry of [<code>PublicInfo::models</code>]: a model, never an alias.</p>
 
 <div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
-<tr><th scope="row"><code>capabilities</code></th><td class="ref-type">array of string</td><td><code>chat</code>, <code>completions</code>, <code>embeddings</code>, <code>tools</code>, <code>vision</code>, <code>json_schema</code>.</td></tr>
+<tr><th scope="row"><code>capabilities</code></th><td class="ref-type">array of string</td><td><code>chat</code>, <code>completions</code>, <code>embeddings</code>, <code>tools</code>, <code>vision</code>, <code>json_schema</code>, <code>reasoning</code>.</td></tr>
 <tr><th scope="row"><code>id</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Model name, as <code>model</code> in requests.</td></tr>
 <tr><th scope="row"><code>state</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td><code>ready</code> | <code>loading</code> | <code>unloaded</code> | <code>error</code>. <code>unloaded</code> models start on the first request.</td></tr>
 </tbody></table></div>

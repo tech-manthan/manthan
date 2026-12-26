@@ -1581,7 +1581,7 @@ export interface ModelEffective {
 export interface ModelExtension {
   /** Set when this entry is an alias. */
   alias_of?: string | null;
-  /** Capabilities (`chat`, `completions`, `embeddings`, `tools`, `vision`, `json_schema`). */
+  /** Capabilities (`chat`, `completions`, `embeddings`, `tools`, `vision`, `json_schema`, `reasoning`). */
   capabilities?: Array<string>;
   /** Effective context cap for the caller. */
   max_context?: number | null;
@@ -1863,7 +1863,7 @@ export interface PublicInfo {
 
 /** One entry of [`PublicInfo::models`]: a model, never an alias. */
 export interface PublicModel {
-  /** `chat`, `completions`, `embeddings`, `tools`, `vision`, `json_schema`. */
+  /** `chat`, `completions`, `embeddings`, `tools`, `vision`, `json_schema`, `reasoning`. */
   capabilities?: Array<string>;
   /** Model name, as `model` in requests. */
   id: string;

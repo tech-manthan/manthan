@@ -39,6 +39,7 @@ export const qk = {
   stats: ['admin', 'stats'] as const,
   emailStatus: ['admin', 'email', 'status'] as const,
   models: ['admin', 'models'] as const,
+  workers: ['admin', 'workers'] as const,
   usageToday: ['admin', 'usage', 'today'] as const,
   auditToday: ['admin', 'audit', 'today'] as const,
   invitesProbe: ['admin', 'invites', 'probe'] as const,

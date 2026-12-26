@@ -50,7 +50,7 @@ const RESERVED_PATHS: [&str; 8] = [
     "/metrics",
     "/openapi.json",
 ];
-const CAPABILITIES: [&str; 8] = [
+const CAPABILITIES: [&str; 9] = [
     "chat",
     "completions",
     "embeddings",
@@ -59,6 +59,7 @@ const CAPABILITIES: [&str; 8] = [
     "json_schema",
     "rerank",
     "transcription",
+    "reasoning",
 ];
 /// OWASP minimum for Argon2id with two iterations (ADR-0008).
 const ARGON2_MIN_KIB: u32 = 19_456;

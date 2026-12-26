@@ -34,7 +34,7 @@ export function validDuration(s: string): boolean {
 }
 
 /** The capabilities the API accepts. */
-export const CAPABILITIES = ['chat', 'completions', 'embeddings', 'tools', 'json_schema', 'vision'] as const;
+export const CAPABILITIES = ['chat', 'completions', 'embeddings', 'tools', 'json_schema', 'vision', 'reasoning'] as const;
 
 export interface ModelForm {
   name: string;

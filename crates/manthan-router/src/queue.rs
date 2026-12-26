@@ -356,6 +356,8 @@ impl Router for QueueRouter {
             fallbacks,
             tool_call_format: model.settings.tool_call_format,
             engine: model.settings.engine,
+            openai_compat: model.backend
+                == manthan_protocol::manthan::admin::BackendKind::OpenaiCompat,
         }
     }
 

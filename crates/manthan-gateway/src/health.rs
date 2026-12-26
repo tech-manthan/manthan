@@ -89,19 +89,33 @@ async fn check(state: &AppState) -> Result<(), &'static str> {
 }
 
 /// Every enabled model is ready (`always`) or loadable (`on_demand`), and there is at least one.
+///
+/// Models served only by registered workers (`openai_compat` with neither `url` nor `path`) are
+/// left out of the check: workers come and go, and one being away must not take the whole server
+/// out of a load balancer. They still count as "at least one model".
 pub async fn models_ready(state: &AppState) -> bool {
     let Ok(models) = state.repos.models.list(false).await else {
         return false;
     };
     let enabled: Vec<_> = models.into_iter().filter(|m| m.enabled).collect();
     !enabled.is_empty()
-        && enabled.iter().all(|model| match model.load_mode {
-            LoadMode::Always => state
-                .models
-                .state(&model.name)
-                .is_some_and(|r| r.state == ModelState::Ready),
-            LoadMode::OnDemand => loadable(state, model),
-        })
+        && enabled
+            .iter()
+            .filter(|model| !worker_served(model))
+            .all(|model| match model.load_mode {
+                LoadMode::Always => state
+                    .models
+                    .state(&model.name)
+                    .is_some_and(|r| r.state == ModelState::Ready),
+                LoadMode::OnDemand => loadable(state, model),
+            })
+}
+
+/// An `openai_compat` model with no `url` and no `path`: only registered workers serve it.
+fn worker_served(model: &manthan_db::ModelRow) -> bool {
+    model.backend == BackendKind::OpenaiCompat
+        && model.url.as_deref().is_none_or(str::is_empty)
+        && model.path.as_deref().is_none_or(str::is_empty)
 }
 
 fn loadable(state: &AppState, model: &manthan_db::ModelRow) -> bool {

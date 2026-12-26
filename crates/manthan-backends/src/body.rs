@@ -169,4 +169,17 @@ mod tests {
         late.llama = Some(Instant::now());
         assert_eq!(chat(&req, &late).unwrap()["t_max_predict_ms"], 1);
     }
+
+    /// Thinking models: `reasoning_effort` reaches the engine; `chat_template_kwargs` never does.
+    #[test]
+    fn reasoning_effort_is_forwarded() {
+        let req: ChatCompletionRequest = serde_json::from_value(json!({
+            "model": "x", "messages": [{"role": "user", "content": "hi"}],
+            "reasoning_effort": "low", "chat_template_kwargs": {"enable_thinking": false},
+        }))
+        .unwrap();
+        let body = chat(&req, &owned(false)).unwrap();
+        assert_eq!(body["reasoning_effort"], "low");
+        assert!(body.get("chat_template_kwargs").is_none());
+    }
 }

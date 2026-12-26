@@ -689,3 +689,67 @@ async fn a_failing_model_falls_back_before_streaming() {
         .collect();
     assert_eq!(text, "from b");
 }
+
+/// A thinking block an OpenAI-compatible engine left in `content` reaches the client as
+/// `reasoning_content`, streamed or not; with the flag off the text stays as the engine sent it.
+#[tokio::test]
+async fn thinking_text_moves_to_reasoning_content() {
+    let mut app = app();
+    let backend = MockBackend::with("a", tokens(&["<th", "ink>plan", "</think>", "\n\nHello"]));
+    let manager = Arc::new(StaticModelManager::new([
+        Arc::new(backend) as Arc<dyn manthan_backends::Backend>
+    ]));
+    let details = ModelDetails {
+        openai_compat: true,
+        ..ModelDetails::default()
+    };
+    let router = AdmitAll::new(manager.clone())
+        .with_model("a")
+        .with_details("a", details);
+    app.state.models = manager;
+    app.state.router = Arc::new(router);
+    app.flags.set("features.reasoning_content", json!(true));
+    let body = json!({"model": "a", "messages": [{"role": "user", "content": "hi"}]});
+    let answer = json(
+        send(
+            &app.state,
+            json_req("POST", "/v1/chat/completions", Some(KEY), &body),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(answer["choices"][0]["message"]["content"], "Hello");
+    assert_eq!(answer["choices"][0]["message"]["reasoning_content"], "plan");
+    let mut streamed = body.clone();
+    streamed["stream"] = json!(true);
+    let all = events(
+        &text(
+            send(
+                &app.state,
+                json_req("POST", "/v1/chat/completions", Some(KEY), &streamed),
+            )
+            .await,
+        )
+        .await,
+    );
+    let pick = |field: &str| -> String {
+        all.iter()
+            .filter_map(|(_, d)| d["choices"][0]["delta"][field].as_str().map(str::to_owned))
+            .collect()
+    };
+    assert_eq!(pick("content"), "Hello");
+    assert_eq!(pick("reasoning_content"), "plan");
+    app.flags.set("api.think_tag_split", json!(false));
+    let answer = json(
+        send(
+            &app.state,
+            json_req("POST", "/v1/chat/completions", Some(KEY), &body),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(
+        answer["choices"][0]["message"]["content"],
+        "<think>plan</think>\n\nHello"
+    );
+}
