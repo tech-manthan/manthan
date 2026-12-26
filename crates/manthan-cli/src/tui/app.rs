@@ -23,7 +23,7 @@ use super::suggest::{self, Menu, MenuKind, Suggestion};
 use crate::approval::PendingAsk;
 
 /// One entry of the transcript view.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum Block {
     /// What the user sent.
     User(String),
@@ -74,7 +74,7 @@ pub enum Block {
 }
 
 /// A tool call in the view.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub struct ToolBlock {
     /// Provider call id.
     pub call_id: String,
@@ -667,6 +667,10 @@ pub struct App {
     pub copied: Option<String>,
     /// `/memory` asked for this file to be opened in the editor.
     pub edit_file: Option<PathBuf>,
+    /// The transcript's blocks as last drawn, so a frame renders only blocks that changed.
+    pub render_cache: std::cell::RefCell<super::render::TranscriptCache>,
+    /// Frames drawn so far (the loop draws only when something changed).
+    pub frames: u64,
 }
 
 /// Ctrl+R reverse search through the history.
@@ -787,6 +791,8 @@ impl App {
             session_usage: Usage::default(),
             copied: None,
             edit_file: None,
+            render_cache: std::cell::RefCell::default(),
+            frames: 0,
         }
     }
 
@@ -905,15 +911,18 @@ impl App {
         self.scroll = 0;
     }
 
-    /// Drops the prompt when the agent stopped waiting (interrupt).
-    pub fn tick(&mut self) {
+    /// Drops the prompt when the agent stopped waiting (interrupt). `true` when that changed
+    /// what is on screen (the loop then draws).
+    pub fn tick(&mut self) -> bool {
         if self
             .approval
             .as_ref()
             .is_some_and(|a| a.reply.as_ref().is_none_or(oneshot::Sender::is_closed))
         {
             self.approval = None;
+            return true;
         }
+        false
     }
 
     /// Shows a resumed transcript: its items, and the context meter as the session left it.

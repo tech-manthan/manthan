@@ -1071,3 +1071,95 @@ fn the_command_menu_scrolls_through_every_command() {
     };
     assert!(text.contains("/bug"), "{text}");
 }
+
+/// A [`TestBackend`] that counts the frames drawn on it (`Terminal::draw` flushes once per
+/// frame).
+struct CountingBackend {
+    inner: TestBackend,
+    frames: Arc<std::sync::atomic::AtomicU64>,
+}
+
+impl ratatui::backend::Backend for CountingBackend {
+    type Error = <TestBackend as ratatui::backend::Backend>::Error;
+
+    fn draw<'a, I>(&mut self, content: I) -> Result<(), Self::Error>
+    where
+        I: Iterator<Item = (u16, u16, &'a ratatui::buffer::Cell)>,
+    {
+        self.inner.draw(content)
+    }
+    fn hide_cursor(&mut self) -> Result<(), Self::Error> {
+        self.inner.hide_cursor()
+    }
+    fn show_cursor(&mut self) -> Result<(), Self::Error> {
+        self.inner.show_cursor()
+    }
+    fn get_cursor_position(&mut self) -> Result<ratatui::layout::Position, Self::Error> {
+        self.inner.get_cursor_position()
+    }
+    fn set_cursor_position<P: Into<ratatui::layout::Position>>(
+        &mut self,
+        position: P,
+    ) -> Result<(), Self::Error> {
+        self.inner.set_cursor_position(position)
+    }
+    fn clear(&mut self) -> Result<(), Self::Error> {
+        self.inner.clear()
+    }
+    fn clear_region(&mut self, clear_type: ratatui::backend::ClearType) -> Result<(), Self::Error> {
+        self.inner.clear_region(clear_type)
+    }
+    fn size(&self) -> Result<ratatui::layout::Size, Self::Error> {
+        self.inner.size()
+    }
+    fn window_size(&mut self) -> Result<ratatui::backend::WindowSize, Self::Error> {
+        self.inner.window_size()
+    }
+    fn flush(&mut self) -> Result<(), Self::Error> {
+        self.frames
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.inner.flush()
+    }
+}
+
+/// An idle screen is not drawn again: the loop drew every 200 ms tick (five frames a second
+/// of a whole-conversation render) even when nothing changed. A key still draws at once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_idle_screen_is_not_redrawn_on_every_tick() {
+    let rig = Rig::new();
+    let mut options = rig.options(vec![text("Hello there.")], CliRules::default());
+    // No background suggestions arriving while it idles.
+    options.config.ui.suggestions = false;
+    options.config.ui.file_suggestions = false;
+    let frames = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let backend = CountingBackend {
+        inner: TestBackend::new(100, 30),
+        frames: Arc::clone(&frames),
+    };
+    let mut terminal = Terminal::new(backend).unwrap();
+    let mut app = App::new("repo".into(), true, false);
+    let (tx, rx) = mpsc::unbounded_channel();
+    let count = || frames.load(std::sync::atomic::Ordering::SeqCst);
+    let driver = async {
+        send_text(&tx, "hi");
+        rig.wait_for("turn_completed").await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let before = count();
+        // Two seconds idle: ten ticks.
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        let idle = count() - before;
+        tx.send(key(KeyCode::Char('x'))).unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let after_key = count() - before - idle;
+        tx.send(key(KeyCode::Backspace)).unwrap();
+        quit(&tx);
+        (idle, after_key)
+    };
+    let (exit, (idle, after_key)) = within("the turn and the loop to end", async {
+        tokio::join!(run_loop(&mut terminal, &mut app, options, rx), driver)
+    })
+    .await;
+    exit.unwrap();
+    assert_eq!(idle, 0, "frames drawn in 2 s of idle");
+    assert_eq!(after_key, 1, "a key draws one frame");
+}
