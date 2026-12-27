@@ -526,6 +526,33 @@ Auth `jwt`. 204. Another user's key or an unknown key → 404 `not_found`. Revok
 ### `GET /v1/me/invites`, `POST /v1/me/invites`, `DELETE /v1/me/invites/{invite_id}`
 Auth `jwt`. Members may use these only when `auth.invites.enabled` is on **and** `auth.invites.who_can_invite = members` (otherwise 403 `invites_disabled`); admins may always use them. The email must be verified, always (403 `email_not_verified`); device sessions cannot create invites. POST body: `{"email": "optional lock", "max_uses": 1, "expires_in": "7d", "note": ""}`. Member-created invites always grant role `member` and plan `plans.invited`; at most `auth.invites.max_per_user` may be active at once (403 `invite_limit_reached`), and `max_uses` may be at most `auth.invites.member_max_uses` (default 1; more is 400 `invalid_body` with `param: max_uses`), so one member invite cannot admit any number of people. Invites made by members are never mailed by the server, even with an `email` lock: the member passes the link on. The response is the invite object (see admin), and on 201 it includes `code` and `url` once. Audited `invite.create` / `invite.revoke`.
 
+### Own data: `POST /v1/me/export`, `POST /v1/me/delete`
+
+Privacy requests the person makes on their own account (rows 213, 214), each behind its own global, client-visible flag, off by default: `features.account_export` and `features.account_delete` (otherwise 403 `feature_disabled` with `param` = the flag). Auth `jwt` only (API keys get 403 `api_key_not_allowed`).
+
+**`POST /v1/me/export`** (body `{}`). 200 with `Content-Disposition: attachment; filename="account-export.json"` and `Cache-Control: private, no-store`:
+
+```json
+{
+  "object": "account.export", "exported_at": 1767225600,
+  "user": { "…": "User object, see GET /v1/me" },
+  "preferences": { "theme": "dark" },
+  "sign_in": { "identities": [{ "id": "idn_…", "provider": "idp_…", "provider_slug": "google", "provider_name": "Google", "email": "…", "email_verified": true, "groups": [], "created_at": 0, "last_login_at": 0 }],
+               "passkeys": [{ "id": "pky_…", "name": "Laptop", "created_at": 0, "last_used_at": null }],
+               "authenticator_app": false },
+  "api_keys": [ "API key objects, as GET /v1/me/api-keys" ],
+  "sessions": [{ "id": "ses_…", "client_kind": "browser", "user_agent": "…", "ip": "…", "created_at": 0, "expires_at": 0, "revoked_at": null }],
+  "usage_by_model": [ "UsageBucket objects, grouped by model, since the start" ],
+  "organizations": [{ "id": "org_…", "slug": "acme", "name": "Acme", "role": "member" }],
+  "conversations": [{ "conversation": {}, "messages": [], "artifacts": [] }],
+  "projects": [], "files": [ "File objects (metadata)" ], "memory": [], "chat_settings": { "custom_instructions": "", "memory_enabled": false, "settings": {} }
+}
+```
+
+Only what is the person's alone: conversations, projects and files made in an organisation belong to it and are left out (its owners and admins export them, row 164). Never secrets: no password, key or token hash, passkey public key or authenticator secret. Sessions are one entry per session family (its first row), newest first, at most 1000 (`SessionRepo::families_of`). At most 5 exports per person per hour (a constant); past it 429 `too_many_attempts` with `Retry-After`. Audited `user.export`.
+
+**`POST /v1/me/delete`** `{"confirm": "<the account's email address>", "current_password": "optional"}` (other fields 400 `invalid_body`). Device sessions get 403 `device_session_not_allowed`. Checks, in order: `confirm` equals the account's address, ignoring ASCII case and surrounding spaces (else 400 `invalid_body`, `param: confirm`); a **recent login** as for `POST /v1/me/api-keys` (`auth_time` within `auth.session.reauth_window`, or a correct `current_password`; else 403 `reauthentication_required`, a wrong password 401 `invalid_credentials`, counted like a failed login); not the only owner of any organisation (409 `last_owner`, the message names them); not the last active admin (422 `invalid_state_change`). Then: the account is soft-deleted with all sessions and API keys revoked and the credential caches told (audited `user.delete`, actor the person, `{"self_service": true}`); personal conversations (with messages, artifacts and share links), projects and files (rows and bytes) are deleted; and the account is erased as row 79 does (db-schema.md § users; audited `user.anonymise` with `{"self_service": true}`). 204, with `Set-Cookie` headers that clear the refresh and CSRF cookies. Usage history stays, without personal data.
+
 ---
 
 ## Web chat (`/v1/conversations*`, `/v1/projects*`, `/v1/shares/*`, `/v1/me/memory*`, `/v1/me/chat-settings`)
