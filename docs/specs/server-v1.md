@@ -204,6 +204,22 @@ are linked by `(provider_id, subject)`, never by email alone.
   longer match are removed. Manual memberships are never touched.
 - An org's own SSO (`identity_providers.org_id` set) can only make memberships of that org.
 - Unlinking or removing the last way to sign in is refused (`Conflict("last_method")`).
+- SCIM-provisioned accounts have no password: they sign in through the org's SSO, an email link
+  or code, or a password reset (request 154).
+
+**Code shape** (requests 151 to 154): sign-in methods are the trait `manthan_auth::SignIn`,
+implemented by `AuthService` (built with `AuthService::with_sign_in(deps, SignInDeps)`) and held as
+`AppState.signin: Arc<dyn SignIn>`, so `Auth` kept its shape. `Auth::login` answers
+`reauthentication_required` when a second step is due, so no caller can skip it; `/auth/login`
+goes through `SignIn::password_login` and answers 202 `mfa_required`. An org's `require_mfa` is
+enforced through `SignInDeps.orgs` (`OrgRepo::list_for_user`). Setup during sign-in
+(`setup_required: true`) uses the 202's `challenge_id` instead of a limited token: setup and
+enable accept it without a JWT and mark the challenge satisfied, and `/auth/mfa/verify` with the
+challenge alone then issues the tokens. The edge lets form posts through on `/auth/callback/*`
+(Apple's `form_post`). `IdentityRepo` has two methods beyond the first contract:
+`challenge(id, now)` (read a live challenge without using it) and `set_challenge_data(id, data,
+now)` (store the pending authenticator secret on the challenge). Expired `auth_challenges` rows
+are purged by the leader job `auth_challenges`.
 
 **Provider settings** (`identity_providers.settings`, JSON, checked when saved):
 
@@ -291,7 +307,10 @@ left gets 404), and the org's owners and admins may read, list and export it, ea
 - **Share links**: the token (base64url(32 bytes)) is shown once; only its SHA-256 is stored. A
   share shows the path from the first message to `upto_message_id`, never later messages, files,
   memory or the owner's ids. `org` shares need a signed-in member of that org; `public` shares need
-  nothing. Each visibility has its own flag. Revoking is immediate (404 after).
+  nothing. Each visibility has its own flag. Revoking is immediate (404 after). A share made by
+  someone who has since left the org stays live until an org owner or admin revokes it (they
+  can, and the link list shows who made it); revoking a person's org shares when the membership
+  ends is the alternative, left for a decision (request 193).
 - **Memory** is off by default twice: the flag `chat.memory.enabled` and the person's own switch
   `chat_settings.memory_enabled`. The person sees every item and can delete one or all.
 - **Retention**: with `chat.retention` > 0, the leader deletes conversations not updated for that
@@ -356,7 +375,13 @@ left gets 404), and the org's owners and admins may read, list and export it, ea
 - `WorkerEngine`: `llama_server`, `vllm`, `sglang`. A worker registers with
   `POST /internal/workers/register` and a worker token (config `cluster.workers.tokens`, stored as
   SHA-256 in `workers.token_hash`), sends heartbeats, and is marked `down` after
-  `ops.workers.heartbeat_timeout` (`WorkerRepo::mark_silent_down`, run by the leader).
+  `ops.workers.heartbeat_timeout` (`WorkerRepo::mark_silent_down`). Every replica runs this
+  sweep (`manthan_gateway::workers::spawn_sync`, every third of the timeout) and then reloads its
+  worker directory; the update is idempotent. Moving the sweep under the leader lock, keeping the
+  reload on every replica, is left for later (request 211).
+- `ModelDetails` (`manthan-router`) carries `adapter`, `fallbacks`, `tool_call_format`, `engine`
+  and `openai_compat`; the gateway splits a leading `<think>` block into `reasoning_content`
+  (flag `api.think_tag_split`) only for `openai_compat` backends (request 221).
 - The `base_url` a worker announces must match config `cluster.workers.allowed_base_urls`; the
   server never connects to an address that is not on that list.
 - `routing.prefix_affinity`, `routing.kv_admission`, `routing.lora_adapters`,
@@ -395,13 +420,21 @@ left gets 404), and the org's owners and admins may read, list and export it, ea
   replica or not at all.
 - Each replica announces itself (`node:<id>`, 30 s expiry) with its version, JWT `kid` and sealing
   key id; `doctor` (checks `cluster`, `valkey`, `bucket`) compares them.
-- `LeaderElection` (`manthan-db::cluster`): background jobs (usage retention, budget alerts, chat
-  retention, challenge purge, worker sweep, expired files and responses) run on one replica per
-  job. The lease is a `leader_leases` row (`acquire`, `renew`, `release`, with a `term` that grows
+- `LeaderElection` (`manthan-db::cluster`): background jobs run on one replica per job: usage
+  and audit retention, chat retention, the challenge purge and expired files. Two idempotent jobs
+  still run on every replica: the worker sweep (§ 7) and the hourly purge of expired stored
+  responses (`manthan_gateway::responses_api::spawn_purge`, `ResponseRepo::purge_expired`); budget
+  alerts are not leader-only either (§ 2). The lease is a `leader_leases` row (`acquire`, `renew`, `release`, with a `term` that grows
   when the holder changes); `SingleNodeLeader` always leads. `run_leader_job` renews every third
   of `cluster.leader_lease` and runs a step every `cluster.job_interval` while leading. The server
-  runs `files_sweep`, `auth_challenges` and `retention` (usage and audit rows past
-  `privacy.*_retention_days`) this way, in single mode too.
+  runs `files_sweep`, `auth_challenges`, `chat_retention` and `retention` (usage and audit rows
+  past `privacy.*_retention_days`) this way, in single mode too
+  (`crates/manthan-server/src/cluster.rs`, `spawn_jobs`). The `retention` job was new behaviour
+  for single servers too (request 206): the first run deletes usage older than 90 days and audit
+  entries older than 365 by default, so raise the flags first if that history must stay.
+- `/readyz` extra checks: `ReadyCheck` trait and `ReadyCache::with_checks` (the default cache
+  has none); cluster mode adds the `valkey` check (request 204). `SessionRepo::family` lets any
+  replica check an access token of a session it has not seen against the database (request 205).
 - `files.store = "s3"`: `S3FileStore` (Signature Version 4, path or virtual-host style, one `PUT`
   up to 8 MiB, multipart above with an abort on any failure).
 
@@ -452,6 +485,29 @@ The new repositories are **not yet in `manthan_db::Repos`**: there is no SQL imp
 it to `Repos` and the shared db test suite, so the suite runs on SQLite and Postgres
 (request row in [requests.md](../phases/requests.md)).
 
+Changes made while building (for the record; all in the shared db suite on SQLite, Postgres and
+the memory fake):
+- Organisations (request 160): `OrgRepo::remove_member(org_id, user_id, now)` also revokes the
+  person's API keys bound to the org; `set_member_external_id`, `member_by_external_id`,
+  `scim_token_used`, `count_members`; `MembershipRow.external_id`; `OrganizationPatch.slug`,
+  `TeamPatch.slug`; `org_id` on API keys (`ApiKeyRow`, `NewApiKey`, `ApiKeyAuth`, `ApiKey`,
+  `CreateApiKeyRequest`); `tokens_per_month` on plans (serde default 0); `NewUsageEvent.org_id` /
+  `team_id`, `UsageGroupBy::{Org, Team}`, `UsageQuery.org_id` / `team_id`; error codes
+  `org_role_required` (403) and `last_owner` (409). Migration 0007.
+- Web chat (request 191): `manthan_db::chat::Reader` = `Owner(user)` | `Org(org)` on every
+  conversation, project, artifact and share read; `ConversationRepo::delete_personal_conversations`;
+  `FileRepo::org_get` / `org_list`; `share_links.show_name`; `messages.finish_reason`. Migration
+  0009. Org rows are checked against live membership on each request, and a read of another
+  person's row by an owner or admin writes `org.content.read` (`manthan_gateway::chat::access`,
+  request 161).
+- Files (request 170): the extra-APIs work owns the `files` table and its SQL (`sql/files.rs`,
+  `LocalFileStore`); migration 0008 only adds `files_expires_idx`.
+- Shared state (requests 172, 212): `AppState.files`, `AppState.workers: Arc<WorkerDirectory>`,
+  `Repos.files`, `Repos.workers`, `Repos.responses`, `Config.files`, `Config.images`,
+  `BackendsConfig.whisper`, `Config.cluster` (with `workers`), `Router::details` and
+  `ModelDetails`, `SseFrame::Event {name, data}`, `sse::Chunk` defaults `frames`, `done_frame`,
+  `error_frame`.
+
 ## 12. Open questions
 
 Recorded for the coordinator and the user; none blocks the workstreams.
@@ -469,3 +525,53 @@ Recorded for the coordinator and the user; none blocks the workstreams.
    and admins can keep, read and export them, each read audited (ADR-0020).
 5. A Valkey `RateLimitStore` can fail; the trait stays infallible and the store fails closed. If
    3.D wants errors in the signature, that is a change request against this contract.
+
+## 13. Left for later
+
+Accepted and not built; recorded here so they are not lost (requests.md rows in brackets).
+
+**API gaps the console and account pages show around**
+- `GET /admin/stats` extras: `email.configured`, whether `public_url` is reachable, per-model
+  recent tokens a second, machine memory in use; an actor email or name on `GET /admin/audit`
+  rows [122, 128].
+- `PATCH /v1/me` (display name, email change with re-verification), `GET /v1/me/sessions` and
+  `DELETE /v1/me/sessions/{id}` [123]; `two_step` and a passkey count on `User`, and an admin
+  action to remove someone's authenticator app [156].
+- `GET /admin/api-keys` (all keys, paged, with owner) and a per-key model list on create [124].
+- `POST /auth/invites/preview` `{code}` → `{inviter_name, plan_display_name, expires_at}`,
+  rate-limited like sign-up [127].
+- Models: restart action, last request time and time until idle unload, default chat and
+  embedding model; usage `group_by=hour`; pending invitees with "Resend" and an email on admin
+  invites; a person's last request time; per-person limit exceptions with an end date; keys per
+  person per plan; "queue until the minute is over" instead of refusing; a read-only
+  `GET /admin/server`; an end date on flag overrides [128]. Built from that list:
+  `GET /admin/email/status` and `POST /admin/email/test` [130].
+- `chat_template_kwargs.enable_thinking` (or `reasoning_effort: "none"` mapped to it for
+  `vllm`/`sglang` models), behind a flag, so "Off" stops Qwen-style thinking; today the gateway
+  never forwards `chat_template_kwargs` [196, 223]. Needs a decision.
+- `POST /v1/tokenize` for the agent's exact token counts ([agent-interfaces.md § Left for
+  later](agent-interfaces.md#left-for-later)) [99].
+
+**Email** [131]: an Amazon SES v2 mailer (`email.mailer = "ses"`); bounce and complaint webhooks
+(SES via SNS, Resend, Postmark) that mark addresses undeliverable; a persistent outbox so retries
+survive a restart; a `manthan-server email test <to>` command; the mail brand from the `ui.theme.*`
+flags instead of `email.product_name` / `email.accent`.
+
+**Sign-in** [155, 157]: SAML (waits for a pure-Rust XML-signature crate that passes `cargo deny`;
+the metadata route stays 501 and creating a `kind: saml` provider answers 501); linking a provider
+from the account page while signed in; config-file providers bound to an org; `doctor` listing
+passkeys made for an earlier `public_url` host.
+
+**Files and audio** [177]: using uploaded files by id inside chat messages; streaming
+transcriptions. (The S3 `FileStore` and the leader-only expired-upload sweep are built.)
+
+**Cluster** [211]: the worker sweep and the stored-response purge under the leader lock.
+
+**Metrics** [214]: registering the routing and worker metrics in `manthan-telemetry` with help
+text, which needs `worker`, `kind` and `mode` in the allowed labels of the no-user-labels test.
+
+**Console and tooling** [126, 174, 198]: the console's capability picker (`web/admin`
+`CAPABILITIES`) does not offer `rerank` and `transcription` yet; the CI step `svelte-check` (it
+runs `tsc --noEmit`) and its comments should say `typecheck`; the threat-catalogue test reads only
+`.ts`/`.js` under `web/admin/src` and should also read `.tsx`; the console's dev server reads
+`MANTHAN_DEV_API`, a `MANTHAN_*` name, where the chat's uses `CHAT_DEV_*`.
