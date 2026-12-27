@@ -16,6 +16,7 @@ use uuid::Uuid;
 use super::sessions::before;
 use super::{DAY, Inner, ip_subject, optional};
 use crate::bounded::lock;
+use crate::counters::{self, CaptchaResult};
 use crate::secrets::{new_token, sha256_hex};
 use crate::signin::SignedIn;
 use crate::text::Email;
@@ -211,22 +212,30 @@ impl Inner {
         token: Option<&str>,
         meta: &RequestMeta,
     ) -> Result<(), AuthError> {
-        let failed = || AuthError::new(ErrorCode::CaptchaFailed).param("captcha_token");
+        let failed = |result| {
+            counters::captcha(result);
+            AuthError::new(ErrorCode::CaptchaFailed).param("captcha_token")
+        };
         match self.flags.auth_signup_captcha(&EvalContext::default()) {
             CaptchaProvider::Off => return Ok(()),
             CaptchaProvider::Turnstile => {}
             CaptchaProvider::Hcaptcha => {
                 tracing::warn!("auth.signup.captcha = hcaptcha is not implemented");
-                return Err(failed());
+                return Err(failed(CaptchaResult::Unavailable));
             }
         }
-        let token = token.filter(|t| !t.is_empty()).ok_or_else(failed)?;
+        let token = token
+            .filter(|t| !t.is_empty())
+            .ok_or_else(|| failed(CaptchaResult::Missing))?;
         match self.captcha.verify(token, meta.ip).await {
-            Ok(true) => Ok(()),
-            Ok(false) => Err(failed()),
+            Ok(true) => {
+                counters::captcha(CaptchaResult::Passed);
+                Ok(())
+            }
+            Ok(false) => Err(failed(CaptchaResult::Failed)),
             Err(error) => {
                 tracing::warn!(%error, "could not check a CAPTCHA token");
-                Err(failed())
+                Err(failed(CaptchaResult::Unavailable))
             }
         }
     }

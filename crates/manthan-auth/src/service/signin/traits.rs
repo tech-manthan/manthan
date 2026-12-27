@@ -19,6 +19,7 @@ use url::Url;
 
 use super::super::AuthService;
 use super::super::traits::finish;
+use crate::counters::{LoginMethod, login_result};
 use crate::identity::CallbackParams;
 use crate::signin::{SignIn, SignedIn};
 use crate::{AuthError, Principal, RequestMeta};
@@ -51,11 +52,13 @@ impl SignIn for AuthService {
     }
 
     async fn password_login(&self, req: LoginRequest, meta: &RequestMeta) -> Result<SignedIn> {
-        detached!(self, meta, |inner, m| inner.login(req, &m).await)
+        let done = detached!(self, meta, |inner, m| inner.login(req, &m).await);
+        login_result(LoginMethod::Password, done)
     }
 
     async fn mfa_verify(&self, req: MfaVerifyRequest, meta: &RequestMeta) -> Result<SignedIn> {
-        detached!(self, meta, |inner, m| inner.mfa_verify(req, &m).await)
+        let done = detached!(self, meta, |inner, m| inner.mfa_verify(req, &m).await);
+        login_result(LoginMethod::Totp, done)
     }
 
     async fn totp_setup(
@@ -143,9 +146,10 @@ impl SignIn for AuthService {
         req: PasskeyLoginFinish,
         meta: &RequestMeta,
     ) -> Result<SignedIn> {
-        detached!(self, meta, |inner, m| inner
+        let done = detached!(self, meta, |inner, m| inner
             .passkey_login_finish(req, &m)
-            .await)
+            .await);
+        login_result(LoginMethod::Passkey, done)
     }
 
     async fn passkeys(&self, who: &Principal) -> Result<Vec<Passkey>> {
@@ -188,9 +192,15 @@ impl SignIn for AuthService {
         req: EmailLoginFinish,
         meta: &RequestMeta,
     ) -> Result<SignedIn> {
-        detached!(self, meta, |inner, m| inner
+        let method = if req.token.is_some() {
+            LoginMethod::MagicLink
+        } else {
+            LoginMethod::EmailCode
+        };
+        let done = detached!(self, meta, |inner, m| inner
             .email_login_finish(req, &m)
-            .await)
+            .await);
+        login_result(method, done)
     }
 
     async fn sso_start(&self, slug: &str, meta: &RequestMeta) -> Result<Url> {
@@ -205,9 +215,10 @@ impl SignIn for AuthService {
         meta: &RequestMeta,
     ) -> Result<SignedIn> {
         let slug = slug.to_owned();
-        detached!(self, meta, |inner, m| inner
+        let done = detached!(self, meta, |inner, m| inner
             .sso_finish(&slug, callback, &m)
-            .await)
+            .await);
+        login_result(LoginMethod::Sso, done)
     }
 
     async fn ldap_login(
@@ -217,9 +228,10 @@ impl SignIn for AuthService {
         meta: &RequestMeta,
     ) -> Result<SignedIn> {
         let slug = slug.to_owned();
-        detached!(self, meta, |inner, m| inner
+        let done = detached!(self, meta, |inner, m| inner
             .ldap_login(&slug, req, &m)
-            .await)
+            .await);
+        login_result(LoginMethod::Ldap, done)
     }
 
     async fn identities(&self, who: &Principal) -> Result<Vec<LinkedIdentity>> {

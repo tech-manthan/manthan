@@ -1,6 +1,7 @@
 //! Behaviour of [`AuthService`] through its public traits. Every test runs on the in-memory
 //! repositories and again on a real SQLite file.
 
+mod counters;
 mod device;
 mod email;
 mod keys;

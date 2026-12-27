@@ -185,6 +185,22 @@ async fn readyz_result_cached() {
     assert_eq!(pings.load(Ordering::SeqCst), 1);
 }
 
+/// The readiness gauge shows every check, also those after the one that failed.
+#[tokio::test]
+async fn readiness_checks_are_shown_in_the_metrics() {
+    let mut app = app();
+    app.state.repos.health = Arc::new(CountingHealth(Arc::default(), false));
+    let response = send(&app.state, get("/readyz", None)).await;
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    let text = app.state.metrics.render();
+    for line in [
+        r#"manthan_ready{check="database"} 0"#,
+        r#"manthan_ready{check="models"} 0"#,
+    ] {
+        assert!(text.lines().any(|l| l == line), "{line} not in:\n{text}");
+    }
+}
+
 /// T-INFO-02.
 #[tokio::test]
 async fn readyz_unauthenticated_body_has_no_detail() {

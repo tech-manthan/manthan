@@ -13,6 +13,7 @@ mod bounded;
 mod breached;
 mod cache;
 mod captcha;
+mod counters;
 mod credentials;
 mod emails;
 pub mod identity;

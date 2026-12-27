@@ -65,6 +65,13 @@ fn other_crates(metrics: &Metrics, wait: f64) {
         // manthan-auth's outbox.
         ::metrics::counter!("manthan_mail_sent_total").increment(1);
         ::metrics::counter!("manthan_mail_failed_total", "reason" => "auth").increment(1);
+        // manthan-auth's sign-in, sign-up and CAPTCHA counters.
+        ::metrics::counter!(
+            "manthan_login_failures_total", "method" => "password", "reason" => "invalid_credentials"
+        )
+        .increment(1);
+        ::metrics::counter!("manthan_signups_total", "method" => "open").increment(1);
+        ::metrics::counter!("manthan_captcha_checks_total", "result" => "failed").increment(1);
     });
 }
 
@@ -77,6 +84,8 @@ fn everything(metrics: &Metrics) {
     metrics.auth_failure(ErrorCode::InvalidApiKey);
     metrics.audit_failure();
     metrics.set_usage_dropped(1);
+    metrics.set_ready("database", true);
+    metrics.worker_auth_failure("invalid");
     metrics.usage(&event(
         HOSTILE,
         UsageStatus::Rejected,
@@ -117,7 +126,7 @@ fn metrics_have_no_user_identifying_labels() {
     let text = metrics.render();
     let allowed = [
         "model", "route", "method", "status", "endpoint", "code", "state", "phase", "priority",
-        "reason", "le",
+        "reason", "le", "check", "version", "result",
     ];
     let mut names = BTreeSet::new();
     for line in text
@@ -307,4 +316,48 @@ fn metrics_of_other_crates_are_described_and_waits_up_to_an_hour_have_buckets() 
     let text = metrics.render();
     let series = |l: &&str| l.starts_with("manthan_queue_wait_seconds_count");
     assert_eq!(text.lines().filter(series).count(), 1, "{text}");
+}
+
+#[test]
+fn build_info_start_time_and_readiness_are_shown() {
+    let metrics = metrics();
+    metrics.set_ready("database", true);
+    metrics.set_ready("models", false);
+    shows(
+        &metrics,
+        &[
+            &format!(r#"manthan_build_info{{version="{VERSION}"}} 1"#),
+            r#"manthan_ready{check="database"} 1"#,
+            r#"manthan_ready{check="models"} 0"#,
+        ],
+    );
+    let text = metrics.render();
+    let start = text
+        .lines()
+        .find_map(|l| l.strip_prefix("manthan_process_start_time_seconds "))
+        .expect("a start time");
+    let start: f64 = start.parse().unwrap();
+    // Some time after 2024 and not in the future.
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs_f64();
+    assert!(start > 1.7e9 && start <= now, "{start}");
+    metrics.set_ready("models", true);
+    shows(&metrics, &[r#"manthan_ready{check="models"} 1"#]);
+}
+
+#[test]
+fn refused_worker_calls_are_counted_by_reason() {
+    let metrics = metrics();
+    metrics.worker_auth_failure("invalid");
+    metrics.worker_auth_failure("invalid");
+    metrics.worker_auth_failure("network");
+    shows(
+        &metrics,
+        &[
+            r#"manthan_worker_auth_failures_total{reason="invalid"} 2"#,
+            r#"manthan_worker_auth_failures_total{reason="network"} 1"#,
+        ],
+    );
 }

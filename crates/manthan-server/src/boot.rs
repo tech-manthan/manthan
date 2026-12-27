@@ -487,6 +487,10 @@ impl Server {
         };
         manthan_gateway::body::watch_parse_limit(&state);
         manthan_gateway::workers::spawn_sync(&state);
+        manthan_gateway::health::ReadyCache::spawn_refresh(
+            &state,
+            manthan_gateway::health::READY_REFRESH,
+        );
         manthan_gateway::responses_api::spawn_purge(&state);
         registrar.bind(state.clone());
         // Jobs a restart interrupted (api.md § Model catalog).

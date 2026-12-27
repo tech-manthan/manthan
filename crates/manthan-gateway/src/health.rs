@@ -18,6 +18,9 @@ use crate::AppState;
 use crate::authz::Caller;
 use crate::error::ApiError;
 
+/// How often the readiness checks run for the metrics when nobody asks `/readyz`.
+pub const READY_REFRESH: Duration = Duration::from_secs(15);
+
 /// How long a `/readyz` answer is reused.
 pub const READY_TTL: Duration = Duration::from_secs(2);
 
@@ -48,44 +51,70 @@ impl ReadyCache {
         }
     }
 
-    async fn get(&self, state: &AppState) -> Result<(), &'static str> {
+    /// The readiness result: `Err` names the first failing check. Reused for [`READY_TTL`].
+    pub(crate) async fn get(&self, state: &AppState) -> Result<(), &'static str> {
         let mut last = self.last.lock().await;
         if let Some((at, result)) = *last
             && at.elapsed() < READY_TTL
         {
             return result;
         }
-        let mut result = check(state).await;
-        if result.is_ok() {
-            for extra in &self.extra {
-                let ready = tokio::time::timeout(Duration::from_secs(1), extra.ready()).await;
-                if !matches!(ready, Ok(true)) {
-                    result = Err(extra.name());
-                    break;
-                }
-            }
-        }
+        let result = self.check_all(state).await;
         *last = Some((Instant::now(), result));
         result
     }
+
+    /// Runs every check, sets `manthan_ready{check}` for each, and returns the first that
+    /// failed. All run, so that the gauge shows each one also while an earlier one fails.
+    async fn check_all(&self, state: &AppState) -> Result<(), &'static str> {
+        // Stopping is no check of its own in the metrics: the process is about to go.
+        let mut first = if state.shutdown.is_cancelled() {
+            Err("shutdown")
+        } else {
+            Ok(())
+        };
+        let mut note = |name: &'static str, ready: bool| {
+            state.metrics.set_ready(name, ready);
+            if !ready && first.is_ok() {
+                first = Err(name);
+            }
+        };
+        let database = database_ready(state).await;
+        note("database", database);
+        note("models", database && models_ready(state).await);
+        for extra in &self.extra {
+            let ready = tokio::time::timeout(Duration::from_secs(1), extra.ready()).await;
+            note(extra.name(), matches!(ready, Ok(true)));
+        }
+        first
+    }
+
+    /// Runs the checks every `interval` for as long as the server runs, so that the metrics
+    /// show readiness also when nobody calls `/readyz` (for example behind a Unix socket).
+    pub fn spawn_refresh(state: &AppState, interval: Duration) {
+        let state = state.clone();
+        tokio::spawn(async move {
+            let mut tick = tokio::time::interval(interval);
+            tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            loop {
+                tokio::select! {
+                    () = state.shutdown.cancelled() => return,
+                    _ = tick.tick() => {}
+                }
+                let ready = state.ready.clone();
+                let _ = ready.get(&state).await;
+            }
+        });
+    }
 }
 
-/// The name of the first failing check, never paths or model names.
-async fn check(state: &AppState) -> Result<(), &'static str> {
-    if state.shutdown.is_cancelled() {
-        return Err("shutdown");
-    }
+/// The database answers a ping within a second.
+async fn database_ready(state: &AppState) -> bool {
     let ping = tokio::time::timeout(Duration::from_secs(1), state.repos.health.ping()).await;
-    if !matches!(ping, Ok(Ok(()))) {
-        if let Ok(Err(error)) = ping {
-            tracing::warn!(%error, "readiness: database");
-        }
-        return Err("database");
+    if let Ok(Err(error)) = &ping {
+        tracing::warn!(%error, "readiness: database");
     }
-    if !models_ready(state).await {
-        return Err("models");
-    }
-    Ok(())
+    matches!(ping, Ok(Ok(())))
 }
 
 /// Every enabled model is ready (`always`) or loadable (`on_demand`), and there is at least one.
