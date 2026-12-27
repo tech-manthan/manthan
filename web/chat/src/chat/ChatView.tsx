@@ -5,21 +5,21 @@ import { useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Archive, Download, Menu as MenuIcon, MoreHorizontal, Share2, SquarePen, Trash2 } from 'lucide-react';
 import { ep, download } from '../lib/api/endpoints';
-import { streamEvents } from '../lib/api/stream';
 import { ApiError } from '../lib/api/client';
 import { qk } from '../lib/query';
 import { newestLeaf, pathTo, siblings, textOf } from '../lib/tree';
 import { useFlags, useMe, useModels, useSettings } from '../app/data';
 import { useShell } from '../app/Shell';
 import { Menu } from '../components/Menu';
-import { AnswerMessage, UserMessage, errorText } from './Message';
+import { AnswerMessage, UserMessage } from './Message';
+import { runOf, setLive, setRunError, startRun, useRun } from './live';
 import { Composer, type Outgoing } from './Composer';
 import { ModelPicker } from './ModelPicker';
 import { ShareDialog } from './ShareDialog';
 import { ReportDialog } from './ReportDialog';
 import { Canvas } from './Canvas';
-import type { Artifact, ConversationDetail, ConversationEvent, Part, StoredMessage } from '../lib/api/types';
-import { LEVELS, effortOf, sawThinking, thinks, type Level } from '../lib/thinking';
+import type { Artifact, ConversationDetail, StoredMessage } from '../lib/api/types';
+import { LEVELS, effortOf, thinks, type Level } from '../lib/thinking';
 
 /** A first message waiting for its new chat to open. */
 let pending: { chatId: string; out: Outgoing; effort?: string } | null = null;
@@ -160,13 +160,6 @@ export function NewChatPage() {
   );
 }
 
-interface Live {
-  id: string;
-  text: string;
-  tools: Part[];
-  thought: { text: string; first: number | null; last: number | null };
-}
-
 /** What "Continue" sends after an answer cut at the length limit (a new turn of the chat). */
 export const CONTINUE_PROMPT = 'Continue exactly where you stopped. Do not repeat anything you already wrote.';
 
@@ -190,21 +183,19 @@ export function ChatPage() {
   const flags = useFlags();
   const cfg = useComposerConfig();
   const models = useModels();
-  // An answer can still be writing when this page opens (the person left and came back, or another
-  // tab sent it). This page is not reading that stream, so it checks again until the answer is done.
-  const busyRef = useRef(false);
+  // An answer can still be writing when this page opens (another tab sent it, or the page was
+  // reloaded). When this tab is not reading that stream, it checks again until the answer is done.
   const detail = useQuery({
     queryKey: qk.chat(chatId),
     queryFn: () => ep.chat(chatId),
     refetchInterval: (q) =>
-      !busyRef.current && q.state.data?.messages.some((m) => m.role === 'assistant' && m.status === 'streaming') ? 2000 : false,
+      !runOf(chatId).busy && q.state.data?.messages.some((m) => m.role === 'assistant' && m.status === 'streaming') ? 2000 : false,
   });
   const artifactsOn = flags.on('chat.artifacts.enabled');
   const artifacts = useQuery({ queryKey: qk.artifacts(chatId), queryFn: () => ep.artifacts(chatId), enabled: artifactsOn });
-  const [live, setLive] = useState<Live | null>(null);
-  const [busy, setBusy] = useState(false);
-  busyRef.current = busy;
-  const [error, setError] = useState<string | null>(null);
+  // The answer being written lives outside this page, so it survives leaving the chat.
+  const { live, busy, error } = useRun(chatId);
+  const setError = useCallback((e: string | null) => setRunError(chatId, e), [chatId]);
   const [sharing, setSharing] = useState(false);
   const [reporting, setReporting] = useState<string | null>(null);
   const [canvas, setCanvas] = useState<{ key: string; version: number } | null>(null);
@@ -216,57 +207,12 @@ export function ChatPage() {
     [qc, chatId],
   );
 
-  const onEvent = useCallback(
-    (e: ConversationEvent) => {
-      if (e.type === 'message' && e.message) {
-        const m = e.message;
-        setDetail((d) => ({
-          conversation: { ...d.conversation, current_leaf_id: m.id },
-          messages: d.messages.some((x) => x.id === m.id) ? d.messages : [...d.messages, m],
-        }));
-        if (m.role === 'assistant' && m.status === 'streaming') setLive({ id: m.id, text: '', tools: [], thought: { text: '', first: null, last: null } });
-      } else if (e.type === 'delta' && e.delta) {
-        const delta = e.delta;
-        setLive((l) => (l ? { ...l, text: l.text + delta } : l));
-      } else if (e.type === 'reasoning' && e.delta) {
-        const piece = e.delta;
-        const now = Date.now();
-        setLive((l) => (l ? { ...l, thought: { text: l.thought.text + piece, first: l.thought.first ?? now, last: now } } : l));
-      } else if (e.type === 'tool' && e.tool) {
-        const t = e.tool;
-        setLive((l) => (l ? { ...l, tools: [...l.tools.filter((x) => x.id !== t.id), t] } : l));
-      } else if (e.type === 'artifact') {
-        void qc.invalidateQueries({ queryKey: qk.artifacts(chatId) });
-      } else if (e.type === 'error' && e.error) {
-        setError(errorText(e.error));
-      } else if (e.type === 'done' && e.message) {
-        const m = e.message;
-        if (m.content.some((p) => p.type === 'reasoning')) sawThinking(m.model);
-        setDetail((d) => ({ ...d, messages: d.messages.map((x) => (x.id === m.id ? m : x)) }));
-        setLive(null);
-      }
-    },
-    [setDetail, qc, chatId],
-  );
-
   const run = useCallback(
     async (path: string, body: unknown) => {
-      setBusy(true);
-      setError(null);
       stick.current = true;
-      try {
-        await streamEvents(path, body, onEvent);
-      } catch (e) {
-        setError(e instanceof ApiError ? e.message : 'The connection was lost. The answer may still finish; reload to see it.');
-      } finally {
-        setBusy(false);
-        setLive(null);
-        void qc.invalidateQueries({ queryKey: qk.chat(chatId) });
-        void qc.invalidateQueries({ queryKey: qk.chatsAll });
-        void qc.invalidateQueries({ queryKey: qk.me });
-      }
+      await startRun(qc, chatId, path, body);
     },
-    [onEvent, qc, chatId],
+    [qc, chatId],
   );
 
   const [level, setLevel] = useState<Level>('normal');
@@ -427,7 +373,7 @@ export function ChatPage() {
                   liveTools={live?.id === m.id ? live.tools : undefined}
                   liveThought={live?.id === m.id ? live.thought : undefined}
                   onApprove={(callId, decision) => {
-                    setLive((l) => (l ? { ...l, tools: l.tools.map((t) => (t.id === callId ? { ...t, status: decision === 'allow' ? 'running' : 'denied' } : t)) } : l));
+                    setLive(chatId, (l) => ({ ...l, tools: l.tools.map((t) => (t.id === callId ? { ...t, status: decision === 'allow' ? 'running' : 'denied' } : t)) }));
                     ep.approveTool(chatId, callId, decision).catch(() => setError('Your answer did not reach the server. Try again.'));
                   }}
                   onContinue={!busy && i === path.length - 1 ? () => send({ text: CONTINUE_PROMPT, file_ids: [], tools: [] }) : undefined}

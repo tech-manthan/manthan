@@ -1,7 +1,7 @@
 // The composer on its own: sending, stopping, attachments through the Files API, tools, slash
 // commands, and voice input in each mode with the browser's speech and recording APIs faked.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { api } from '../lib/api/client';
 import { apiError, fakeApi, makeUser, type Call } from '../test/harness';
@@ -292,6 +292,143 @@ describe('voice input', () => {
       await userEvent.click(screen.getByRole('button', { name: 'Voice input' }));
       fireEvent.click(await screen.findByRole('button', { name: 'Stop listening' }));
       expect((await screen.findByRole('alert')).textContent).toBe('The recording could not be turned into text.');
+    });
+  });
+});
+
+describe('more of the composer', () => {
+  it('types into the box and enables Send only for real text', async () => {
+    show();
+    const send = screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement;
+    await userEvent.type(box(), ' ');
+    expect(send.disabled).toBe(true);
+    await userEvent.type(box(), 'a');
+    expect(send.disabled).toBe(false);
+    expect(box().placeholder).toBe('Message the assistant');
+  });
+
+  it('sends with the Send button too', async () => {
+    const p = show();
+    await userEvent.type(box(), 'Hi');
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(p.onSend).toHaveBeenCalledWith({ text: 'Hi', file_ids: [], tools: [] });
+  });
+
+  it('keeps the text typed while an answer runs, to send afterwards', async () => {
+    const p = show({ busy: true });
+    await userEvent.type(box(), 'Next one{Enter}');
+    expect(box().value).toBe('Next one');
+    expect(p.onSend).not.toHaveBeenCalled();
+  });
+
+  it('turns web search on and off with its chip', async () => {
+    const p = show({ tools: ['web_search'] });
+    const chip = screen.getByRole('button', { name: 'Web search' });
+    await userEvent.click(chip);
+    expect(chip.getAttribute('aria-pressed')).toBe('true');
+    await userEvent.click(chip);
+    expect(chip.getAttribute('aria-pressed')).toBe('false');
+    await userEvent.type(box(), 'Hi{Enter}');
+    expect(p.onSend).toHaveBeenCalledWith({ text: 'Hi', file_ids: [], tools: [] });
+  });
+
+  it('lists only the tools the admin allows, with a connector named by its id when untitled', async () => {
+    show({ tools: ['fetch_page', 'mcp:wiki'] });
+    await userEvent.click(screen.getByRole('button', { name: 'Tools' }));
+    const menu = screen.getByRole('dialog', { name: 'Tools' });
+    expect(within(menu).getByRole('switch', { name: 'Read web pages' })).toBeTruthy();
+    expect(within(menu).getByRole('switch', { name: 'wiki' })).toBeTruthy();
+    expect(within(menu).queryByRole('switch', { name: 'Run code' })).toBeNull();
+    expect(within(menu).queryByRole('switch', { name: 'Web search' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Web search' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Tools' }));
+    expect(screen.queryByRole('dialog', { name: 'Tools' })).toBeNull();
+  });
+
+  it('attaches several files and images at once, each uploaded, and removes one', async () => {
+    let n = 0;
+    const calls = fakeApi((c) => (c.path === '/v1/files' ? [200, { id: `file_${++n}`, object: 'file', bytes: 1, filename: 'x', purpose: 'user_data', created_at: 1 }] : undefined));
+    const p = show({ uploads: true });
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    expect(input.multiple).toBe(true);
+    await userEvent.upload(input, [new File(['png'], 'photo.png', { type: 'image/png' }), new File(['txt'], 'notes.txt', { type: 'text/plain' })]);
+    await waitFor(() => expect(screen.getAllByText('Ready')).toHaveLength(2));
+    expect(calls.filter((c) => c.path === '/v1/files')).toHaveLength(2);
+    const ids = calls.map((_, i) => `file_${i + 1}`);
+    await userEvent.click(screen.getByRole('button', { name: 'Remove photo.png' }));
+    expect(screen.queryByText('photo.png')).toBeNull();
+    await userEvent.type(box(), 'Look{Enter}');
+    const sent = (p.onSend as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as { file_ids: string[] };
+    expect(sent.file_ids).toHaveLength(1);
+    expect(ids).toContain(sent.file_ids[0]);
+  });
+
+  it('opens the file picker from the attach button', async () => {
+    show({ uploads: true });
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    const click = vi.spyOn(input, 'click').mockImplementation(() => {});
+    await userEvent.click(screen.getByRole('button', { name: 'Attach files' }));
+    expect(click).toHaveBeenCalled();
+  });
+
+  it('says why an upload failed, and the failed file can be removed', async () => {
+    fakeApi((c) => (c.path === '/v1/files' ? apiError(415, 'unsupported_file', 'This kind of file is not allowed.') : undefined));
+    show({ uploads: true });
+    await userEvent.upload(document.querySelector('input[type="file"]') as HTMLInputElement, new File(['x'], 'tool.exe'));
+    expect(await screen.findByText('This kind of file is not allowed.')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Remove tool.exe' }));
+    expect(screen.queryByText('tool.exe')).toBeNull();
+  });
+
+  it('says Upload failed when the network is down', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new TypeError('offline'))));
+    show({ uploads: true });
+    await userEvent.upload(document.querySelector('input[type="file"]') as HTMLInputElement, new File(['x'], 'a.txt'));
+    expect(await screen.findByText('Upload failed')).toBeTruthy();
+  });
+
+  describe('voice in the browser', () => {
+    class WebkitRecognition {
+      static last: WebkitRecognition | null = null;
+      lang = '';
+      interimResults = true;
+      onresult: ((e: { results: { transcript: string }[][] }) => void) | null = null;
+      onend: (() => void) | null = null;
+      constructor() {
+        WebkitRecognition.last = this;
+      }
+      start(): void {}
+      stop(): void {
+        this.onend?.();
+      }
+    }
+
+    it('uses the prefixed speech API of Safari and Chrome', async () => {
+      vi.stubGlobal('webkitSpeechRecognition', WebkitRecognition);
+      show({ voice: 'browser' });
+      await userEvent.click(screen.getByRole('button', { name: 'Voice input' }));
+      expect(screen.getByRole('button', { name: 'Stop listening' }).getAttribute('aria-pressed')).toBe('true');
+      act(() => WebkitRecognition.last?.onresult?.({ results: [[{ transcript: 'hello' }], [{ transcript: 'there' }]] }));
+      expect(box().value).toBe('hello there');
+    });
+
+    it('goes back to the microphone when the browser stops listening by itself', async () => {
+      vi.stubGlobal('webkitSpeechRecognition', WebkitRecognition);
+      show({ voice: 'browser' });
+      await userEvent.click(screen.getByRole('button', { name: 'Voice input' }));
+      expect(screen.getByRole('status').textContent).toContain('Listening');
+      act(() => WebkitRecognition.last?.onend?.());
+      expect(screen.getByRole('button', { name: 'Voice input' }).getAttribute('aria-pressed')).toBe('false');
+      expect(screen.queryByRole('status')).toBeNull();
+    });
+
+    it('clears an old voice error on the next try', async () => {
+      show({ voice: 'browser' });
+      await userEvent.click(screen.getByRole('button', { name: 'Voice input' }));
+      expect(screen.getByRole('alert')).toBeTruthy();
+      vi.stubGlobal('webkitSpeechRecognition', WebkitRecognition);
+      await userEvent.click(screen.getByRole('button', { name: 'Voice input' }));
+      expect(screen.queryByRole('alert')).toBeNull();
     });
   });
 });

@@ -7,6 +7,7 @@ import { RouterProvider, createMemoryHistory } from '@tanstack/react-router';
 import { expect, vi } from 'vitest';
 import { api } from '../lib/api/client';
 import { setBaseForTests } from '../lib/base';
+import { resetRunsForTests } from '../chat/live';
 import { makeQueryClient } from '../lib/query';
 import { session } from '../lib/session';
 import { AppTheme } from '../app/AppTheme';
@@ -125,6 +126,7 @@ export function resetChat(): void {
   api.org = null;
   session.set({ user: null, ready: false, signOutFailed: false });
   setBaseForTests('/chat');
+  resetRunsForTests();
 }
 
 /** Mounts the chat at `path` (under the base, e.g. `/settings`), signed in unless `user` is null. */
