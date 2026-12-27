@@ -52,7 +52,7 @@ fn cookies(state: &AppState, refresh: &str, csrf: &str, max_age: u64) -> [String
     ]
 }
 
-fn clear_cookies(state: &AppState) -> [String; 2] {
+pub(crate) fn clear_cookies(state: &AppState) -> [String; 2] {
     let secure = if state.site.https { "; Secure" } else { "" };
     [
         format!("{REFRESH_COOKIE}=; HttpOnly{secure}; SameSite=Strict; Path=/auth; Max-Age=0"),

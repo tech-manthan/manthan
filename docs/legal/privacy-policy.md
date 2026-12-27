@@ -80,7 +80,7 @@ obligations; and with your consent where we ask for it (for example memory).
 
 | Data | Kept for (default) |
 |---|---|
-| Account | Until you or an admin delete the account |
+| Account | Until you (on your account page, or by asking us) or an admin delete the account |
 | Usage records | [90] days (setting `privacy.usage_retention_days`) |
 | Audit log | [365] days (setting `privacy.audit_retention_days`) |
 | Web chats | Until you delete them; or [PERIOD] without changes if automatic deletion is set (`chat.retention`, default: no automatic deletion) |
@@ -104,9 +104,15 @@ organisation, the organisation's admins can see your membership, role and usage.
 ## Your choices and rights
 
 You can see and change your account details on your account page, delete your chats, files and
-memory, revoke sessions and API keys, and remove sign-in methods. To get a copy of your data, or
-to delete your account, write to [PRIVACY CONTACT EMAIL]; we remove your email, name, password and
-other personal details, and keep only anonymous usage counts. [ADD THE RIGHTS OF YOUR
+memory, revoke sessions and API keys, and remove sign-in methods. [IF THE FLAGS
+`features.account_export` AND `features.account_delete` ARE ON:] You can also make privacy
+requests yourself on your account page, under **Your data**: **Download my data** gives you a
+copy of your data as a JSON file, and **Delete my account** deletes your account. Deleting
+ends your sessions and API keys at once, deletes your personal chats, projects, files and chat
+memory, removes your email, name, password and other sign-in methods, and keeps only anonymous
+usage counts; chats and files you made in an organisation stay with that organisation. [ALWAYS:]
+You can also write to [PRIVACY CONTACT EMAIL] for a copy of your data or to delete your account,
+for example if you can no longer sign in. [ADD THE RIGHTS OF YOUR
 JURISDICTION, e.g. GDPR access, correction, deletion, objection, portability, and the right to
 complain to a supervisory authority.]
 

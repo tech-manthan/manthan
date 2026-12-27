@@ -14,6 +14,29 @@ import { CopyButton } from '../../components/ui/copy-button';
 import { Dialog } from '../../components/ui/dialog';
 import { Field, Input, Select, Textarea } from '../../components/ui/field';
 import { Notice } from '../../components/ui/notice';
+import { useFlag } from './FlagSetting';
+
+/** The flag that links a provider sign-in to an existing account by its verified email. */
+export const LINK_BY_EMAIL = 'auth.account_linking.by_verified_email';
+
+/**
+ * Whether the provider's addresses count as verified without the provider saying so: the
+ * `trust_email` setting, which is on by default for directories and off for the others.
+ */
+export function trustsEmail(kind: ProviderKind, settings: Record<string, unknown>): boolean {
+  if (kind === 'oauth') return false;
+  const t = settings.trust_email;
+  return kind === 'ldap' ? t !== false : t === true;
+}
+
+/** True while linking by verified email is on. */
+function useLinkByEmail(): boolean {
+  return useFlag(LINK_BY_EMAIL).data?.value === true;
+}
+
+const TRUST_RISK =
+  'If people can type any address at the provider, they can take over the account here that has that address. Turn trust_email off unless the provider itself controls every address.';
+const TRUST_WARNING = `Linking by verified email is on and this provider’s addresses count as verified without the provider checking them (trust_email). ${TRUST_RISK}`;
 
 type Choice = { id: string; label: string; kind: ProviderKind; preset?: ProviderPreset; flag: string };
 
@@ -94,6 +117,16 @@ function ProviderForm({ choice, editing, onDone }: { choice: Choice; editing: Id
   const [jit, setJit] = useState(editing?.jit_provisioning ?? false);
   const [error, setError] = useState<string | null>(null);
   const readOnly = editing?.source === 'config';
+  const linkByEmail = useLinkByEmail();
+  const extraSettings = (() => {
+    try {
+      const v: unknown = extra.trim() ? JSON.parse(extra) : {};
+      return typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+    } catch {
+      return extraInitial;
+    }
+  })();
+  const trustWarning = linkByEmail && trustsEmail(choice.kind, extraSettings);
 
   const save = useMutation({
     mutationFn: async () => {
@@ -206,6 +239,7 @@ function ProviderForm({ choice, editing, onDone }: { choice: Choice; editing: Id
       >
         {(ids) => <Textarea {...ids} className="mono" rows={4} disabled={readOnly} value={extra} onChange={(e) => setExtra(e.target.value)} />}
       </Field>
+      {trustWarning ? <Notice kind="warning">{TRUST_WARNING}</Notice> : null}
       <CheckRow checked={jit} onCheckedChange={setJit} disabled={readOnly}>
         Make an account on first sign-in (also needs “Make accounts on first sign-in” above)
       </CheckRow>
@@ -256,6 +290,8 @@ export function IdentityProviders() {
     onError: (e) => setError(text(e)),
   });
   const list = q.data?.data ?? [];
+  const linkByEmail = useLinkByEmail();
+  const trusting = linkByEmail ? list.filter((p) => trustsEmail(p.kind, p.settings ?? {})) : [];
   const open = adding ?? (editing ? choiceOf(editing) : null);
   const close = () => {
     setAdding(null);
@@ -264,6 +300,11 @@ export function IdentityProviders() {
 
   return (
     <>
+      {trusting.length ? (
+        <Notice kind="warning">
+          {`Account takeover risk: ${trusting.map((p) => p.display_name).join(', ')} ${trusting.length === 1 ? 'has' : 'have'} trust_email on while linking by verified email is on. ${TRUST_RISK}`}
+        </Notice>
+      ) : null}
       <div className="table-scroll">
         <table className="t">
           <caption className="sr-only">Identity providers</caption>

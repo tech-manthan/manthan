@@ -162,6 +162,8 @@ suite!(
     suite::unit_of_work_commits_writes_with_their_audit_rows,
     suite::unit_of_work_without_commit_changes_nothing,
     suite::revoke_all_counts_sessions_not_rotated_tokens,
+    suite::families_of_lists_one_row_per_session,
+    suite::erasure_removes_sign_in_methods_and_chat_memory,
     suite::identity_providers_keep_slugs_and_config_rows,
     suite::identities_link_by_subject_and_keep_a_way_in,
     suite::passkeys_count_up_and_keep_a_way_in,

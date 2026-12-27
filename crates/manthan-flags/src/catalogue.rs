@@ -958,6 +958,30 @@ pub static FIXED: &[FlagDef] = &[
         description: "GET / serves the public front page (name, description, how to get access, models, base URL, status) to visitors who are not signed in; signed-in users go on to the console. Off: / redirects to the console as before and GET /public/info answers 404",
     },
     FlagDef {
+        key: "features.account_export",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Global],
+        client_visible: true,
+        restart_required: false,
+        description: "People can download their own data (profile, sign-ins, key metadata, usage, sessions, personal chats, projects and files) from the account page: POST /v1/me/export",
+    },
+    FlagDef {
+        key: "features.account_delete",
+        flag_type: FlagType::Bool,
+        default_json: "false",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Global],
+        client_visible: true,
+        restart_required: false,
+        description: "People can delete their own account from the account page (POST /v1/me/delete): needs a recent sign-in and the typed address; refused for the last owner of an organisation and the last admin",
+    },
+    FlagDef {
         key: "api.extra_params_allowlist",
         flag_type: FlagType::List,
         default_json: "[\"top_k\", \"min_p\", \"repeat_penalty\"]",
@@ -2874,6 +2898,16 @@ pub trait FlagsExt: Flags {
     /// `features.front_page`
     fn features_front_page(&self, ctx: &EvalContext) -> bool {
         truth(self, "features.front_page", ctx)
+    }
+
+    /// `features.account_export`
+    fn features_account_export(&self, ctx: &EvalContext) -> bool {
+        truth(self, "features.account_export", ctx)
+    }
+
+    /// `features.account_delete`
+    fn features_account_delete(&self, ctx: &EvalContext) -> bool {
+        truth(self, "features.account_delete", ctx)
     }
 
     /// `api.extra_params_allowlist`

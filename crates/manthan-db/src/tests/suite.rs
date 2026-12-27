@@ -2011,6 +2011,38 @@ pub async fn revoke_all_counts_sessions_not_rotated_tokens(r: Repos) {
     assert_eq!(again, Ok(1), "only the kept session was left");
 }
 
+/// One row per session family, the first, newest first; other users' sessions stay out.
+pub async fn families_of_lists_one_row_per_session(r: Repos) {
+    let id = user(&r, "a@x").await;
+    let other = user(&r, "b@x").await;
+    let first = r.sessions.create(new_session(id, 1), None).await.unwrap();
+    let child = NewSession {
+        family_id: first.id,
+        parent_id: Some(first.id),
+        ..new_session(id, 2)
+    };
+    r.sessions.rotate(first.id, child, at(1)).await.unwrap();
+    let second = NewSession {
+        created_at: at(5),
+        ..new_session(id, 3)
+    };
+    let second = r.sessions.create(second, None).await.unwrap();
+    r.sessions
+        .create(new_session(other, 4), None)
+        .await
+        .unwrap();
+    let rows = r.sessions.families_of(id, 10).await.unwrap();
+    let ids: Vec<Uuid> = rows.iter().map(|s| s.id).collect();
+    assert_eq!(ids, vec![second.id, first.id]);
+    assert_eq!(r.sessions.families_of(id, 1).await.unwrap().len(), 1);
+    r.sessions
+        .revoke_family(first.id, RevokeReason::Admin, at(6))
+        .await
+        .unwrap();
+    let rows = r.sessions.families_of(id, 10).await.unwrap();
+    assert!(rows[1].revoked_at.is_some());
+}
+
 // --- sign-in methods -----------------------------------------------------------------------------
 
 fn idp(slug: &str, source: crate::IdpSource) -> crate::NewIdentityProvider {
@@ -2518,4 +2550,44 @@ pub async fn the_account_theme_is_saved_and_erased_with_the_account(r: Repos) {
         r.users.set_theme(id, "dark").await,
         Err(RepoError::NotFound)
     );
+}
+
+/// Erasure also removes the other sign-in methods and what the chat remembered; another
+/// person's rows stay.
+pub async fn erasure_removes_sign_in_methods_and_chat_memory(r: Repos) {
+    use crate::IdpSource;
+    let p = r
+        .identity
+        .create_provider(idp("gitlab", IdpSource::Admin))
+        .await
+        .unwrap();
+    let ada = user(&r, "ada@x.test").await;
+    let bob = user(&r, "bob@x.test").await;
+    for (who, n) in [(ada, 1), (bob, 2)] {
+        r.identity
+            .link_identity(identity_row(who, p.id, &format!("sub-{n}")))
+            .await
+            .unwrap();
+        r.identity
+            .add_passkey(passkey_row(who, &format!("cred-{n}")))
+            .await
+            .unwrap();
+        let item = crate::MemoryItemRow {
+            id: Uuid::now_v7(),
+            user_id: who,
+            content: "likes tea".to_owned(),
+            source: crate::MemorySource::User,
+            conversation_id: None,
+            created_at: T0,
+            updated_at: T0,
+        };
+        r.chat.add_memory(item).await.unwrap();
+    }
+    r.users.anonymise(ada, at(1)).await.unwrap();
+    assert_eq!(r.identity.identities_of(ada).await.unwrap(), vec![]);
+    assert_eq!(r.identity.passkeys_of(ada).await.unwrap(), vec![]);
+    assert_eq!(r.chat.memory(ada).await.unwrap(), vec![]);
+    assert_eq!(r.identity.identities_of(bob).await.unwrap().len(), 1);
+    assert_eq!(r.identity.passkeys_of(bob).await.unwrap().len(), 1);
+    assert_eq!(r.chat.memory(bob).await.unwrap().len(), 1);
 }

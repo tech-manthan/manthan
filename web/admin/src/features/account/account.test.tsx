@@ -41,4 +41,78 @@ describe('account page', () => {
     });
     expect(await screen.findByTestId('invites-need-verify')).toBeTruthy();
   });
+
+  const flags = (on: Record<string, boolean>) => [200, { object: 'flags', etag: '"x"', flags: on }] as [number, unknown];
+
+  it('hides the data section while both flags are off', async () => {
+    await renderApp('/account', { user: makeUser('member'), handler: handler((c) => (c.path === '/v1/flags' ? flags({}) : undefined)) });
+    expect(await screen.findByRole('heading', { name: 'Profile' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Download my data' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Delete my account' })).toBeNull();
+  });
+
+  it('downloads the data export when its flag is on', async () => {
+    const created = vi.fn(() => 'blob:x');
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: created, revokeObjectURL: vi.fn() }));
+    const { calls } = await renderApp('/account', {
+      user: makeUser('member'),
+      handler: handler((c) => {
+        if (c.path === '/v1/flags') return flags({ 'features.account_export': true });
+        if (c.path === '/v1/me/export') return [200, { object: 'account.export' }];
+        return undefined;
+      }),
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Download my data' }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/v1/me/export')).toBe(true));
+    expect(await screen.findByText(/downloaded as account-export.json/)).toBeTruthy();
+    expect(created).toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Delete my account' })).toBeNull();
+  });
+
+  it('deletes the account only after the address is typed, asking for the password when the sign-in is old', async () => {
+    const me = makeUser('member');
+    let attempts = 0;
+    const { calls } = await renderApp('/account', {
+      user: me,
+      handler: handler((c) => {
+        if (c.path === '/v1/flags') return flags({ 'features.account_delete': true });
+        if (c.path === '/v1/me') return [200, me];
+        if (c.path === '/v1/me/delete') {
+          attempts += 1;
+          return attempts === 1 ? apiError(403, 'reauthentication_required', 'Sign in again.') : [204, null];
+        }
+        if (c.path === '/auth/logout') return [204, null];
+        return undefined;
+      }),
+    });
+    const button = await screen.findByRole('button', { name: 'Delete my account' });
+    expect((button as HTMLButtonElement).disabled).toBe(true);
+    await userEvent.type(screen.getByLabelText(/Type your email address/), 'wrong@example.test');
+    expect((button as HTMLButtonElement).disabled).toBe(true);
+    await userEvent.clear(screen.getByLabelText(/Type your email address/));
+    await userEvent.type(screen.getByLabelText(/Type your email address/), me.email.toUpperCase());
+    expect((button as HTMLButtonElement).disabled).toBe(false);
+    await userEvent.click(button);
+    expect(await screen.findByText(/type your password/)).toBeTruthy();
+    await userEvent.type(screen.getByLabelText('Your password'), 'hunter2 hunter2');
+    await userEvent.click(screen.getByRole('button', { name: 'Delete my account' }));
+    await waitFor(() => expect(calls.some((c) => c.path === '/auth/logout')).toBe(true));
+    const sent = calls.filter((c) => c.path === '/v1/me/delete').map((c) => c.body);
+    expect(sent).toEqual([{ confirm: me.email.toUpperCase() }, { confirm: me.email.toUpperCase(), current_password: 'hunter2 hunter2' }]);
+  });
+
+  it('says why when the person is the only owner of an organisation', async () => {
+    await renderApp('/account', {
+      user: makeUser('member'),
+      handler: handler((c) => {
+        if (c.path === '/v1/flags') return flags({ 'features.account_delete': true });
+        if (c.path === '/v1/me/delete') return apiError(409, 'last_owner', 'You are the only owner of Acme.');
+        return undefined;
+      }),
+    });
+    const me = makeUser('member');
+    await userEvent.type(await screen.findByLabelText(/Type your email address/), me.email);
+    await userEvent.click(screen.getByRole('button', { name: 'Delete my account' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('only owner of Acme');
+  });
 });

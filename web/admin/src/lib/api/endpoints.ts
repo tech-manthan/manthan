@@ -118,6 +118,10 @@ export function endpoints(c: ApiClient = api) {
     myInvites: (p: Page = {}) => get<ListPage<Invite>>('/v1/me/invites', { ...p }),
     createMyInvite: (body: CreateInviteRequest) => post<CreatedInvite>('/v1/me/invites', body),
     revokeMyInvite: (id: string) => del(`/v1/me/invites/${enc(id)}`),
+    /** Everything the server keeps that is the caller's own, as one JSON document (flag `features.account_export`). */
+    exportMyData: () => post<Record<string, unknown>>('/v1/me/export', {}),
+    /** Deletes and erases the caller's account (flag `features.account_delete`). */
+    deleteMyAccount: (body: { confirm: string; current_password?: string }) => post<null>('/v1/me/delete', body),
 
     // Admin: users (35–43)
     users: (q: UserFilter & Page = {}) => get<ListPage<AdminUser>>('/admin/users', q),

@@ -220,6 +220,8 @@ export const OPERATIONS = {
   post_v1_embeddings: { method: "POST", path: "/v1/embeddings", auth: "key|jwt", summary: "Embeddings", request: "EmbeddingRequest", response: "EmbeddingResponse", stream: null, available: true, flags: [] },
   post_v1_files: { method: "POST", path: "/v1/files", auth: "key|jwt", summary: "Upload a file", request: "FileUpload", response: "FileObject", stream: null, available: true, flags: [] },
   post_v1_me_api_keys: { method: "POST", path: "/v1/me/api-keys", auth: "jwt", summary: "Create an API key", request: "CreateApiKeyRequest", response: "CreatedApiKey", stream: null, available: true, flags: [] },
+  post_v1_me_delete: { method: "POST", path: "/v1/me/delete", auth: "jwt", summary: "Delete own account", request: null, response: null, stream: null, available: true, flags: [] },
+  post_v1_me_export: { method: "POST", path: "/v1/me/export", auth: "jwt", summary: "Download own data", request: null, response: null, stream: null, available: true, flags: [] },
   post_v1_me_invites: { method: "POST", path: "/v1/me/invites", auth: "jwt", summary: "Create an invite", request: "CreateInviteRequest", response: "CreatedInvite", stream: null, available: true, flags: [] },
   post_v1_me_memory: { method: "POST", path: "/v1/me/memory", auth: "jwt", summary: "Add a memory", request: "CreateMemory", response: "MemoryItem", stream: null, available: true, flags: [] },
   post_v1_messages: { method: "POST", path: "/v1/messages", auth: "key|jwt", summary: "Anthropic-style messages", request: "MessagesRequest", response: "MessagesResponse", stream: "MessagesStreamEvent", available: true, flags: [] },

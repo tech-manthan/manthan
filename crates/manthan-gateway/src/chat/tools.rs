@@ -325,6 +325,93 @@ mod tests {
         }
     }
 
+    /// Each range the address checks refuse, written as a URL host. These are refused before
+    /// any connection is made, so the test sends no traffic.
+    #[tokio::test]
+    async fn fetch_page_refuses_each_private_range() {
+        let settings = FetchSettings::default();
+        for (url, range) in [
+            ("http://[64:ff9b::a00:1]/", "NAT64 of 10.0.0.1"),
+            ("http://[64:ff9b::7f00:1]/", "NAT64 of 127.0.0.1"),
+            ("http://[64:ff9b::a9fe:a9fe]/", "NAT64 of 169.254.169.254"),
+            ("http://[2002:7f00:1::]/", "6to4 of 127.0.0.1"),
+            ("http://[2002:c0a8:101::1]/", "6to4 of 192.168.1.1"),
+            ("http://100.64.0.1/", "CGNAT"),
+            ("http://100.100.100.100/", "CGNAT"),
+            ("http://100.127.255.254/", "CGNAT"),
+            ("http://[::ffff:127.0.0.1]/", "IPv4-mapped loopback"),
+            ("http://[::ffff:10.0.0.1]/", "IPv4-mapped private"),
+            ("http://[::ffff:169.254.169.254]/", "IPv4-mapped link-local"),
+            ("http://[::ffff:100.64.0.1]/", "IPv4-mapped CGNAT"),
+            ("http://169.254.169.254/latest/meta-data/", "link-local"),
+            ("http://[fd12::1]/", "unique local"),
+            ("http://[fe80::1]/", "IPv6 link-local"),
+            ("http://localhost:9/", "a name that resolves to loopback"),
+        ] {
+            let err = fetch_page(&settings, url)
+                .await
+                .expect_err(&format!("{range}: {url}"));
+            assert!(err.contains("private or local"), "{range}: {url}: {err}");
+        }
+    }
+
+    /// Serves a page at `/ok` and a redirect to `to` at `/hop/{n}`, on loopback.
+    async fn page_host(targets: Vec<String>) -> std::net::SocketAddr {
+        use axum::extract::Path;
+        use axum::routing::get;
+        let app = axum::Router::new()
+            .route(
+                "/ok",
+                get(|| async { ([("content-type", "text/plain")], "hello from the page") }),
+            )
+            .route(
+                "/hop/{n}",
+                get(move |Path(n): Path<usize>| {
+                    let to = targets[n].clone();
+                    async move { (http::StatusCode::FOUND, [("location", to)], "") }
+                }),
+            );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        addr
+    }
+
+    /// A page on an allowed network that redirects to a private address is refused at the
+    /// redirect: every hop goes through the checks again.
+    #[tokio::test]
+    async fn fetch_page_refuses_a_redirect_to_a_private_address() {
+        let targets = vec![
+            "http://10.0.0.1/".to_owned(),
+            "http://[64:ff9b::a00:1]/".to_owned(),
+            "http://[2002:a00:1::]/".to_owned(),
+            "http://100.64.0.1/".to_owned(),
+            "http://[::ffff:192.168.1.1]/".to_owned(),
+            "http://169.254.169.254/".to_owned(),
+            "/ok".to_owned(),
+        ];
+        let addr = page_host(targets.clone()).await;
+        let settings = FetchSettings {
+            allowed_networks: vec!["127.0.0.0/8".parse().unwrap()],
+            ..FetchSettings::default()
+        };
+        // The host itself is allowed, and a redirect within it is followed.
+        let ok = fetch_page(&settings, &format!("http://{addr}/ok")).await;
+        assert_eq!(ok.as_deref(), Ok("hello from the page"));
+        let last = targets.len() - 1;
+        let followed = fetch_page(&settings, &format!("http://{addr}/hop/{last}")).await;
+        assert_eq!(followed.as_deref(), Ok("hello from the page"));
+        // Without the allowance, the loopback host is refused too.
+        let refused = fetch_page(&FetchSettings::default(), &format!("http://{addr}/ok")).await;
+        assert!(refused.unwrap_err().contains("private or local"));
+        for (n, to) in targets[..last].iter().enumerate() {
+            let err = fetch_page(&settings, &format!("http://{addr}/hop/{n}"))
+                .await
+                .expect_err(to);
+            assert!(err.contains("private or local"), "{to}: {err}");
+        }
+    }
+
     #[test]
     fn tools_have_definitions() {
         assert!(definition(WEB_SEARCH).is_some());

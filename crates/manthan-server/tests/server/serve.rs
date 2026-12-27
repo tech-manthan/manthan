@@ -450,3 +450,85 @@ async fn admin_can_anonymise_a_user_but_not_themselves() {
     );
     running.shutdown().await;
 }
+
+/// A person exports their own data and deletes their own account, with the real accounts
+/// service and repositories.
+#[tokio::test]
+async fn a_person_exports_and_deletes_their_own_account() {
+    let (_tmp, loaded) = config("[flags.features]\naccount_export = true\naccount_delete = true\n");
+    let running = start(loaded).await;
+    user(&running, "root@example.test", Role::Admin).await;
+    let me = user(&running, "leaving@example.test", Role::Member).await;
+    let token = login(&running, "leaving@example.test").await;
+    let confirm = json!({"confirm": "Leaving@Example.test"});
+
+    let (status, export) = call(
+        &running,
+        Method::POST,
+        "/v1/me/export",
+        &token,
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(status, 200, "{export}");
+    assert_eq!(export["object"], "account.export");
+    assert_eq!(export["user"]["email"], "leaving@example.test");
+    assert!(
+        !export["sessions"].as_array().unwrap().is_empty(),
+        "{export}"
+    );
+    let text = export.to_string();
+    for secret in ["token_hash", "password_hash", "key_hash", "$argon2"] {
+        assert!(!text.contains(secret), "{secret} in {text}");
+    }
+
+    // A wrong password is refused even with a fresh sign-in.
+    let wrong = json!({"confirm": "leaving@example.test", "current_password": "not it"});
+    let (status, answer) = call(&running, Method::POST, "/v1/me/delete", &token, Some(wrong)).await;
+    assert_eq!(
+        (status, &answer["error"]["code"]),
+        (401, &json!("invalid_credentials"))
+    );
+
+    let (status, answer) = call(
+        &running,
+        Method::POST,
+        "/v1/me/delete",
+        &token,
+        Some(confirm),
+    )
+    .await;
+    assert_eq!(status, 204, "{answer}");
+    let (status, _) = call(&running, Method::GET, "/v1/me", &token, None).await;
+    assert_eq!(status, 401, "the session ended");
+    let row = running
+        .state
+        .repos
+        .users
+        .get(me.user.id.uuid())
+        .await
+        .unwrap();
+    assert!(row.deleted_at.is_some());
+    assert!(!row.email.contains("leaving"), "{}", row.email);
+
+    let admin = login(&running, "root@example.test").await;
+    let (status, audit) = call(
+        &running,
+        Method::GET,
+        "/admin/audit?action=user.",
+        &admin,
+        None,
+    )
+    .await;
+    assert_eq!(status, 200);
+    let actions: Vec<_> = audit["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|e| e["action"].as_str())
+        .collect();
+    for action in ["user.export", "user.delete", "user.anonymise"] {
+        assert!(actions.contains(&action), "{action}: {actions:?}");
+    }
+    running.shutdown().await;
+}

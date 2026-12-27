@@ -22,7 +22,7 @@ mod retention;
 pub mod run_code;
 mod shares;
 pub mod tools;
-mod views;
+pub(crate) mod views;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};

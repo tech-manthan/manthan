@@ -191,6 +191,8 @@ For every registered model `<name>` there are these keys: `models.<name>.enabled
 | `features.admin_ui` | bool | `true` | global | no | yes | Serve the embedded SPA. The JSON API is unaffected |
 | `features.docs` | bool | `true` | global | yes | no | Serve the embedded documentation site at /docs (public, no sign-in). Off: /docs answers 404 and the web console hides its Docs and Learn more links |
 | `features.front_page` | bool | `true` | global | no | no | GET / serves the public front page (name, description, how to get access, models, base URL, status) to visitors who are not signed in; signed-in users go on to the console. Off: / redirects to the console as before and GET /public/info answers 404 |
+| `features.account_export` | bool | `false` | global | yes | no | People can download their own data (profile, sign-ins, key metadata, usage, sessions, personal chats, projects and files) from the account page: `POST /v1/me/export` |
+| `features.account_delete` | bool | `false` | global | yes | no | People can delete their own account from the account page (`POST /v1/me/delete`): needs a recent sign-in and the typed address; refused for the last owner of an organisation and the last admin |
 
 ### `api.*`
 

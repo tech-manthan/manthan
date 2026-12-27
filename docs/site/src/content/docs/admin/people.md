@@ -57,7 +57,9 @@ A disabled person gets the same "Invalid email or password." answer as a wrong p
 
 `POST /admin/users/{user_id}/anonymise` deletes the account if needed and then removes the
 email address, name, password and other personal data, keeping usage records without them. It
-cannot be undone.
+also removes linked provider accounts, passkeys, authenticator apps, chat memory and chat
+settings. It cannot be undone. People can also do this themselves, together with deleting their
+personal chats and files: see [Privacy requests](../privacy-requests/).
 
 In the console it is **Erase personal data** at the end of a person's panel; type their email
 address to confirm.

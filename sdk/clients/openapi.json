@@ -16955,6 +16955,60 @@
         ]
       }
     },
+    "/v1/me/delete": {
+      "post": {
+        "description": "Auth: jwt. See docs/specs/api.md.",
+        "operationId": "post_v1_me_delete",
+        "responses": {
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "An error (errors.md); see docs/specs/api.md"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete own account",
+        "tags": [
+          "v1"
+        ]
+      }
+    },
+    "/v1/me/export": {
+      "post": {
+        "description": "Auth: jwt. See docs/specs/api.md.",
+        "operationId": "post_v1_me_export",
+        "responses": {
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "An error (errors.md); see docs/specs/api.md"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Download own data",
+        "tags": [
+          "v1"
+        ]
+      }
+    },
     "/v1/me/identities": {
       "get": {
         "description": "Auth: jwt. See docs/specs/api.md.",

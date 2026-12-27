@@ -226,6 +226,12 @@ impl SessionRepo for SqlRepos {
         let revoked: Option<UnixMillis> = row.get("revoked_at")?;
         Ok((row.parse("client_kind")?, revoked.is_some()))
     }
+
+    async fn families_of(&self, user_id: Uuid, limit: u32) -> Result<Vec<SessionRow>> {
+        let sql = "SELECT * FROM sessions WHERE user_id = $1 AND id = family_id
+            ORDER BY created_at DESC, id DESC LIMIT $2";
+        self.all(sql, args![user_id, i64::from(limit)]).await
+    }
 }
 
 const COUNT_ACTIVE_KEYS: &str = "SELECT COUNT(*) AS n FROM api_keys

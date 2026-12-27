@@ -448,6 +448,24 @@ left gets 404), and the org's owners and admins may read, list and export it, ea
 - `abuse.moderation.enabled`: prompts are checked by the moderation model named in config before
   answering.
 
+### Privacy requests
+
+- `POST /v1/me/export` (flag `features.account_export`, off by default): the person's own data
+  as one JSON file (api.md § Own data): profile, sign-in methods without secrets, API key
+  metadata, session families (`SessionRepo::families_of`), usage per model, organisations,
+  personal conversations, projects, files (metadata), memory and chat settings. Org-owned data is
+  left out. 5 per person per hour. Audited `user.export`.
+- `POST /v1/me/delete` (flag `features.account_delete`, off by default): the typed address and a
+  recent login (`Accounts::confirm_recent_login`, the rule of `POST /v1/me/api-keys`); refused
+  with 409 `last_owner` for the only owner of an org and 422 for the last active admin. Then
+  `Accounts::delete_own_account` (soft delete, sessions and keys revoked, caches told, audited
+  `user.delete`), personal chats, projects and files deleted, and the erasure of
+  `UserRepo::anonymise` (audited `user.anonymise`). Erasure also removes linked identities,
+  passkeys, TOTP, recovery codes, sign-in challenges, memory and chat settings (db-schema.md §
+  users), for the admin's erasure too.
+- The account page of the web console shows **Your data** (download, and delete with a typed
+  confirmation) only while the flags are on.
+
 ## 10. Config keys planned for these features
 
 Infrastructure stays in config, not flags (fixed decision: no URLs or hosts in flags). Each

@@ -23,6 +23,7 @@ how much they may use, and how the server is kept healthy.
 - [Models](models/): loading, memory, aliases and who may use which model.
 - [Plans and quotas](plans-and-quotas/): rate and token limits.
 - [Usage and audit](usage-and-audit/): what was used, and who changed what.
+- [Privacy requests](privacy-requests/): people download their data and delete their account.
 - [Email](email/): sending invite, verification and reset mails.
 - [Sign-in and security](sign-in/): passwords, sessions, throttling, CAPTCHA, device login.
 - [Appearance and branding](appearance/): your name, logo and colours, and the front page.

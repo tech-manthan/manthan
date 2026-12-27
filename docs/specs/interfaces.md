@@ -672,6 +672,9 @@ pub struct ApiKeyGuard { pub session_family: Option<Uuid>, pub max_active: Optio
     async fn revoke_all_for_user(&self, user_id: Uuid, except_family: Option<Uuid>, reason: RevokeReason, now: UnixMillis) -> Result<u64, RepoError>;
     /// Family ids revoked since `since`, to keep the in-memory access-token revocation set fresh.
     async fn revoked_families_since(&self, since: UnixMillis) -> Result<Vec<Uuid>, RepoError>;
+    /// The first row of each of the user's session families, newest first, at most `limit` (the data export).
+    /// The default finds none.
+    async fn families_of(&self, user_id: Uuid, limit: u32) -> Result<Vec<SessionRow>, RepoError>;
 }
 
 #[async_trait] pub trait ApiKeyRepo: Send + Sync + 'static {
@@ -893,7 +896,7 @@ The code in the crates is the reference for these signatures.
 |---|---|---|
 | `manthan-flags` | `FlagAdmin: Flags` (definitions, validation, file rules, `pending_restart`, `skipped_rows`, `refresh`, `set_models`), `FlagDef`, `catalogue`, `FlagsExt` typed accessors, `ModelFlagDefaults` | The admin API and CLI write through `FlagRepo`, then call `refresh` so the change is live on return |
 | `manthan-db` | `HealthRepo::ping`, `DeviceCodeRepo::count_pending_for_ip`, `PlanRepo::count_users`, `UserRepo::counts`, `UsageRepo::totals_since`. `FlagRepo` takes and returns parsed JSON. `InviteRepo::revoke(by: Some(u))` = `u` must be the creator, else `NotFound` | `/readyz`, GAP-21, plan and dashboard numbers |
-| `manthan-auth` | `Accounts` (waitlist, API keys, invites, admin user actions, user views) and `Caller { User, Cli, System }` | These flows create secrets, audit and send mail; gateway and CLI share one implementation |
+| `manthan-auth` | `Accounts` (waitlist, API keys, invites, admin user actions, user views, the recent-login check and deleting one's own account) and `Caller { User, Cli, System }` | These flows create secrets, audit and send mail; gateway and CLI share one implementation |
 | `manthan-gateway` | `server::{Listener, ServeOptions, serve}`: TCP or Unix socket (0600, parent 0700, stale socket only removed), header timeout, `max_connections` (over the limit: closed), HTTP/1.1 + HTTP/2, `Peer` extension, graceful shutdown on a `CancellationToken` bounded by `server.shutdown_grace` | `manthan-server` and tests run the same listener |
 | `manthan-gateway` | `openapi::{ENDPOINTS, document}` (route list of api.md, diffed in CI), `ui::{Index, prepare_index, cache_control}` (index.html prepared once for `ui.base_path`, request 70), `admin_flags::FlagStore` (`list`, `view`, `set_override`, `clear_override`, `explain`), `edge::spa_csp` | The CLI `flags` commands share the admin API's validation and views; the SPA CSP depends on the captcha config |
 | `manthan-server` (lib) | `boot::{Core, Server}` (start order of rows 40, 53, 61), `serve::{start, Running, signal}`, `commands::*`, `cli::*` | Integration tests start the real server in-process |

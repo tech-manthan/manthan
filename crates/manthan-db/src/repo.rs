@@ -165,6 +165,13 @@ pub trait SessionRepo: Send + Sync + 'static {
         let _ = family_id;
         Err(RepoError::NotFound)
     }
+    /// The first row of each session family of the user (where it signed in from, the client
+    /// kind, when it ends, whether it was revoked), newest first, at most `limit`. The default
+    /// finds none.
+    async fn families_of(&self, user_id: Uuid, limit: u32) -> Result<Vec<SessionRow>, RepoError> {
+        let _ = (user_id, limit);
+        Ok(Vec::new())
+    }
 }
 
 #[async_trait]

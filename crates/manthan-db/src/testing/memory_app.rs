@@ -2189,6 +2189,21 @@ impl MemoryAppDb {
         })
     }
 
+    /// Erasure of an account: its other sign-in methods, chat memory and chat settings go.
+    pub(crate) fn forget_user(&self, user: Uuid) {
+        self.write(|s| {
+            s.identities.retain(|r| r.user_id != user);
+            s.passkeys.retain(|r| r.user_id != user);
+            s.totp.remove(&user);
+            s.recovery.retain(|(u, _), _| *u != user);
+            s.challenges.retain(|r| r.user_id != Some(user));
+            s.memory.retain(|r| r.user_id != user);
+            s.settings.remove(&user);
+            Ok(())
+        })
+        .unwrap_or(());
+    }
+
     /// Erasure of a reporter: the reports stay, without who filed them and what they wrote.
     pub(crate) fn forget_reporter(&self, reporter: Uuid) {
         self.write(|s| {
