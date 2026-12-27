@@ -60,7 +60,7 @@ flowchart BT
 | `manthan-store` | `SessionStore`, `TranscriptStore`, `MemoryLoader`, `SessionMeta`, `NewSession`, `SessionPatch`, `SessionFilter`, `SearchHit`, `TranscriptEntry`, `MemoryFile`, `MemoryScope`, `ManthanHome`, `ProjectKey`, `StoreError` | agent-protocol, (`manthan-os`) | 2.D |
 | `manthan-agent-core` | `Agent`, `ThreadHandle`, `AgentDeps`, `ThreadOptions`, `AgentConfig`, `ServerConfig`, `ContextConfig`, `UiConfig`, prompts in `prompts/` | providers, tools, permissions, store | 2.E |
 | `manthan-cli` | binary `manthan`, TUI, `exec`, `login`, config loading, `ApprovalUi` impl | agent-core (and any agent crate below it, to build the parts) | 2.F |
-| `evals/` | task suite, runner, baselines | runs the `manthan` binary | 2.G |
+| `evals/` | task suite, runner (`evals/runner`, crate `manthan-evals`), baselines | agent-core and the crates below it (agent-protocol, providers, permissions, store), driven as a library the way `manthan exec` does, which gives exact per-event counts; running the `manthan exec` binary stays a later option (request 113) | 2.G |
 
 Rules: the graph stays a DAG. Providers, tools, permissions and store never depend on each other
 or on core; what they share lives in `manthan-agent-protocol`. No agent crate depends on a
@@ -91,6 +91,17 @@ workstreams do not race on it. Delete a line once the dependency is really used.
 
 `ApprovalPrompt` = `{tool, kind, target, summary, reason, detail, suggested_rules}`; `detail` is
 `command {command, cwd}`, `file_change {path, diff}`, `fetch {url}` or `input {input}`.
+`suggested_rules` has one rule per sub-command that needed approval (`a && b`), but
+`allow_session` and `allow_always` carry one `rule`. The TUI answers with the first rule and
+records the others with the engine itself (`PermissionEngine::record`, request rebuilt from the
+prompt), so the same command does not ask again (request 117; a `rules: [String]` field is left
+for later, § Left for later).
+
+Tool call ids: a call id that the provider leaves empty or repeats within a thread is replaced
+by core with `<id>_<item id>`, and results pair by that id. Mentions (`@path`) attach regular
+files only, read up to `tools.max_output_bytes`, after a `read` permission check (a denied path
+is not attached). The attached text lives in memory only: after `resume_thread` or
+`fork_thread` the model no longer sees it (request 111, § Left for later).
 
 **Events** travel as `EventEnvelope {thread_id, seq, at, event}`; `seq` starts at 0 per thread
 and has no gaps. Kinds: `thread_started`, `turn_started`, `item_started`, `item_delta` (`text`,
@@ -163,10 +174,27 @@ ProviderStream`, `count_tokens(&ChatRequest) -> TokenCount {tokens, exact}`.
 - `ModelCapabilities {context_window, max_output_tokens, vision, tool_calling,
   parallel_tool_calls, reasoning, prompt_cache: none|automatic_prefix|breakpoints}`; provider
   values with `[providers.<name>.models."<id>"]` overrides applied.
-- Token counting: Manthan Server `POST /tokenize` (exact), Anthropic `count_tokens` (exact),
-  OpenAI and others an estimate (`exact: false`) until a tokenizer endpoint is configured.
+- Token counting: Manthan Server `POST <base_url>/tokenize` (exact, reads `prompt_tokens`),
+  Anthropic `count_tokens` (exact), OpenAI and others an estimate (`exact: false`) until a
+  tokenizer endpoint is configured. The server has no tokenize route yet (request 99, § Left for
+  later): on 404 or 405 the provider estimates and stops asking for the rest of the process.
 - `ProviderError`: `Auth`, `RateLimited {retry_after}`, `Unavailable`, `ContextLength`,
   `InvalidRequest`, `UnknownModel`, `Protocol`, `Unsupported`, `Config`.
+- `ProviderConfig` (one `[providers.<name>]` table): `kind`, `base_url`, `api_key_env`,
+  `headers`, `first_byte_timeout` (seconds, 120), `max_retries` (4), `retry_initial_backoff_ms`
+  (500; doubles per attempt with jitter, a `Retry-After` replaces it), `retry_max_backoff_ms`
+  (8000), `retry_max_wait_secs` (60: a longer `Retry-After` fails at once with `RateLimited
+  {retry_after}`), `prompt_cache` (true: Anthropic `cache_control` at the `CachePoint`s; false
+  sends none), `think_tags` (true: a `<think>…</think>` at the start of an OpenAI-format answer
+  is read as reasoning), `models` (per-model overrides). `base_url` includes the API version
+  path for every kind (`…/v1`, Anthropic too). `headers` may not carry secrets: `authorization`,
+  `proxy-authorization`, `x-api-key`, `api-key`, `x-goog-api-key` and `cookie` are refused
+  (keys come from the environment or the login).
+- `Credentials` = `None` | `ApiKey(Secret)` | `Token(Arc<dyn TokenSource>)` (`token()`, and
+  `refresh()` called once on a 401); `Credentials::from_env(&config)` reads `api_key_env`.
+  `anthropic::API_VERSION` = `2026-10-21`; a configured `anthropic-version` header replaces it.
+  Anthropic `redacted_thinking` blocks are dropped (only older models send them; current ones
+  send `thinking` with signatures, which are carried). Adding them later is additive (request 101).
 - 2.A adds: `pub fn build(name: &str, config: &ProviderConfig, credentials: &Credentials) ->
   Result<Arc<dyn ModelProvider>, ProviderError>` (the `Credentials` type is 2.A's: the stored
   device-login token for `manthan-server`, else the env variable named by `api_key_env`).
@@ -197,6 +225,38 @@ Option<ApprovalDetail>` (default `None`; `edit`/`write` return the diff, `bash` 
 - 2.B adds: `pub fn builtin(config: Arc<ToolsConfig>) -> Vec<Arc<dyn Tool>>`.
 - Fake: `testing::FakeTool`, `testing::context(root)`.
 
+What the built-in tools do where the lines above are silent (requests 103, 105, 109):
+- `read` input is `{path | handle, offset?, limit?}`; a handle passed as `path` is accepted too.
+  Reading a handle has target `none`.
+- Changed files (`tools.check_file_changed`, default true): `edit` and `write` refuse a file that
+  changed on disk (mtime and length) since this thread last read it; a file never read is not
+  checked. The state is keyed by thread inside one `builtin()` set, so `read`, `write` and `edit`
+  must come from the same `builtin()` call (core's `builtin_tools` does this).
+- `bash`: one shell per `thread_id`, started without rc files (`bash --noprofile --norc`, `zsh
+  -f`, plain `sh`). Before every command it removes all aliases and turns alias expansion off;
+  shell functions still persist between calls, which is why the permission engine asks before a
+  function definition. A timeout is `Ok(is_error: true)` with the partial output and a note (the
+  shell restarts in its last directory), not `ToolError::Timeout`, so the model sees what ran; a
+  non-zero exit is `is_error: true` with `[exit code N]`. Variables matching
+  `tools.bash_env_remove` are not passed to the shell (default `MANTHAN_*`, `*_API_KEY`,
+  `*_API_TOKEN`, `*_ACCESS_TOKEN`, `*_SECRET_KEY`); core appends each provider's `api_key_env`
+  (`effective_tools_config`). `BashTool::close(&ThreadId)` ends a thread's shell.
+- `web_fetch` timeouts are `ToolError::Timeout`. Redirects are followed only within the same host
+  and port; a redirect elsewhere is reported to the model, so a `WebFetch(domain:x)` approval
+  never reaches another host. With `tools.web_fetch_allow_private_hosts = false` (default) a host
+  name that resolves to a loopback, private or link-local address is refused; IP literals and
+  `localhost` written in the URL still work.
+- `grep` and `glob` skip secret-looking files below the search root
+  (`tools.search_skip_sensitive`, default true; the permission engine only sees the root). The
+  list is `manthan_tools::sensitive::{NAMES, PATHS}`, a copy of the permission engine's built-in
+  denies that must be kept in step by hand (one shared list is left for later).
+- A `paths` target lists the path as given and, when a symlink makes it land elsewhere, also the
+  resolved path (a dangling final link followed). The permission engine allows the call only if
+  every listed path is allowed.
+- Tool descriptions sent to the model live in `crates/manthan-agent-core/prompts/v1/tools/*.md`;
+  the `DESCRIPTION` constants in `manthan-tools` are a fallback for other users of the crate and
+  should say the same.
+
 ## Permissions (`manthan-permissions`, 2.C)
 
 `PermissionEngine` (sync, in memory): `check(&PermissionRequest) -> PermissionDecision`,
@@ -216,7 +276,38 @@ question.
   paths. Sensitive paths (`.env*`, `~/.ssh`, key chains, credential files including
   `~/.manthan/credentials.json`) are denied by built-in rules unless an allow rule names them.
 - `record`: `allow_session` keeps the rule for the session; `allow_always` appends it to
-  `<project>/.manthan/settings.json` (§11.2); the others change nothing.
+  the project layer named by `ALWAYS_ALLOW_LAYER` (`SettingsLayer::Project`,
+  `<project>/.manthan/settings.json`, §11.2); the others change nothing. The CLI does not use that
+  target: its `approval::LocalAlways` wrapper writes "always allow in this project" to the
+  git-ignored `<project>/.manthan/settings.local.json` itself and records the rule with the
+  engine as a session approval, so one person's approval is never committed for the team
+  (requests 93 and 115, kept as recommended in the Phase 2 report). Until the next start
+  `/permissions` lists such a rule as "this session". In a folder that is not trusted, "always"
+  lasts for the session only (§ CLI).
+- Project trust (requests 106 and 116): `LoadOptions::trust_project_settings` (default true).
+  When false, `<project>/.manthan/settings.json` and `settings.local.json` may only tighten (deny
+  and ask rules, plan mode), their `model` is ignored, and `env` from them is ignored. Names for
+  which `dangerous_var` is true are refused from any file. Independent of trust, an allow rule
+  from a project file never unlocks a built-in sensitive deny.
+- Semantics from the review (request 107): (1) a built-in sensitive deny is overridden only by an
+  exact allow rule from the user file, the command line or a session approval, and only if it
+  names every path form the deny matched, symlinks not followed (naming a link does not unlock
+  its target); (2) `accept-edits` still asks before writing under `.git`, `.manthan`, `.claude`,
+  `.vscode`, `.idea` inside the project and anywhere in the Manthan home, and a command allow
+  rule does not cover a redirection there; (3) bash arithmetic on non-literal text (`(( ))`,
+  `for (( ))`, `$(( name ))`, `$[ ]`, `[[ -eq/-v ]]` on non-numbers, `${!x}`, `${a[i]}`,
+  `${x:off}` with names, `a[i]=`) counts as "program not known" (ask even in bypass, deny in
+  plan); `printf -v`, `declare/local -n/-i`, `PATH[0]=`, aliases and function definitions are
+  shell-state changes and ask; (4) one check resolves at most 1000 path words and lists at most
+  20000 directory entries; later paths count as known only at run time, and an allow rule never
+  covers a command whose paths are known only at run time; (5) the built-in denies include
+  `*.key`, `*.p12`, `*.pfx`, `/etc/master.passwd` and `~/.vault-token`; (6) `check` reads file
+  metadata and lists directories (bounded as in 4), so core may move it to `spawn_blocking` if
+  a slow network file system shows up; (7) settings files spell the mode `accept-edits` only
+  (Claude Code's `acceptEdits` is not accepted).
+- Core computes each call's permission target right before its batch runs, after earlier
+  mutating calls of the same response ran (a symlink made by an earlier `bash` call changes the
+  resolved target); an `edit_then_allow` input is targeted and checked again.
 - `set_mode(Bypass)` fails with `ModeNotAllowed` unless `MANTHAN_CLI_ALLOW_BYPASS=1` is set and
   the server flag `agent.bypass_mode_allowed` is not false.
 - 2.C adds: `pub fn load(home: &Path, project_root: &Path, cli: CliRules, policy: OrgPolicy) ->
@@ -261,7 +352,27 @@ at)`, `search(query, filter) -> [SearchHit]`, `index(id, items)`. `TranscriptSto
   expanded inline, relative to the importing file, at most `context.max_import_depth` deep, cycles
   cut with a note, imports outside the project and home refused.
 - 2.D adds: `SqliteSessionStore::open(&ManthanHome)`, `JsonlTranscriptStore::new(ManthanHome)`,
-  `FsMemoryLoader::new(ManthanHome, max_import_depth)`, `ProjectKey::for_root(&Path)`.
+  `FsMemoryLoader::new(ManthanHome, max_import_depth)`, `ProjectKey::for_root(&Path)`. Also:
+  `ManthanHome::{from_env, resolve, ensure, projects_dir, transcript_file}`, `HOME_ENV`
+  (`MANTHAN_CLI_HOME`), `ProjectKey::for_absolute`, `JsonlTranscriptStore::{with_sync, path_of,
+  home}`, `SqliteSessionStore::{with_transcripts, transcripts, close}`,
+  `DEFAULT_MAX_MEMORY_BYTES` (128 KiB); `FsMemoryLoader::with_max_bytes` and
+  `JsonlTranscriptStore::with_sync` take `context.max_memory_bytes` and `store.sync_transcripts`
+  (core's `open_stores(&home, &config)` applies both, request 97).
+- Where the lines above are loose (request 98): `TranscriptStore::load` of an unknown thread is
+  `NotFound`; an `append` that starts a new file must begin with that thread's `thread` header,
+  and a `thread` header is accepted only as the first entry of an empty transcript (`Corrupt`
+  otherwise). A bad line other than the last is `Corrupt`. Transcripts are locked (exclusive for
+  appends, shared for loads), so two processes can share a session. `SessionFilter.limit = 0`
+  means no limit. `fork` to an item not in the transcript is `StoreError::Corrupt`; the fork's
+  turns and usage are counted from the copied entries.
+- Imports (request 98): project and directory memory may import only inside the project root
+  (a repository is untrusted: `@~/.ssh/id_rsa` must not reach a provider); user memory also from
+  `~/` and the Manthan home. `credentials.json` and `sessions.db` are never imported, nor are
+  `.env*` files and files under `.ssh`, `.gnupg`, `.aws`, `.git`, `.docker` or `.kube`, in any
+  scope (memory does not pass through the permission engine). A refused import becomes an inline
+  note plus a log warning, not `StoreError::Import`. A project or directory `AGENTS.md` that is a
+  link to outside the project is not read.
 - Fakes: `testing::MemoryStore` (both store traits), `testing::StaticMemoryLoader`.
 
 ## Agent core (`manthan-agent-core`, 2.E)
@@ -284,7 +395,24 @@ clock, home, config}`.
   `reserve_output_tokens`.
 - `Op::Interrupt` cancels the stream and `ToolContext::cancel`, records what finished, and ends
   the turn `interrupted`. `Op::Steer` is queued and sent at the next model call.
-- 2.E adds: `pub struct CoreAgent` with `CoreAgent::new(AgentDeps) -> Self` implementing `Agent`.
+- 2.E adds: `pub struct CoreAgent` with `CoreAgent::new(AgentDeps) -> Self` implementing `Agent`,
+  plus `CoreAgent::with_thread_resources` and `setup::{builtin_tools, open_stores,
+  effective_tools_config, ThreadResource}` (request 110). `builtin_tools(&config)` takes every
+  tool from one `manthan_tools::builtin()` call and swaps in a concrete `BashTool`, returned as a
+  `ThreadResource`; `ThreadHandle::shutdown` calls its `close_thread` (`BashTool::close`), so
+  `AgentDeps` did not change (request 104).
+- Behaviour (request 110): `start_turn` during a turn is a steer. `compact` and `clear` run as a
+  turn of their own (`turn_started` … `turn_completed`, with a `context_summary` item; `clear` is
+  a summary with empty text and also empties the todos). `thread_started` is held back until the
+  first subscriber or event, so it is always `seq` 0. A lagging subscriber's `warning` repeats
+  the last `seq` it saw. Core retries a model call only when nothing of it was shown yet (a
+  `warning` per retry), and on `ContextLength` compacts once and retries. An interrupt or broken
+  stream records the partial text, completes cut-off tool calls with their raw input (sent to the
+  provider as `{}`), and gives every call without a result an error result. `todos_updated` is
+  sent after every `todo` call that succeeded or changed the list. A directory's `AGENTS.md` is
+  appended to the result of the tool call that first touched the directory. The compaction
+  summary keeps the files changed by edit tools and the todos pinned. `shutdown` waits for work
+  submitted just before it.
 - Fakes: `testing::ScriptedAgent`, `testing::ScriptedThread`.
 
 ## CLI (`manthan-cli`, 2.F)
@@ -294,6 +422,43 @@ clock, home, config}`.
 status`, `manthan resume [<thread-id>]`, `manthan sessions list|search <query>`. Approvals in
 `exec` come from rules and flags only (an `Ask` is a deny with a note). The CLI fetches
 client-visible flags from `GET /v1/flags` at login and every `server.flags_refresh_secs`.
+
+More commands and options (requests 118, 139, 147):
+- `manthan config init --provider NAME [--kind --base-url --api-key-env --default-model]`
+  (prompts on a terminal), `manthan config path`; `exec --resume <thread id>`; `exec -` reads the
+  task from stdin; `login [URL] --client-id` (default `manthan-cli`, the server's default
+  `auth.device_flow.client_ids`) `--provider` (default `manthan`, the `[providers.<name>]` it
+  writes). Global: `--config PATH` (also `MANTHAN_CLI_CONFIG`), `--ask RULE`,
+  `--trust-project`, `--set KEY=VALUE` (repeatable, applied after `MANTHAN_CLI_*`); hidden
+  `--exit-after-first-frame` (startup measurement). `login` rewrites `config.toml` from its parsed
+  form, so comments in it are lost.
+- Model order: `--model` > settings `model` (local, then project if trusted, then user) >
+  `config.toml` / `MANTHAN_CLI_MODEL`.
+- `exec` exit codes: 0 completed, 1 failed, 2 config or usage (and `provider_auth`, above), 130
+  interrupted. `--output json` prints `{thread_id, status, result, usage, error, items}`; text
+  mode prints assistant text on stdout and tool calls and denials on stderr.
+- Trust: when a project root has `.manthan/settings.json` or `.manthan/settings.local.json` and
+  no stored answer, the TUI asks once "Trust this folder?" and stores the answer per absolute
+  root in `<home>/trusted-projects.json`; until trusted the engine loads with
+  `trust_project_settings = false`. `manthan exec` never asks: a root is trusted only with a
+  stored "yes" or `--trust-project`. Projects without such files are not asked about.
+- TUI slash commands: `/init` (asks the agent to write or improve `AGENTS.md`), `/context`,
+  `/status`, `/cost` (alias `/usage`; reads `GET /v1/me` plan and `usage_today`), `/doctor`
+  (`GET /readyz`, `GET /v1/me`, the provider's model list, config parse, `git --version`),
+  `/config [prefix]` and `/config set ui.<key> <value>` (writes only `[ui]` keys of
+  `config.toml`), `/export [file]` (never overwrites), `/copy [all]` (OSC 52), `/diff`, `/review
+  [target]`, `/memory` (`$VISUAL`/`$EDITOR` on `<root>/AGENTS.md`), `/rename <title>`
+  (`SessionPatch.title`; refused before the first message, because core titles a session from
+  it), `/login [url]`, `/logout`, `/version`, `/release-notes`, `/terminal-setup`, `/bug`, with
+  aliases `/reset`, `/settings`, `/?`; plus `/clear`, `/compact`, `/model`, `/mode`,
+  `/permissions`, `/thinking`, `/resume`, `/help`, `/exit` (`/quit`). Each optional command has
+  its `[ui]` switch (§ Config).
+- `!command` runs through a CLI-held `BashTool` (its own shell per session) after
+  `PermissionEngine::check` and the approval prompt, exactly like an agent call; its output is
+  sent as a separate text part (starting `[shell command run by the user]`) before the next
+  message, with no protocol change.
+- Input history: `<home>/projects/<key>/input-history.jsonl` (0600, at most `ui.history_size`
+  lines, secret-looking lines dropped). Shift+Tab never cycles into `bypass`.
 
 TUI answer keys (findings F6/F7, 2026-12-24): in the approval prompt only an unmodified `y`
 allows once (`s` session, `a` always, `n`/Esc deny, `d` deny with a note, `e` edit; Ctrl+C
@@ -332,9 +497,27 @@ base_url = "<Anthropic API base URL>"
 api_key_env = "ANTHROPIC_API_KEY"
 max_retries = 4
 first_byte_timeout = 120              # seconds
+retry_initial_backoff_ms = 500        # doubles per attempt, up to retry_max_backoff_ms
+retry_max_backoff_ms = 8000
+retry_max_wait_secs = 60              # a longer Retry-After fails at once
+prompt_cache = true                   # Anthropic cache_control at the cache points
+think_tags = true                     # OpenAI-format only: leading <think>…</think> is reasoning
 
 [providers.anthropic.models."<model id>"]
 context_window = 200000               # override what the provider reports
+
+[agent]
+max_steps = 200                       # model calls in one turn
+# stream_retries = 2                  # default: the provider's max_retries
+retry_backoff_ms = 1000               # doubles per attempt
+# max_output_tokens = 8192            # default: the model's own
+# reasoning = "medium"                # default: the provider's
+parallel_reads = true
+auto_compact = true
+cancel_grace_ms = 2000
+
+[store]
+sync_transcripts = true               # fsync each transcript append
 
 [context]
 micro_compact_percent = 60
@@ -342,6 +525,9 @@ compact_percent = 85
 reserve_output_tokens = 4096
 keep_recent_turns = 2
 max_import_depth = 5
+max_memory_bytes = 131072
+summary_max_tokens = 2048
+directory_memory = true
 
 [tools]
 read_default_lines = 2000
@@ -354,11 +540,39 @@ bash_max_timeout_secs = 600
 # shell = "/bin/zsh"                  # default: $SHELL, else /bin/sh
 web_fetch_max_bytes = 5242880
 web_fetch_timeout_secs = 30
+web_fetch_allow_private_hosts = false
 max_results = 500
+search_skip_sensitive = true
+check_file_changed = true
+bash_env_remove = ["MANTHAN_*", "*_API_KEY", "*_API_TOKEN", "*_ACCESS_TOKEN", "*_SECRET_KEY"]
 
 [ui]
-show_reasoning = true
+show_reasoning = false
 color = true                          # NO_COLOR also turns colour off
+suggestions = true
+file_suggestions = true
+file_index_limit = 20000
+mode_cycle = true
+save_history = true
+history_size = 1000
+multiline = true
+paste_collapse_lines = 10
+approval_key_delay_ms = 500
+shell_mode = true                     # !command
+# one switch per optional slash command, all true by default:
+init_command = true
+context_command = true
+status_command = true
+cost_command = true
+doctor_command = true
+config_command = true
+export_command = true
+copy_command = true
+diff_command = true
+review_command = true
+memory_command = true
+rename_command = true
+login_command = true                  # /login and /logout
 ```
 
 **`settings.json` layers** (§11.5; `SettingsFile`, camelCase keys, unknown keys are errors):
@@ -382,15 +596,50 @@ lists each rule with its source.
 ```
 
 **Environment**: `MANTHAN_CLI_HOME` (home directory, default `~/.manthan`),
-`MANTHAN_CLI_ALLOW_BYPASS=1` (permits `bypass` mode), `MANTHAN_CLI_*` config keys, the provider
-key variables named by `api_key_env`, `NO_COLOR`.
+`MANTHAN_CLI_ALLOW_BYPASS=1` (permits `bypass` mode), `MANTHAN_CLI_CONFIG` (config file path),
+`MANTHAN_CLI_MODEL` (`<provider>/<model>`), other `MANTHAN_CLI_*` config keys with `__` between
+levels (`MANTHAN_CLI_CONTEXT__COMPACT_PERCENT=70`), the provider key variables named by
+`api_key_env`, `NO_COLOR`. `HOME`, `ALLOW_BYPASS`, `CONFIG` and `MODEL` are the only
+`MANTHAN_CLI_*` names that are not config keys.
 
 **Server flags** (org policy, fetched from `GET /v1/flags`, client-visible): `agent.default_permission_mode`,
 `agent.bypass_mode_allowed`, `agent.compaction.threshold` (ARCHITECTURE-PLAN §12.3). They do not
 exist on the server yet (request 92); until they do, the CLI uses its local settings.
 
 **Credentials**: `~/.manthan/credentials.json`, owner-only, one entry per server URL (access and
-refresh token from the device flow). Never printed, logged or placed in a transcript.
+refresh token from the device flow). Never printed, logged or placed in a transcript. Shape:
+`{"servers": {"<url>": {access_token, refresh_token, expires_at, user, logged_in_at}}}`,
+written 0600 and atomically.
+
+**Other files under the Manthan home** (request 118): `flags.json` (cached `GET /v1/flags` with
+its etag, refreshed in the background at startup when older than `server.flags_refresh_secs`,
+not polled again during a long session), `trusted-projects.json` (§ CLI), `manthan.log` (TUI logs
+when `RUST_LOG` is set), `projects/<key>/input-history.jsonl`.
+
+## Left for later
+
+Accepted, not built; each is additive unless it says otherwise.
+- `POST /v1/tokenize` on Manthan Server (request 99): same auth and model access as chat, body
+  the chat request's `model`, `messages`, `tools`; answer `{"object": "tokenize", "model",
+  "prompt_tokens"}` counted with the model's chat template as admission does. The provider
+  already calls it and estimates until it exists.
+- `user_message {content, attachments: [string]}` (request 111): record the text attached for
+  `@path` mentions with the message (default empty, so old transcripts load) and replay it on
+  resume and fork instead of losing it.
+- `ApprovalDecision::AllowSession {rules}` / `AllowAlways {rules}` (request 117), accepting the
+  old single `rule` when reading transcripts; the TUI's workaround (§ Protocol) then goes away.
+- A default `Tool::close_thread` hook (request 110) to replace `ThreadResource`.
+- One shared sensitive-path list in `manthan-agent-protocol` for the permission engine and the
+  search tools (requests 105, 107). Until then `manthan_tools::sensitive` is kept in step by
+  hand; it lacks `*.key`, `*.p12`, `*.pfx` and `.vault-token`, which the engine denies.
+- An option to clear shell functions between `bash` calls (request 105); today the engine asks
+  before a function definition.
+- A `ContextUsage` breakdown (`system`, `tools`, `memory`, `history`, `attachments` tokens) and an
+  `Op` that adds context without a turn, so `!command` output can be its own item (request 140).
+- `Op::SetTitle` so `/rename` works before the first message (request 147).
+- Reading `acceptEdits` as well as `accept-edits` in settings files (request 107).
+- A `redacted_reasoning` block, event and item for Anthropic `redacted_thinking` (request 101),
+  only if older models matter.
 
 ## Dependencies
 

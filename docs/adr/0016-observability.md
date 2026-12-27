@@ -64,6 +64,19 @@ and backends record the queue and cancel metrics through the `metrics` macros):
 | `manthan_mail_sent_total` | counter | none |
 | `manthan_mail_failed_total` | counter | `reason` (`connect`, `timeout`, `tls`, `auth`, `temporary`, `rejected`, `invalid`); counted once per mail given up on, after its retries |
 
+Server v1 added these, recorded through the global `metrics` recorder by `manthan-backends` and
+the gateway, without help text (registering them in `manthan-telemetry` is left for later; it
+needs `worker`, `kind` and `mode` in the allowed labels of the no-user-labels test, and worker
+names are machine names an admin chose):
+
+| Metric | Type | Labels |
+|---|---|---|
+| `manthan_route_decisions_total` | counter | `model`, `reason` (the routing reason, or `no_worker` / `no_kv_room` when nothing could take it) |
+| `manthan_fallbacks_total` | counter | `model` (the one that failed), `kind` (`model`: another model answered; `worker`: another worker) |
+| `manthan_tool_calls_normalised_total` | counter | `mode` (`whole`, `stream`) |
+| `manthan_worker_up` | gauge | `worker` |
+| `manthan_worker_kv_usage` | gauge | `worker` |
+
 `route` is the matched route template and `model` a configured model name: anything else
 (unknown paths, model names a client made up) is labelled `other`, so clients cannot grow the
 label sets. Logs go to **stderr**. An OTLP `http` endpoint without a path gets `/v1/traces`.
