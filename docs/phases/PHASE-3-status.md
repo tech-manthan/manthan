@@ -130,6 +130,7 @@ The Phase 1 and Phase 2 rules apply (see `PHASE-1-status.md`, `PHASE-2-status.md
 | Monitoring | merged 2026-12-26: Prometheus, Alertmanager and Grafana for one server, the chart's alert rules; setting it up on this Mac is deferred (below) |
 | Database copy | merged 2026-12-27: `manthan-server db copy` moves a SQLite database into PostgreSQL and checks every row; the live server moved to PostgreSQL 16 the same night (its own instance on port 5433, a login service, 3,672 rows in 43 tables copied and checked; the SQLite file is kept for rolling back) |
 | Chat tools | merged 2026-12-27: run code in a sandbox and MCP connectors in the web chat, both off by default; live database migrated (0014) |
+| Open requests | merged 2026-12-28: every open request row closed (Done or Accepted, none left Open). Built: sign-in, sign-up, CAPTCHA, readiness, build and restart metrics with alerts; worker network allow-list and wrong-token counts; `server.internal_hosts`; a doctor check for plain-HTTP workers; the built-in status page (off); self-service data export and account deletion (off); a console warning for providers that trust email; `fetch_page` range tests; web chat page tests (80 → 208), and an answer being written now survives leaving the chat page; searches skip key files; the server ignores the client libraries' variables. Checked on SQLite and PostgreSQL; no migration |
 | 3.V | next: verification of every checklist item, then `reports/PHASE-3-report.md` |
 
 ## Pending until the end of the whole work (the user, 2026-12-27)
