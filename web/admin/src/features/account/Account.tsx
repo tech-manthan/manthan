@@ -1,5 +1,6 @@
 // /account: profile and security. Profile facts and email verification, password change,
-// two-step sign-in, passkeys, linked sign-ins and the invites you made. The session list from
+// two-step sign-in, passkeys, linked sign-ins, the invites you made, and (behind their flags)
+// downloading your data and deleting your account. The session list from
 // the design needs server support first, so it is not shown.
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
@@ -19,6 +20,7 @@ import { Notice } from '../../components/ui/notice';
 import { PageHead } from '../../app/shell/PageHead';
 import { StrengthMeter } from '../auth/Password';
 import { LinkedSignIns, Passkeys, TwoStep } from './Security';
+import { Privacy, usePrivacyFlags } from './Privacy';
 
 function Profile() {
   const { user } = useSession();
@@ -290,6 +292,7 @@ function Invites() {
 
 export function Account() {
   const { user } = useSession();
+  const privacy = usePrivacyFlags();
   const { welcome } = useSearch({ from: '/shell/account' });
   const navigate = useNavigate();
   // The record from the last token response may be stale (verification, plan changes).
@@ -334,6 +337,7 @@ export function Account() {
           <a href="#two-step">Two-step sign-in</a>
           <a href="#passkeys">Passkeys</a>
           <a href="#invites">Invites</a>
+          {privacy.exportOn || privacy.deleteOn ? <a href="#privacy">Your data</a> : null}
           <Link to="/keys">API keys</Link>
         </nav>
         <div className="main-col">
@@ -343,6 +347,7 @@ export function Account() {
           <Passkeys />
           <LinkedSignIns />
           <Invites />
+          <Privacy />
         </div>
       </div>
     </>
