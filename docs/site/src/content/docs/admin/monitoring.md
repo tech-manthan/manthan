@@ -300,6 +300,8 @@ From the server's metrics (`manthan.rules.yaml`, also used by the Helm chart):
 | `ManthanNoModelReady` | every model reports `manthan_backend_up` 0 for 5 min | load a model; `/readyz` is 503 meanwhile |
 | `ManthanModelError` | a model is in the `error` state for 2 min (`manthan_backend_state`) | [A model crashed](../incidents/#a-model-crashed-or-will-not-load) |
 | `ManthanModelRestarting` | more than 3 sidecar restarts in 10 min | read the sidecar log; often memory |
+| `ManthanNotReady` | a readiness check (`manthan_ready{check}`: `database`, `models`, `valkey`) fails for 5 min | the check names the part; `doctor` runs the same checks |
+| `ManthanRestarting` | the process started more than twice in an hour (`manthan_process_start_time_seconds`) | read the service log for why it stopped (often memory) |
 | `ManthanWorkerDown` | a GPU worker reports `manthan_worker_up` 0 for 2 min | [GPU worker down](../incidents/#gpu-worker-down) |
 | `ManthanHigh5xxRate` | more than 5% of answers are 5xx for 10 min (and more than about 6 per 5 min) | read the server log for the error |
 | `ManthanSlowFirstToken` | p95 time to first token above 15 s for 10 min | more load than capacity, or a model offloaded to CPU |
@@ -308,10 +310,13 @@ From the server's metrics (`manthan.rules.yaml`, also used by the Helm chart):
 | `ManthanRequestsRejected` | more than 20 model requests rejected in 10 min | full queue or quotas; check **Usage** |
 | `ManthanRateLimitSpike` | more than one 429 per second with one code for 10 min | find the user in **Usage and audit** |
 | `ManthanAuthFailureSpike` | more than one refused API key or token per second for 10 min | a broken client or key guessing |
-| `ManthanLoginFailureSpike` | more than 50 failed sign-ins in 10 min | [An abusive user](../incidents/#an-abusive-user); consider a CAPTCHA |
+| `ManthanLoginFailureSpike` | more than 50 sign-ins refused for a wrong password, code, token or CAPTCHA in 10 min, any method (`manthan_login_failures_total`) | [An abusive user](../incidents/#an-abusive-user); consider a CAPTCHA |
 | `ManthanLoginLockouts` | more than 10 sign-in lockouts (`too_many_attempts`) in 10 min | as above |
-| `ManthanSignupSpike` | more than 30 new accounts in an hour | with open sign-up, possibly bots: switch to `invite_only` or add a CAPTCHA |
+| `ManthanSignupSpike` | more than 30 self-made accounts (open, invite, waitlist, SSO; not admin or SCIM) in an hour (`manthan_signups_total`) | with open sign-up, possibly bots: switch to `invite_only` or add a CAPTCHA |
 | `ManthanSignupFailureSpike` | more than 100 refused sign-ups in an hour | someone is trying hard; same as above |
+| `ManthanCaptchaFailureSpike` | more than 100 CAPTCHA checks failed or without a token in an hour | a bot at the forms; keep the CAPTCHA on, consider `invite_only` |
+| `ManthanCaptchaUnavailable` | a CAPTCHA check could not reach the provider in 10 min | sign-ups are refused meanwhile: check `auth.turnstile` and the network |
+| `ManthanWorkerTokenFailures` | more than 20 refused calls to `/internal/workers` with one reason (`invalid`, `network`, `locked`) in 10 min | the log lines name the addresses; see `cluster.workers.allowed_networks` in [GPU workers](../workers/) |
 | `ManthanAbuseReports` | more than 5 abuse reports in an hour | [Abuse reports](../abuse-reports/) |
 | `ManthanModerationUnavailable` | a moderation check could not reach the endpoint in 10 min | [Moderation](../moderation/) |
 | `ManthanMailFailing` | any mail given up on in 15 min (`manthan_mail_failed_total`, by reason) | [Email](../email/): password, TLS or the provider |
@@ -333,11 +338,24 @@ From the machine and the public URL (`host.rules.yml`, single server only):
 The public URL checks run from your own machine, so they see the tunnel and TLS but not your
 internet connection or the machine being off. That is what the outside check is for.
 
-### Signals that have no metric yet
+### Sign-in, sign-up and readiness metrics
 
-Some useful signals are not exported by the server today, so the rules use the nearest metric:
-failed sign-ins and sign-ups are counted from HTTP answers of the `/auth/...` routes, CAPTCHA
-failures are part of the refused sign-ups, and `/readyz` is checked only through the public URL.
+- `manthan_login_failures_total{method,reason}`: refused sign-ins. `method` is `password`,
+  `totp`, `passkey`, `email_code`, `magic_link`, `ldap` or `sso` (OIDC, OAuth and SAML
+  callbacks); `reason` is `invalid_credentials`, `invalid_token`, `captcha`, `rate_limited`,
+  `disabled`, `not_allowed`, `provider_unavailable`, `bad_request`, `server_error` or `other`.
+- `manthan_signups_total{method}`: new accounts by `open`, `invite`, `waitlist`, `sso`, `scim`,
+  `admin` or `cli`.
+- `manthan_captcha_checks_total{result}`: `passed`, `failed`, `missing` or `unavailable`.
+- `manthan_ready{check}`: `1` while the readiness check passes, refreshed every 15 seconds, so
+  readiness is alerted on the metrics listener also when the server listens on a Unix socket.
+- `manthan_build_info{version}` and `manthan_process_start_time_seconds`: mark upgrades and
+  restarts on the dashboards.
+- `manthan_worker_auth_failures_total{reason}`: refused calls to the worker routes.
+
+No label holds an email, an id, an address or a provider name. `ManthanSignupFailureSpike` still
+counts refused answers of `/auth/signup`; `ManthanReadyzFailing` checks `/readyz` through the public
+URL, which also covers the tunnel.
 A dedicated sign-in failure counter, a CAPTCHA counter and a readiness gauge are planned.
 
 ## An outside check and a status page
