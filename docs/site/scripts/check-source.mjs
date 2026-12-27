@@ -12,7 +12,8 @@ const RULES = [
   [/\/home\/[a-z_][a-z0-9_-]*\//, 'an absolute Linux home path'],
   [/[A-Za-z]:\\Users\\[^\\<\s]+\\/, 'an absolute Windows home path'],
   [/\b[a-z0-9-]+\.[a-z0-9-]+\.ts\.net\b/i, 'a tailnet host name'],
-  [/\b100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}\b/, 'a tailnet (CGNAT) address'],
+  // The whole range `100.64.0.0/10` is fine (it names the tailnet, not a machine on it).
+  [/\b100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}\b(?<!\b100\.64\.0\.0(?=\/10))/, 'a tailnet (CGNAT) address'],
   [/-----BEGIN [A-Z ]*PRIVATE KEY-----/, 'a private key'],
   [/\bmk_live_[A-Za-z0-9]{8,}/, 'a real-looking API key'],
 ];
