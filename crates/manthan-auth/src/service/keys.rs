@@ -16,7 +16,7 @@ use uuid::Uuid;
 use super::{Account, DAY, Inner, Session, ip_text, require_own_session, require_session};
 use crate::secrets::{API_KEY_PREFIX, api_key_lookup, new_api_key, sha256_hex};
 use crate::text::{free_text, utc};
-use crate::{AuthError, Caller, RequestMeta};
+use crate::{AuthError, Caller, Principal, RequestMeta};
 
 const MAX_NAME: usize = 100;
 /// A century; keeps expiry times inside what the database accepts.
@@ -113,6 +113,18 @@ impl Inner {
             return Err(ErrorCode::ReauthenticationRequired.into());
         }
         Ok(())
+    }
+
+    /// [`crate::Accounts::confirm_recent_login`].
+    pub(super) async fn confirm_recent_login(
+        &self,
+        who: &Principal,
+        password: Option<String>,
+        meta: &RequestMeta,
+    ) -> Result<(), AuthError> {
+        let session = require_own_session(who)?;
+        self.recent_login(who.user.id, session, password, meta)
+            .await
     }
 
     pub(super) async fn create_api_key(

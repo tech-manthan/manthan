@@ -682,6 +682,7 @@ impl UserRepo for MemoryDb {
                 a.user_agent.clear();
             }
             s.identity.forget_reporter(id);
+            s.identity.forget_user(id);
             for w in &mut s.waitlist {
                 if w.email_normalized != address || !theirs(w.created_at, w.invite_id) {
                     continue;
@@ -893,6 +894,20 @@ impl SessionRepo for MemoryDb {
                 .collect();
             s.revoke_sessions(which, reason, now);
             Ok(families.len() as u64)
+        })
+    }
+
+    async fn families_of(&self, user_id: Uuid, limit: u32) -> Result<Vec<SessionRow>> {
+        self.read(|s| {
+            let mut rows: Vec<SessionRow> = s
+                .sessions
+                .iter()
+                .filter(|r| r.user_id == user_id && r.id == r.family_id)
+                .cloned()
+                .collect();
+            rows.sort_by_key(|r| std::cmp::Reverse((r.created_at, r.id)));
+            rows.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
+            Ok(rows)
         })
     }
 

@@ -885,3 +885,74 @@ async fn org_usage_is_grouped_by_team_and_admin_usage_by_org() {
     .await;
     assert_eq!(status, StatusCode::OK);
 }
+
+/// Deleting one's own account is refused for the only owner of an organisation, and allowed
+/// once someone else is an owner too. The account is then erased and its sessions end.
+#[tokio::test]
+async fn the_only_owner_of_an_org_cannot_delete_their_account() {
+    let t = two().await;
+    let app = &t.app;
+    let body = json!({"confirm": t.alice.email});
+    let (status, answer) = call(app, "POST", "/v1/me/delete", "alice", Some(body.clone())).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "off by default: {answer}");
+    assert_eq!(answer["error"]["param"], "features.account_delete");
+    app.flags.set("features.account_delete", json!(true));
+
+    let wrong = json!({"confirm": "someone@else.test"});
+    let (status, answer) = call(app, "POST", "/v1/me/delete", "alice", Some(wrong)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(answer["error"]["param"], "confirm");
+
+    let (status, answer) = call(app, "POST", "/v1/me/delete", "alice", Some(body.clone())).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{answer}");
+    assert_eq!(answer["error"]["code"], "last_owner");
+    assert!(
+        answer["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("org-a"),
+        "{answer}"
+    );
+    assert!(
+        app.state
+            .repos
+            .users
+            .get(t.alice.id)
+            .await
+            .unwrap()
+            .deleted_at
+            .is_none()
+    );
+
+    // Carol becomes an owner too; now Alice may go.
+    let (status, _) = call(
+        app,
+        "PATCH",
+        &format!("/v1/orgs/{}/members/{}", t.a, uid(&t.carol)),
+        "alice",
+        Some(json!({"role": "owner"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, answer) = call(app, "POST", "/v1/me/delete", "alice", Some(body)).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{answer}");
+    let row = app.state.repos.users.get(t.alice.id).await.unwrap();
+    assert!(row.deleted_at.is_some());
+    assert!(!row.email.contains("alice"), "{}", row.email);
+}
+
+/// An API key may not delete or export the account it belongs to; and both are off by default.
+#[tokio::test]
+async fn an_api_key_cannot_delete_or_export_an_account() {
+    let app = app();
+    let (status, answer) = call(&app, "POST", "/v1/me/export", MEMBER, None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(answer["error"]["param"], "features.account_export");
+    app.flags.set("features.account_delete", json!(true));
+    app.flags.set("features.account_export", json!(true));
+    for path in ["/v1/me/delete", "/v1/me/export"] {
+        let (status, answer) = call(&app, "POST", path, KEY, Some(json!({"confirm": "x"}))).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{path}");
+        assert_eq!(answer["error"]["code"], "api_key_not_allowed", "{path}");
+    }
+}

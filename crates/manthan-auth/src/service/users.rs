@@ -17,7 +17,7 @@ use uuid::Uuid;
 
 use super::{Account, Inner, MAX_DISPLAY_NAME, optional, require_admin};
 use crate::text::{Email, free_text, utc};
-use crate::{AuthError, Caller, RequestMeta};
+use crate::{AuthError, Caller, Principal, RequestMeta};
 
 const ADMIN_PAGE: u32 = 200;
 
@@ -338,6 +338,44 @@ impl Inner {
             ("user", &id),
             Outcome::Success,
             json!({}),
+        )
+        .await
+    }
+
+    /// [`crate::Accounts::delete_own_account`].
+    pub(super) async fn delete_own_account(
+        &self,
+        who: &Principal,
+        meta: &RequestMeta,
+    ) -> Result<(), AuthError> {
+        super::require_own_session(who)?;
+        let id = who.user.id;
+        let _changes = self.admin_changes.lock().await;
+        let _user = self.user_locks.lock(id).await;
+        let row = self.live_account(id).await?.row;
+        let active_admin = row.role == Role::Admin && row.status == UserStatus::Active;
+        if active_admin && self.repos.users.count_active_admins().await? <= 1 {
+            return Err(invalid_change("user_id")
+                .message("The last active admin cannot delete their account."));
+        }
+        let now = self.now();
+        self.repos
+            .users
+            .soft_delete(id, now)
+            .await
+            .map_err(|e| match e {
+                RepoError::Conflict("last_admin") => invalid_change("user_id")
+                    .message("The last active admin cannot delete their account."),
+                other => other.into(),
+            })?;
+        self.credentials_revoked(id, now).await?;
+        self.record(
+            meta,
+            Actor::User(id),
+            "user.delete",
+            ("user", &UserId::from_uuid(id)),
+            Outcome::Success,
+            json!({"self_service": true}),
         )
         .await
     }

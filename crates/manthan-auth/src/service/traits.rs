@@ -287,6 +287,30 @@ impl Accounts for AuthService {
         finish(async move { inner.delete_user(&caller, id, &meta).await }).await
     }
 
+    async fn confirm_recent_login(
+        &self,
+        who: &Principal,
+        current_password: Option<String>,
+        meta: &RequestMeta,
+    ) -> Result<()> {
+        let inner = Arc::clone(&self.0);
+        let meta = meta.clone();
+        let who = who.clone();
+        finish(async move {
+            inner
+                .confirm_recent_login(&who, current_password, &meta)
+                .await
+        })
+        .await
+    }
+
+    async fn delete_own_account(&self, who: &Principal, meta: &RequestMeta) -> Result<()> {
+        let inner = Arc::clone(&self.0);
+        let meta = meta.clone();
+        let who = who.clone();
+        finish(async move { inner.delete_own_account(&who, &meta).await }).await
+    }
+
     async fn revoke_sessions(
         &self,
         caller: &Caller,

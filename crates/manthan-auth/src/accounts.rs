@@ -169,6 +169,27 @@ pub trait Accounts: Send + Sync + 'static {
         meta: &RequestMeta,
     ) -> Result<EmailTestResult, AuthError>;
 
+    /// Checks that `who` signed in recently (`auth_time` within `auth.session.reauth_window`),
+    /// or that `current_password` is theirs: the rule of sensitive account actions. Device
+    /// sessions are refused. 403 `reauthentication_required`, `device_session_not_allowed`;
+    /// 401 `invalid_credentials` for a wrong password (counted like a failed login).
+    async fn confirm_recent_login(
+        &self,
+        who: &Principal,
+        current_password: Option<String>,
+        meta: &RequestMeta,
+    ) -> Result<(), AuthError>;
+
+    /// The person deletes their own account: soft delete, sessions and keys revoked, the
+    /// credential caches told. The caller checks [`Self::confirm_recent_login`] first. 422
+    /// `invalid_state_change` for the last active admin. Audited `user.delete` with the person
+    /// as the actor and `{"self_service": true}`.
+    async fn delete_own_account(
+        &self,
+        who: &Principal,
+        meta: &RequestMeta,
+    ) -> Result<(), AuthError>;
+
     /// The user object of `GET /v1/me`, with plan caps and today's usage.
     async fn user_view(&self, id: UserId) -> Result<User, AuthError>;
 

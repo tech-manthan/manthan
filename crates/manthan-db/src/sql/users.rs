@@ -52,12 +52,21 @@ pub(super) const REVOKE_SESSIONS: &str = revoke_sessions!();
 pub(super) const REVOKE_SESSIONS_RETURNING: &str = concat!(revoke_sessions!(), " RETURNING *");
 
 /// Erasure. Each statement takes `$1` = the user, and the later ones may use `$2` = now.
-const DELETE_CREDENTIALS: [&str; 5] = [
+const DELETE_CREDENTIALS: [&str; 12] = [
     "DELETE FROM credentials_password WHERE user_id = $1",
     "DELETE FROM sessions WHERE user_id = $1",
     "DELETE FROM email_tokens WHERE user_id = $1",
     "DELETE FROM device_codes WHERE user_id = $1",
     "DELETE FROM api_keys WHERE user_id = $1",
+    // Other sign-in methods: linked provider accounts, passkeys, authenticator apps.
+    "DELETE FROM user_identities WHERE user_id = $1",
+    "DELETE FROM passkeys WHERE user_id = $1",
+    "DELETE FROM user_totp WHERE user_id = $1",
+    "DELETE FROM recovery_codes WHERE user_id = $1",
+    "DELETE FROM auth_challenges WHERE user_id = $1",
+    // What the chat remembered about the person, and their own instructions to it.
+    "DELETE FROM memory_items WHERE user_id = $1",
+    "DELETE FROM chat_settings WHERE user_id = $1",
 ];
 
 const CLEAR_REDEMPTIONS: &str = "UPDATE invite_redemptions SET ip = '' WHERE user_id = $1";

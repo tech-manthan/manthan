@@ -2,6 +2,7 @@
 //!
 //! [`AppState`] is everything a handler can reach; [`router`] is the whole API on it.
 
+pub mod account;
 pub mod admin;
 pub mod admin_catalog;
 pub mod admin_flags;

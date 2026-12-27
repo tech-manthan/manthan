@@ -594,6 +594,24 @@ impl Accounts for StaticAuth {
         })
     }
 
+    async fn confirm_recent_login(
+        &self,
+        _who: &Principal,
+        _current_password: Option<String>,
+        _meta: &RequestMeta,
+    ) -> Result<(), AuthError> {
+        self.outcome(())
+    }
+
+    async fn delete_own_account(
+        &self,
+        who: &Principal,
+        _meta: &RequestMeta,
+    ) -> Result<(), AuthError> {
+        self.known(UserId::from_uuid(who.user.id))?;
+        self.outcome(())
+    }
+
     async fn user_view(&self, id: UserId) -> Result<User, AuthError> {
         let user = self.known(id)?;
         self.outcome(user)

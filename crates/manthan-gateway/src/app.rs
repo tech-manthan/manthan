@@ -80,6 +80,8 @@ pub const ROUTES: &[&str] = &[
     "/v1/flags",
     "/v1/me",
     "/v1/me/preferences",
+    "/v1/me/export",
+    "/v1/me/delete",
     "/v1/me/api-keys",
     "/v1/me/api-keys/{key_id}",
     "/v1/me/invites",
@@ -302,6 +304,8 @@ pub fn router(state: AppState) -> Router {
             "/v1/me/preferences",
             get(me::preferences).patch(me::update_preferences),
         )
+        .route("/v1/me/export", post(crate::account::export))
+        .route("/v1/me/delete", post(crate::account::delete))
         .route("/v1/me/api-keys", get(me::list_keys).post(me::create_key))
         .route("/v1/me/api-keys/{key_id}", delete(me::revoke_key))
         .route(
