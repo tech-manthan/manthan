@@ -40,6 +40,7 @@ pub const CHECKS: &[&str] = &[
     "disk",
     "listener",
     "cluster",
+    "workers",
     "valkey",
     "bucket",
     "exposure",
@@ -329,6 +330,7 @@ pub async fn run(
         local::listener(&mut report, loaded, options).await
     );
     step!("cluster", cluster::settings(&mut report, loaded));
+    step!("workers", cluster::workers(&mut report, &loaded.config));
     step!(
         "valkey",
         cluster::valkey(&mut report, loaded, options).await

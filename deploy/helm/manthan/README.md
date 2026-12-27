@@ -17,3 +17,9 @@ helm template t deploy/helm/manthan -f deploy/helm/manthan/ci/minimal-values.yam
 
 `ci/` holds the values files the checks use: `minimal-values.yaml`, `full-values.yaml` (every
 option on) and `tunnel-values.yaml`.
+
+Probes and in-cluster workers call the pod or Service name, which the server refuses with `421
+misdirected_request` unless it is the host of `public_url` or a loopback name. The chart routes
+them through Caddy's internal port, which sets `Host: localhost`. Instead, you can add the Service
+name to `server.internal_hosts` in the server config (for example
+`["manthan", "manthan.<namespace>.svc"]`) and point probes and workers at the server port.

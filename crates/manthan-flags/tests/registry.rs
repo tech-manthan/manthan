@@ -100,7 +100,7 @@ fn catalogue_matches_the_spec() {
         .partition(|k| k.contains("<name>"));
     assert_eq!(fixed, spec_fixed);
     assert_eq!(templates, spec_templates);
-    assert_eq!((fixed.len(), templates.len()), (199, 5));
+    assert_eq!((fixed.len(), templates.len()), (201, 5));
 
     for row in &rows {
         let key = unquote(&row[0]);
@@ -176,6 +176,8 @@ fn no_flag_holds_an_outbound_url() {
         // Shown as plain text on the front page (React escapes it, nothing turns it into a link);
         // the server never connects anywhere with it.
         "ui.brand.description",
+        // Plain text on the status page, checked as one short line like the description.
+        "ops.status_page.message",
         "models.<name>.allowed_plans",
     ];
     for def in all() {

@@ -753,3 +753,97 @@ async fn thinking_text_moves_to_reasoning_content() {
         "<think>plan</think>\n\nHello"
     );
 }
+
+/// A worker request from `ip` (a direct TCP peer).
+fn worker_from(ip: &str, token: Option<&str>) -> http::Request<axum::body::Body> {
+    let body = register_body("gpu-a", "http://pc.gpu.test:8000/v1");
+    let mut request = worker_req("/internal/workers/register", token, &body);
+    let addr = std::net::SocketAddr::new(ip.parse().unwrap(), 40000);
+    request
+        .extensions_mut()
+        .insert(manthan_gateway::client_ip::Peer::Tcp(addr));
+    request
+}
+
+#[tokio::test]
+async fn worker_routes_answer_only_the_allowed_networks() {
+    let mut app = app();
+    with_workers(&mut app);
+    app.flags.set("ops.workers.registration", json!(true));
+    let mut config = (*app.state.config).clone();
+    config.cluster.workers.allowed_networks = vec!["100.64.0.0/10".parse().unwrap()];
+    app.state.config = Arc::new(config);
+
+    for ip in ["203.0.113.9", "::ffff:203.0.113.9"] {
+        let outside = send(&app.state, worker_from(ip, Some(TOKEN))).await;
+        assert_eq!(
+            error(outside).await,
+            (StatusCode::NOT_FOUND, "not_found".to_owned()),
+            "{ip}"
+        );
+    }
+    // No known client IP (as behind a Unix socket without a forwarding header).
+    let unknown = send(
+        &app.state,
+        worker_req(
+            "/internal/workers/register",
+            Some(TOKEN),
+            &register_body("gpu-a", "http://pc.gpu.test:8000/v1"),
+        ),
+    )
+    .await;
+    assert_eq!(unknown.status(), StatusCode::NOT_FOUND);
+    let inside = send(&app.state, worker_from("100.100.1.2", Some(TOKEN))).await;
+    assert_eq!(inside.status(), StatusCode::OK);
+    let text = app.state.metrics.render();
+    assert!(
+        text.contains(r#"manthan_worker_auth_failures_total{reason="network"} 3"#),
+        "{text}"
+    );
+    assert!(!text.contains("203.0.113.9"), "{text}");
+}
+
+#[tokio::test]
+async fn wrong_worker_tokens_are_counted_and_lock_out_only_behind_the_flag() {
+    let mut app = app();
+    with_workers(&mut app);
+    app.flags.set("ops.workers.registration", json!(true));
+    app.state.attempts = Arc::new(manthan_auth::MemoryAttemptLimiter::new(
+        app.state.clock.clone(),
+    ));
+    let wrong = Some("nope-nope-nope-nope-nope-nope-nope");
+    // Off by default: many wrong tokens, still 401 each time.
+    for _ in 0..5 {
+        let refused = send(&app.state, worker_from("198.51.100.4", wrong)).await;
+        assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
+    }
+    let missing = send(&app.state, worker_from("198.51.100.4", None)).await;
+    assert_eq!(missing.status(), StatusCode::UNAUTHORIZED);
+
+    app.flags.set("ops.workers.token_failures_per_ip", json!(2));
+    for _ in 0..2 {
+        let refused = send(&app.state, worker_from("192.0.2.50", wrong)).await;
+        assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
+    }
+    // Locked now, even with the right token; another address is not.
+    let locked = send(&app.state, worker_from("192.0.2.50", Some(TOKEN))).await;
+    assert!(locked.headers().contains_key("retry-after"));
+    assert_eq!(
+        error(locked).await,
+        (
+            StatusCode::TOO_MANY_REQUESTS,
+            "too_many_attempts".to_owned()
+        )
+    );
+    let other = send(&app.state, worker_from("192.0.2.51", Some(TOKEN))).await;
+    assert_eq!(other.status(), StatusCode::OK);
+
+    let text = app.state.metrics.render();
+    for line in [
+        r#"manthan_worker_auth_failures_total{reason="invalid"} 7"#,
+        r#"manthan_worker_auth_failures_total{reason="missing"} 1"#,
+        r#"manthan_worker_auth_failures_total{reason="locked"} 1"#,
+    ] {
+        assert!(text.lines().any(|l| l == line), "{line} not in:\n{text}");
+    }
+}

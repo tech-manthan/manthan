@@ -30,6 +30,7 @@ zero when a check fails.
 | `disk` | free space for models and data |
 | `listener` | `server.bind` is free, or a Manthan server answers on it |
 | `cluster` | in cluster mode: Postgres, Valkey and a shared JWT key are set; warns about a local files folder or no sealing key ([Run several servers](../admin/several-servers/)) |
+| `workers` | warns when `cluster.workers.allowed_base_urls` holds an `http://` URL whose host is not on this machine, a private network or the tailnet (`100.64.0.0/10`, `*.ts.net`): prompts and the engine key would cross the internet unencrypted ([GPU workers](../admin/workers/)) |
 | `valkey` | in cluster mode: Valkey answers, which replicas run, and that they share the JWT signing key, the sealing key and the version |
 | `bucket` | with `files.store = "s3"`: the bucket takes a write, a read and a delete ([Upload storage](../admin/file-storage/)) |
 | `exposure` | the tunnel's state (Tailscale Funnel or Cloudflare) |
@@ -108,7 +109,7 @@ entirely, check the flag `features.admin_ui` (it needs a restart).
 | `400 max_tokens_too_large` | `max_tokens` is over the plan's `max_output_tokens` or `limits.max_output_tokens` |
 | `413 request_too_large` | the body is over `limits.max_request_bytes` |
 | `415 unsupported_media_type` | add `Content-Type: application/json` |
-| `421 misdirected_request` | the request's host is not the host of `public_url` or a loopback address; use the address from `public_url`, or add the origin to `exposure.extra_origins` |
+| `421 misdirected_request` | the request's host is not the host of `public_url` or a loopback address; use the address from `public_url`, add the origin to `exposure.extra_origins`, or (for probes and workers inside a cluster that call a pod or Service name) add that name to `server.internal_hosts` |
 | `429 rate_limit_exceeded`, `tokens_per_day_exceeded`, `concurrency_limit_exceeded` | plan limits; wait for `retry-after` or move to a bigger plan ([Plans](../admin/plans-and-quotas/)) |
 | `429 queue_full`, `504 queue_timeout` | the model is busy; retry, or raise `parallel`, `ops.queue.max_depth` or `ops.queue.max_wait` |
 | `503 maintenance` | maintenance mode is on (`ops.maintenance.enabled`) |

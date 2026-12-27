@@ -41,6 +41,8 @@ data:
 
     # Cluster-internal port: workers and probes. They call the pod by its address, which the
     # server would refuse as a host it does not answer for; "localhost" is always accepted.
+    # Alternative: list the Service name in server.internal_hosts (config) and call the server
+    # port directly.
     :{{ .Values.gateway.internalPort }} {
     	reverse_proxy 127.0.0.1:{{ .Values.gateway.serverPort }} {
     		header_up X-Manthan-Proxy-Secret {file./run/manthan/secrets/{{ .Values.secrets.keys.proxySecret }}}

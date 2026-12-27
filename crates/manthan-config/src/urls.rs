@@ -360,6 +360,18 @@ impl BaseUrlPattern {
         })
     }
 
+    /// `http` or `https`.
+    #[must_use]
+    pub fn scheme(&self) -> &str {
+        &self.scheme
+    }
+
+    /// The lowercase host; may start with `*.`. An IPv6 address keeps its brackets.
+    #[must_use]
+    pub fn host(&self) -> &str {
+        &self.host
+    }
+
     /// Whether a worker's announced base URL is covered.
     #[must_use]
     pub fn matches(&self, url: &Url) -> bool {

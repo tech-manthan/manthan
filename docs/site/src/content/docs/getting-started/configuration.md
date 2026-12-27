@@ -86,5 +86,6 @@ ACL. `doctor` checks these permissions.
 `exposure.public_url` is the one place the server's external address is set. Links in emails,
 invite links, the device-login page, the allowed browser origins and the token issuer are all
 built from it. Requests whose `Host` is not the host of `public_url`, a loopback name, or a host
-in `exposure.extra_origins` are refused with `421 misdirected_request`. See
+in `exposure.extra_origins` are refused with `421 misdirected_request`; `server.internal_hosts`
+adds names that only probes and workers inside your network use (a pod or Service name). See
 [Go public](../go-public/).

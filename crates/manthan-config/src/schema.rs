@@ -135,6 +135,8 @@ pub struct WorkersConfig {
     /// Base URLs a worker may announce: `scheme://host:port` with an optional path prefix; the
     /// host may start with `*.` for any name under a domain. Empty = no worker may register.
     pub allowed_base_urls: Vec<String>,
+    /// Client networks that may call `/internal/workers/*`. Empty = any (the token decides).
+    pub allowed_networks: Vec<IpNet>,
 }
 
 impl WorkersConfig {
@@ -182,6 +184,9 @@ pub struct ServerConfig {
     pub max_connections: u32,
     pub http2_max_concurrent_streams: u32,
     pub http2: bool,
+    /// Extra `Host` names the listener answers besides the public URL's host and loopback, e.g.
+    /// the pod or service name that probes and in-cluster workers call. Empty = none.
+    pub internal_hosts: Vec<String>,
 }
 
 impl Default for ServerConfig {
@@ -201,6 +206,7 @@ impl Default for ServerConfig {
             max_connections: 512,
             http2_max_concurrent_streams: 32,
             http2: true,
+            internal_hosts: Vec::new(),
         }
     }
 }
