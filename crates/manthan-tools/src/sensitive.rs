@@ -14,6 +14,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 pub const NAMES: &[&str] = &[
     ".env*",
     "*.pem",
+    "*.key",
+    "*.p12",
+    "*.pfx",
     "id_rsa*",
     "id_dsa*",
     "id_ecdsa*",
@@ -26,6 +29,7 @@ pub const NAMES: &[&str] = &[
     ".ssh",
     ".gnupg",
     ".password-store",
+    ".vault-token",
 ];
 
 /// Path endings skipped at any depth (`/`-separated, compared component by component).
@@ -115,6 +119,10 @@ mod tests {
             "/p/.env",
             "/p/a/.env.local",
             "/p/server.pem",
+            "/p/tls/server.key",
+            "/p/certs/client.p12",
+            "/p/certs/client.pfx",
+            "/home/u/.vault-token",
             "/p/keys/id_ed25519",
             "/h/.ssh",
             "/h/Library/Keychains",
@@ -131,6 +139,6 @@ mod tests {
         ] {
             assert!(!f.skip(Path::new(fine)), "{fine}");
         }
-        assert_eq!(f.skipped(), 8);
+        assert_eq!(f.skipped(), 12);
     }
 }
