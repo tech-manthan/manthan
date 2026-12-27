@@ -19,7 +19,8 @@ Prometheus, Alertmanager and Grafana setup with tested alert rules, see
 |---|---|---|
 | `GET /healthz` | anyone | `200` while the process is up. Use it for "is it alive" |
 | `GET /readyz` | anyone | `200 {"status":"ready"}` when the database answers, every always-loaded model is ready and at least one model is usable; else `503` with only the name of the failing check (`database`, `models`, `valkey`). Cached for 2 s |
-| `GET /metrics` | the separate metrics listener (`telemetry.metrics.bind`, default `127.0.0.1:9464`, not public), or an admin on the main listener | Prometheus text: requests, latency, queue, models, workers, mail |
+| `GET /metrics` | the separate metrics listener (`telemetry.metrics.bind`, default `127.0.0.1:9464`, not public), or an admin on the main listener | Prometheus text: requests, latency, queue, models, workers, mail, sign-ins, sign-ups, readiness, version and start time |
+| `GET /public/status` | anyone, once you turn on `ops.status_page.enabled` | overall state and one state per public model, for a status page (below) |
 | `GET /admin/stats` | admins | the detail behind `/readyz` |
 | `manthan-server doctor` | you, on the server machine | a read-only check of config, database, files, models, memory, disk, listener, exposure, public URL and an SSE stream |
 
@@ -73,7 +74,12 @@ curl -s http://127.0.0.1:9464/metrics | grep '^manthan_'
 | `manthan_queue_depth` | above your slots × 2 for 5 min | more load than capacity |
 | `manthan_ttft_seconds` (p95) | above your target for 10 min | answers start slowly |
 | `manthan_rate_limited_total` | sudden jump | one user or bot hitting limits |
-| `manthan_auth_failures_total` | sudden jump | password guessing or a broken client |
+| `manthan_auth_failures_total` | sudden jump | a broken client or someone guessing API keys |
+| `manthan_login_failures_total` | more than 50 in 10 min with reason `invalid_credentials` | password guessing, by method (`password`, `totp`, `passkey`, `email_code`, `magic_link`, `ldap`, `sso`) |
+| `manthan_signups_total` | many `open` or `sso` in an hour | bots signing up |
+| `manthan_captcha_checks_total` | `unavailable` rises | the CAPTCHA provider cannot be reached, so sign-ups fail |
+| `manthan_ready` | `0` for 5 min | a readiness check (`database`, `models`, `valkey`) fails; works also behind a Unix socket |
+| `manthan_process_start_time_seconds` | changes more than twice in an hour | the server keeps restarting |
 | `manthan_mail_failed_total` | any rise | sign-up and reset emails are failing |
 | `manthan_audit_failures_total`, `manthan_usage_events_dropped_total` | any rise | the database is refusing writes (disk full, locked) |
 
@@ -95,10 +101,33 @@ set `telemetry.metrics.token` and reach it over your tailnet, not over Funnel.
 
 Use the status page of the uptime service you picked (UptimeRobot, Better Stack and Upptime all
 have one). Put its link in the footer of your terms and on the front page, and post incidents there
-by hand.
+by hand. A status page outside your server keeps working when the server is down; that is the
+main reason to have one.
 
-The server has a reserved flag `ops.status_page.enabled` for a built-in `GET /public/status`; it is
-not built yet, so the route answers "not available".
+The server also has a small built-in status summary, off by default. Turn on the flag
+`ops.status_page.enabled` (**Settings → Feature flags**, or
+`manthan-server flags set ops.status_page.enabled true`) and anyone can read:
+
+```bash
+curl -s {public_url}/public/status
+```
+
+```json
+{"object":"status","state":"operational",
+ "models":[{"name":"qwen3-4b","state":"operational"}],"updated_at":1766880000}
+```
+
+- `state` is `operational`, `degraded`, `down` or `maintenance` (while `ops.maintenance.enabled`
+  is on). Each model of the sign-up plan is listed by its public name with its own state.
+- Put a note on it with `ops.status_page.message`, for example the latest incident
+  (`"Slow answers since 10:00 while we add a GPU."`); one line, at most 200 characters. Clear it
+  when the incident is over. During maintenance without a note, the maintenance message is shown.
+- It says nothing internal: no failing check names, hosts, queue numbers or errors.
+- Answers may be cached for 15 seconds, and each address may ask 60 times a minute.
+
+An outside status page or a monitor can read this endpoint: for example an Uptime Kuma or
+UptimeRobot keyword monitor that expects `"state":"operational"`. Remember it cannot answer when
+the server itself is down, so keep the `/healthz` monitor too.
 
 ## Checklist
 
@@ -107,5 +136,6 @@ not built yet, so the route answers "not available".
 - [ ] Optional: a monitor that gets a real answer from a model.
 - [ ] Metric alerts for `manthan_backend_up`, `manthan_worker_up` and the mail and audit failures
   ([Monitoring and alerts](../monitoring/) has them all).
-- [ ] A status page, linked from your terms.
+- [ ] A status page, linked from your terms (an outside one; optionally also
+  `ops.status_page.enabled`).
 - [ ] Healthchecks.io (or similar) on the backup job: see [Backups](../backups/).

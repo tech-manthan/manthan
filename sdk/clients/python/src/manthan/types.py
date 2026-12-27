@@ -1996,8 +1996,7 @@ class PublicModel(_PublicModelRequired, total=False):
     capabilities: List[str]
 
 
-class PublicStatus(TypedDict):
-    """`GET /public/status`: nothing internal (no hosts, no queue numbers, no errors)."""
+class _PublicStatusRequired(TypedDict):
     #: Models listed in the catalog.
     models: List["ModelStatus"]
     #: Always `status`.
@@ -2006,6 +2005,12 @@ class PublicStatus(TypedDict):
     state: "ServiceState"
     #: Unix seconds.
     updated_at: int
+
+
+class PublicStatus(_PublicStatusRequired, total=False):
+    """`GET /public/status`: nothing internal (no hosts, no queue numbers, no errors)."""
+    #: A note from the operator (flag `ops.status_page.message`), or the maintenance message.
+    message: Optional[str]
 
 
 class RecoveryCodes(TypedDict):

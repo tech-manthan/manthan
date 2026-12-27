@@ -103,7 +103,7 @@ export const OPERATIONS = {
   get_openapi_json: { method: "GET", path: "/openapi.json", auth: "jwt (none if api.openapi.public)", summary: "This document", request: null, response: null, stream: null, available: true, flags: [] },
   get_public_info: { method: "GET", path: "/public/info", auth: "none", summary: "Front page data", request: null, response: "PublicInfo", stream: null, available: true, flags: [] },
   get_public_shares__token_: { method: "GET", path: "/public/shares/{token}", auth: "none, or jwt for org shares", summary: "Open a shared conversation", request: null, response: "SharedConversation", stream: null, available: true, flags: [] },
-  get_public_status: { method: "GET", path: "/public/status", auth: "none", summary: "Public service status", request: null, response: "PublicStatus", stream: null, available: false, flags: ["ops.status_page.enabled"] },
+  get_public_status: { method: "GET", path: "/public/status", auth: "none", summary: "Public service status", request: null, response: "PublicStatus", stream: null, available: true, flags: [] },
   get_readyz: { method: "GET", path: "/readyz", auth: "none", summary: "Readiness", request: null, response: "HealthStatus", stream: null, available: true, flags: [] },
   get_scim_v2_Groups: { method: "GET", path: "/scim/v2/Groups", auth: "scim token", summary: "SCIM groups (teams)", request: null, response: "ScimListResponse", stream: null, available: true, flags: [] },
   get_scim_v2_Groups__scim_id_: { method: "GET", path: "/scim/v2/Groups/{scim_id}", auth: "scim token", summary: "One SCIM group", request: null, response: "ScimGroup", stream: null, available: true, flags: [] },

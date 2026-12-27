@@ -1,19 +1,24 @@
-//! `GET /public/info`: the data of the public front page (`docs/specs/api.md` § Public info).
+//! `GET /public/info`: the data of the public front page (`docs/specs/api.md` § Public info), and
+//! `GET /public/status`: the built-in status page (§ Public status).
 //!
-//! Unauthenticated, so it carries only what the front page shows anyway: the description, how to
+//! Unauthenticated, so they carry only what the front page shows anyway: the description, how to
 //! get access, the base URL from `public_url`, whether the docs are served, and (flag
-//! `ui.front_page.show_models`) the names of the models a new account gets. No secrets, no user
-//! data, no internal hosts or paths. Throttled per client IP.
+//! `ui.front_page.show_models`) the names of the models a new account gets; the status adds an
+//! overall state and one state per model. No secrets, no user data, no internal hosts, paths,
+//! queue numbers or error texts. Throttled per client IP.
 
 use std::time::Duration;
 
 use axum::Json;
 use axum::extract::State;
+use axum::response::{IntoResponse, Response};
+use http::{HeaderValue, header};
 use manthan_auth::{AttemptDecision, AttemptKey, AttemptPolicy, ip_key};
 use manthan_db::rows::PlanLimits;
 use manthan_flags::{EvalContext, FlagsExt as _};
 use manthan_protocol::error::ErrorCode;
 use manthan_protocol::manthan::public::{PublicInfo, PublicModel};
+use manthan_protocol::manthan::reports::{ModelStatus, PublicStatus, ServiceState};
 use manthan_protocol::openai::ModelList;
 
 use crate::AppState;
@@ -28,6 +33,32 @@ pub const PER_IP: u32 = 60;
 pub const WINDOW: Duration = Duration::from_secs(60);
 /// Limiter scope.
 const SCOPE: &str = "public_info_ip";
+/// Limiter scope of the status page; it shares [`PER_IP`] and [`WINDOW`].
+const STATUS_SCOPE: &str = "public_status_ip";
+/// How long a browser or a proxy may reuse a status answer.
+pub const STATUS_MAX_AGE: &str = "public, max-age=15";
+
+/// Refuses a client past [`PER_IP`] requests per [`WINDOW`] in `scope`.
+fn throttle(
+    state: &AppState,
+    meta: &manthan_auth::RequestMeta,
+    scope: &'static str,
+) -> Result<(), ApiError> {
+    // No IP (a Unix socket peer): one shared counter, like the auth throttles.
+    let key = AttemptKey {
+        scope,
+        subject: meta.ip.map_or_else(|| "unknown".to_owned(), ip_key),
+    };
+    let policy = AttemptPolicy::Window {
+        max: PER_IP,
+        window: WINDOW,
+    };
+    if let AttemptDecision::Blocked { retry_after } = state.attempts.check(&key, &policy) {
+        return Err(ApiError::new(ErrorCode::TooManyAttempts).retry_after(Some(retry_after)));
+    }
+    state.attempts.record_failure(&key, &policy);
+    Ok(())
+}
 
 /// `GET /public/info`.
 ///
@@ -43,19 +74,7 @@ pub async fn info(
     if !f.features_front_page(&who) {
         return Err(ApiError::new(ErrorCode::NotFound));
     }
-    // No IP (a Unix socket peer): one shared counter, like the auth throttles.
-    let key = AttemptKey {
-        scope: SCOPE,
-        subject: meta.ip.map_or_else(|| "unknown".to_owned(), ip_key),
-    };
-    let policy = AttemptPolicy::Window {
-        max: PER_IP,
-        window: WINDOW,
-    };
-    if let AttemptDecision::Blocked { retry_after } = state.attempts.check(&key, &policy) {
-        return Err(ApiError::new(ErrorCode::TooManyAttempts).retry_after(Some(retry_after)));
-    }
-    state.attempts.record_failure(&key, &policy);
+    throttle(&state, &meta, SCOPE)?;
     let models = if f.ui_front_page_show_models(&who) {
         Some(models(&state).await)
     } else {
@@ -71,6 +90,84 @@ pub async fn info(
         show_powered_by: f.ui_front_page_show_powered_by(&who),
         models,
     }))
+}
+
+/// `GET /public/status`.
+///
+/// # Errors
+/// 403 `feature_disabled` while `ops.status_page.enabled` is off; 429 `too_many_attempts` past
+/// [`PER_IP`] requests per [`WINDOW`] from one client IP.
+pub async fn status(State(state): State<AppState>, Meta(meta): Meta) -> Result<Response, ApiError> {
+    let who = EvalContext::default();
+    let f = &state.flags;
+    if !f.ops_status_page_enabled(&who) {
+        return Err(ApiError::new(ErrorCode::FeatureDisabled).param("ops.status_page.enabled"));
+    }
+    throttle(&state, &meta, STATUS_SCOPE)?;
+    let models: Vec<ModelStatus> = models(&state)
+        .await
+        .into_iter()
+        .map(|m| ModelStatus {
+            state: model_state(&m.state),
+            name: m.id,
+        })
+        .collect();
+    let ready = state.ready.clone();
+    let ready = ready.get(&state).await;
+    let maintenance = f.ops_maintenance_enabled(&who);
+    let note = f.ops_status_page_message(&who).trim().to_owned();
+    let message = if !note.is_empty() {
+        Some(note)
+    } else if maintenance {
+        Some(f.ops_maintenance_message(&who).trim().to_owned()).filter(|m| !m.is_empty())
+    } else {
+        None
+    };
+    let body = PublicStatus {
+        object: "status".to_owned(),
+        state: overall(maintenance, ready, &models),
+        models,
+        updated_at: state.clock.now().as_secs(),
+        message,
+    };
+    let mut response = Json(body).into_response();
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static(STATUS_MAX_AGE),
+    );
+    Ok(response)
+}
+
+/// A model's state on the status page. `unloaded` models load on their first request, so they
+/// count as working.
+fn model_state(state: &str) -> ServiceState {
+    match state {
+        "ready" | "unloaded" => ServiceState::Operational,
+        "error" => ServiceState::Down,
+        _ => ServiceState::Degraded,
+    }
+}
+
+/// The overall state: maintenance first, then readiness, then the models.
+fn overall(maintenance: bool, ready: Result<(), &str>, models: &[ModelStatus]) -> ServiceState {
+    if maintenance {
+        return ServiceState::Maintenance;
+    }
+    match ready {
+        Err(check) if check != "models" => return ServiceState::Down,
+        _ => {}
+    }
+    let down = models
+        .iter()
+        .filter(|m| m.state == ServiceState::Down)
+        .count();
+    if !models.is_empty() && down == models.len() {
+        ServiceState::Down
+    } else if ready.is_err() || models.iter().any(|m| m.state != ServiceState::Operational) {
+        ServiceState::Degraded
+    } else {
+        ServiceState::Operational
+    }
 }
 
 /// The models an account on the sign-up plan (`plans.open_signup`) would see in `/v1/models`,
@@ -125,7 +222,36 @@ fn public_models(list: ModelList) -> Vec<PublicModel> {
 mod tests {
     use manthan_protocol::openai::{Model, ModelExtension, ModelList};
 
-    use super::public_models;
+    use manthan_protocol::manthan::reports::{ModelStatus, ServiceState};
+
+    use super::{model_state, overall, public_models};
+
+    fn status(state: ServiceState) -> ModelStatus {
+        ModelStatus {
+            name: "m".into(),
+            state,
+        }
+    }
+
+    #[test]
+    fn the_overall_state_follows_maintenance_readiness_and_models() {
+        use ServiceState::{Degraded, Down, Maintenance, Operational};
+        let ok = [status(Operational), status(Operational)];
+        let one_down = [status(Operational), status(Down)];
+        let all_down = [status(Down)];
+        assert_eq!(overall(true, Ok(()), &ok), Maintenance);
+        assert_eq!(overall(false, Ok(()), &ok), Operational);
+        assert_eq!(overall(false, Ok(()), &[]), Operational);
+        assert_eq!(overall(false, Ok(()), &one_down), Degraded);
+        assert_eq!(overall(false, Err("models"), &ok), Degraded);
+        assert_eq!(overall(false, Err("models"), &all_down), Down);
+        assert_eq!(overall(false, Err("database"), &ok), Down);
+        assert_eq!(overall(false, Err("valkey"), &ok), Down);
+        assert_eq!(model_state("ready"), Operational);
+        assert_eq!(model_state("unloaded"), Operational);
+        assert_eq!(model_state("loading"), Degraded);
+        assert_eq!(model_state("error"), Down);
+    }
 
     fn model(id: &str, ext: Option<&ModelExtension>) -> Model {
         serde_json::from_value(serde_json::json!({
