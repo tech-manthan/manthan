@@ -203,6 +203,8 @@ pub const OPERATIONS: &[Operation] = &[
     Operation { id: "post_v1_embeddings", method: "POST", path: "/v1/embeddings", auth: "key|jwt", summary: "Embeddings", available: true, flags: &[] },
     Operation { id: "post_v1_files", method: "POST", path: "/v1/files", auth: "key|jwt", summary: "Upload a file", available: true, flags: &[] },
     Operation { id: "post_v1_me_api_keys", method: "POST", path: "/v1/me/api-keys", auth: "jwt", summary: "Create an API key", available: true, flags: &[] },
+    Operation { id: "post_v1_me_delete", method: "POST", path: "/v1/me/delete", auth: "jwt", summary: "Delete own account", available: true, flags: &[] },
+    Operation { id: "post_v1_me_export", method: "POST", path: "/v1/me/export", auth: "jwt", summary: "Download own data", available: true, flags: &[] },
     Operation { id: "post_v1_me_invites", method: "POST", path: "/v1/me/invites", auth: "jwt", summary: "Create an invite", available: true, flags: &[] },
     Operation { id: "post_v1_me_memory", method: "POST", path: "/v1/me/memory", auth: "jwt", summary: "Add a memory", available: true, flags: &[] },
     Operation { id: "post_v1_messages", method: "POST", path: "/v1/messages", auth: "key|jwt", summary: "Anthropic-style messages", available: true, flags: &[] },
