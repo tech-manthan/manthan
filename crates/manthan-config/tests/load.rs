@@ -82,6 +82,10 @@ fn later_layers_win() {
     // Reserved for tools: neither a key nor an error.
     .env("MANTHAN_DOCTOR_API_KEY", "mk_live_x")
     .env("MANTHAN_CLI_ANYTHING", "x")
+    // Read by the client libraries: neither a key nor an error.
+    .env("MANTHAN_BASE_URL", "https://example.test/v1")
+    .env("MANTHAN_API_KEY", "mk_live_x")
+    .env("MANTHAN_URL", "https://example.test")
     .env("UNRELATED", "x");
     s.options.cli = CliOverrides {
         bind: Some("127.0.0.1:1003".into()),

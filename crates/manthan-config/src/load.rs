@@ -23,6 +23,9 @@ const FLAG_PREFIX: &str = "MANTHAN_FLAG_";
 const PATH_VAR: &str = "MANTHAN_CONFIG";
 /// Prefixes reserved for tools such as `doctor`; never config.
 const TOOL_PREFIXES: [&str; 2] = ["MANTHAN_DOCTOR_", "MANTHAN_CLI_"];
+/// Names that the client libraries and the docs' examples read (where the server is, and a key to
+/// call it with); never config, so a shell set up for a client can still start the server.
+const CLIENT_VARS: [&str; 3] = ["MANTHAN_BASE_URL", "MANTHAN_API_KEY", "MANTHAN_URL"];
 const DEFAULT_PATH: &str = "manthan.toml";
 
 /// Keys whose value is always a secret: never in the TOML file, never shown.
@@ -367,7 +370,8 @@ impl Loader {
             let Some(rest) = name.strip_prefix(ENV_PREFIX) else {
                 continue;
             };
-            let reserved = TOOL_PREFIXES.iter().any(|p| name.starts_with(p));
+            let reserved = TOOL_PREFIXES.iter().any(|p| name.starts_with(p))
+                || CLIENT_VARS.contains(&name.as_str());
             if name == PATH_VAR || name.starts_with(FLAG_PREFIX) || reserved {
                 continue;
             }
