@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { modelFormError, validModelName, validModelPath, validPlanName, type ModelForm } from './validate';
+import { CAPABILITIES, modelFormError, validModelName, validModelPath, validPlanName, type ModelForm } from './validate';
 
 const ok: ModelForm = {
   name: 'qwen3-4b', backend: 'llama_server', capabilities: ['chat'], path: 'qwen/qwen3-4b-q4_k_m.gguf',
@@ -32,5 +32,13 @@ describe('model form', () => {
     expect(validModelName('a'.repeat(65))).toBe(false);
     expect(validPlanName('pro_2')).toBe(true);
     expect(validPlanName('Pro')).toBe(false);
+  });
+});
+
+describe('capabilities', () => {
+  it('offers every capability the server accepts, rerank and transcription too', () => {
+    expect([...CAPABILITIES].sort()).toEqual(
+      ['chat', 'completions', 'embeddings', 'json_schema', 'reasoning', 'rerank', 'tools', 'transcription', 'vision'],
+    );
   });
 });
