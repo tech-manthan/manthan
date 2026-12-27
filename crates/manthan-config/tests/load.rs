@@ -925,3 +925,27 @@ fn cluster_mode_needs_postgres_valkey_and_a_shared_signing_key() {
     Setup::new("[cluster]\nleader_lease = \"1s\"\n").rejects("cluster.leader_lease");
     Setup::new("[database]\nmin_connections = 9\n").rejects("database.min_connections");
 }
+
+#[test]
+fn internal_hosts_and_worker_networks_load_and_bad_hosts_are_refused() {
+    let setup = Setup::new(
+        "[server]\ninternal_hosts = [\"manthan\", \"manthan.default.svc\", \"10.0.0.7\"]\n\
+         [cluster.workers]\nallowed_networks = [\"100.64.0.0/10\", \"fd7a:115c:a1e0::/48\"]\n",
+    );
+    let config = setup.load().unwrap().config;
+    assert_eq!(
+        config.server.internal_hosts,
+        ["manthan", "manthan.default.svc", "10.0.0.7"]
+    );
+    assert_eq!(config.cluster.workers.allowed_networks.len(), 2);
+    let env = Setup::new("").env(
+        "MANTHAN_CLUSTER__WORKERS__ALLOWED_NETWORKS",
+        "[\"10.0.0.0/8\"]",
+    );
+    let config = env.load().unwrap().config;
+    assert_eq!(config.cluster.workers.allowed_networks.len(), 1);
+    for bad in ["manthan:8080", "*.svc", "http://manthan", "", "a b"] {
+        let setup = Setup::new(&format!("[server]\ninternal_hosts = [\"{bad}\"]\n"));
+        setup.rejects("server.internal_hosts[0]");
+    }
+}

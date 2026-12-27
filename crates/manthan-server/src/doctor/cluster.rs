@@ -1,5 +1,7 @@
-//! The cluster checks: `cluster` (the settings several replicas need), `valkey` (it answers, and
-//! the replicas announced there share this one's keys) and `bucket` (the S3 bucket takes a write).
+//! The cluster checks: `cluster` (the settings several replicas need), `workers` (worker URLs
+//! that would carry prompts and the engine key unencrypted over the internet), `valkey` (it
+//! answers, and the replicas announced there share this one's keys) and `bucket` (the S3 bucket
+//! takes a write).
 //!
 //! `bucket` is the one check that writes: it stores, reads back and deletes one small object
 //! named `manthan-check-<random>` under `files.s3.prefix`.
@@ -7,7 +9,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use manthan_cluster::{Cluster, NodeInfo};
-use manthan_config::{FileStoreKind, Loaded};
+use std::net::IpAddr;
+
+use manthan_config::{BaseUrlPattern, Config, FileStoreKind, Loaded};
 
 use super::{DoctorOptions, Report};
 
@@ -50,6 +54,79 @@ pub fn settings(report: &mut Report, loaded: &Loaded) {
             "see the guide on running several servers",
         );
     }
+}
+
+/// `workers`: every `http://` entry of `cluster.workers.allowed_base_urls` must name a host on
+/// this machine, a private network or the tailnet; anything else would send prompts and
+/// `engine_key` across the internet in the clear.
+pub fn workers(report: &mut Report, config: &Config) {
+    let urls = &config.cluster.workers.allowed_base_urls;
+    if urls.is_empty() {
+        report.ok("workers", "no worker base URLs are allowed");
+        return;
+    }
+    let open: Vec<&str> = urls
+        .iter()
+        .filter(|entry| {
+            BaseUrlPattern::parse(entry)
+                .is_some_and(|p| p.scheme() == "http" && !is_private_host(p.host()))
+        })
+        .map(String::as_str)
+        .collect();
+    if open.is_empty() {
+        report.ok(
+            "workers",
+            format!(
+                "{} worker base URL(s), none plain HTTP across the internet",
+                urls.len()
+            ),
+        );
+    } else {
+        report.warn(
+            "workers",
+            format!(
+                "plain http:// to a public host in cluster.workers.allowed_base_urls: {}; prompts and the engine key would cross the internet unencrypted",
+                open.join(", ")
+            ),
+            "use https://, or reach the worker over the tailnet (100.64.0.0/10, *.ts.net) or a private network",
+        );
+    }
+}
+
+/// Loopback, a private or link-local address, the tailnet (100.64.0.0/10, `fd7a:115c:a1e0::/48`
+/// and other unique local IPv6, `*.ts.net`), or a name that resolves only inside a network
+/// (`localhost`, a name without a dot, `*.local`, `*.internal`, `*.home.arpa`, `*.svc`,
+/// `*.cluster.local`). The host may start with `*.`.
+fn is_private_host(host: &str) -> bool {
+    let host = host.trim_start_matches("*.");
+    let bare = host.trim_start_matches('[').trim_end_matches(']');
+    if let Ok(ip) = bare.parse::<IpAddr>() {
+        return match ip.to_canonical() {
+            IpAddr::V4(v4) => {
+                let [a, b, ..] = v4.octets();
+                v4.is_loopback()
+                    || v4.is_private()
+                    || v4.is_link_local()
+                    || (a == 100 && (64..128).contains(&b))
+            }
+            IpAddr::V6(v6) => {
+                let first = v6.segments()[0];
+                v6.is_loopback() || (first & 0xfe00) == 0xfc00 || (first & 0xffc0) == 0xfe80
+            }
+        };
+    }
+    let host = host.trim_end_matches('.');
+    !host.contains('.')
+        || [
+            ".ts.net",
+            ".local",
+            ".internal",
+            ".home.arpa",
+            ".svc",
+            ".cluster.local",
+        ]
+        .iter()
+        .any(|suffix| host.ends_with(suffix))
 }
 
 /// `valkey`: one `PING`, then the announced replicas compared with each other and with this
@@ -202,6 +279,52 @@ mod tests {
             seen_at: 0,
             leads: vec![],
         }
+    }
+
+    fn workers_report(urls: &[&str]) -> Report {
+        let mut config = Config::default();
+        config.cluster.workers.allowed_base_urls = urls.iter().map(|u| (*u).to_owned()).collect();
+        let mut report = Report::default();
+        workers(&mut report, &config);
+        report
+    }
+
+    #[test]
+    fn plain_http_worker_urls_warn_only_for_public_hosts() {
+        let quiet = workers_report(&[
+            "http://127.0.0.1:8000",
+            "http://localhost:8000",
+            "http://10.0.0.5:8000/v1",
+            "http://192.168.1.20:8000",
+            "http://172.20.0.3:8000",
+            "http://100.101.102.103:8000",
+            "http://[fd7a:115c:a1e0::1]:8000",
+            "http://[::1]:8000",
+            "http://*.example.ts.net:8000",
+            "http://gpu-1.example.ts.net:8000",
+            "http://gpu-worker:8000",
+            "http://vllm.default.svc.cluster.local:8000",
+            "https://gpu.example.com",
+            "https://203.0.113.7:8443",
+        ]);
+        let statuses: Vec<_> = quiet.findings.iter().map(|f| f.status).collect();
+        assert_eq!(statuses, [Status::Ok]);
+
+        for open in [
+            "http://gpu.example.com:8000",
+            "http://203.0.113.7:8000",
+            "http://*.example.com:8000",
+            "http://100.128.0.1:8000",
+            "http://[2001:db8::1]:8000",
+        ] {
+            let report = workers_report(&["https://gpu.example.com", open]);
+            let finding = &report.findings[0];
+            assert_eq!(finding.status, Status::Warn, "{open}");
+            assert!(finding.detail.contains(open), "{}", finding.detail);
+            assert!(!report.failed());
+        }
+        let none = workers_report(&[]);
+        assert_eq!(none.findings[0].status, Status::Ok);
     }
 
     #[test]

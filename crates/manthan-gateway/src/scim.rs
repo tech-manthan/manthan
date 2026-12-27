@@ -544,7 +544,10 @@ async fn find_or_create(state: &AppState, email: &str, display: &str) -> Result<
         created_at: state.clock.now(),
     };
     match state.repos.users.create(new, None, None).await {
-        Ok(u) => Ok(u.id),
+        Ok(u) => {
+            metrics::counter!("manthan_signups_total", "method" => "scim").increment(1);
+            Ok(u.id)
+        }
         // Created by someone else meanwhile.
         Err(RepoError::Conflict("email")) => Ok(state.repos.users.get_by_email(email).await?.id),
         Err(e) => Err(e.into()),

@@ -90,6 +90,36 @@ tests:
         alertname: ManthanNoModelReady
         exp_alerts: []
 
+  - name: readiness and restarts
+    interval: 1m
+    input_series:
+      - series: 'manthan_ready{instance="a:9464", check="database"}'
+        values: "1 0 0 0 0 0 0 0"
+      - series: 'manthan_ready{instance="a:9464", check="models"}'
+        values: "1x7"
+      - series: 'manthan_process_start_time_seconds{instance="a:9464"}'
+        values: "1000 1000 1060 1060 1180 1180 1300 1300"
+      - series: 'manthan_process_start_time_seconds{instance="b:9464"}'
+        values: "1000x7"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: ManthanNotReady
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: ManthanNotReady
+        exp_alerts:
+          - exp_labels: { severity: critical, instance: "a:9464", check: database }
+            exp_annotations:
+              summary: "Readiness check database fails"
+              description: "The server's readiness check database has failed for 5 minutes on a:9464, so /readyz answers 503. Runbook: admin/incidents."
+      - eval_time: 7m
+        alertname: ManthanRestarting
+        exp_alerts:
+          - exp_labels: { severity: warning, instance: "a:9464" }
+            exp_annotations:
+              summary: "Manthan Server keeps restarting"
+              description: "a:9464 started 3 times in the last hour. Read the service log for the reason it stopped."
+
   - name: worker down
     interval: 1m
     input_series:
@@ -217,16 +247,32 @@ tests:
     input_series:
       - series: 'manthan_auth_failures_total{code="invalid_api_key"}'
         values: "0+120x20"
-      - series: 'manthan_http_requests_total{method="POST", route="/auth/login", status="401"}'
+      - series: 'manthan_login_failures_total{method="password", reason="invalid_credentials"}'
         values: "0+10x15"
-      - series: 'manthan_http_requests_total{method="POST", route="/auth/ldap/{provider}/login", status="401"}'
+      - series: 'manthan_login_failures_total{method="sso", reason="invalid_token"}'
         values: "0+1x15"
+      - series: 'manthan_login_failures_total{method="password", reason="server_error"}'
+        values: "0+50x15"
+      - series: 'manthan_worker_auth_failures_total{reason="invalid"}'
+        values: "0+3x15"
+      - series: 'manthan_worker_auth_failures_total{reason="missing"}'
+        values: "0+30x15"
       - series: 'manthan_rate_limited_total{code="too_many_attempts"}'
         values: "0+2x15"
-      - series: 'manthan_http_requests_total{method="POST", route="/auth/signup", status="201"}'
-        values: "0+1x70"
+      - series: 'manthan_signups_total{method="open"}'
+        values: "0+0.5x70"
+      - series: 'manthan_signups_total{method="sso"}'
+        values: "0+0.5x70"
+      - series: 'manthan_signups_total{method="scim"}'
+        values: "0+5x70"
       - series: 'manthan_http_requests_total{method="POST", route="/auth/signup", status="400"}'
         values: "0+3x70"
+      - series: 'manthan_captcha_checks_total{result="failed"}'
+        values: "0+2x70"
+      - series: 'manthan_captcha_checks_total{result="passed"}'
+        values: "0+20x70"
+      - series: 'manthan_captcha_checks_total{result="unavailable"}'
+        values: "0 0 1 1 1"
       - series: 'manthan_abuse_reports_total{kind="message"}'
         values: "0+1x70"
       - series: 'manthan_moderation_checks_total{result="unavailable"}'
@@ -248,6 +294,27 @@ tests:
             exp_annotations:
               summary: "Many failed sign-ins"
               description: "110 sign-in attempts failed in 10 minutes. Possible password guessing. Runbook: admin/incidents, An abusive user."
+      - eval_time: 12m
+        alertname: ManthanWorkerTokenFailures
+        exp_alerts:
+          - exp_labels: { severity: warning, reason: invalid }
+            exp_annotations:
+              summary: "Many refused calls to the worker routes (invalid)"
+              description: "30 calls to /internal/workers were refused in 10 minutes with reason invalid. The server log has the addresses. A worker with an old token, or someone guessing tokens."
+      - eval_time: 65m
+        alertname: ManthanCaptchaFailureSpike
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: "Many failed CAPTCHA checks"
+              description: "120 CAPTCHA checks failed or had no token in the last hour: probably a bot at the sign-up or sign-in form."
+      - eval_time: 4m
+        alertname: ManthanCaptchaUnavailable
+        exp_alerts:
+          - exp_labels: { severity: critical }
+            exp_annotations:
+              summary: "The CAPTCHA provider cannot be asked"
+              description: "CAPTCHA checks could not reach the provider in the last 10 minutes, so sign-ups (and sign-ins that need a CAPTCHA) are refused. Check auth.turnstile and the network."
       - eval_time: 12m
         alertname: ManthanLoginLockouts
         exp_alerts:
@@ -287,16 +354,24 @@ tests:
   - name: a normal hour of sign-ins stays quiet
     interval: 1m
     input_series:
-      - series: 'manthan_http_requests_total{method="POST", route="/auth/login", status="401"}'
+      - series: 'manthan_login_failures_total{method="password", reason="invalid_credentials"}'
         values: "0+1x70"
-      - series: 'manthan_http_requests_total{method="POST", route="/auth/signup", status="201"}'
+      - series: 'manthan_signups_total{method="open"}'
         values: "0+0.1x70"
+      - series: 'manthan_captcha_checks_total{result="failed"}'
+        values: "0+1x70"
     alert_rule_test:
       - eval_time: 65m
         alertname: ManthanLoginFailureSpike
         exp_alerts: []
       - eval_time: 65m
         alertname: ManthanSignupSpike
+        exp_alerts: []
+      - eval_time: 65m
+        alertname: ManthanCaptchaFailureSpike
+        exp_alerts: []
+      - eval_time: 65m
+        alertname: ManthanCaptchaUnavailable
         exp_alerts: []
 
   - name: mail and storage

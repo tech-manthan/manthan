@@ -85,7 +85,7 @@ const HISTOGRAMS: [(&str, &[f64], &str); 7] = [
         "Time a model took to load.",
     ),
 ];
-const COUNTERS: [(&str, &str); 12] = [
+const COUNTERS: [(&str, &str); 16] = [
     (
         "manthan_http_requests_total",
         "HTTP requests by route and status.",
@@ -122,13 +122,44 @@ const COUNTERS: [(&str, &str); 12] = [
         "manthan_mail_failed_total",
         "Mails given up on, by reason (connect, timeout, tls, auth, temporary, rejected, invalid).",
     ),
+    (
+        "manthan_login_failures_total",
+        "Refused sign-ins, by method (password, totp, passkey, email_code, magic_link, ldap, sso) and reason.",
+    ),
+    (
+        "manthan_signups_total",
+        "Accounts created, by method (open, invite, waitlist, sso, scim, admin, cli).",
+    ),
+    (
+        "manthan_captcha_checks_total",
+        "CAPTCHA checks, by result (passed, failed, missing, unavailable).",
+    ),
+    (
+        "manthan_worker_auth_failures_total",
+        "Refused calls to the worker routes, by reason (missing, invalid, network, locked).",
+    ),
 ];
-const GAUGES: [(&str, &str); 4] = [
+const GAUGES: [(&str, &str); 7] = [
     ("manthan_active_streams", "Streams open now."),
     ("manthan_queue_depth", "Requests waiting for a slot."),
     ("manthan_backend_up", "1 if the model is ready."),
     ("manthan_backend_state", "1 for the state the model is in."),
+    (
+        "manthan_ready",
+        "1 if the readiness check passed at its last run, by check (database, models, valkey).",
+    ),
+    (
+        "manthan_build_info",
+        "Always 1; the label version is the server's version.",
+    ),
+    (
+        "manthan_process_start_time_seconds",
+        "When the process started, in Unix seconds.",
+    ),
 ];
+
+/// The version in `manthan_build_info`: every crate of the workspace has the same.
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 const STATES: [(ModelState, &str); 6] = [
     (ModelState::Unloaded, "unloaded"),
@@ -178,6 +209,15 @@ impl Metrics {
         }
         let handle = recorder.handle();
         let registry = Registry(Arc::new(recorder));
+        registry
+            .gauge("manthan_build_info", &[("version", VERSION)])
+            .set(1);
+        let start = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default();
+        registry
+            .gauge("manthan_process_start_time_seconds", &[])
+            .set(start.as_secs_f64());
         Self {
             other: ModelMetrics::new(&registry, OTHER),
             registry,
@@ -279,6 +319,22 @@ impl Metrics {
             m.ttft.record(millis(ttft));
         }
         self.upkeep();
+    }
+
+    /// The result of one readiness check. `check` is a name from code (`database`, `models`,
+    /// `valkey`), never from a request.
+    pub fn set_ready(&self, check: &'static str, ready: bool) {
+        self.registry
+            .gauge("manthan_ready", &[("check", check)])
+            .set(u32::from(ready));
+    }
+
+    /// A call to the worker routes was refused. `reason` is a name from code: `missing`,
+    /// `invalid`, `network` or `locked`. The address goes to the log, never into a label.
+    pub fn worker_auth_failure(&self, reason: &'static str) {
+        self.registry
+            .counter("manthan_worker_auth_failures_total", &[("reason", reason)])
+            .increment(1);
     }
 
     pub(crate) fn audit_failure(&self) {

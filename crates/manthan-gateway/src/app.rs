@@ -315,6 +315,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/me/invites/{invite_id}", delete(me::revoke_invite))
         .route("/auth/config", get(auth::config))
         .route("/public/info", get(public::info))
+        .route("/public/status", get(public::status))
         .route("/auth/signup", post(auth::signup))
         .route("/auth/login", post(signin::login))
         .route("/auth/logout", post(auth::logout))

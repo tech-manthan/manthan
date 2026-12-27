@@ -178,6 +178,23 @@ On the machine that runs Manthan Server:
    allowed_base_urls = ["http://*.<tailnet>.ts.net:8000/v1"]
    ```
 
+   Optional, and recommended when the server is public: accept worker calls only from the
+   tailnet, so that `/internal/workers/*` answers `404` to anyone on the internet, even with a
+   guessed token:
+
+   ```toml
+   [cluster.workers]
+   allowed_base_urls = ["http://*.<tailnet>.ts.net:8000/v1"]
+   allowed_networks = ["100.64.0.0/10", "fd7a:115c:a1e0::/48"]
+   ```
+
+   The worker must then reach the server over the tailnet too (its Tailscale address or name),
+   not through the public URL. Wrong worker tokens are counted in
+   `manthan_worker_auth_failures_total` and logged with the address; the flag
+   `ops.workers.token_failures_per_ip` (default `0`, off) locks an address out for 15 minutes
+   after that many wrong tokens. `manthan-server doctor` warns when an `http://` entry names a
+   host outside the tailnet and private networks.
+
 3. Give the server the two secrets through its environment (service file or shell), never in
    `manthan.toml`:
 

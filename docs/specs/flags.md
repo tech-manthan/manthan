@@ -345,7 +345,9 @@ Added by the Server v1 contract ([server-v1.md](server-v1.md)). Every switch is 
 | `routing.fallbacks.enabled` | bool | `false` | global | no | no | When a model cannot serve, try the next model of its fallback chain |
 | `ops.workers.registration` | bool | `false` | global | no | no | Inference workers (vLLM, SGLang, remote llama-server) may register themselves with a worker token |
 | `ops.workers.heartbeat_timeout` | duration (5s–10m) | `30s` | global | no | no | A worker silent this long is marked down and gets no requests |
+| `ops.workers.token_failures_per_ip` | int (0–10000) | `0` | global | no | no | Wrong worker tokens from one client IP within 15 minutes before it gets `too_many_attempts` for the rest of the 15 minutes. `0`: no lockout (wrong tokens are still counted and logged) |
 | `ops.status_page.enabled` | bool | `false` | global | no | no | Serve the public status summary at GET /public/status |
+| `ops.status_page.message` | string | `""` | global | no | no | A note on `GET /public/status`, e.g. the latest incident. Plain text, one line, at most 200 characters. Empty: none (during maintenance, `ops.maintenance.message` is shown) |
 | `abuse.reports.enabled` | bool | `false` | role, plan, user | yes | no | People may report a chat, message, share link or person to the admins |
 | `abuse.reports.per_day` | int (1–1000) | `10` | role, plan, user | no | no | Reports one person may file per day |
 | `abuse.moderation.enabled` | bool | `false` | global | no | no | Check prompts with the moderation service set in config abuse.moderation before they reach a model. Flagged prompts are refused with content_flagged |

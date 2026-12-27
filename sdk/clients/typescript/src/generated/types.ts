@@ -2006,6 +2006,11 @@ export interface PublicModel {
 
 /** `GET /public/status`: nothing internal (no hosts, no queue numbers, no errors). */
 export interface PublicStatus {
+  /**
+   * A note from the operator (flag `ops.status_page.message`), or the maintenance message.
+   * Absent when there is none.
+   */
+  message?: string | null;
   /** Models listed in the catalog. */
   models: Array<ModelStatus>;
   /** Always `status`. */

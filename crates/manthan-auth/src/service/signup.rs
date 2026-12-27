@@ -325,6 +325,7 @@ impl Inner {
         meta: &RequestMeta,
     ) -> Result<(), AuthError> {
         let (actor, user) = (Actor::User(row.id), UserId::from_uuid(row.id));
+        crate::counters::signup(crate::counters::SignupMethod::Source(row.signup_source));
         self.record(
             meta,
             actor.clone(),

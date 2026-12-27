@@ -182,6 +182,7 @@ impl Inner {
                 other => other?,
             }
         };
+        crate::counters::signup(crate::counters::SignupMethod::Source(source));
         self.record(
             meta,
             caller.actor(),

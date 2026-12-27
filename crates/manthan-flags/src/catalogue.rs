@@ -2314,6 +2314,18 @@ pub static FIXED: &[FlagDef] = &[
         description: "A worker silent this long is marked down and gets no requests",
     },
     FlagDef {
+        key: "ops.workers.token_failures_per_ip",
+        flag_type: FlagType::Int,
+        default_json: "0",
+        allowed: &[],
+        min: Some(0),
+        max: Some(10_000),
+        scopes: &[FlagScope::Global],
+        client_visible: false,
+        restart_required: false,
+        description: "Wrong worker tokens from one client IP within 15 minutes before it gets too_many_attempts for the rest of the 15 minutes. 0: no lockout (wrong tokens are still counted and logged)",
+    },
+    FlagDef {
         key: "ops.status_page.enabled",
         flag_type: FlagType::Bool,
         default_json: "false",
@@ -2324,6 +2336,18 @@ pub static FIXED: &[FlagDef] = &[
         client_visible: false,
         restart_required: false,
         description: "Serve the public status summary at GET /public/status",
+    },
+    FlagDef {
+        key: "ops.status_page.message",
+        flag_type: FlagType::String,
+        default_json: "\"\"",
+        allowed: &[],
+        min: None,
+        max: None,
+        scopes: &[FlagScope::Global],
+        client_visible: false,
+        restart_required: false,
+        description: "A note on GET /public/status, e.g. the latest incident. Plain text, one line, at most 200 characters. Empty: none (during maintenance, ops.maintenance.message is shown)",
     },
     FlagDef {
         key: "abuse.reports.enabled",
@@ -3300,9 +3324,19 @@ pub trait FlagsExt: Flags {
         duration(self, "ops.workers.heartbeat_timeout", ctx)
     }
 
+    /// `ops.workers.token_failures_per_ip`
+    fn ops_workers_token_failures_per_ip(&self, ctx: &EvalContext) -> u32 {
+        number(self, "ops.workers.token_failures_per_ip", ctx)
+    }
+
     /// `ops.status_page.enabled`
     fn ops_status_page_enabled(&self, ctx: &EvalContext) -> bool {
         truth(self, "ops.status_page.enabled", ctx)
+    }
+
+    /// `ops.status_page.message`
+    fn ops_status_page_message(&self, ctx: &EvalContext) -> String {
+        text(self, "ops.status_page.message", ctx)
     }
 
     /// `abuse.reports.enabled`

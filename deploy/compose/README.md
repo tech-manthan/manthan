@@ -20,3 +20,9 @@ docker compose exec -T server-cpu manthan-server admin create-user --email <you@
 | `config/cpu.toml`, `config/gpu.toml` | Models and flag defaults per profile |
 
 `secrets/` and `.env` are git-ignored; back them up.
+
+The server answers only the host of `public_url`, `exposure.extra_origins` and loopback names
+(other hosts get `421 misdirected_request`). Workers inside the stack reach it through the
+`Caddyfile`'s worker listener, which sets `Host: localhost`. Instead, you can list the service
+name in `server.internal_hosts` (for example `internal_hosts = ["manthan"]` in `[server]`) and
+call the server directly.

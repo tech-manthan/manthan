@@ -2,11 +2,14 @@
 //! (config `cluster.workers.tokens`), and the admin view `GET /admin/workers`,
 //! `DELETE /admin/workers/{worker_id}` (`docs/specs/server-v1.md` § Engines and workers).
 
+use std::net::IpAddr;
 use std::time::Duration;
 
 use axum::Json;
 use axum::extract::State;
 use http::{HeaderMap, StatusCode, header};
+use ipnet::IpNet;
+use manthan_auth::{AttemptDecision, AttemptKey, AttemptPolicy, RequestMeta, ip_key};
 use manthan_backends::{WorkerReport, WorkerView};
 use manthan_config::BaseUrlPattern;
 use manthan_db::{RepoError, WorkerRow, WorkerStatus};
@@ -23,6 +26,7 @@ use url::Url;
 
 use crate::AppState;
 use crate::admin::{Admin, audit};
+use crate::authz::Meta;
 use crate::body::{ApiJson, ApiPath};
 use crate::error::ApiError;
 
@@ -50,6 +54,75 @@ fn enabled(state: &AppState) -> Result<(), ApiError> {
     } else {
         Err(ApiError::new(ErrorCode::FeatureDisabled).param("ops.workers.registration"))
     }
+}
+
+/// How long wrong worker tokens from one address are remembered, and how long the lockout of
+/// flag `ops.workers.token_failures_per_ip` lasts.
+const TOKEN_FAILURE_WINDOW: Duration = Duration::from_mins(15);
+/// Limiter scope of wrong worker tokens.
+const TOKEN_FAILURE_SCOPE: &str = "worker_token_ip";
+
+/// Checks the caller of a worker route: its network (`cluster.workers.allowed_networks`), the
+/// lockout after wrong tokens, then the token. Returns the SHA-256 of the token.
+///
+/// A refusal is counted in `manthan_worker_auth_failures_total` by reason and logged with the
+/// client IP; the address never becomes a metric label.
+fn caller(state: &AppState, meta: &RequestMeta, headers: &HeaderMap) -> Result<String, ApiError> {
+    let refused = |reason: &'static str, error: ApiError| {
+        state.metrics.worker_auth_failure(reason);
+        tracing::warn!(ip = ?meta.ip, reason, "refused a call to the worker routes");
+        error
+    };
+    if !network_allowed(&state.config.cluster.workers.allowed_networks, meta.ip) {
+        // As if the route did not exist: outside the allowed networks there is nothing to find.
+        return Err(refused("network", ApiError::new(ErrorCode::NotFound)));
+    }
+    let max = state
+        .flags
+        .ops_workers_token_failures_per_ip(&EvalContext::default());
+    let limit = (max > 0).then(|| {
+        let key = AttemptKey {
+            scope: TOKEN_FAILURE_SCOPE,
+            subject: meta.ip.map_or_else(|| "unknown".to_owned(), ip_key),
+        };
+        let policy = AttemptPolicy::Window {
+            max,
+            window: TOKEN_FAILURE_WINDOW,
+        };
+        (key, policy)
+    });
+    if let Some((key, policy)) = &limit
+        && let AttemptDecision::Blocked { retry_after } = state.attempts.check(key, policy)
+    {
+        let error = ApiError::new(ErrorCode::TooManyAttempts).retry_after(Some(retry_after));
+        return Err(refused("locked", error));
+    }
+    match token(state, headers) {
+        Ok(hash) => Ok(hash),
+        Err(error) => {
+            let reason = if error.code == ErrorCode::MissingCredentials {
+                "missing"
+            } else {
+                "invalid"
+            };
+            if let Some((key, policy)) = &limit {
+                state.attempts.record_failure(key, policy);
+            }
+            Err(refused(reason, error))
+        }
+    }
+}
+
+/// Whether `ip` is in one of `networks`; an empty list allows every caller, a list allows no
+/// caller whose address is unknown.
+fn network_allowed(networks: &[IpNet], ip: Option<IpAddr>) -> bool {
+    if networks.is_empty() {
+        return true;
+    }
+    let Some(ip) = ip.map(|ip| ip.to_canonical()) else {
+        return false;
+    };
+    networks.iter().any(|net| net.contains(&ip))
 }
 
 /// The SHA-256 of the bearer, when it is one of the configured worker tokens.
@@ -154,15 +227,18 @@ fn interval(state: &AppState) -> u32 {
 /// `POST /internal/workers/register`.
 ///
 /// # Errors
+/// 404 `not_found` from outside `cluster.workers.allowed_networks`, 429 `too_many_attempts`
+/// during a lockout (flag `ops.workers.token_failures_per_ip`),
 /// 403 `feature_disabled`, 401 for a missing or unknown token, 400 `invalid_body` for a name or
 /// base URL that is not allowed, 409 `already_exists` when another worker holds the token.
 pub async fn register(
     State(state): State<AppState>,
+    Meta(meta): Meta,
     headers: HeaderMap,
     ApiJson(body): ApiJson<RegisterWorker>,
 ) -> Result<Json<RegisteredWorker>, ApiError> {
     enabled(&state)?;
-    let token_hash = token(&state, &headers)?;
+    let token_hash = caller(&state, &meta, &headers)?;
     check_names(&body.name, &body.models)?;
     let url = allowed_url(&state, &body.base_url)?;
     let now = state.clock.now();
@@ -206,11 +282,12 @@ pub async fn register(
 /// As [`register`]; 404 `not_found` when the token belongs to no worker or to another one.
 pub async fn heartbeat(
     State(state): State<AppState>,
+    Meta(meta): Meta,
     headers: HeaderMap,
     ApiJson(beat): ApiJson<WorkerHeartbeat>,
 ) -> Result<StatusCode, ApiError> {
     enabled(&state)?;
-    let token_hash = token(&state, &headers)?;
+    let token_hash = caller(&state, &meta, &headers)?;
     let row = state.repos.workers.by_token(&token_hash).await?;
     if row.id != beat.worker_id.uuid() {
         return Err(ApiError::new(ErrorCode::NotFound).param("worker_id"));

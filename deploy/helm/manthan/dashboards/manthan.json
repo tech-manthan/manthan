@@ -401,18 +401,23 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(increase(manthan_http_requests_total{route=~\"/auth/(login|mfa/verify|email-login/finish|passkeys/login/finish|ldap/.*/login)\", status=~\"4..\"}[$__rate_interval]))",
-          "legendFormat": "failed sign-ins"
+          "expr": "sum by (method) (increase(manthan_login_failures_total{reason=~\"invalid_credentials|invalid_token|captcha\"}[$__rate_interval]))",
+          "legendFormat": "failed sign-ins ({{method}})"
         },
         {
           "refId": "B",
-          "expr": "sum(increase(manthan_http_requests_total{route=\"/auth/signup\", status=~\"2..\"}[$__rate_interval]))",
-          "legendFormat": "new accounts"
+          "expr": "sum by (method) (increase(manthan_signups_total[$__rate_interval]))",
+          "legendFormat": "new accounts ({{method}})"
         },
         {
           "refId": "C",
           "expr": "sum(increase(manthan_http_requests_total{route=\"/auth/signup\", status=~\"4..\"}[$__rate_interval]))",
           "legendFormat": "refused sign-ups"
+        },
+        {
+          "refId": "D",
+          "expr": "sum(increase(manthan_captcha_checks_total{result=~\"failed|missing|unavailable\"}[$__rate_interval]))",
+          "legendFormat": "failed CAPTCHA checks"
         }
       ],
       "id": 13
@@ -521,5 +526,22 @@
       ],
       "id": 16
     }
-  ]
+  ],
+  "annotations": {
+    "list": [
+      {
+        "name": "Restarts and upgrades",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "enable": true,
+        "iconColor": "orange",
+        "expr": "changes(manthan_process_start_time_seconds[2m]) > 0",
+        "step": "1m",
+        "titleFormat": "Manthan Server started",
+        "textFormat": "{{instance}}"
+      }
+    ]
+  }
 }

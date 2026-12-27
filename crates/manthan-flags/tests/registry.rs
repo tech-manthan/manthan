@@ -176,6 +176,8 @@ fn no_flag_holds_an_outbound_url() {
         // Shown as plain text on the front page (React escapes it, nothing turns it into a link);
         // the server never connects anywhere with it.
         "ui.brand.description",
+        // Plain text on the status page, checked as one short line like the description.
+        "ops.status_page.message",
         "models.<name>.allowed_plans",
     ];
     for def in all() {

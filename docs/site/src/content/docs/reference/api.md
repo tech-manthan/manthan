@@ -2170,6 +2170,7 @@ The request and response bodies named above, with their fields. Required fields 
 <p><code>GET /public/status</code>: nothing internal (no hosts, no queue numbers, no errors).</p>
 
 <div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>message</code></th><td class="ref-type">string | null</td><td>A note from the operator (flag <code>ops.status_page.message</code>), or the maintenance message. Absent when there is none.</td></tr>
 <tr><th scope="row"><code>models</code> <span class="ref-req">required</span></th><td class="ref-type">array of <a href="#schema-modelstatus">ModelStatus</a></td><td>Models listed in the catalog.</td></tr>
 <tr><th scope="row"><code>object</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Always <code>status</code>.</td></tr>
 <tr><th scope="row"><code>state</code> <span class="ref-req">required</span></th><td class="ref-type"><a href="#schema-servicestate">ServiceState</a></td><td>Overall.</td></tr>

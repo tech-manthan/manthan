@@ -93,10 +93,10 @@ describe('live', { skip: BASE ? false : 'no live server (run sdk/clients/tests/l
   });
 
   it('reports placeholder routes as feature_disabled', async () => {
-    assert.equal(OPERATIONS.get_public_status.available, false);
-    const e = await user.call('get_public_status').catch((x: unknown) => x);
+    assert.equal(OPERATIONS.get_auth_saml__provider__metadata.available, false);
+    const e = await user.call('get_auth_saml__provider__metadata', { provider: 'x' }).catch((x: unknown) => x);
     assert.ok(e instanceof FeatureDisabledError, String(e));
-    assert.equal(e.flag, OPERATIONS.get_public_status.flags[0]);
+    assert.equal(e.flag, OPERATIONS.get_auth_saml__provider__metadata.flags[0]);
   });
 
   it('reads the account and flags', async () => {

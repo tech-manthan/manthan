@@ -468,6 +468,7 @@ impl Inner {
             Err(RepoError::Conflict(_)) => return Err(ErrorCode::EmailTaken.into()),
             other => other?,
         };
+        crate::counters::signup(crate::counters::SignupMethod::Sso);
         self.record(
             meta,
             Actor::User(id),

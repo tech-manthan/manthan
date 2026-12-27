@@ -42,6 +42,8 @@
 # Plain-HTTP listener for workers inside the stack (the vllm service), with worker registration.
 # They call Caddy by its service name, which the server would refuse as a host it does not
 # answer for, so the Host header becomes "localhost" (always accepted). Not published.
+# Alternative: list the service name in server.internal_hosts and let workers call the server
+# directly.
 http://:{$MANTHAN_WORKER_LISTEN_PORT:8082} {
 	reverse_proxy {
 		dynamic a {$MANTHAN_UPSTREAM_HOST:manthan} {$MANTHAN_UPSTREAM_PORT:8080} {

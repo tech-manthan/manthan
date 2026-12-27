@@ -81,6 +81,7 @@ pub fn check(c: &Config, env: &BTreeMap<String, String>, f: &mut Findings) {
     check_models(c, env, f);
     check_fallbacks(c, f);
     check_workers(c, f);
+    check_internal_hosts(c, f);
     check_catalog(c, f);
     check_cluster(c, f);
     check_files(c, f);
@@ -970,6 +971,35 @@ fn check_workers(c: &Config, f: &mut Findings) {
             "each token must be at least 32 characters",
         );
     }
+}
+
+/// `server.internal_hosts`: plain host names or IP addresses, without a port or a wildcard.
+fn check_internal_hosts(c: &Config, f: &mut Findings) {
+    for (index, host) in c.server.internal_hosts.iter().enumerate() {
+        if !is_plain_host(host) {
+            f.error(
+                format!("server.internal_hosts[{index}]"),
+                "must be a host name or an IP address, without scheme, port or `*`",
+            );
+        }
+    }
+}
+
+/// `name`, `a.b-c.d`, `10.0.0.1` or `::1`: what a `Host` header holds without its port.
+fn is_plain_host(host: &str) -> bool {
+    if host.parse::<std::net::IpAddr>().is_ok() {
+        return true;
+    }
+    let labels_ok = host.split('.').all(|label| {
+        !label.is_empty()
+            && label.len() <= 63
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    });
+    !host.is_empty() && host.len() <= 253 && labels_ok
 }
 
 /// Control characters and bidi controls.

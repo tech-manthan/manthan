@@ -99,10 +99,10 @@ class Live(unittest.TestCase):
         self.assertEqual(ctx.exception.code, "api_key_not_allowed")
 
     def test_placeholder_route_is_feature_disabled(self):
-        self.assertFalse(manthan.OPERATIONS["get_public_status"]["available"])
+        self.assertFalse(manthan.OPERATIONS["get_auth_saml__provider__metadata"]["available"])
         with self.assertRaises(FeatureDisabledError) as ctx:
-            self.user.call("get_public_status")
-        self.assertEqual(ctx.exception.flag, manthan.OPERATIONS["get_public_status"]["flags"][0])
+            self.user.call("get_auth_saml__provider__metadata", {"provider": "x"})
+        self.assertEqual(ctx.exception.flag, manthan.OPERATIONS["get_auth_saml__provider__metadata"]["flags"][0])
 
     # -- the caller's own ----------------------------------------------------------------------
 

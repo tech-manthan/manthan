@@ -86,7 +86,7 @@ pub const OPERATIONS: &[Operation] = &[
     Operation { id: "get_openapi_json", method: "GET", path: "/openapi.json", auth: "jwt (none if api.openapi.public)", summary: "This document", available: true, flags: &[] },
     Operation { id: "get_public_info", method: "GET", path: "/public/info", auth: "none", summary: "Front page data", available: true, flags: &[] },
     Operation { id: "get_public_shares__token_", method: "GET", path: "/public/shares/{token}", auth: "none, or jwt for org shares", summary: "Open a shared conversation", available: true, flags: &[] },
-    Operation { id: "get_public_status", method: "GET", path: "/public/status", auth: "none", summary: "Public service status", available: false, flags: &["ops.status_page.enabled"] },
+    Operation { id: "get_public_status", method: "GET", path: "/public/status", auth: "none", summary: "Public service status", available: true, flags: &[] },
     Operation { id: "get_readyz", method: "GET", path: "/readyz", auth: "none", summary: "Readiness", available: true, flags: &[] },
     Operation { id: "get_scim_v2_Groups", method: "GET", path: "/scim/v2/Groups", auth: "scim token", summary: "SCIM groups (teams)", available: true, flags: &[] },
     Operation { id: "get_scim_v2_Groups__scim_id_", method: "GET", path: "/scim/v2/Groups/{scim_id}", auth: "scim token", summary: "One SCIM group", available: true, flags: &[] },

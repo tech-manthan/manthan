@@ -62,7 +62,9 @@ impl Auth for AuthService {
     async fn login(&self, req: LoginRequest, meta: &RequestMeta) -> Result<IssuedTokens> {
         let inner = Arc::clone(&self.0);
         let meta = meta.clone();
-        match finish(async move { inner.login(req, &meta).await }).await? {
+        let done = finish(async move { inner.login(req, &meta).await }).await;
+        let done = crate::counters::login_result(crate::counters::LoginMethod::Password, done);
+        match done? {
             crate::SignedIn::Tokens(tokens) => Ok(tokens),
             crate::SignedIn::SecondStep(_) => {
                 Err(AuthError::new(ErrorCode::ReauthenticationRequired)

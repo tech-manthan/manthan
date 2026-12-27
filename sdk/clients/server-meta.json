@@ -398,13 +398,6 @@
       ],
       "method": "GET",
       "path": "/auth/saml/{provider}/metadata"
-    },
-    {
-      "flags": [
-        "ops.status_page.enabled"
-      ],
-      "method": "GET",
-      "path": "/public/status"
     }
   ]
 }

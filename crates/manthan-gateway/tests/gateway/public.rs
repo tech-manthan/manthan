@@ -177,3 +177,103 @@ async fn root_serves_the_front_page_while_the_flag_is_on() {
     assert_eq!(response.status(), StatusCode::FOUND);
     assert_eq!(response.headers()["location"], "/ui/");
 }
+
+/// Off by default; on, the overall state and one state per model, cacheable, nothing more.
+#[tokio::test]
+async fn public_status_is_off_by_default_and_small_when_on() {
+    let app = app();
+    let off = send(&app.state, get("/public/status", None)).await;
+    let status = off.status();
+    let body = json(off).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(body["error"]["param"], "ops.status_page.enabled");
+
+    app.flags.set("ops.status_page.enabled", json!(true));
+    let response = send(&app.state, get("/public/status", None)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()["cache-control"], "public, max-age=15");
+    let body = json(response).await;
+    let expected: BTreeSet<String> = ["object", "state", "models", "updated_at"]
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(keys(&body), expected, "{body}");
+    assert_eq!(body["object"], "status");
+    assert!(
+        ["operational", "degraded", "down"].contains(&body["state"].as_str().unwrap()),
+        "{body}"
+    );
+    let models = body["models"].as_array().unwrap();
+    assert_eq!(models.len(), 1);
+    assert_eq!(models[0]["name"], MODEL);
+    let model_keys: BTreeSet<String> = ["name", "state"].into_iter().map(str::to_owned).collect();
+    assert_eq!(keys(&models[0]), model_keys);
+    assert!(body["updated_at"].as_i64().is_some());
+}
+
+/// The operator's note is shown; maintenance wins the overall state and, without a note, brings
+/// its own message.
+#[tokio::test]
+async fn public_status_shows_maintenance_and_the_operators_note() {
+    let app = app();
+    app.flags.set("ops.status_page.enabled", json!(true));
+    app.flags.set("ops.maintenance.enabled", json!(true));
+    app.flags
+        .set("ops.maintenance.message", json!("Back at noon."));
+    let body = json(send(&app.state, get("/public/status", None)).await).await;
+    assert_eq!(body["state"], "maintenance");
+    assert_eq!(body["message"], "Back at noon.");
+    app.flags.set(
+        "ops.status_page.message",
+        json!("Slow answers since 10:00."),
+    );
+    let body = json(send(&app.state, get("/public/status", None)).await).await;
+    assert_eq!(body["message"], "Slow answers since 10:00.");
+}
+
+/// The database is down: the page says so without saying why.
+#[tokio::test]
+async fn public_status_is_down_without_details_when_the_database_fails() {
+    let mut app = app();
+    app.flags.set("ops.status_page.enabled", json!(true));
+    app.state.repos.health = Arc::new(FailingHealth);
+    let text = text(send(&app.state, get("/public/status", None)).await).await;
+    let body: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(body["state"], "down");
+    assert!(
+        !text.contains("database") && !text.contains("sqlite"),
+        "{text}"
+    );
+}
+
+/// Throttled per client IP like `/public/info`, with its own counter.
+#[tokio::test]
+async fn public_status_is_rate_limited() {
+    let mut app = app();
+    app.flags.set("ops.status_page.enabled", json!(true));
+    app.state.attempts = Arc::new(manthan_auth::MemoryAttemptLimiter::new(
+        app.state.clock.clone(),
+    ));
+    for _ in 0..manthan_gateway::public::PER_IP {
+        let response = send(&app.state, get("/public/status", None)).await;
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+    let response = send(&app.state, get("/public/status", None)).await;
+    assert_eq!(
+        error(response).await,
+        (StatusCode::TOO_MANY_REQUESTS, "too_many_attempts".into())
+    );
+    let info = send(&app.state, get("/public/info", None)).await;
+    assert_eq!(info.status(), StatusCode::OK);
+}
+
+struct FailingHealth;
+
+#[async_trait::async_trait]
+impl manthan_db::HealthRepo for FailingHealth {
+    async fn ping(&self) -> Result<(), manthan_db::RepoError> {
+        Err(manthan_db::RepoError::Database(
+            "sqlite: database is locked".to_owned(),
+        ))
+    }
+}

@@ -443,8 +443,9 @@ left gets 404), and the org's owners and admins may read, list and export it, ea
 - `POST /v1/reports` (flag `abuse.reports.enabled`, `abuse.reports.per_day`). Admins list and
   resolve reports (`ReportRepo::decide`, `Conflict("already_decided")`); resolving can revoke a share
   or disable the account. Audited `report.resolve`.
-- `GET /public/status` (flag `ops.status_page.enabled`): overall state and each catalog model's
-  state, nothing internal.
+- `GET /public/status` (flag `ops.status_page.enabled`): overall state and each public model's
+  state, nothing internal; an optional note from flag `ops.status_page.message` (api.md § Public
+  status).
 - `abuse.moderation.enabled`: prompts are checked by the moderation model named in config before
   answering.
 

@@ -21,14 +21,11 @@ use crate::error::ApiError;
 use crate::openapi::{Auth, ENDPOINTS};
 
 /// Method, path and the flags that switch the feature on.
-pub const GATES: &[(&str, &str, &[&str])] = &[
-    (
-        "GET",
-        "/auth/saml/{provider}/metadata",
-        &["auth.providers.saml.enabled"],
-    ),
-    ("GET", "/public/status", &["ops.status_page.enabled"]),
-];
+pub const GATES: &[(&str, &str, &[&str])] = &[(
+    "GET",
+    "/auth/saml/{provider}/metadata",
+    &["auth.providers.saml.enabled"],
+)];
 
 /// The answer of a planned route: 403 while its feature is off, 501 once it is on.
 #[must_use]

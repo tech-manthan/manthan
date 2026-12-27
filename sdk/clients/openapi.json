@@ -6003,6 +6003,13 @@
       "PublicStatus": {
         "description": "`GET /public/status`: nothing internal (no hosts, no queue numbers, no errors).",
         "properties": {
+          "message": {
+            "description": "A note from the operator (flag `ops.status_page.message`), or the maintenance message.\nAbsent when there is none.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "models": {
             "description": "Models listed in the catalog.",
             "items": {

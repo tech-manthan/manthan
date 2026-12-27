@@ -173,4 +173,8 @@ pub struct PublicStatus {
     pub models: Vec<ModelStatus>,
     /// Unix seconds.
     pub updated_at: i64,
+    /// A note from the operator (flag `ops.status_page.message`), or the maintenance message.
+    /// Absent when there is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
 }

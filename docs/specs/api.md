@@ -912,6 +912,32 @@ Auth none. The same answer for every caller (a bearer changes nothing). Throttle
 
 Nothing else: no secrets, no user data, no counts of users, no internal hosts, ports or paths, no context sizes or backend details. The name and logo are not here: they are part of the theme (`theme` in `GET /auth/config`), which the SPA already reads.
 
+### Public status
+
+`GET /public/status`: the built-in status page's data, flag `ops.status_page.enabled` (default off; off → 403 `feature_disabled` with `param` = the flag). Auth none, the same answer for every caller. Throttled like `/public/info` (60 per client IP per minute, its own counter; 429 `too_many_attempts` with `Retry-After`). `Cache-Control: public, max-age=15`.
+
+```json
+{
+  "object": "status",
+  "state": "operational",
+  "models": [
+    {"name": "qwen3-4b", "state": "operational"},
+    {"name": "gemma-3-4b", "state": "degraded"}
+  ],
+  "updated_at": 1766880000,
+  "message": "Slow answers since 10:00 while we add a GPU."
+}
+```
+
+| Field | From |
+|---|---|
+| `state` | `maintenance` while `ops.maintenance.enabled` is on; else `down` when readiness fails on anything but the models (database, Valkey, shutting down) or every listed model is down; `degraded` when a model is not operational or the models readiness check fails; else `operational` |
+| `models` | the models of `/public/info` (the sign-up plan's models, without aliases, by public name), whatever `ui.front_page.show_models` says. `operational` for `ready` and `unloaded` (it loads on the first request), `degraded` for `loading`, `down` for `error` |
+| `updated_at` | Unix seconds of this answer |
+| `message` | flag `ops.status_page.message` when set; else `ops.maintenance.message` during maintenance; absent otherwise |
+
+Nothing else: no failing check names, hosts, queue numbers, error texts or counts.
+
 ## Documentation site
 
 Served from `/docs` (a fixed path: the site is built for it), public, no sign-in, flag `features.docs` (default on; off → every `/docs` path answers 404 `not_found` in the error format). The pages come from `docs/site` (Astro Starlight), embedded in the binary at build time like the SPA; without a build `/docs/` serves a placeholder page.

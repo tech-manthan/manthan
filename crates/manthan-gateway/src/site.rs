@@ -13,6 +13,8 @@ pub struct Site {
     pub host: String,
     /// Hosts of `exposure.extra_origins`.
     pub extra_hosts: Vec<String>,
+    /// `server.internal_hosts`, lowercase: names that only reach the listener (probes, workers).
+    pub internal_hosts: Vec<String>,
     /// Origin of `public_url` first, then `extra_origins`.
     pub cors_origins: Vec<String>,
     /// `public_url` is https: HSTS and `Secure` cookies.
@@ -56,6 +58,12 @@ impl Site {
                 .unwrap_or_default()
                 .to_ascii_lowercase(),
             extra_hosts,
+            internal_hosts: config
+                .server
+                .internal_hosts
+                .iter()
+                .filter_map(|h| host_of(h))
+                .collect(),
             cors_origins,
             https: public_url.scheme() == "https",
             ui_base: config.ui.base_path.trim_end_matches('/').to_owned(),
@@ -65,13 +73,17 @@ impl Site {
     }
 
     /// Whether a `Host` / `:authority` value is on the allow-list: the host of `public_url`, a
-    /// loopback name or address (any port), or a host of `extra_origins`.
+    /// loopback name or address (any port), a host of `extra_origins`, or one of
+    /// `server.internal_hosts`.
     #[must_use]
     pub fn host_allowed(&self, authority: &str) -> bool {
         let Some(host) = host_of(authority) else {
             return false;
         };
-        if host == self.host || self.extra_hosts.contains(&host) {
+        if host == self.host
+            || self.extra_hosts.contains(&host)
+            || self.internal_hosts.contains(&host)
+        {
             return true;
         }
         is_loopback_host(&host)
@@ -126,6 +138,27 @@ mod tests {
         let mut config = Config::default();
         config.exposure.extra_origins = extra.iter().map(|s| (*s).to_owned()).collect();
         Site::new(&url.parse().unwrap(), &config)
+    }
+
+    #[test]
+    fn internal_hosts_are_allowed_and_nothing_else() {
+        let mut config = Config::default();
+        config.server.internal_hosts = vec!["Manthan".into(), "manthan.default.svc".into()];
+        let site = Site::new(&"https://manthan.test".parse().unwrap(), &config);
+        for ok in [
+            "manthan",
+            "MANTHAN:8080",
+            "manthan.default.svc:80",
+            "manthan.test",
+        ] {
+            assert!(site.host_allowed(ok), "{ok}");
+        }
+        for bad in ["manthan.evil.example", "other", "default.svc"] {
+            assert!(!site.host_allowed(bad), "{bad}");
+        }
+        // Without the key, the service name is refused as before.
+        let plain = Site::new(&"https://manthan.test".parse().unwrap(), &Config::default());
+        assert!(!plain.host_allowed("manthan:8080"));
     }
 
     #[test]

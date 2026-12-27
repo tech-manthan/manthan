@@ -61,6 +61,7 @@ If `public_url` is empty, `serve` uses `http://<server.bind>` and logs a warning
 | `server.max_connections` | int | `512` | `MANTHAN_SERVER__MAX_CONNECTIONS` | Open connections on the main listener; more are refused at accept |
 | `server.http2_max_concurrent_streams` | int | `32` | `MANTHAN_SERVER__HTTP2_MAX_CONCURRENT_STREAMS` | Per HTTP/2 connection |
 | `server.http2` | bool | `true` | `MANTHAN_SERVER__HTTP2` | Accept h2c / HTTP/2 |
+| `server.internal_hosts` | list of host names or IP addresses | `[]` | `MANTHAN_SERVER__INTERNAL_HOSTS` | Extra `Host` names the main listener answers besides the host of `public_url`, the hosts of `exposure.extra_origins` and loopback names, compared without case and port: for example the pod or Service name that probes and in-cluster workers call (`manthan`, `manthan.default.svc`). No scheme, port or `*`. Every other host still gets 421 `misdirected_request`. These names never build a URL: links and cookies still come from `public_url` |
 
 ### `[exposure]`
 
@@ -324,8 +325,11 @@ parallel = 4
 | `cluster.workers.allowed_base_urls` | list of `scheme://host[:port][/path]` | `[]` | `MANTHAN_CLUSTER__WORKERS__ALLOWED_BASE_URLS` | The base URLs a worker may announce; the host may start with `*.` (any name under that domain). The server never connects to a worker URL that is not covered. Empty = none |
 | `cluster.workers.engine_key` | secret | — | `MANTHAN_CLUSTER__WORKERS__ENGINE_KEY` | Bearer the server sends to every worker engine (start vLLM or SGLang with the same `--api-key`). Unset = none |
 | `cluster.workers.engine_key_file` | path | — | `MANTHAN_CLUSTER__WORKERS__ENGINE_KEY_FILE` | File holding `engine_key` |
+| `cluster.workers.allowed_networks` | list of CIDR | `[]` | `MANTHAN_CLUSTER__WORKERS__ALLOWED_NETWORKS` | Client networks that may call `/internal/workers/*`, for example only the tailnet (`["100.64.0.0/10", "fd7a:115c:a1e0::/48"]`). The client IP is resolved as in § Client IP, so a call through a tunnel carries the visitor's address, not the tunnel's. A call from elsewhere, or with no known client IP (a Unix-socket peer without a forwarding header), gets 404 `not_found` before the token is looked at. Empty = any network; the worker token decides |
 
 Workers also need flag `ops.workers.registration` on. A worker silent for `ops.workers.heartbeat_timeout` gets no requests and is marked `down`.
+
+Refused calls to the worker routes are counted in `manthan_worker_auth_failures_total{reason}` (`missing` bearer, `invalid` token, `network` outside `allowed_networks`, `locked`), and each is logged at `warn` with the client IP. The address is never a metric label. Flag `ops.workers.token_failures_per_ip` (default `0` = off) refuses an address with 429 `too_many_attempts` for 15 minutes once it sent that many wrong tokens within 15 minutes.
 
 ### `[files]` (Files API, api.md § Files)
 

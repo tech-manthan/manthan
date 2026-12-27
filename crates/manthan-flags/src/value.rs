@@ -119,7 +119,7 @@ fn canonical(def: &FlagDef, value: &Value) -> Result<Value, String> {
             if required && text.trim().is_empty() {
                 return Err("must not be empty".into());
             }
-            if def.key == "ui.brand.description" {
+            if matches!(def.key, "ui.brand.description" | "ops.status_page.message") {
                 check_line(text)?;
             }
             Ok(text.into())
@@ -165,7 +165,8 @@ fn check_text(text: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Characters a one-line public text may have (`ui.brand.description`).
+/// Characters a one-line public text may have (`ui.brand.description`,
+/// `ops.status_page.message`).
 const MAX_LINE_CHARS: usize = 200;
 
 /// One line of plain text: short, no control characters (newlines included).
@@ -327,7 +328,12 @@ mod tests {
 
     #[test]
     fn the_front_page_description_is_one_short_line() {
-        let key = "ui.brand.description";
+        for key in ["ui.brand.description", "ops.status_page.message"] {
+            one_short_line(key);
+        }
+    }
+
+    fn one_short_line(key: &str) {
         assert!(set(key, &json!("")).is_ok());
         assert!(set(key, &json!("Private models for the research group.")).is_ok());
         assert!(set(key, &json!("x".repeat(200))).is_ok());
