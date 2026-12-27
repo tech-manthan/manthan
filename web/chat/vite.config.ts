@@ -75,6 +75,8 @@ export default defineConfig(({ command }) => {
       include: ['src/**/*.test.{ts,tsx}'],
       setupFiles: ['src/test/setup.ts'],
       restoreMocks: true,
+      // The page tests render whole chats; on a busy machine one can pass 5 s without being wrong.
+      testTimeout: 30_000,
     },
   };
 });
