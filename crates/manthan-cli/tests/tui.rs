@@ -564,9 +564,10 @@ async fn edit_is_approved_in_the_prompt_and_shown_as_a_diff() {
         tokio::time::sleep(Duration::from_millis(100)).await;
         quit(&tx);
     };
-    let (exit, ()) = within("the turn and the loop to end", async {
-        tokio::join!(run_loop(&mut terminal, &mut app, options, rx), driver)
-    })
+    let (exit, ()) = within(
+        "the turn and the loop to end",
+        Box::pin(async { tokio::join!(run_loop(&mut terminal, &mut app, options, rx), driver) }),
+    )
     .await;
     let exit = exit.unwrap();
     assert!(exit.thread.is_some());
@@ -633,9 +634,10 @@ async fn esc_interrupts_a_running_command() {
         tokio::time::sleep(Duration::from_millis(100)).await;
         quit(&tx);
     };
-    let (exit, ()) = within("the turn and the loop to end", async {
-        tokio::join!(run_loop(&mut terminal, &mut app, options, rx), driver)
-    })
+    let (exit, ()) = within(
+        "the turn and the loop to end",
+        Box::pin(async { tokio::join!(run_loop(&mut terminal, &mut app, options, rx), driver) }),
+    )
     .await;
     exit.unwrap();
     assert!(started.elapsed() < Duration::from_secs(15));
@@ -669,9 +671,10 @@ async fn untrusted_project_settings_only_tighten() {
         tokio::time::sleep(Duration::from_millis(200)).await;
         quit(&tx);
     };
-    let (exit, ()) = within("the turn and the loop to end", async {
-        tokio::join!(run_loop(&mut terminal, &mut app, options, rx), driver)
-    })
+    let (exit, ()) = within(
+        "the turn and the loop to end",
+        Box::pin(async { tokio::join!(run_loop(&mut terminal, &mut app, options, rx), driver) }),
+    )
     .await;
     exit.unwrap();
     let answers = std::fs::read_to_string(home.join("trusted-projects.json")).unwrap();
@@ -751,9 +754,10 @@ async fn ctrl_c_at_the_trust_prompt_does_not_trust() {
         rig.wait_for("\"thread\"").await;
         quit(&tx);
     };
-    let (exit, ()) = within("the turn and the loop to end", async {
-        tokio::join!(run_loop(&mut terminal, &mut app, options, rx), driver)
-    })
+    let (exit, ()) = within(
+        "the turn and the loop to end",
+        Box::pin(async { tokio::join!(run_loop(&mut terminal, &mut app, options, rx), driver) }),
+    )
     .await;
     exit.unwrap();
     let answers = std::fs::read_to_string(home.join("trusted-projects.json")).unwrap();
@@ -787,9 +791,10 @@ async fn always_in_an_untrusted_project_lasts_for_this_session_only() {
         tokio::time::sleep(Duration::from_millis(100)).await;
         quit(&tx);
     };
-    let (exit, ()) = within("the turn and the loop to end", async {
-        tokio::join!(run_loop(&mut terminal, &mut app, options, rx), driver)
-    })
+    let (exit, ()) = within(
+        "the turn and the loop to end",
+        Box::pin(async { tokio::join!(run_loop(&mut terminal, &mut app, options, rx), driver) }),
+    )
     .await;
     exit.unwrap();
     assert!(app.always_session_only);
@@ -845,9 +850,10 @@ async fn menu_shell_mentions_and_context_in_the_loop() {
         drop(tx);
         rig
     };
-    let (exit, rig) = within("the turn and the loop to end", async {
-        tokio::join!(run_loop(&mut terminal, &mut app, options, rx), driver)
-    })
+    let (exit, rig) = within(
+        "the turn and the loop to end",
+        Box::pin(async { tokio::join!(run_loop(&mut terminal, &mut app, options, rx), driver) }),
+    )
     .await;
     exit.unwrap();
     let all = transcripts(&rig.home.0.join(".manthan/projects"));
@@ -961,9 +967,10 @@ async fn session_and_project_commands_in_the_loop() {
         drop(tx);
         rig
     };
-    let (exit, rig) = within("the turn and the loop to end", async {
-        tokio::join!(run_loop(&mut terminal, &mut app, options, rx), driver)
-    })
+    let (exit, rig) = within(
+        "the turn and the loop to end",
+        Box::pin(async { tokio::join!(run_loop(&mut terminal, &mut app, options, rx), driver) }),
+    )
     .await;
     exit.unwrap();
     let all = transcripts(&rig.home.0.join(".manthan/projects"));
@@ -1155,9 +1162,10 @@ async fn an_idle_screen_is_not_redrawn_on_every_tick() {
         quit(&tx);
         (idle, after_key)
     };
-    let (exit, (idle, after_key)) = within("the turn and the loop to end", async {
-        tokio::join!(run_loop(&mut terminal, &mut app, options, rx), driver)
-    })
+    let (exit, (idle, after_key)) = within(
+        "the turn and the loop to end",
+        Box::pin(async { tokio::join!(run_loop(&mut terminal, &mut app, options, rx), driver) }),
+    )
     .await;
     exit.unwrap();
     assert_eq!(idle, 0, "frames drawn in 2 s of idle");
