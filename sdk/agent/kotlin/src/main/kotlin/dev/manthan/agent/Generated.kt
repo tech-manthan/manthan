@@ -21,18 +21,12 @@ const val PROTOCOL_VERSION: String = "1.0"
 @Serializable
 data object Ack
 
-/**
- * An error with a human-readable message. Never contains secrets.
- */
+/** An error with a human-readable message. Never contains secrets. */
 @Serializable
 data class AgentError(
-    /**
-     * Stable code.
-     */
+    /** Stable code. */
     @SerialName("code") val code: AgentErrorCode,
-    /**
-     * What happened and, where possible, what to do about it.
-     */
+    /** What happened and, where possible, what to do about it. */
     @SerialName("message") val message: String,
 )
 
@@ -43,108 +37,68 @@ data class AgentError(
  */
 @Serializable
 enum class AgentErrorCode {
-    /**
-     * The provider rejected the credentials (log in again or fix the key).
-     */
+    /** The provider rejected the credentials (log in again or fix the key). */
     @SerialName("provider_auth") PROVIDER_AUTH,
-    /**
-     * The provider rate-limited us and retries ran out.
-     */
+    /** The provider rate-limited us and retries ran out. */
     @SerialName("provider_rate_limited") PROVIDER_RATE_LIMITED,
-    /**
-     * The provider failed (5xx, overload, broken stream) and retries ran out.
-     */
+    /** The provider failed (5xx, overload, broken stream) and retries ran out. */
     @SerialName("provider_unavailable") PROVIDER_UNAVAILABLE,
-    /**
-     * The provider rejected the request (bad parameters, unknown model).
-     */
+    /** The provider rejected the request (bad parameters, unknown model). */
     @SerialName("provider_invalid_request") PROVIDER_INVALID_REQUEST,
-    /**
-     * The conversation no longer fits the model's context window, even after compaction.
-     */
+    /** The conversation no longer fits the model's context window, even after compaction. */
     @SerialName("context_overflow") CONTEXT_OVERFLOW,
-    /**
-     * A tool failed in a way the agent could not hand back to the model.
-     */
+    /** A tool failed in a way the agent could not hand back to the model. */
     @SerialName("tool_failed") TOOL_FAILED,
-    /**
-     * The session store or a settings file could not be read or written.
-     */
+    /** The session store or a settings file could not be read or written. */
     @SerialName("storage") STORAGE,
-    /**
-     * Configuration is missing or invalid (no provider, no model, bad settings file).
-     */
+    /** Configuration is missing or invalid (no provider, no model, bad settings file). */
     @SerialName("config") CONFIG,
-    /**
-     * The user interrupted the turn.
-     */
+    /** The user interrupted the turn. */
     @SerialName("interrupted") INTERRUPTED,
-    /**
-     * A bug: an invariant did not hold.
-     */
+    /** A bug: an invariant did not hold. */
     @SerialName("internal") INTERNAL,
 }
 
-/**
- * An answer to an approval request (§11.2).
- */
+/** An answer to an approval request (§11.2). */
 @Serializable
 @JsonClassDiscriminator("type")
 sealed interface ApprovalDecision {
 }
 
-/**
- * Run this call only.
- */
+/** Run this call only. */
 @Serializable
 @SerialName("allow_once")
 data object ApprovalDecisionAllowOnce : ApprovalDecision
 
-/**
- * Run it, and allow the same tool + pattern for the rest of the session.
- */
+/** Run it, and allow the same tool + pattern for the rest of the session. */
 @Serializable
 @SerialName("allow_session")
 data class ApprovalDecisionAllowSession(
-    /**
-     * Rule kept in memory, e.g. `Bash(npm test:*)`.
-     */
+    /** Rule kept in memory, e.g. `Bash(npm test:*)`. */
     @SerialName("rule") val rule: String,
 ) : ApprovalDecision
 
-/**
- * Run it, and write an allow rule to the project settings file.
- */
+/** Run it, and write an allow rule to the project settings file. */
 @Serializable
 @SerialName("allow_always")
 data class ApprovalDecisionAllowAlways(
-    /**
-     * Rule written, e.g. `Bash(npm test:*)`.
-     */
+    /** Rule written, e.g. `Bash(npm test:*)`. */
     @SerialName("rule") val rule: String,
 ) : ApprovalDecision
 
-/**
- * Run a changed version instead (edited command, edited content).
- */
+/** Run a changed version instead (edited command, edited content). */
 @Serializable
 @SerialName("edit_then_allow")
 data class ApprovalDecisionEditThenAllow(
-    /**
-     * The replacement tool input.
-     */
+    /** The replacement tool input. */
     @SerialName("input") val input: JsonElement,
 ) : ApprovalDecision
 
-/**
- * Do not run it. The note goes back to the model ("use pnpm instead").
- */
+/** Do not run it. The note goes back to the model ("use pnpm instead"). */
 @Serializable
 @SerialName("deny")
 data class ApprovalDecisionDeny(
-    /**
-     * Optional note for the model.
-     */
+    /** Optional note for the model. */
     @SerialName("note") val note: String? = null,
 ) : ApprovalDecision
 
@@ -158,59 +112,39 @@ data class ApprovalDecisionDeny(
 sealed interface ApprovalDetail {
 }
 
-/**
- * A shell command.
- */
+/** A shell command. */
 @Serializable
 @SerialName("command")
 data class ApprovalDetailCommand(
-    /**
-     * Command line.
-     */
+    /** Command line. */
     @SerialName("command") val command: String,
-    /**
-     * Directory it runs in.
-     */
+    /** Directory it runs in. */
     @SerialName("cwd") val cwd: String,
 ) : ApprovalDetail
 
-/**
- * A file change as a unified diff (new files: diff against empty).
- */
+/** A file change as a unified diff (new files: diff against empty). */
 @Serializable
 @SerialName("file_change")
 data class ApprovalDetailFileChange(
-    /**
-     * Unified diff.
-     */
+    /** Unified diff. */
     @SerialName("diff") val diff: String,
-    /**
-     * File.
-     */
+    /** File. */
     @SerialName("path") val path: String,
 ) : ApprovalDetail
 
-/**
- * A URL to fetch.
- */
+/** A URL to fetch. */
 @Serializable
 @SerialName("fetch")
 data class ApprovalDetailFetch(
-    /**
-     * URL.
-     */
+    /** URL. */
     @SerialName("url") val url: String,
 ) : ApprovalDetail
 
-/**
- * Anything else: the raw input.
- */
+/** Anything else: the raw input. */
 @Serializable
 @SerialName("input")
 data class ApprovalDetailInput(
-    /**
-     * Input as the model sent it.
-     */
+    /** Input as the model sent it. */
     @SerialName("input") val input: JsonElement,
 ) : ApprovalDetail
 
@@ -221,180 +155,106 @@ data class ApprovalDetailInput(
  */
 typealias ApprovalId = String
 
-/**
- * The recorded outcome of an approval request.
- */
+/** The recorded outcome of an approval request. */
 @Serializable
 data class ApprovalOutcome(
-    /**
-     * The request.
-     */
+    /** The request. */
     @SerialName("approval_id") val approvalId: ApprovalId,
-    /**
-     * The call.
-     */
+    /** The call. */
     @SerialName("call_id") val callId: ToolCallId,
-    /**
-     * The answer.
-     */
+    /** The answer. */
     @SerialName("decision") val decision: ApprovalDecision,
 )
 
-/**
- * What the approval prompt shows.
- */
+/** What the approval prompt shows. */
 @Serializable
 data class ApprovalPrompt(
-    /**
-     * The exact effect: command, diff, URL, or raw input.
-     */
+    /** The exact effect: command, diff, URL, or raw input. */
     @SerialName("detail") val detail: ApprovalDetail,
-    /**
-     * Tool kind.
-     */
+    /** Tool kind. */
     @SerialName("kind") val kind: ToolKind,
-    /**
-     * Why it asks (mode default, sensitive path, outside the project, ...).
-     */
+    /** Why it asks (mode default, sensitive path, outside the project, ...). */
     @SerialName("reason") val reason: String,
-    /**
-     * Rules "Always allow in this project" would write, e.g. `Bash(npm test:*)`.
-     */
+    /** Rules "Always allow in this project" would write, e.g. `Bash(npm test:*)`. */
     @SerialName("suggested_rules") val suggestedRules: List<String> = emptyList(),
-    /**
-     * One line, e.g. "Run `npm test`" or "Edit src/main.rs".
-     */
+    /** One line, e.g. "Run `npm test`" or "Edit src/main.rs". */
     @SerialName("summary") val summary: String,
-    /**
-     * What the call touches.
-     */
+    /** What the call touches. */
     @SerialName("target") val target: PermissionTarget,
-    /**
-     * Tool name.
-     */
+    /** Tool name. */
     @SerialName("tool") val tool: String,
 )
 
-/**
- * An approval the agent waits for (ARCHITECTURE-PLAN §11.2).
- */
+/** An approval the agent waits for (ARCHITECTURE-PLAN §11.2). */
 @Serializable
 data class ApprovalRequest(
-    /**
-     * Id the answer refers to.
-     */
+    /** Id the answer refers to. */
     @SerialName("approval_id") val approvalId: ApprovalId,
-    /**
-     * The tool call waiting for it.
-     */
+    /** The tool call waiting for it. */
     @SerialName("call_id") val callId: ToolCallId,
-    /**
-     * What to show.
-     */
+    /** What to show. */
     @SerialName("prompt") val prompt: ApprovalPrompt,
-    /**
-     * Thread.
-     */
+    /** Thread. */
     @SerialName("thread_id") val threadId: ThreadId,
-    /**
-     * Turn.
-     */
+    /** Turn. */
     @SerialName("turn_id") val turnId: TurnId,
 )
 
-/**
- * `approval/request` params.
- */
+/** `approval/request` params. */
 @Serializable
 data class ApprovalRequestParams(
-    /**
-     * The request.
-     */
+    /** The request. */
     @SerialName("request") val request: ApprovalRequest,
 )
 
-/**
- * `approval/request` result.
- */
+/** `approval/request` result. */
 @Serializable
 data class ApprovalRequestResult(
-    /**
-     * The answer.
-     */
+    /** The answer. */
     @SerialName("decision") val decision: ApprovalDecision,
 )
 
-/**
- * One background task, as clients list it.
- */
+/** One background task, as clients list it. */
 @Serializable
 data class BackgroundTask(
-    /**
-     * When it ended.
-     */
+    /** When it ended. */
     @SerialName("ended_at") val endedAt: UnixMillis? = null,
-    /**
-     * Exit code of a shell task that ended.
-     */
+    /** Exit code of a shell task that ended. */
     @SerialName("exit_code") val exitCode: Long? = null,
-    /**
-     * Id (the monitor tool and `Op::KillTask` use it).
-     */
+    /** Id (the monitor tool and `Op::KillTask` use it). */
     @SerialName("id") val id: TaskId,
-    /**
-     * Kind.
-     */
+    /** Kind. */
     @SerialName("kind") val kind: TaskKind,
-    /**
-     * When it started.
-     */
+    /** When it started. */
     @SerialName("started_at") val startedAt: UnixMillis,
-    /**
-     * Status.
-     */
+    /** Status. */
     @SerialName("status") val status: TaskStatus,
-    /**
-     * One line: the command, the subagent's task, the schedule.
-     */
+    /** One line: the command, the subagent's task, the schedule. */
     @SerialName("title") val title: String,
 )
 
-/**
- * `$/cancelRequest` params.
- */
+/** `$/cancelRequest` params. */
 @Serializable
 data class CancelParams(
-    /**
-     * The request to cancel.
-     */
+    /** The request to cancel. */
     @SerialName("id") val id: RequestId,
 )
 
-/**
- * One snapshot.
- */
+/** One snapshot. */
 @Serializable
 data class Checkpoint(
-    /**
-     * When.
-     */
+    /** When. */
     @SerialName("created_at") val createdAt: UnixMillis,
-    /**
-     * Files the turn changed (relative to the project root), for the `/rewind` list.
-     */
+    /** Files the turn changed (relative to the project root), for the `/rewind` list. */
     @SerialName("files") val files: List<String> = emptyList(),
-    /**
-     * Id.
-     */
+    /** Id. */
     @SerialName("id") val id: CheckpointId,
     /**
      * The last item of the conversation it covers (restoring the conversation drops later
      * items from the model's context; the transcript keeps them).
      */
     @SerialName("through_item") val throughItem: ItemId,
-    /**
-     * The turn it was taken after.
-     */
+    /** The turn it was taken after. */
     @SerialName("turn_id") val turnId: TurnId,
 )
 
@@ -405,9 +265,7 @@ data class Checkpoint(
  */
 typealias CheckpointId = String
 
-/**
- * What the client can do.
- */
+/** What the client can do. */
 @Serializable
 data class ClientCapabilities(
     /**
@@ -415,55 +273,33 @@ data class ClientCapabilities(
      * `approval_requested` events and are answered with `thread/op` `approve`.
      */
     @SerialName("approvals") val approvals: Boolean = false,
-    /**
-     * It answers `input/request`; otherwise `input_requested` events and `provide_input`.
-     */
+    /** It answers `input/request`; otherwise `input_requested` events and `provide_input`. */
     @SerialName("input_requests") val inputRequests: Boolean = false,
-    /**
-     * Event types it does not want (`item_delta`, for example), by their `type` tag.
-     */
+    /** Event types it does not want (`item_delta`, for example), by their `type` tag. */
     @SerialName("opt_out_events") val optOutEvents: List<String> = emptyList(),
 )
 
-/**
- * A compaction summary (ARCHITECTURE-PLAN §10.2).
- */
+/** A compaction summary (ARCHITECTURE-PLAN §10.2). */
 @Serializable
 data class ContextSummary(
-    /**
-     * The last item the summary replaces in the model's context.
-     */
+    /** The last item the summary replaces in the model's context. */
     @SerialName("replaces_through") val replacesThrough: ItemId,
-    /**
-     * Structured summary text (goal, decisions, files changed, open todos, errors seen).
-     */
+    /** Structured summary text (goal, decisions, files changed, open todos, errors seen). */
     @SerialName("text") val text: String,
-    /**
-     * Tokens after compaction.
-     */
+    /** Tokens after compaction. */
     @SerialName("tokens_after") val tokensAfter: Long,
-    /**
-     * Tokens before and after.
-     */
+    /** Tokens before and after. */
     @SerialName("tokens_before") val tokensBefore: Long,
 )
 
-/**
- * How full the context window is, for the token meter and compaction.
- */
+/** How full the context window is, for the token meter and compaction. */
 @Serializable
 data class ContextUsage(
-    /**
-     * `true` when `used_tokens` came from the model's tokenizer, `false` for an estimate.
-     */
+    /** `true` when `used_tokens` came from the model's tokenizer, `false` for an estimate. */
     @SerialName("exact") val exact: Boolean,
-    /**
-     * The model's context window (from provider capabilities or config).
-     */
+    /** The model's context window (from provider capabilities or config). */
     @SerialName("limit_tokens") val limitTokens: Long,
-    /**
-     * Tokens the next request would send (system + tools + memory + history).
-     */
+    /** Tokens the next request would send (system + tools + memory + history). */
     @SerialName("used_tokens") val usedTokens: Long,
 )
 
@@ -477,71 +313,47 @@ data class ContextUsage(
 sealed interface Event {
 }
 
-/**
- * A thread started, resumed, or was forked; carries its current state.
- */
+/** A thread started, resumed, or was forked; carries its current state. */
 @Serializable
 @SerialName("thread_started")
 data class EventThreadStarted(
-    /**
-     * The thread.
-     */
+    /** The thread. */
     @SerialName("thread") val thread: Thread,
 ) : Event
 
-/**
- * A turn started.
- */
+/** A turn started. */
 @Serializable
 @SerialName("turn_started")
 data class EventTurnStarted(
-    /**
-     * Model it uses.
-     */
+    /** Model it uses. */
     @SerialName("model") val model: ModelRef,
-    /**
-     * Turn.
-     */
+    /** Turn. */
     @SerialName("turn_id") val turnId: TurnId,
 ) : Event
 
-/**
- * An item started (streamed items start empty).
- */
+/** An item started (streamed items start empty). */
 @Serializable
 @SerialName("item_started")
 data class EventItemStarted(
-    /**
-     * The item as far as known.
-     */
+    /** The item as far as known. */
     @SerialName("item") val item: Item,
 ) : Event
 
-/**
- * More content for a streaming item.
- */
+/** More content for a streaming item. */
 @Serializable
 @SerialName("item_delta")
 data class EventItemDelta(
-    /**
-     * The new piece.
-     */
+    /** The new piece. */
     @SerialName("delta") val delta: ItemDelta,
-    /**
-     * Item.
-     */
+    /** Item. */
     @SerialName("item_id") val itemId: ItemId,
 ) : Event
 
-/**
- * An item is final.
- */
+/** An item is final. */
 @Serializable
 @SerialName("item_completed")
 data class EventItemCompleted(
-    /**
-     * The final item.
-     */
+    /** The final item. */
     @SerialName("item") val item: Item,
 ) : Event
 
@@ -552,109 +364,71 @@ data class EventItemCompleted(
 @Serializable
 @SerialName("approval_requested")
 data class EventApprovalRequested(
-    /**
-     * The request.
-     */
+    /** The request. */
     @SerialName("request") val request: ApprovalRequest,
 ) : Event
 
-/**
- * The plan list changed.
- */
+/** The plan list changed. */
 @Serializable
 @SerialName("todos_updated")
 data class EventTodosUpdated(
-    /**
-     * The whole list.
-     */
+    /** The whole list. */
     @SerialName("todos") val todos: List<TodoItem>,
 ) : Event
 
-/**
- * Token use and context fill after a model call.
- */
+/** Token use and context fill after a model call. */
 @Serializable
 @SerialName("token_usage")
 data class EventTokenUsage(
-    /**
-     * Context-window fill.
-     */
+    /** Context-window fill. */
     @SerialName("context") val context: ContextUsage,
-    /**
-     * Usage of the call that just finished.
-     */
+    /** Usage of the call that just finished. */
     @SerialName("last") val last: Usage,
-    /**
-     * Turn.
-     */
+    /** Turn. */
     @SerialName("turn_id") val turnId: TurnId,
-    /**
-     * Sum over the turn so far.
-     */
+    /** Sum over the turn so far. */
     @SerialName("turn_total") val turnTotal: Usage,
 ) : Event
 
-/**
- * Older context was compacted (the summary item follows as `ItemCompleted`).
- */
+/** Older context was compacted (the summary item follows as `ItemCompleted`). */
 @Serializable
 @SerialName("compacted")
 data class EventCompacted(
-    /**
-     * Tokens after.
-     */
+    /** Tokens after. */
     @SerialName("tokens_after") val tokensAfter: Long,
-    /**
-     * Tokens before.
-     */
+    /** Tokens before. */
     @SerialName("tokens_before") val tokensBefore: Long,
 ) : Event
 
-/**
- * The permission mode changed.
- */
+/** The permission mode changed. */
 @Serializable
 @SerialName("mode_changed")
 data class EventModeChanged(
-    /**
-     * New mode.
-     */
+    /** New mode. */
     @SerialName("mode") val mode: PermissionMode,
 ) : Event
 
-/**
- * The model for following turns changed.
- */
+/** The model for following turns changed. */
 @Serializable
 @SerialName("model_changed")
 data class EventModelChanged(
-    /**
-     * New model.
-     */
+    /** New model. */
     @SerialName("model") val model: ModelRef,
 ) : Event
 
-/**
- * The thinking level for following turns changed (`None`: the configured default).
- */
+/** The thinking level for following turns changed (`None`: the configured default). */
 @Serializable
 @SerialName("thinking_changed")
 data class EventThinkingChanged(
-    /**
-     * New level.
-     */
+    /** New level. */
     @SerialName("level") val level: ThinkingLevel? = null,
 ) : Event
 
-/**
- * A non-fatal problem worth showing (retrying after 429, memory file unreadable, ...).
- */
+/** A non-fatal problem worth showing (retrying after 429, memory file unreadable, ...). */
 @Serializable
 @SerialName("warning")
 data class EventWarning(
-    /**
-     * Message.
-     */
+    /** Message. */
     @SerialName("message") val message: String,
 ) : Event
 
@@ -665,53 +439,33 @@ data class EventWarning(
 @Serializable
 @SerialName("hook_completed")
 data class EventHookCompleted(
-    /**
-     * Wall time in milliseconds.
-     */
+    /** Wall time in milliseconds. */
     @SerialName("duration_ms") val durationMs: Long,
-    /**
-     * The event it was attached to.
-     */
+    /** The event it was attached to. */
     @SerialName("event") val event: HookEventName,
-    /**
-     * What it said (the reason for a block, the error), at most a few lines.
-     */
+    /** What it said (the reason for a block, the error), at most a few lines. */
     @SerialName("message") val message: String? = null,
-    /**
-     * The hook's name: the command line or URL, shortened.
-     */
+    /** The hook's name: the command line or URL, shortened. */
     @SerialName("name") val name: String,
-    /**
-     * How it ended.
-     */
+    /** How it ended. */
     @SerialName("status") val status: HookRunStatus,
 ) : Event
 
-/**
- * A checkpoint was taken after a turn that changed files.
- */
+/** A checkpoint was taken after a turn that changed files. */
 @Serializable
 @SerialName("checkpoint_created")
 data class EventCheckpointCreated(
-    /**
-     * The checkpoint.
-     */
+    /** The checkpoint. */
     @SerialName("checkpoint") val checkpoint: Checkpoint,
 ) : Event
 
-/**
- * Files, the conversation or both were restored to a checkpoint (`Op::Rewind`).
- */
+/** Files, the conversation or both were restored to a checkpoint (`Op::Rewind`). */
 @Serializable
 @SerialName("rewound")
 data class EventRewound(
-    /**
-     * The checkpoint restored.
-     */
+    /** The checkpoint restored. */
     @SerialName("checkpoint_id") val checkpointId: CheckpointId,
-    /**
-     * What was restored.
-     */
+    /** What was restored. */
     @SerialName("scope") val scope: RewindScope,
 ) : Event
 
@@ -722,151 +476,95 @@ data class EventRewound(
 @Serializable
 @SerialName("input_requested")
 data class EventInputRequested(
-    /**
-     * The question.
-     */
+    /** The question. */
     @SerialName("request") val request: InputRequest,
 ) : Event
 
-/**
- * A question was answered or withdrawn (the turn was interrupted).
- */
+/** A question was answered or withdrawn (the turn was interrupted). */
 @Serializable
 @SerialName("input_resolved")
 data class EventInputResolved(
-    /**
-     * The question.
-     */
+    /** The question. */
     @SerialName("request_id") val requestId: InputRequestId,
 ) : Event
 
-/**
- * A subagent started; its own events carry `subagent.thread_id`.
- */
+/** A subagent started; its own events carry `subagent.thread_id`. */
 @Serializable
 @SerialName("subagent_started")
 data class EventSubagentStarted(
-    /**
-     * The subagent.
-     */
+    /** The subagent. */
     @SerialName("subagent") val subagent: SubagentRun,
 ) : Event
 
-/**
- * A subagent finished; its summary is what the parent's model gets.
- */
+/** A subagent finished; its summary is what the parent's model gets. */
 @Serializable
 @SerialName("subagent_completed")
 data class EventSubagentCompleted(
-    /**
-     * How its last turn ended.
-     */
+    /** How its last turn ended. */
     @SerialName("status") val status: TurnStatus,
-    /**
-     * The summary handed back.
-     */
+    /** The summary handed back. */
     @SerialName("summary") val summary: String,
-    /**
-     * The child thread.
-     */
+    /** The child thread. */
     @SerialName("thread_id") val threadId: ThreadId,
 ) : Event
 
-/**
- * A background task started or changed status.
- */
+/** A background task started or changed status. */
 @Serializable
 @SerialName("task_updated")
 data class EventTaskUpdated(
-    /**
-     * The task as it is now.
-     */
+    /** The task as it is now. */
     @SerialName("task") val task: BackgroundTask,
 ) : Event
 
-/**
- * An MCP server's state changed.
- */
+/** An MCP server's state changed. */
 @Serializable
 @SerialName("mcp_server_updated")
 data class EventMcpServerUpdated(
-    /**
-     * Its status.
-     */
+    /** Its status. */
     @SerialName("server") val server: McpServerStatus,
 ) : Event
 
-/**
- * The thread's title changed (`Op::SetTitle`, or the first message).
- */
+/** The thread's title changed (`Op::SetTitle`, or the first message). */
 @Serializable
 @SerialName("title_changed")
 data class EventTitleChanged(
-    /**
-     * New title.
-     */
+    /** New title. */
     @SerialName("title") val title: String,
 ) : Event
 
-/**
- * A turn ended.
- */
+/** A turn ended. */
 @Serializable
 @SerialName("turn_completed")
 data class EventTurnCompleted(
-    /**
-     * Set when `status` is `failed`.
-     */
+    /** Set when `status` is `failed`. */
     @SerialName("error") val error: AgentError? = null,
-    /**
-     * How it ended.
-     */
+    /** How it ended. */
     @SerialName("status") val status: TurnStatus,
-    /**
-     * Turn.
-     */
+    /** Turn. */
     @SerialName("turn_id") val turnId: TurnId,
-    /**
-     * Total usage of the turn.
-     */
+    /** Total usage of the turn. */
     @SerialName("usage") val usage: Usage,
 ) : Event
 
-/**
- * An event with its thread, sequence number and time.
- */
+/** An event with its thread, sequence number and time. */
 @Serializable
 data class EventEnvelope(
-    /**
-     * When the core emitted it.
-     */
+    /** When the core emitted it. */
     @SerialName("at") val at: UnixMillis,
-    /**
-     * The event.
-     */
+    /** The event. */
     @SerialName("event") val event: Event,
-    /**
-     * Per-thread sequence number, from 0, without gaps.
-     */
+    /** Per-thread sequence number, from 0, without gaps. */
     @SerialName("seq") val seq: Long,
-    /**
-     * Thread.
-     */
+    /** Thread. */
     @SerialName("thread_id") val threadId: ThreadId,
 )
 
-/**
- * Where a forked thread branched off.
- */
+/** Where a forked thread branched off. */
 @Serializable
 data class ForkPoint(
-    /**
-     * The thread it was forked from.
-     */
+    /** The thread it was forked from. */
     @SerialName("thread_id") val threadId: ThreadId,
-    /**
-     * The last item copied into the fork (`None`: the whole thread).
-     */
+    /** The last item copied into the fork (`None`: the whole thread). */
     @SerialName("through_item") val throughItem: ItemId? = null,
 )
 
@@ -878,65 +576,39 @@ data class ForkPoint(
  */
 @Serializable
 enum class HookEventName {
-    /**
-     * A session started, resumed, was cleared or compacted.
-     */
+    /** A session started, resumed, was cleared or compacted. */
     @SerialName("SessionStart") SESSION_START,
-    /**
-     * The user sent a message, before the model sees it.
-     */
+    /** The user sent a message, before the model sees it. */
     @SerialName("UserPromptSubmit") USER_PROMPT_SUBMIT,
-    /**
-     * Before a tool call runs, before the permission check.
-     */
+    /** Before a tool call runs, before the permission check. */
     @SerialName("PreToolUse") PRE_TOOL_USE,
-    /**
-     * After a tool call returned.
-     */
+    /** After a tool call returned. */
     @SerialName("PostToolUse") POST_TOOL_USE,
     /**
      * The agent wants the user's attention (an approval or a question is waiting, or it has
      * been idle).
      */
     @SerialName("Notification") NOTIFICATION,
-    /**
-     * The model finished its answer and the turn is about to end.
-     */
+    /** The model finished its answer and the turn is about to end. */
     @SerialName("Stop") STOP,
-    /**
-     * A subagent finished.
-     */
+    /** A subagent finished. */
     @SerialName("SubagentStop") SUBAGENT_STOP,
-    /**
-     * Before compaction, manual or automatic.
-     */
+    /** Before compaction, manual or automatic. */
     @SerialName("PreCompact") PRE_COMPACT,
-    /**
-     * The session ends.
-     */
+    /** The session ends. */
     @SerialName("SessionEnd") SESSION_END,
 }
 
-/**
- * How one hook run ended.
- */
+/** How one hook run ended. */
 @Serializable
 enum class HookRunStatus {
-    /**
-     * It ran and let the action go on (possibly with added context or changed input).
-     */
+    /** It ran and let the action go on (possibly with added context or changed input). */
     @SerialName("succeeded") SUCCEEDED,
-    /**
-     * It stopped the action (a tool call, a prompt, the end of a turn).
-     */
+    /** It stopped the action (a tool call, a prompt, the end of a turn). */
     @SerialName("blocked") BLOCKED,
-    /**
-     * It failed (non-blocking error); the action went on.
-     */
+    /** It failed (non-blocking error); the action went on. */
     @SerialName("failed") FAILED,
-    /**
-     * It ran past its timeout and was killed; the action went on.
-     */
+    /** It ran past its timeout and was killed; the action went on. */
     @SerialName("timed_out") TIMED_OUT,
 }
 
@@ -950,96 +622,60 @@ enum class HookRunStatus {
 sealed interface ImageSource {
 }
 
-/**
- * A file, resolved against the thread's `cwd` (read after a `read` permission check).
- */
+/** A file, resolved against the thread's `cwd` (read after a `read` permission check). */
 @Serializable
 @SerialName("path")
 data class ImageSourcePath(
-    /**
-     * The path.
-     */
+    /** The path. */
     @SerialName("path") val path: String,
 ) : ImageSource
 
-/**
- * Bytes in the message (a pasted image), base64 encoded.
- */
+/** Bytes in the message (a pasted image), base64 encoded. */
 @Serializable
 @SerialName("base64")
 data class ImageSourceBase64(
-    /**
-     * Standard base64 with padding.
-     */
+    /** Standard base64 with padding. */
     @SerialName("data") val data: String,
-    /**
-     * MIME type: `image/png`, `image/jpeg`, `image/webp` or `image/gif`.
-     */
+    /** MIME type: `image/png`, `image/jpeg`, `image/webp` or `image/gif`. */
     @SerialName("media_type") val mediaType: String,
 ) : ImageSource
 
-/**
- * An `https` URL (fetched through the `web_fetch` rules).
- */
+/** An `https` URL (fetched through the `web_fetch` rules). */
 @Serializable
 @SerialName("url")
 data class ImageSourceUrl(
-    /**
-     * The URL.
-     */
+    /** The URL. */
     @SerialName("url") val url: String,
 ) : ImageSource
 
-/**
- * `initialize` params.
- */
+/** `initialize` params. */
 @Serializable
 data class InitializeParams(
-    /**
-     * Its capabilities.
-     */
+    /** Its capabilities. */
     @SerialName("capabilities") val capabilities: ClientCapabilities? = null,
-    /**
-     * The client.
-     */
+    /** The client. */
     @SerialName("client_info") val clientInfo: PeerInfo,
-    /**
-     * Protocol version it speaks, e.g. `1.0`.
-     */
+    /** Protocol version it speaks, e.g. `1.0`. */
     @SerialName("protocol_version") val protocolVersion: String,
 )
 
-/**
- * `initialize` result.
- */
+/** `initialize` result. */
 @Serializable
 data class InitializeResult(
-    /**
-     * The Manthan home the server uses (for display).
-     */
+    /** The Manthan home the server uses (for display). */
     @SerialName("home") val home: String,
-    /**
-     * Version the server speaks.
-     */
+    /** Version the server speaks. */
     @SerialName("protocol_version") val protocolVersion: String,
-    /**
-     * The server (`manthan`, its version).
-     */
+    /** The server (`manthan`, its version). */
     @SerialName("server_info") val serverInfo: PeerInfo,
 )
 
-/**
- * A question waiting for the user.
- */
+/** A question waiting for the user. */
 @Serializable
 data class InputRequest(
-    /**
-     * Id the answer refers to.
-     */
+    /** Id the answer refers to. */
     @SerialName("id") val id: InputRequestId,
-    /**
-     * The question, as written by the model or the server.
-     */
+    /** The question, as written by the model or the server. */
     @SerialName("message") val message: String,
     /**
      * Choices to offer, if the question has fixed answers (the user may still type text
@@ -1051,13 +687,9 @@ data class InputRequest(
      * properties). `None`: a free-text answer.
      */
     @SerialName("schema") val schema: JsonElement? = null,
-    /**
-     * Who asks.
-     */
+    /** Who asks. */
     @SerialName("source") val source: InputSource,
-    /**
-     * Turn it belongs to.
-     */
+    /** Turn it belongs to. */
     @SerialName("turn_id") val turnId: TurnId,
 )
 
@@ -1068,31 +700,21 @@ data class InputRequest(
  */
 typealias InputRequestId = String
 
-/**
- * `input/request` params.
- */
+/** `input/request` params. */
 @Serializable
 data class InputRequestParams(
-    /**
-     * The question.
-     */
+    /** The question. */
     @SerialName("request") val request: InputRequest,
 )
 
-/**
- * `input/request` result.
- */
+/** `input/request` result. */
 @Serializable
 data class InputRequestResult(
-    /**
-     * The answer.
-     */
+    /** The answer. */
     @SerialName("response") val response: InputResponse,
 )
 
-/**
- * The user's answer.
- */
+/** The user's answer. */
 @Serializable
 @JsonClassDiscriminator("type")
 sealed interface InputResponse {
@@ -1105,22 +727,16 @@ sealed interface InputResponse {
 @Serializable
 @SerialName("accept")
 data class InputResponseAccept(
-    /**
-     * The answer.
-     */
+    /** The answer. */
     @SerialName("content") val content: JsonElement,
 ) : InputResponse
 
-/**
- * Refused to answer.
- */
+/** Refused to answer. */
 @Serializable
 @SerialName("decline")
 data object InputResponseDecline : InputResponse
 
-/**
- * Dismissed without a choice.
- */
+/** Dismissed without a choice. */
 @Serializable
 @SerialName("cancel")
 data object InputResponseCancel : InputResponse
@@ -1135,27 +751,19 @@ data object InputResponseCancel : InputResponse
 sealed interface InputSource {
 }
 
-/**
- * The model, through the `ask_user` tool.
- */
+/** The model, through the `ask_user` tool. */
 @Serializable
 @SerialName("ask_user")
 data class InputSourceAskUser(
-    /**
-     * The tool call waiting for the answer.
-     */
+    /** The tool call waiting for the answer. */
     @SerialName("call_id") val callId: ToolCallId,
 ) : InputSource
 
-/**
- * An MCP server (`elicitation/create`).
- */
+/** An MCP server (`elicitation/create`). */
 @Serializable
 @SerialName("mcp_elicitation")
 data class InputSourceMcpElicitation(
-    /**
-     * The server's name from the MCP config.
-     */
+    /** The server's name from the MCP config. */
     @SerialName("server") val server: String,
 ) : InputSource
 
@@ -1168,157 +776,91 @@ data class InputSourceMcpElicitation(
 @Serializable
 @JsonClassDiscriminator("type")
 sealed interface Item {
-    /**
-     * When it was created (for streamed items: when streaming started).
-     */
+    /** When it was created (for streamed items: when streaming started). */
     val createdAt: UnixMillis
-    /**
-     * Id.
-     */
+    /** Id. */
     val id: ItemId
-    /**
-     * Turn it belongs to.
-     */
+    /** Turn it belongs to. */
     val turnId: TurnId
 }
 
-/**
- * What the user typed (or a queued steering message).
- */
+/** What the user typed (or a queued steering message). */
 @Serializable
 @SerialName("user_message")
 data class ItemUserMessage(
-    /**
-     * When it was created (for streamed items: when streaming started).
-     */
+    /** When it was created (for streamed items: when streaming started). */
     @SerialName("created_at") override val createdAt: UnixMillis,
-    /**
-     * Id.
-     */
+    /** Id. */
     @SerialName("id") override val id: ItemId,
-    /**
-     * Turn it belongs to.
-     */
+    /** Turn it belongs to. */
     @SerialName("turn_id") override val turnId: TurnId,
-    /**
-     * Text and mentions, in order.
-     */
+    /** Text and mentions, in order. */
     @SerialName("content") val content: List<UserContent>,
 ) : Item
 
-/**
- * Text the model wrote for the user (markdown).
- */
+/** Text the model wrote for the user (markdown). */
 @Serializable
 @SerialName("assistant_text")
 data class ItemAssistantText(
-    /**
-     * When it was created (for streamed items: when streaming started).
-     */
+    /** When it was created (for streamed items: when streaming started). */
     @SerialName("created_at") override val createdAt: UnixMillis,
-    /**
-     * Id.
-     */
+    /** Id. */
     @SerialName("id") override val id: ItemId,
-    /**
-     * Turn it belongs to.
-     */
+    /** Turn it belongs to. */
     @SerialName("turn_id") override val turnId: TurnId,
-    /**
-     * Full text (deltas arrive as [`crate::ItemDelta::Text`]).
-     */
+    /** Full text (deltas arrive as [`crate::ItemDelta::Text`]). */
     @SerialName("text") val text: String,
 ) : Item
 
-/**
- * The model's visible reasoning ("thinking").
- */
+/** The model's visible reasoning ("thinking"). */
 @Serializable
 @SerialName("reasoning")
 data class ItemReasoning(
-    /**
-     * When it was created (for streamed items: when streaming started).
-     */
+    /** When it was created (for streamed items: when streaming started). */
     @SerialName("created_at") override val createdAt: UnixMillis,
-    /**
-     * Id.
-     */
+    /** Id. */
     @SerialName("id") override val id: ItemId,
-    /**
-     * Turn it belongs to.
-     */
+    /** Turn it belongs to. */
     @SerialName("turn_id") override val turnId: TurnId,
-    /**
-     * Opaque provider signature that must be sent back unchanged (Anthropic thinking).
-     */
+    /** Opaque provider signature that must be sent back unchanged (Anthropic thinking). */
     @SerialName("signature") val signature: String? = null,
-    /**
-     * Reasoning text (may be a provider summary).
-     */
+    /** Reasoning text (may be a provider summary). */
     @SerialName("text") val text: String,
 ) : Item
 
-/**
- * The model asked to run a tool.
- */
+/** The model asked to run a tool. */
 @Serializable
 @SerialName("tool_call")
 data class ItemToolCall(
-    /**
-     * When it was created (for streamed items: when streaming started).
-     */
+    /** When it was created (for streamed items: when streaming started). */
     @SerialName("created_at") override val createdAt: UnixMillis,
-    /**
-     * Id.
-     */
+    /** Id. */
     @SerialName("id") override val id: ItemId,
-    /**
-     * Turn it belongs to.
-     */
+    /** Turn it belongs to. */
     @SerialName("turn_id") override val turnId: TurnId,
-    /**
-     * Provider-assigned call id.
-     */
+    /** Provider-assigned call id. */
     @SerialName("call_id") val callId: ToolCallId,
-    /**
-     * Input as the model sent it (an object; invalid JSON is kept as a string value).
-     */
+    /** Input as the model sent it (an object; invalid JSON is kept as a string value). */
     @SerialName("input") val input: JsonElement,
-    /**
-     * Tool name.
-     */
+    /** Tool name. */
     @SerialName("tool") val tool: String,
 ) : Item
 
-/**
- * The result handed back to the model.
- */
+/** The result handed back to the model. */
 @Serializable
 @SerialName("tool_result")
 data class ItemToolResult(
-    /**
-     * When it was created (for streamed items: when streaming started).
-     */
+    /** When it was created (for streamed items: when streaming started). */
     @SerialName("created_at") override val createdAt: UnixMillis,
-    /**
-     * Id.
-     */
+    /** Id. */
     @SerialName("id") override val id: ItemId,
-    /**
-     * Turn it belongs to.
-     */
+    /** Turn it belongs to. */
     @SerialName("turn_id") override val turnId: TurnId,
-    /**
-     * The call it answers.
-     */
+    /** The call it answers. */
     @SerialName("call_id") val callId: ToolCallId,
-    /**
-     * Wall time the tool ran, in milliseconds.
-     */
+    /** Wall time the tool ran, in milliseconds. */
     @SerialName("duration_ms") val durationMs: Long,
-    /**
-     * What the model sees.
-     */
+    /** What the model sees. */
     @SerialName("output") val output: ToolOutput,
 ) : Item
 
@@ -1329,85 +871,49 @@ data class ItemToolResult(
 @Serializable
 @SerialName("approval_request")
 data class ItemApprovalRequest(
-    /**
-     * When it was created (for streamed items: when streaming started).
-     */
+    /** When it was created (for streamed items: when streaming started). */
     @SerialName("created_at") override val createdAt: UnixMillis,
-    /**
-     * Id.
-     */
+    /** Id. */
     @SerialName("id") override val id: ItemId,
-    /**
-     * Turn it belongs to.
-     */
+    /** Turn it belongs to. */
     @SerialName("turn_id") override val turnId: TurnId,
-    /**
-     * Id the answer refers to.
-     */
+    /** Id the answer refers to. */
     @SerialName("approval_id") val approvalId: ApprovalId,
-    /**
-     * The tool call waiting for it.
-     */
+    /** The tool call waiting for it. */
     @SerialName("call_id") val callId: ToolCallId,
-    /**
-     * What was shown.
-     */
+    /** What was shown. */
     @SerialName("prompt") val prompt: ApprovalPrompt,
 ) : Item
 
-/**
- * The user's (or a rule's) answer to an approval request.
- */
+/** The user's (or a rule's) answer to an approval request. */
 @Serializable
 @SerialName("approval_decision")
 data class ItemApprovalDecision(
-    /**
-     * When it was created (for streamed items: when streaming started).
-     */
+    /** When it was created (for streamed items: when streaming started). */
     @SerialName("created_at") override val createdAt: UnixMillis,
-    /**
-     * Id.
-     */
+    /** Id. */
     @SerialName("id") override val id: ItemId,
-    /**
-     * Turn it belongs to.
-     */
+    /** Turn it belongs to. */
     @SerialName("turn_id") override val turnId: TurnId,
-    /**
-     * The request.
-     */
+    /** The request. */
     @SerialName("approval_id") val approvalId: ApprovalId,
-    /**
-     * The call.
-     */
+    /** The call. */
     @SerialName("call_id") val callId: ToolCallId,
-    /**
-     * The answer.
-     */
+    /** The answer. */
     @SerialName("decision") val decision: ApprovalDecision,
 ) : Item
 
-/**
- * Something failed; shown to the user, and for tool-level errors also sent to the model.
- */
+/** Something failed; shown to the user, and for tool-level errors also sent to the model. */
 @Serializable
 @SerialName("error")
 data class ItemError(
-    /**
-     * When it was created (for streamed items: when streaming started).
-     */
+    /** When it was created (for streamed items: when streaming started). */
     @SerialName("created_at") override val createdAt: UnixMillis,
-    /**
-     * Id.
-     */
+    /** Id. */
     @SerialName("id") override val id: ItemId,
-    /**
-     * Turn it belongs to.
-     */
+    /** Turn it belongs to. */
     @SerialName("turn_id") override val turnId: TurnId,
-    /**
-     * The error.
-     */
+    /** The error. */
     @SerialName("error") val error: AgentError,
 ) : Item
 
@@ -1418,33 +924,19 @@ data class ItemError(
 @Serializable
 @SerialName("context_summary")
 data class ItemContextSummary(
-    /**
-     * When it was created (for streamed items: when streaming started).
-     */
+    /** When it was created (for streamed items: when streaming started). */
     @SerialName("created_at") override val createdAt: UnixMillis,
-    /**
-     * Id.
-     */
+    /** Id. */
     @SerialName("id") override val id: ItemId,
-    /**
-     * Turn it belongs to.
-     */
+    /** Turn it belongs to. */
     @SerialName("turn_id") override val turnId: TurnId,
-    /**
-     * The last item the summary replaces in the model's context.
-     */
+    /** The last item the summary replaces in the model's context. */
     @SerialName("replaces_through") val replacesThrough: ItemId,
-    /**
-     * Structured summary text (goal, decisions, files changed, open todos, errors seen).
-     */
+    /** Structured summary text (goal, decisions, files changed, open todos, errors seen). */
     @SerialName("text") val text: String,
-    /**
-     * Tokens after compaction.
-     */
+    /** Tokens after compaction. */
     @SerialName("tokens_after") val tokensAfter: Long,
-    /**
-     * Tokens before and after.
-     */
+    /** Tokens before and after. */
     @SerialName("tokens_before") val tokensBefore: Long,
 ) : Item
 
@@ -1458,51 +950,35 @@ data class ItemContextSummary(
 sealed interface ItemDelta {
 }
 
-/**
- * Assistant text.
- */
+/** Assistant text. */
 @Serializable
 @SerialName("text")
 data class ItemDeltaText(
-    /**
-     * Appended text.
-     */
+    /** Appended text. */
     @SerialName("text") val text: String,
 ) : ItemDelta
 
-/**
- * Reasoning text.
- */
+/** Reasoning text. */
 @Serializable
 @SerialName("reasoning")
 data class ItemDeltaReasoning(
-    /**
-     * Appended text.
-     */
+    /** Appended text. */
     @SerialName("text") val text: String,
 ) : ItemDelta
 
-/**
- * A fragment of a tool call's JSON input (arrives before the call is complete).
- */
+/** A fragment of a tool call's JSON input (arrives before the call is complete). */
 @Serializable
 @SerialName("tool_input")
 data class ItemDeltaToolInput(
-    /**
-     * Appended JSON text.
-     */
+    /** Appended JSON text. */
     @SerialName("json") val json: String,
 ) : ItemDelta
 
-/**
- * Live output of a running tool (bash), for display only; the model gets the final result.
- */
+/** Live output of a running tool (bash), for display only; the model gets the final result. */
 @Serializable
 @SerialName("tool_output")
 data class ItemDeltaToolOutput(
-    /**
-     * Appended output.
-     */
+    /** Appended output. */
     @SerialName("text") val text: String,
 ) : ItemDelta
 
@@ -1520,52 +996,30 @@ typealias ItemId = String
  */
 @Serializable
 enum class McpServerState {
-    /**
-     * Starting or connecting.
-     */
+    /** Starting or connecting. */
     @SerialName("starting") STARTING,
-    /**
-     * Connected; its tools are offered.
-     */
+    /** Connected; its tools are offered. */
     @SerialName("ready") READY,
-    /**
-     * It needs the user to sign in (OAuth) before it can connect.
-     */
+    /** It needs the user to sign in (OAuth) before it can connect. */
     @SerialName("needs_auth") NEEDS_AUTH,
-    /**
-     * It failed to start or connect; see the message.
-     */
+    /** It failed to start or connect; see the message. */
     @SerialName("failed") FAILED,
-    /**
-     * Configured but switched off (by the user, a project not yet approved, or org policy).
-     */
+    /** Configured but switched off (by the user, a project not yet approved, or org policy). */
     @SerialName("disabled") DISABLED,
 }
 
-/**
- * One MCP server's status.
- */
+/** One MCP server's status. */
 @Serializable
 data class McpServerStatus(
-    /**
-     * Why it failed or is disabled.
-     */
+    /** Why it failed or is disabled. */
     @SerialName("message") val message: String? = null,
-    /**
-     * Name from the MCP config.
-     */
+    /** Name from the MCP config. */
     @SerialName("name") val name: String,
-    /**
-     * Which config file it came from: `user`, `project`, `local`, `managed` or `plugin`.
-     */
+    /** Which config file it came from: `user`, `project`, `local`, `managed` or `plugin`. */
     @SerialName("scope") val scope: String,
-    /**
-     * State.
-     */
+    /** State. */
     @SerialName("state") val state: McpServerState,
-    /**
-     * Tools it offers (0 until ready).
-     */
+    /** Tools it offers (0 until ready). */
     @SerialName("tools") val tools: Long = 0,
 )
 
@@ -1575,13 +1029,9 @@ data class McpServerStatus(
  */
 @Serializable
 data class ModelRef(
-    /**
-     * Model id as the provider names it.
-     */
+    /** Model id as the provider names it. */
     @SerialName("model") val model: String,
-    /**
-     * Provider name (config key), e.g. `manthan`.
-     */
+    /** Provider name (config key), e.g. `manthan`. */
     @SerialName("provider") val provider: String,
 )
 
@@ -1595,9 +1045,7 @@ data class ModelRef(
 sealed interface NetworkAccess {
 }
 
-/**
- * No network at all (loopback included).
- */
+/** No network at all (loopback included). */
 @Serializable
 @SerialName("none")
 data object NetworkAccessNone : NetworkAccess
@@ -1609,15 +1057,11 @@ data object NetworkAccessNone : NetworkAccess
 @Serializable
 @SerialName("proxy")
 data class NetworkAccessProxy(
-    /**
-     * Allowed host patterns.
-     */
+    /** Allowed host patterns. */
     @SerialName("allow_domains") val allowDomains: List<String>,
 ) : NetworkAccess
 
-/**
- * Unrestricted.
- */
+/** Unrestricted. */
 @Serializable
 @SerialName("full")
 data object NetworkAccessFull : NetworkAccess
@@ -1632,74 +1076,50 @@ data object NetworkAccessFull : NetworkAccess
 sealed interface Op {
 }
 
-/**
- * Start a turn with this message. If a turn is running it is queued as a steer.
- */
+/** Start a turn with this message. If a turn is running it is queued as a steer. */
 @Serializable
 @SerialName("start_turn")
 data class OpStartTurn(
-    /**
-     * The message.
-     */
+    /** The message. */
     @SerialName("input") val input: UserInput,
 ) : Op
 
-/**
- * Add a message to the running turn; the model sees it at its next step.
- */
+/** Add a message to the running turn; the model sees it at its next step. */
 @Serializable
 @SerialName("steer")
 data class OpSteer(
-    /**
-     * The message.
-     */
+    /** The message. */
     @SerialName("input") val input: UserInput,
 ) : Op
 
-/**
- * Cancel the running stream and tool, end the turn as `interrupted`.
- */
+/** Cancel the running stream and tool, end the turn as `interrupted`. */
 @Serializable
 @SerialName("interrupt")
 data object OpInterrupt : Op
 
-/**
- * Answer an approval request (protocol clients; the CLI answers through `ApprovalUi`).
- */
+/** Answer an approval request (protocol clients; the CLI answers through `ApprovalUi`). */
 @Serializable
 @SerialName("approve")
 data class OpApprove(
-    /**
-     * Request.
-     */
+    /** Request. */
     @SerialName("approval_id") val approvalId: ApprovalId,
-    /**
-     * Answer.
-     */
+    /** Answer. */
     @SerialName("decision") val decision: ApprovalDecision,
 ) : Op
 
-/**
- * Change the permission mode.
- */
+/** Change the permission mode. */
 @Serializable
 @SerialName("set_mode")
 data class OpSetMode(
-    /**
-     * New mode.
-     */
+    /** New mode. */
     @SerialName("mode") val mode: PermissionMode,
 ) : Op
 
-/**
- * Change the model for following turns.
- */
+/** Change the model for following turns. */
 @Serializable
 @SerialName("set_model")
 data class OpSetModel(
-    /**
-     * New model.
-     */
+    /** New model. */
     @SerialName("model") val model: ModelRef,
 ) : Op
 
@@ -1710,27 +1130,19 @@ data class OpSetModel(
 @Serializable
 @SerialName("set_thinking")
 data class OpSetThinking(
-    /**
-     * New level.
-     */
+    /** New level. */
     @SerialName("level") val level: ThinkingLevel? = null,
 ) : Op
 
-/**
- * Compact the context now (`/compact`), optionally with instructions for the summary.
- */
+/** Compact the context now (`/compact`), optionally with instructions for the summary. */
 @Serializable
 @SerialName("compact")
 data class OpCompact(
-    /**
-     * Extra instructions for the summary.
-     */
+    /** Extra instructions for the summary. */
     @SerialName("instructions") val instructions: String? = null,
 ) : Op
 
-/**
- * Forget the conversation for the model (`/clear`); a new thread continues.
- */
+/** Forget the conversation for the model (`/clear`); a new thread continues. */
 @Serializable
 @SerialName("clear")
 data object OpClear : Op
@@ -1742,83 +1154,53 @@ data object OpClear : Op
 @Serializable
 @SerialName("rewind")
 data class OpRewind(
-    /**
-     * The checkpoint.
-     */
+    /** The checkpoint. */
     @SerialName("checkpoint_id") val checkpointId: CheckpointId,
-    /**
-     * What to restore.
-     */
+    /** What to restore. */
     @SerialName("scope") val scope: RewindScope,
 ) : Op
 
-/**
- * Answer a question from `Event::InputRequested`.
- */
+/** Answer a question from `Event::InputRequested`. */
 @Serializable
 @SerialName("provide_input")
 data class OpProvideInput(
-    /**
-     * The question.
-     */
+    /** The question. */
     @SerialName("request_id") val requestId: InputRequestId,
-    /**
-     * The answer.
-     */
+    /** The answer. */
     @SerialName("response") val response: InputResponse,
 ) : Op
 
-/**
- * Rename the thread (`/rename`), also before the first message.
- */
+/** Rename the thread (`/rename`), also before the first message. */
 @Serializable
 @SerialName("set_title")
 data class OpSetTitle(
-    /**
-     * New title.
-     */
+    /** New title. */
     @SerialName("title") val title: String,
 ) : Op
 
-/**
- * Stop a background task.
- */
+/** Stop a background task. */
 @Serializable
 @SerialName("kill_task")
 data class OpKillTask(
-    /**
-     * The task.
-     */
+    /** The task. */
     @SerialName("task_id") val taskId: TaskId,
 ) : Op
 
-/**
- * Read or write access to a path.
- */
+/** Read or write access to a path. */
 @Serializable
 enum class PathAccess {
-    /**
-     * Read the path (or list/search a directory).
-     */
+    /** Read the path (or list/search a directory). */
     @SerialName("read") READ,
-    /**
-     * Create, change or delete the path.
-     */
+    /** Create, change or delete the path. */
     @SerialName("write") WRITE,
 }
 
-/**
- * Who is talking.
- */
+/** Who is talking. */
 @Serializable
 data class PeerInfo(
-    /**
-     * Name, e.g. `manthan-vscode`.
-     */
+    /** Name, e.g. `manthan-vscode`. */
     @SerialName("name") val name: String,
-    /**
-     * Version.
-     */
+    /** Version. */
     @SerialName("version") val version: String,
 )
 
@@ -1829,17 +1211,11 @@ data class PeerInfo(
  */
 @Serializable
 enum class PermissionMode {
-    /**
-     * Read-only: the agent researches and proposes a plan; nothing changes until approved.
-     */
+    /** Read-only: the agent researches and proposes a plan; nothing changes until approved. */
     @SerialName("plan") PLAN,
-    /**
-     * Ask as in §11.1 (reads inside the project run, edits/commands/network ask).
-     */
+    /** Ask as in §11.1 (reads inside the project run, edits/commands/network ask). */
     @SerialName("default") DEFAULT,
-    /**
-     * File edits inside the project run without asking; commands and network still ask.
-     */
+    /** File edits inside the project run without asking; commands and network still ask. */
     @SerialName("accept-edits") ACCEPT_EDITS,
     /**
      * Never ask. Refused unless `MANTHAN_CLI_ALLOW_BYPASS=1` and the server flag
@@ -1857,122 +1233,80 @@ enum class PermissionMode {
 sealed interface PermissionTarget {
 }
 
-/**
- * Touches nothing outside agent state (todo).
- */
+/** Touches nothing outside agent state (todo). */
 @Serializable
 @SerialName("none")
 data object PermissionTargetNone : PermissionTarget
 
-/**
- * One or more paths, absolute and normalised (no `..`, symlinks not resolved).
- */
+/** One or more paths, absolute and normalised (no `..`, symlinks not resolved). */
 @Serializable
 @SerialName("paths")
 data class PermissionTargetPaths(
-    /**
-     * Read or write.
-     */
+    /** Read or write. */
     @SerialName("access") val access: PathAccess,
-    /**
-     * The paths.
-     */
+    /** The paths. */
     @SerialName("paths") val paths: List<String>,
 ) : PermissionTarget
 
-/**
- * A shell command line, checked sub-command by sub-command.
- */
+/** A shell command line, checked sub-command by sub-command. */
 @Serializable
 @SerialName("command")
 data class PermissionTargetCommand(
-    /**
-     * The full command line as the model sent it.
-     */
+    /** The full command line as the model sent it. */
     @SerialName("command") val command: String,
-    /**
-     * Directory it starts in (absolute).
-     */
+    /** Directory it starts in (absolute). */
     @SerialName("cwd") val cwd: String,
 ) : PermissionTarget
 
-/**
- * A URL; rules match on its host (`WebFetch(domain:x)`).
- */
+/** A URL; rules match on its host (`WebFetch(domain:x)`). */
 @Serializable
 @SerialName("url")
 data class PermissionTargetUrl(
-    /**
-     * The URL as the model sent it.
-     */
+    /** The URL as the model sent it. */
     @SerialName("url") val url: String,
 ) : PermissionTarget
 
-/**
- * A request id: a number or a string, echoed in the response.
- */
+/** A request id: a number or a string, echoed in the response. */
 typealias RequestId = JsonPrimitive
 
-/**
- * What a rewind restores.
- */
+/** What a rewind restores. */
 @Serializable
 enum class RewindScope {
-    /**
-     * The project files only; the conversation goes on.
-     */
+    /** The project files only; the conversation goes on. */
     @SerialName("files") FILES,
-    /**
-     * The conversation only; files stay as they are.
-     */
+    /** The conversation only; files stay as they are. */
     @SerialName("conversation") CONVERSATION,
-    /**
-     * Both.
-     */
+    /** Both. */
     @SerialName("both") BOTH,
 }
 
-/**
- * How much of the file system a sandboxed command may change.
- */
+/** How much of the file system a sandboxed command may change. */
 @Serializable
 enum class SandboxMode {
-    /**
-     * No OS sandbox: commands run with the user's own rights (today's behaviour).
-     */
+    /** No OS sandbox: commands run with the user's own rights (today's behaviour). */
     @SerialName("off") OFF,
     /**
      * Reads anywhere the policy allows, writes nowhere (temp included only when
      * [`SandboxPolicy::allow_temp`] is set).
      */
     @SerialName("read_only") READ_ONLY,
-    /**
-     * Writes inside the project root, [`SandboxPolicy::writable_roots`] and temp only.
-     */
+    /** Writes inside the project root, [`SandboxPolicy::writable_roots`] and temp only. */
     @SerialName("workspace_write") WORKSPACE_WRITE,
 }
 
-/**
- * What one sandboxed command may do.
- */
+/** What one sandboxed command may do. */
 @Serializable
 data class SandboxPolicy(
-    /**
-     * The per-user temporary directory is writable.
-     */
+    /** The per-user temporary directory is writable. */
     @SerialName("allow_temp") val allowTemp: Boolean = false,
     /**
      * Absolute paths that stay unreadable even where reads are allowed (the sensitive-path
      * list: keys, `.env` files, the Manthan credentials).
      */
     @SerialName("deny_read") val denyRead: List<String> = emptyList(),
-    /**
-     * File-system mode.
-     */
+    /** File-system mode. */
     @SerialName("mode") val mode: SandboxMode,
-    /**
-     * Network access.
-     */
+    /** Network access. */
     @SerialName("network") val network: NetworkAccess? = null,
     /**
      * Absolute directories writable besides the project root (in `workspace_write`), e.g.
@@ -1992,25 +1326,15 @@ data class SubagentRun(
      * one.
      */
     @SerialName("agent") val agent: String,
-    /**
-     * It runs in the background (the parent's turn does not wait for it).
-     */
+    /** It runs in the background (the parent's turn does not wait for it). */
     @SerialName("background") val background: Boolean = false,
-    /**
-     * The model it uses.
-     */
+    /** The model it uses. */
     @SerialName("model") val model: ModelRef,
-    /**
-     * The parent's `task` tool call that started it.
-     */
+    /** The parent's `task` tool call that started it. */
     @SerialName("parent_call_id") val parentCallId: ToolCallId,
-    /**
-     * The background task that tracks it, when `background` is set.
-     */
+    /** The background task that tracks it, when `background` is set. */
     @SerialName("task_id") val taskId: TaskId? = null,
-    /**
-     * The child thread.
-     */
+    /** The child thread. */
     @SerialName("thread_id") val threadId: ThreadId,
 )
 
@@ -2028,133 +1352,75 @@ typealias TaskId = String
  */
 @Serializable
 enum class TaskKind {
-    /**
-     * A shell command started in the background (`bash` with `run_in_background`).
-     */
+    /** A shell command started in the background (`bash` with `run_in_background`). */
     @SerialName("shell") SHELL,
-    /**
-     * A subagent running in the background.
-     */
+    /** A subagent running in the background. */
     @SerialName("subagent") SUBAGENT,
-    /**
-     * A scheduled or recurring prompt.
-     */
+    /** A scheduled or recurring prompt. */
     @SerialName("scheduled") SCHEDULED,
 }
 
-/**
- * Where a task is.
- */
+/** Where a task is. */
 @Serializable
 enum class TaskStatus {
-    /**
-     * Running (or, for a scheduled task, waiting for its next run).
-     */
+    /** Running (or, for a scheduled task, waiting for its next run). */
     @SerialName("running") RUNNING,
-    /**
-     * Finished on its own.
-     */
+    /** Finished on its own. */
     @SerialName("completed") COMPLETED,
-    /**
-     * Ended with an error or a non-zero exit code.
-     */
+    /** Ended with an error or a non-zero exit code. */
     @SerialName("failed") FAILED,
-    /**
-     * Stopped by the user or the agent.
-     */
+    /** Stopped by the user or the agent. */
     @SerialName("killed") KILLED,
 }
 
-/**
- * How much a model that can think does so before it answers.
- */
+/** How much a model that can think does so before it answers. */
 @Serializable
 enum class ThinkingLevel {
-    /**
-     * Brief.
-     */
+    /** Brief. */
     @SerialName("low") LOW,
-    /**
-     * The usual amount.
-     */
+    /** The usual amount. */
     @SerialName("medium") MEDIUM,
-    /**
-     * Thorough.
-     */
+    /** Thorough. */
     @SerialName("high") HIGH,
 }
 
-/**
- * One conversation with the agent in one working directory.
- */
+/** One conversation with the agent in one working directory. */
 @Serializable
 data class Thread(
-    /**
-     * When it started.
-     */
+    /** When it started. */
     @SerialName("created_at") val createdAt: UnixMillis,
-    /**
-     * Working directory the session started in.
-     */
+    /** Working directory the session started in. */
     @SerialName("cwd") val cwd: String,
-    /**
-     * Set when the thread is a fork.
-     */
+    /** Set when the thread is a fork. */
     @SerialName("forked_from") val forkedFrom: ForkPoint? = null,
-    /**
-     * Id.
-     */
+    /** Id. */
     @SerialName("id") val id: ThreadId,
-    /**
-     * Permission mode in use.
-     */
+    /** Permission mode in use. */
     @SerialName("mode") val mode: PermissionMode,
-    /**
-     * Model in use (can change during the thread; each turn records its own).
-     */
+    /** Model in use (can change during the thread; each turn records its own). */
     @SerialName("model") val model: ModelRef,
-    /**
-     * Project root (the git work tree containing `cwd`, else `cwd`).
-     */
+    /** Project root (the git work tree containing `cwd`, else `cwd`). */
     @SerialName("project_root") val projectRoot: String,
-    /**
-     * Short title (first user message, or set by the user).
-     */
+    /** Short title (first user message, or set by the user). */
     @SerialName("title") val title: String? = null,
-    /**
-     * When an item was last added.
-     */
+    /** When an item was last added. */
     @SerialName("updated_at") val updatedAt: UnixMillis,
 )
 
-/**
- * `thread/fork` params.
- */
+/** `thread/fork` params. */
 @Serializable
 data class ThreadForkParams(
-    /**
-     * Working directory (absolute).
-     */
+    /** Working directory (absolute). */
     @SerialName("cwd") val cwd: String,
-    /**
-     * Where to fork.
-     */
+    /** Where to fork. */
     @SerialName("fork") val fork: ForkPoint,
-    /**
-     * Starting mode.
-     */
+    /** Starting mode. */
     @SerialName("mode") val mode: PermissionMode? = null,
-    /**
-     * Model.
-     */
+    /** Model. */
     @SerialName("model") val model: ModelRef? = null,
-    /**
-     * Project root (default: the git work tree containing `cwd`).
-     */
+    /** Project root (default: the git work tree containing `cwd`). */
     @SerialName("project_root") val projectRoot: String? = null,
-    /**
-     * A sandbox policy narrower than the settings allow (a wider one is refused).
-     */
+    /** A sandbox policy narrower than the settings allow (a wider one is refused). */
     @SerialName("sandbox") val sandbox: SandboxPolicy? = null,
 )
 
@@ -2165,59 +1431,37 @@ data class ThreadForkParams(
  */
 typealias ThreadId = String
 
-/**
- * `thread/read` and `thread/close` params.
- */
+/** `thread/read` and `thread/close` params. */
 @Serializable
 data class ThreadIdParams(
-    /**
-     * The thread.
-     */
+    /** The thread. */
     @SerialName("thread_id") val threadId: ThreadId,
 )
 
-/**
- * `thread/list` params.
- */
+/** `thread/list` params. */
 @Serializable
 data class ThreadListParams(
-    /**
-     * Most results (0 = server default).
-     */
+    /** Most results (0 = server default). */
     @SerialName("limit") val limit: Long = 0,
-    /**
-     * Only threads of this project root.
-     */
+    /** Only threads of this project root. */
     @SerialName("project_root") val projectRoot: String? = null,
-    /**
-     * Full-text search over user and assistant text.
-     */
+    /** Full-text search over user and assistant text. */
     @SerialName("query") val query: String? = null,
 )
 
-/**
- * `thread/list` result.
- */
+/** `thread/list` result. */
 @Serializable
 data class ThreadListResult(
-    /**
-     * Threads, newest first.
-     */
+    /** Threads, newest first. */
     @SerialName("threads") val threads: List<Thread>,
 )
 
-/**
- * `thread/op` params: any operation.
- */
+/** `thread/op` params: any operation. */
 @Serializable
 data class ThreadOpParams(
-    /**
-     * The operation.
-     */
+    /** The operation. */
     @SerialName("op") val op: Op,
-    /**
-     * The thread.
-     */
+    /** The thread. */
     @SerialName("thread_id") val threadId: ThreadId,
 )
 
@@ -2227,135 +1471,79 @@ data class ThreadOpParams(
  */
 @Serializable
 data class ThreadOpened(
-    /**
-     * The thread.
-     */
+    /** The thread. */
     @SerialName("thread") val thread: Thread,
 )
 
-/**
- * `thread/read` result.
- */
+/** `thread/read` result. */
 @Serializable
 data class ThreadReadResult(
-    /**
-     * The thread.
-     */
+    /** The thread. */
     @SerialName("thread") val thread: Thread,
-    /**
-     * Its turns with their items.
-     */
+    /** Its turns with their items. */
     @SerialName("turns") val turns: List<Turn>,
 )
 
-/**
- * `thread/resume` params.
- */
+/** `thread/resume` params. */
 @Serializable
 data class ThreadResumeParams(
-    /**
-     * Working directory (absolute).
-     */
+    /** Working directory (absolute). */
     @SerialName("cwd") val cwd: String,
-    /**
-     * Starting mode.
-     */
+    /** Starting mode. */
     @SerialName("mode") val mode: PermissionMode? = null,
-    /**
-     * Model.
-     */
+    /** Model. */
     @SerialName("model") val model: ModelRef? = null,
-    /**
-     * Project root (default: the git work tree containing `cwd`).
-     */
+    /** Project root (default: the git work tree containing `cwd`). */
     @SerialName("project_root") val projectRoot: String? = null,
-    /**
-     * A sandbox policy narrower than the settings allow (a wider one is refused).
-     */
+    /** A sandbox policy narrower than the settings allow (a wider one is refused). */
     @SerialName("sandbox") val sandbox: SandboxPolicy? = null,
-    /**
-     * The thread.
-     */
+    /** The thread. */
     @SerialName("thread_id") val threadId: ThreadId,
 )
 
-/**
- * `thread/start` params.
- */
+/** `thread/start` params. */
 @Serializable
 data class ThreadStartParams(
-    /**
-     * Working directory (absolute).
-     */
+    /** Working directory (absolute). */
     @SerialName("cwd") val cwd: String,
-    /**
-     * Starting mode.
-     */
+    /** Starting mode. */
     @SerialName("mode") val mode: PermissionMode? = null,
-    /**
-     * Model.
-     */
+    /** Model. */
     @SerialName("model") val model: ModelRef? = null,
-    /**
-     * Project root (default: the git work tree containing `cwd`).
-     */
+    /** Project root (default: the git work tree containing `cwd`). */
     @SerialName("project_root") val projectRoot: String? = null,
-    /**
-     * A sandbox policy narrower than the settings allow (a wider one is refused).
-     */
+    /** A sandbox policy narrower than the settings allow (a wider one is refused). */
     @SerialName("sandbox") val sandbox: SandboxPolicy? = null,
 )
 
-/**
- * One entry of the plan list the `todo` tool keeps (pinned after compaction).
- */
+/** One entry of the plan list the `todo` tool keeps (pinned after compaction). */
 @Serializable
 data class TodoItem(
-    /**
-     * What to do.
-     */
+    /** What to do. */
     @SerialName("content") val content: String,
-    /**
-     * Status.
-     */
+    /** Status. */
     @SerialName("status") val status: TodoStatus,
 )
 
-/**
- * Status of a todo.
- */
+/** Status of a todo. */
 @Serializable
 enum class TodoStatus {
-    /**
-     * Not started.
-     */
+    /** Not started. */
     @SerialName("pending") PENDING,
-    /**
-     * Being worked on (at most one).
-     */
+    /** Being worked on (at most one). */
     @SerialName("in_progress") IN_PROGRESS,
-    /**
-     * Done.
-     */
+    /** Done. */
     @SerialName("completed") COMPLETED,
 }
 
-/**
- * A tool call from the model.
- */
+/** A tool call from the model. */
 @Serializable
 data class ToolCall(
-    /**
-     * Provider-assigned call id.
-     */
+    /** Provider-assigned call id. */
     @SerialName("call_id") val callId: ToolCallId,
-    /**
-     * Input as the model sent it (an object; invalid JSON is kept as a string value).
-     */
+    /** Input as the model sent it (an object; invalid JSON is kept as a string value). */
     @SerialName("input") val input: JsonElement,
-    /**
-     * Tool name.
-     */
+    /** Tool name. */
     @SerialName("tool") val tool: String,
 )
 
@@ -2371,129 +1559,73 @@ typealias ToolCallId = String
  */
 @Serializable
 enum class ToolKind {
-    /**
-     * Reads files or state, changes nothing (read, glob, grep).
-     */
+    /** Reads files or state, changes nothing (read, glob, grep). */
     @SerialName("read") READ,
-    /**
-     * Changes files (write, edit).
-     */
+    /** Changes files (write, edit). */
     @SerialName("edit") EDIT,
-    /**
-     * Runs commands (bash).
-     */
+    /** Runs commands (bash). */
     @SerialName("execute") EXECUTE,
-    /**
-     * Reaches the network (web_fetch).
-     */
+    /** Reaches the network (web_fetch). */
     @SerialName("network") NETWORK,
-    /**
-     * Changes only agent state (todo); never asks.
-     */
+    /** Changes only agent state (todo); never asks. */
     @SerialName("internal") INTERNAL,
 }
 
-/**
- * Output of a tool run, as the model sees it.
- */
+/** Output of a tool run, as the model sees it. */
 @Serializable
 data class ToolOutput(
-    /**
-     * Text for the model (already truncated: head + tail + "N lines omitted …").
-     */
+    /** Text for the model (already truncated: head + tail + "N lines omitted …"). */
     @SerialName("content") val content: String,
-    /**
-     * `true` when the tool failed; `content` then says why, in words the model can act on.
-     */
+    /** `true` when the tool failed; `content` then says why, in words the model can act on. */
     @SerialName("is_error") val isError: Boolean = false,
-    /**
-     * Set when `content` is a truncated view of a larger output.
-     */
+    /** Set when `content` is a truncated view of a larger output. */
     @SerialName("truncation") val truncation: Truncation? = null,
 )
 
-/**
- * A tool's result for one call.
- */
+/** A tool's result for one call. */
 @Serializable
 data class ToolResult(
-    /**
-     * The call it answers.
-     */
+    /** The call it answers. */
     @SerialName("call_id") val callId: ToolCallId,
-    /**
-     * Wall time the tool ran, in milliseconds.
-     */
+    /** Wall time the tool ran, in milliseconds. */
     @SerialName("duration_ms") val durationMs: Long,
-    /**
-     * What the model sees.
-     */
+    /** What the model sees. */
     @SerialName("output") val output: ToolOutput,
 )
 
-/**
- * Where the full output of a truncated result lives.
- */
+/** Where the full output of a truncated result lives. */
 @Serializable
 data class Truncation(
-    /**
-     * Handle the `read` tool accepts to page through the full output.
-     */
+    /** Handle the `read` tool accepts to page through the full output. */
     @SerialName("handle") val handle: String,
-    /**
-     * Lines left out of `content`.
-     */
+    /** Lines left out of `content`. */
     @SerialName("omitted_lines") val omittedLines: Long,
-    /**
-     * Bytes in the full output.
-     */
+    /** Bytes in the full output. */
     @SerialName("total_bytes") val totalBytes: Long,
-    /**
-     * Lines in the full output.
-     */
+    /** Lines in the full output. */
     @SerialName("total_lines") val totalLines: Long,
 )
 
-/**
- * One user request and everything the agent did to answer it.
- */
+/** One user request and everything the agent did to answer it. */
 @Serializable
 data class Turn(
-    /**
-     * When it ended (`None` while in progress).
-     */
+    /** When it ended (`None` while in progress). */
     @SerialName("completed_at") val completedAt: UnixMillis? = null,
-    /**
-     * Set when `status` is `failed`.
-     */
+    /** Set when `status` is `failed`. */
     @SerialName("error") val error: AgentError? = null,
-    /**
-     * Id.
-     */
+    /** Id. */
     @SerialName("id") val id: TurnId,
-    /**
-     * Items in order.
-     */
+    /** Items in order. */
     @SerialName("items") val items: List<Item>,
-    /**
-     * Model used for this turn.
-     */
+    /** Model used for this turn. */
     @SerialName("model") val model: ModelRef,
-    /**
-     * When it started.
-     */
+    /** When it started. */
     @SerialName("started_at") val startedAt: UnixMillis,
-    /**
-     * Status.
-     */
+    /** Status. */
     @SerialName("status") val status: TurnStatus,
-    /**
-     * Thread it belongs to.
-     */
+    /** Thread it belongs to. */
     @SerialName("thread_id") val threadId: ThreadId,
-    /**
-     * Summed token usage of every model call in the turn.
-     */
+    /** Summed token usage of every model call in the turn. */
     @SerialName("usage") val usage: Usage,
 )
 
@@ -2504,69 +1636,41 @@ data class Turn(
  */
 typealias TurnId = String
 
-/**
- * `turn/start` and `turn/steer` params.
- */
+/** `turn/start` and `turn/steer` params. */
 @Serializable
 data class TurnInputParams(
-    /**
-     * The message.
-     */
+    /** The message. */
     @SerialName("input") val input: UserInput,
-    /**
-     * The thread.
-     */
+    /** The thread. */
     @SerialName("thread_id") val threadId: ThreadId,
 )
 
-/**
- * How a turn ended (or that it is still running).
- */
+/** How a turn ended (or that it is still running). */
 @Serializable
 enum class TurnStatus {
-    /**
-     * Still running.
-     */
+    /** Still running. */
     @SerialName("in_progress") IN_PROGRESS,
-    /**
-     * The model stopped on its own.
-     */
+    /** The model stopped on its own. */
     @SerialName("completed") COMPLETED,
-    /**
-     * The user interrupted it (Esc / `Op::Interrupt`).
-     */
+    /** The user interrupted it (Esc / `Op::Interrupt`). */
     @SerialName("interrupted") INTERRUPTED,
-    /**
-     * An error ended it (see `Turn::error`).
-     */
+    /** An error ended it (see `Turn::error`). */
     @SerialName("failed") FAILED,
 }
 
-/**
- * Unix epoch milliseconds, UTC: the unit of every `_at` database column.
- */
+/** Unix epoch milliseconds, UTC: the unit of every `_at` database column. */
 typealias UnixMillis = Long
 
-/**
- * Tokens one model call (or a sum of calls) used, normalised across providers.
- */
+/** Tokens one model call (or a sum of calls) used, normalised across providers. */
 @Serializable
 data class Usage(
-    /**
-     * Prompt tokens served from the provider's prompt cache.
-     */
+    /** Prompt tokens served from the provider's prompt cache. */
     @SerialName("cache_read_tokens") val cacheReadTokens: Long = 0,
-    /**
-     * Prompt tokens written to the provider's prompt cache (Anthropic reports these).
-     */
+    /** Prompt tokens written to the provider's prompt cache (Anthropic reports these). */
     @SerialName("cache_write_tokens") val cacheWriteTokens: Long = 0,
-    /**
-     * Prompt tokens processed, excluding cache reads.
-     */
+    /** Prompt tokens processed, excluding cache reads. */
     @SerialName("input_tokens") val inputTokens: Long,
-    /**
-     * Generated tokens, including reasoning tokens.
-     */
+    /** Generated tokens, including reasoning tokens. */
     @SerialName("output_tokens") val outputTokens: Long,
 )
 
@@ -2580,27 +1684,19 @@ data class Usage(
 sealed interface UserContent {
 }
 
-/**
- * Plain text.
- */
+/** Plain text. */
 @Serializable
 @SerialName("text")
 data class UserContentText(
-    /**
-     * The text.
-     */
+    /** The text. */
     @SerialName("text") val text: String,
 ) : UserContent
 
-/**
- * An `@path` mention; core attaches the file (or a directory listing).
- */
+/** An `@path` mention; core attaches the file (or a directory listing). */
 @Serializable
 @SerialName("mention")
 data class UserContentMention(
-    /**
-     * Path as typed, resolved against the thread's `cwd`.
-     */
+    /** Path as typed, resolved against the thread's `cwd`. */
     @SerialName("path") val path: String,
 ) : UserContent
 
@@ -2611,20 +1707,14 @@ data class UserContentMention(
 @Serializable
 @SerialName("image")
 data class UserContentImage(
-    /**
-     * Where the image is.
-     */
+    /** Where the image is. */
     @SerialName("source") val source: ImageSource,
 ) : UserContent
 
-/**
- * A user message to send.
- */
+/** A user message to send. */
 @Serializable
 data class UserInput(
-    /**
-     * Text and mentions, in order.
-     */
+    /** Text and mentions, in order. */
     @SerialName("content") val content: List<UserContent>,
 )
 

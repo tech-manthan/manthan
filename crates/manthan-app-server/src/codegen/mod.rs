@@ -9,6 +9,7 @@
 //! values; arrays; `$ref`s; strings, integers, numbers, booleans; `{}` for any JSON value. A
 //! schema outside that subset is an error, so a new Rust shape cannot slip through as `any`.
 
+mod compat;
 mod kotlin;
 mod python;
 mod typescript;
@@ -17,6 +18,7 @@ use std::collections::BTreeMap;
 
 use serde_json::Value;
 
+pub use compat::breaking_changes;
 pub use kotlin::kotlin;
 pub use python::python;
 pub use typescript::typescript;
@@ -25,6 +27,9 @@ pub use typescript::typescript;
 pub const TYPESCRIPT_PATH: &str = "sdk/agent/typescript/src/generated.ts";
 /// The Kotlin file.
 pub const KOTLIN_PATH: &str = "sdk/agent/kotlin/src/main/kotlin/dev/manthan/agent/Generated.kt";
+/// Released schemas, one per released minor version (`app-server.v<MAJOR>.<MINOR>.json`): a
+/// later schema must stay compatible with each.
+pub const RELEASED_DIR: &str = "sdk/agent/schema/released";
 /// The Python file.
 pub const PYTHON_PATH: &str = "sdk/agent/python/manthan_agent/generated.py";
 

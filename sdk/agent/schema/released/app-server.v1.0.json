@@ -1,0 +1,3446 @@
+{
+  "$defs": {
+    "Ack": {
+      "description": "The empty result of methods that only acknowledge (`turn/*`, `thread/op`, `thread/close`,\n`shutdown`).",
+      "type": "object"
+    },
+    "AgentError": {
+      "description": "An error with a human-readable message. Never contains secrets.",
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/AgentErrorCode",
+          "description": "Stable code."
+        },
+        "message": {
+          "description": "What happened and, where possible, what to do about it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "type": "object"
+    },
+    "AgentErrorCode": {
+      "description": "What went wrong, as a stable code clients can match on.",
+      "oneOf": [
+        {
+          "const": "provider_auth",
+          "description": "The provider rejected the credentials (log in again or fix the key).",
+          "type": "string"
+        },
+        {
+          "const": "provider_rate_limited",
+          "description": "The provider rate-limited us and retries ran out.",
+          "type": "string"
+        },
+        {
+          "const": "provider_unavailable",
+          "description": "The provider failed (5xx, overload, broken stream) and retries ran out.",
+          "type": "string"
+        },
+        {
+          "const": "provider_invalid_request",
+          "description": "The provider rejected the request (bad parameters, unknown model).",
+          "type": "string"
+        },
+        {
+          "const": "context_overflow",
+          "description": "The conversation no longer fits the model's context window, even after compaction.",
+          "type": "string"
+        },
+        {
+          "const": "tool_failed",
+          "description": "A tool failed in a way the agent could not hand back to the model.",
+          "type": "string"
+        },
+        {
+          "const": "storage",
+          "description": "The session store or a settings file could not be read or written.",
+          "type": "string"
+        },
+        {
+          "const": "config",
+          "description": "Configuration is missing or invalid (no provider, no model, bad settings file).",
+          "type": "string"
+        },
+        {
+          "const": "interrupted",
+          "description": "The user interrupted the turn.",
+          "type": "string"
+        },
+        {
+          "const": "internal",
+          "description": "A bug: an invariant did not hold.",
+          "type": "string"
+        }
+      ],
+      "x-manthan-open": true
+    },
+    "ApprovalDecision": {
+      "description": "An answer to an approval request (§11.2).",
+      "oneOf": [
+        {
+          "description": "Run this call only.",
+          "properties": {
+            "type": {
+              "const": "allow_once",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Run it, and allow the same tool + pattern for the rest of the session.",
+          "properties": {
+            "rule": {
+              "description": "Rule kept in memory, e.g. `Bash(npm test:*)`.",
+              "type": "string"
+            },
+            "type": {
+              "const": "allow_session",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "rule"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Run it, and write an allow rule to the project settings file.",
+          "properties": {
+            "rule": {
+              "description": "Rule written, e.g. `Bash(npm test:*)`.",
+              "type": "string"
+            },
+            "type": {
+              "const": "allow_always",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "rule"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Run a changed version instead (edited command, edited content).",
+          "properties": {
+            "input": {
+              "description": "The replacement tool input."
+            },
+            "type": {
+              "const": "edit_then_allow",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "input"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Do not run it. The note goes back to the model (\"use pnpm instead\").",
+          "properties": {
+            "note": {
+              "description": "Optional note for the model.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "deny",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ApprovalDetail": {
+      "description": "The exact effect shown in an approval prompt.",
+      "oneOf": [
+        {
+          "description": "A shell command.",
+          "properties": {
+            "command": {
+              "description": "Command line.",
+              "type": "string"
+            },
+            "cwd": {
+              "description": "Directory it runs in.",
+              "type": "string"
+            },
+            "type": {
+              "const": "command",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "command",
+            "cwd"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A file change as a unified diff (new files: diff against empty).",
+          "properties": {
+            "diff": {
+              "description": "Unified diff.",
+              "type": "string"
+            },
+            "path": {
+              "description": "File.",
+              "type": "string"
+            },
+            "type": {
+              "const": "file_change",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "path",
+            "diff"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A URL to fetch.",
+          "properties": {
+            "type": {
+              "const": "fetch",
+              "type": "string"
+            },
+            "url": {
+              "description": "URL.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "url"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Anything else: the raw input.",
+          "properties": {
+            "input": {
+              "description": "Input as the model sent it."
+            },
+            "type": {
+              "const": "input",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "input"
+          ],
+          "type": "object"
+        }
+      ],
+      "x-manthan-open": true
+    },
+    "ApprovalId": {
+      "description": "Public id with prefix `apr_`.",
+      "pattern": "^apr_[0-9a-hjkmnp-tv-z]{26}$",
+      "type": "string"
+    },
+    "ApprovalOutcome": {
+      "description": "The recorded outcome of an approval request.",
+      "properties": {
+        "approval_id": {
+          "$ref": "#/$defs/ApprovalId",
+          "description": "The request."
+        },
+        "call_id": {
+          "$ref": "#/$defs/ToolCallId",
+          "description": "The call."
+        },
+        "decision": {
+          "$ref": "#/$defs/ApprovalDecision",
+          "description": "The answer."
+        }
+      },
+      "required": [
+        "approval_id",
+        "call_id",
+        "decision"
+      ],
+      "type": "object"
+    },
+    "ApprovalPrompt": {
+      "description": "What the approval prompt shows.",
+      "properties": {
+        "detail": {
+          "$ref": "#/$defs/ApprovalDetail",
+          "description": "The exact effect: command, diff, URL, or raw input."
+        },
+        "kind": {
+          "$ref": "#/$defs/ToolKind",
+          "description": "Tool kind."
+        },
+        "reason": {
+          "description": "Why it asks (mode default, sensitive path, outside the project, ...).",
+          "type": "string"
+        },
+        "suggested_rules": {
+          "default": [],
+          "description": "Rules \"Always allow in this project\" would write, e.g. `Bash(npm test:*)`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "summary": {
+          "description": "One line, e.g. \"Run `npm test`\" or \"Edit src/main.rs\".",
+          "type": "string"
+        },
+        "target": {
+          "$ref": "#/$defs/PermissionTarget",
+          "description": "What the call touches."
+        },
+        "tool": {
+          "description": "Tool name.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tool",
+        "kind",
+        "target",
+        "summary",
+        "reason",
+        "detail"
+      ],
+      "type": "object"
+    },
+    "ApprovalRequest": {
+      "description": "An approval the agent waits for (ARCHITECTURE-PLAN §11.2).",
+      "properties": {
+        "approval_id": {
+          "$ref": "#/$defs/ApprovalId",
+          "description": "Id the answer refers to."
+        },
+        "call_id": {
+          "$ref": "#/$defs/ToolCallId",
+          "description": "The tool call waiting for it."
+        },
+        "prompt": {
+          "$ref": "#/$defs/ApprovalPrompt",
+          "description": "What to show."
+        },
+        "thread_id": {
+          "$ref": "#/$defs/ThreadId",
+          "description": "Thread."
+        },
+        "turn_id": {
+          "$ref": "#/$defs/TurnId",
+          "description": "Turn."
+        }
+      },
+      "required": [
+        "approval_id",
+        "thread_id",
+        "turn_id",
+        "call_id",
+        "prompt"
+      ],
+      "type": "object"
+    },
+    "ApprovalRequestParams": {
+      "description": "`approval/request` params.",
+      "properties": {
+        "request": {
+          "$ref": "#/$defs/ApprovalRequest",
+          "description": "The request."
+        }
+      },
+      "required": [
+        "request"
+      ],
+      "type": "object"
+    },
+    "ApprovalRequestResult": {
+      "description": "`approval/request` result.",
+      "properties": {
+        "decision": {
+          "$ref": "#/$defs/ApprovalDecision",
+          "description": "The answer."
+        }
+      },
+      "required": [
+        "decision"
+      ],
+      "type": "object"
+    },
+    "BackgroundTask": {
+      "description": "One background task, as clients list it.",
+      "properties": {
+        "ended_at": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UnixMillis"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When it ended."
+        },
+        "exit_code": {
+          "description": "Exit code of a shell task that ended.",
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "id": {
+          "$ref": "#/$defs/TaskId",
+          "description": "Id (the monitor tool and `Op::KillTask` use it)."
+        },
+        "kind": {
+          "$ref": "#/$defs/TaskKind",
+          "description": "Kind."
+        },
+        "started_at": {
+          "$ref": "#/$defs/UnixMillis",
+          "description": "When it started."
+        },
+        "status": {
+          "$ref": "#/$defs/TaskStatus",
+          "description": "Status."
+        },
+        "title": {
+          "description": "One line: the command, the subagent's task, the schedule.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "title",
+        "status",
+        "started_at"
+      ],
+      "type": "object"
+    },
+    "CancelParams": {
+      "description": "`$/cancelRequest` params.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/RequestId",
+          "description": "The request to cancel."
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "Checkpoint": {
+      "description": "One snapshot.",
+      "properties": {
+        "created_at": {
+          "$ref": "#/$defs/UnixMillis",
+          "description": "When."
+        },
+        "files": {
+          "description": "Files the turn changed (relative to the project root), for the `/rewind` list.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "id": {
+          "$ref": "#/$defs/CheckpointId",
+          "description": "Id."
+        },
+        "through_item": {
+          "$ref": "#/$defs/ItemId",
+          "description": "The last item of the conversation it covers (restoring the conversation drops later\nitems from the model's context; the transcript keeps them)."
+        },
+        "turn_id": {
+          "$ref": "#/$defs/TurnId",
+          "description": "The turn it was taken after."
+        }
+      },
+      "required": [
+        "id",
+        "turn_id",
+        "created_at",
+        "through_item"
+      ],
+      "type": "object"
+    },
+    "CheckpointId": {
+      "description": "Public id with prefix `ckpt_`.",
+      "pattern": "^ckpt_[0-9a-hjkmnp-tv-z]{26}$",
+      "type": "string"
+    },
+    "ClientCapabilities": {
+      "description": "What the client can do.",
+      "properties": {
+        "approvals": {
+          "default": false,
+          "description": "It answers `approval/request`. Without it approvals arrive only as\n`approval_requested` events and are answered with `thread/op` `approve`.",
+          "type": "boolean"
+        },
+        "input_requests": {
+          "default": false,
+          "description": "It answers `input/request`; otherwise `input_requested` events and `provide_input`.",
+          "type": "boolean"
+        },
+        "opt_out_events": {
+          "description": "Event types it does not want (`item_delta`, for example), by their `type` tag.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "ContextSummary": {
+      "description": "A compaction summary (ARCHITECTURE-PLAN §10.2).",
+      "properties": {
+        "replaces_through": {
+          "$ref": "#/$defs/ItemId",
+          "description": "The last item the summary replaces in the model's context."
+        },
+        "text": {
+          "description": "Structured summary text (goal, decisions, files changed, open todos, errors seen).",
+          "type": "string"
+        },
+        "tokens_after": {
+          "description": "Tokens after compaction.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tokens_before": {
+          "description": "Tokens before and after.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "text",
+        "replaces_through",
+        "tokens_before",
+        "tokens_after"
+      ],
+      "type": "object"
+    },
+    "ContextUsage": {
+      "description": "How full the context window is, for the token meter and compaction.",
+      "properties": {
+        "exact": {
+          "description": "`true` when `used_tokens` came from the model's tokenizer, `false` for an estimate.",
+          "type": "boolean"
+        },
+        "limit_tokens": {
+          "description": "The model's context window (from provider capabilities or config).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "used_tokens": {
+          "description": "Tokens the next request would send (system + tools + memory + history).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "used_tokens",
+        "limit_tokens",
+        "exact"
+      ],
+      "type": "object"
+    },
+    "Event": {
+      "description": "What happened.",
+      "oneOf": [
+        {
+          "description": "A thread started, resumed, or was forked; carries its current state.",
+          "properties": {
+            "thread": {
+              "$ref": "#/$defs/Thread",
+              "description": "The thread."
+            },
+            "type": {
+              "const": "thread_started",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "thread"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A turn started.",
+          "properties": {
+            "model": {
+              "$ref": "#/$defs/ModelRef",
+              "description": "Model it uses."
+            },
+            "turn_id": {
+              "$ref": "#/$defs/TurnId",
+              "description": "Turn."
+            },
+            "type": {
+              "const": "turn_started",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "turn_id",
+            "model"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "An item started (streamed items start empty).",
+          "properties": {
+            "item": {
+              "$ref": "#/$defs/Item",
+              "description": "The item as far as known."
+            },
+            "type": {
+              "const": "item_started",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "item"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "More content for a streaming item.",
+          "properties": {
+            "delta": {
+              "$ref": "#/$defs/ItemDelta",
+              "description": "The new piece."
+            },
+            "item_id": {
+              "$ref": "#/$defs/ItemId",
+              "description": "Item."
+            },
+            "type": {
+              "const": "item_delta",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "item_id",
+            "delta"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "An item is final.",
+          "properties": {
+            "item": {
+              "$ref": "#/$defs/Item",
+              "description": "The final item."
+            },
+            "type": {
+              "const": "item_completed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "item"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The agent waits for an approval; answer through `ApprovalUi` (or `Op::Approve` in\nprotocol clients).",
+          "properties": {
+            "request": {
+              "$ref": "#/$defs/ApprovalRequest",
+              "description": "The request."
+            },
+            "type": {
+              "const": "approval_requested",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "request"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The plan list changed.",
+          "properties": {
+            "todos": {
+              "description": "The whole list.",
+              "items": {
+                "$ref": "#/$defs/TodoItem"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "todos_updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "todos"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Token use and context fill after a model call.",
+          "properties": {
+            "context": {
+              "$ref": "#/$defs/ContextUsage",
+              "description": "Context-window fill."
+            },
+            "last": {
+              "$ref": "#/$defs/Usage",
+              "description": "Usage of the call that just finished."
+            },
+            "turn_id": {
+              "$ref": "#/$defs/TurnId",
+              "description": "Turn."
+            },
+            "turn_total": {
+              "$ref": "#/$defs/Usage",
+              "description": "Sum over the turn so far."
+            },
+            "type": {
+              "const": "token_usage",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "turn_id",
+            "last",
+            "turn_total",
+            "context"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Older context was compacted (the summary item follows as `ItemCompleted`).",
+          "properties": {
+            "tokens_after": {
+              "description": "Tokens after.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "tokens_before": {
+              "description": "Tokens before.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "compacted",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "tokens_before",
+            "tokens_after"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The permission mode changed.",
+          "properties": {
+            "mode": {
+              "$ref": "#/$defs/PermissionMode",
+              "description": "New mode."
+            },
+            "type": {
+              "const": "mode_changed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "mode"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The model for following turns changed.",
+          "properties": {
+            "model": {
+              "$ref": "#/$defs/ModelRef",
+              "description": "New model."
+            },
+            "type": {
+              "const": "model_changed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "model"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The thinking level for following turns changed (`None`: the configured default).",
+          "properties": {
+            "level": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ThinkingLevel"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "New level."
+            },
+            "type": {
+              "const": "thinking_changed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A non-fatal problem worth showing (retrying after 429, memory file unreadable, ...).",
+          "properties": {
+            "message": {
+              "description": "Message.",
+              "type": "string"
+            },
+            "type": {
+              "const": "warning",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "message"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A hook ran (shown in the transcript view; its output is not sent to the model unless the\nhook added context).",
+          "properties": {
+            "duration_ms": {
+              "description": "Wall time in milliseconds.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "event": {
+              "$ref": "#/$defs/HookEventName",
+              "description": "The event it was attached to."
+            },
+            "message": {
+              "description": "What it said (the reason for a block, the error), at most a few lines.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "description": "The hook's name: the command line or URL, shortened.",
+              "type": "string"
+            },
+            "status": {
+              "$ref": "#/$defs/HookRunStatus",
+              "description": "How it ended."
+            },
+            "type": {
+              "const": "hook_completed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "event",
+            "name",
+            "status",
+            "duration_ms"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A checkpoint was taken after a turn that changed files.",
+          "properties": {
+            "checkpoint": {
+              "$ref": "#/$defs/Checkpoint",
+              "description": "The checkpoint."
+            },
+            "type": {
+              "const": "checkpoint_created",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "checkpoint"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Files, the conversation or both were restored to a checkpoint (`Op::Rewind`).",
+          "properties": {
+            "checkpoint_id": {
+              "$ref": "#/$defs/CheckpointId",
+              "description": "The checkpoint restored."
+            },
+            "scope": {
+              "$ref": "#/$defs/RewindScope",
+              "description": "What was restored."
+            },
+            "type": {
+              "const": "rewound",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "checkpoint_id",
+            "scope"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The agent waits for an answer to a question (`ask_user`, MCP elicitation); answer with\n`Op::ProvideInput`.",
+          "properties": {
+            "request": {
+              "$ref": "#/$defs/InputRequest",
+              "description": "The question."
+            },
+            "type": {
+              "const": "input_requested",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "request"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A question was answered or withdrawn (the turn was interrupted).",
+          "properties": {
+            "request_id": {
+              "$ref": "#/$defs/InputRequestId",
+              "description": "The question."
+            },
+            "type": {
+              "const": "input_resolved",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "request_id"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A subagent started; its own events carry `subagent.thread_id`.",
+          "properties": {
+            "subagent": {
+              "$ref": "#/$defs/SubagentRun",
+              "description": "The subagent."
+            },
+            "type": {
+              "const": "subagent_started",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "subagent"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A subagent finished; its summary is what the parent's model gets.",
+          "properties": {
+            "status": {
+              "$ref": "#/$defs/TurnStatus",
+              "description": "How its last turn ended."
+            },
+            "summary": {
+              "description": "The summary handed back.",
+              "type": "string"
+            },
+            "thread_id": {
+              "$ref": "#/$defs/ThreadId",
+              "description": "The child thread."
+            },
+            "type": {
+              "const": "subagent_completed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "thread_id",
+            "status",
+            "summary"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A background task started or changed status.",
+          "properties": {
+            "task": {
+              "$ref": "#/$defs/BackgroundTask",
+              "description": "The task as it is now."
+            },
+            "type": {
+              "const": "task_updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "task"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "An MCP server's state changed.",
+          "properties": {
+            "server": {
+              "$ref": "#/$defs/McpServerStatus",
+              "description": "Its status."
+            },
+            "type": {
+              "const": "mcp_server_updated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "server"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The thread's title changed (`Op::SetTitle`, or the first message).",
+          "properties": {
+            "title": {
+              "description": "New title.",
+              "type": "string"
+            },
+            "type": {
+              "const": "title_changed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "title"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A turn ended.",
+          "properties": {
+            "error": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/AgentError"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Set when `status` is `failed`."
+            },
+            "status": {
+              "$ref": "#/$defs/TurnStatus",
+              "description": "How it ended."
+            },
+            "turn_id": {
+              "$ref": "#/$defs/TurnId",
+              "description": "Turn."
+            },
+            "type": {
+              "const": "turn_completed",
+              "type": "string"
+            },
+            "usage": {
+              "$ref": "#/$defs/Usage",
+              "description": "Total usage of the turn."
+            }
+          },
+          "required": [
+            "type",
+            "turn_id",
+            "status",
+            "usage"
+          ],
+          "type": "object"
+        }
+      ],
+      "x-manthan-open": true
+    },
+    "EventEnvelope": {
+      "description": "An event with its thread, sequence number and time.",
+      "properties": {
+        "at": {
+          "$ref": "#/$defs/UnixMillis",
+          "description": "When the core emitted it."
+        },
+        "event": {
+          "$ref": "#/$defs/Event",
+          "description": "The event."
+        },
+        "seq": {
+          "description": "Per-thread sequence number, from 0, without gaps.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "thread_id": {
+          "$ref": "#/$defs/ThreadId",
+          "description": "Thread."
+        }
+      },
+      "required": [
+        "thread_id",
+        "seq",
+        "at",
+        "event"
+      ],
+      "type": "object"
+    },
+    "ForkPoint": {
+      "description": "Where a forked thread branched off.",
+      "properties": {
+        "thread_id": {
+          "$ref": "#/$defs/ThreadId",
+          "description": "The thread it was forked from."
+        },
+        "through_item": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ItemId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The last item copied into the fork (`None`: the whole thread)."
+        }
+      },
+      "required": [
+        "thread_id"
+      ],
+      "type": "object"
+    },
+    "HookEventName": {
+      "description": "The events a hook can be attached to. Spelled in PascalCase in JSON (`\"PreToolUse\"`), as\nin settings files, unlike the other enums of this crate.",
+      "oneOf": [
+        {
+          "const": "SessionStart",
+          "description": "A session started, resumed, was cleared or compacted.",
+          "type": "string"
+        },
+        {
+          "const": "UserPromptSubmit",
+          "description": "The user sent a message, before the model sees it.",
+          "type": "string"
+        },
+        {
+          "const": "PreToolUse",
+          "description": "Before a tool call runs, before the permission check.",
+          "type": "string"
+        },
+        {
+          "const": "PostToolUse",
+          "description": "After a tool call returned.",
+          "type": "string"
+        },
+        {
+          "const": "Notification",
+          "description": "The agent wants the user's attention (an approval or a question is waiting, or it has\nbeen idle).",
+          "type": "string"
+        },
+        {
+          "const": "Stop",
+          "description": "The model finished its answer and the turn is about to end.",
+          "type": "string"
+        },
+        {
+          "const": "SubagentStop",
+          "description": "A subagent finished.",
+          "type": "string"
+        },
+        {
+          "const": "PreCompact",
+          "description": "Before compaction, manual or automatic.",
+          "type": "string"
+        },
+        {
+          "const": "SessionEnd",
+          "description": "The session ends.",
+          "type": "string"
+        }
+      ],
+      "x-manthan-open": true
+    },
+    "HookRunStatus": {
+      "description": "How one hook run ended.",
+      "oneOf": [
+        {
+          "const": "succeeded",
+          "description": "It ran and let the action go on (possibly with added context or changed input).",
+          "type": "string"
+        },
+        {
+          "const": "blocked",
+          "description": "It stopped the action (a tool call, a prompt, the end of a turn).",
+          "type": "string"
+        },
+        {
+          "const": "failed",
+          "description": "It failed (non-blocking error); the action went on.",
+          "type": "string"
+        },
+        {
+          "const": "timed_out",
+          "description": "It ran past its timeout and was killed; the action went on.",
+          "type": "string"
+        }
+      ]
+    },
+    "ImageSource": {
+      "description": "Where an image comes from.",
+      "oneOf": [
+        {
+          "description": "A file, resolved against the thread's `cwd` (read after a `read` permission check).",
+          "properties": {
+            "path": {
+              "description": "The path.",
+              "type": "string"
+            },
+            "type": {
+              "const": "path",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "path"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Bytes in the message (a pasted image), base64 encoded.",
+          "properties": {
+            "data": {
+              "description": "Standard base64 with padding.",
+              "type": "string"
+            },
+            "media_type": {
+              "description": "MIME type: `image/png`, `image/jpeg`, `image/webp` or `image/gif`.",
+              "type": "string"
+            },
+            "type": {
+              "const": "base64",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "media_type",
+            "data"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "An `https` URL (fetched through the `web_fetch` rules).",
+          "properties": {
+            "type": {
+              "const": "url",
+              "type": "string"
+            },
+            "url": {
+              "description": "The URL.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "url"
+          ],
+          "type": "object"
+        }
+      ],
+      "x-manthan-open": true
+    },
+    "InitializeParams": {
+      "description": "`initialize` params.",
+      "properties": {
+        "capabilities": {
+          "$ref": "#/$defs/ClientCapabilities",
+          "default": {
+            "approvals": false,
+            "input_requests": false
+          },
+          "description": "Its capabilities."
+        },
+        "client_info": {
+          "$ref": "#/$defs/PeerInfo",
+          "description": "The client."
+        },
+        "protocol_version": {
+          "description": "Protocol version it speaks, e.g. `1.0`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_info",
+        "protocol_version"
+      ],
+      "type": "object"
+    },
+    "InitializeResult": {
+      "description": "`initialize` result.",
+      "properties": {
+        "home": {
+          "description": "The Manthan home the server uses (for display).",
+          "type": "string"
+        },
+        "protocol_version": {
+          "description": "Version the server speaks.",
+          "type": "string"
+        },
+        "server_info": {
+          "$ref": "#/$defs/PeerInfo",
+          "description": "The server (`manthan`, its version)."
+        }
+      },
+      "required": [
+        "server_info",
+        "protocol_version",
+        "home"
+      ],
+      "type": "object"
+    },
+    "InputRequest": {
+      "description": "A question waiting for the user.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/InputRequestId",
+          "description": "Id the answer refers to."
+        },
+        "message": {
+          "description": "The question, as written by the model or the server.",
+          "type": "string"
+        },
+        "options": {
+          "description": "Choices to offer, if the question has fixed answers (the user may still type text\nunless `schema` forbids it).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "schema": {
+          "description": "JSON Schema of the answer object (MCP elicitation: a flat object of primitive\nproperties). `None`: a free-text answer."
+        },
+        "source": {
+          "$ref": "#/$defs/InputSource",
+          "description": "Who asks."
+        },
+        "turn_id": {
+          "$ref": "#/$defs/TurnId",
+          "description": "Turn it belongs to."
+        }
+      },
+      "required": [
+        "id",
+        "turn_id",
+        "source",
+        "message"
+      ],
+      "type": "object"
+    },
+    "InputRequestId": {
+      "description": "Public id with prefix `inp_`.",
+      "pattern": "^inp_[0-9a-hjkmnp-tv-z]{26}$",
+      "type": "string"
+    },
+    "InputRequestParams": {
+      "description": "`input/request` params.",
+      "properties": {
+        "request": {
+          "$ref": "#/$defs/InputRequest",
+          "description": "The question."
+        }
+      },
+      "required": [
+        "request"
+      ],
+      "type": "object"
+    },
+    "InputRequestResult": {
+      "description": "`input/request` result.",
+      "properties": {
+        "response": {
+          "$ref": "#/$defs/InputResponse",
+          "description": "The answer."
+        }
+      },
+      "required": [
+        "response"
+      ],
+      "type": "object"
+    },
+    "InputResponse": {
+      "description": "The user's answer.",
+      "oneOf": [
+        {
+          "description": "Answered. For a free-text question `content` is a JSON string; with a schema, an\nobject that matches it.",
+          "properties": {
+            "content": {
+              "description": "The answer."
+            },
+            "type": {
+              "const": "accept",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "content"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Refused to answer.",
+          "properties": {
+            "type": {
+              "const": "decline",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Dismissed without a choice.",
+          "properties": {
+            "type": {
+              "const": "cancel",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "InputSource": {
+      "description": "Who asks.",
+      "oneOf": [
+        {
+          "description": "The model, through the `ask_user` tool.",
+          "properties": {
+            "call_id": {
+              "$ref": "#/$defs/ToolCallId",
+              "description": "The tool call waiting for the answer."
+            },
+            "type": {
+              "const": "ask_user",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "call_id"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "An MCP server (`elicitation/create`).",
+          "properties": {
+            "server": {
+              "description": "The server's name from the MCP config.",
+              "type": "string"
+            },
+            "type": {
+              "const": "mcp_elicitation",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "server"
+          ],
+          "type": "object"
+        }
+      ],
+      "x-manthan-open": true
+    },
+    "Item": {
+      "description": "One entry of a turn. The common fields sit next to the kind's own fields in JSON:\n`{\"id\": \"item_…\", \"turn_id\": \"turn_…\", \"created_at\": 0, \"type\": \"assistant_text\", \"text\": \"…\"}`.",
+      "oneOf": [
+        {
+          "description": "What the user typed (or a queued steering message).",
+          "properties": {
+            "content": {
+              "description": "Text and mentions, in order.",
+              "items": {
+                "$ref": "#/$defs/UserContent"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "user_message",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "content"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Text the model wrote for the user (markdown).",
+          "properties": {
+            "text": {
+              "description": "Full text (deltas arrive as [`crate::ItemDelta::Text`]).",
+              "type": "string"
+            },
+            "type": {
+              "const": "assistant_text",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "text"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The model's visible reasoning (\"thinking\").",
+          "properties": {
+            "signature": {
+              "description": "Opaque provider signature that must be sent back unchanged (Anthropic thinking).",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "text": {
+              "description": "Reasoning text (may be a provider summary).",
+              "type": "string"
+            },
+            "type": {
+              "const": "reasoning",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "text"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/ToolCall",
+          "description": "The model asked to run a tool.",
+          "properties": {
+            "type": {
+              "const": "tool_call",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/ToolResult",
+          "description": "The result handed back to the model.",
+          "properties": {
+            "type": {
+              "const": "tool_result",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The agent asked the user for permission (thread and turn are the item's own; the\nstandalone [`ApprovalRequest`] carries them for `ApprovalUi` and events).",
+          "properties": {
+            "approval_id": {
+              "$ref": "#/$defs/ApprovalId",
+              "description": "Id the answer refers to."
+            },
+            "call_id": {
+              "$ref": "#/$defs/ToolCallId",
+              "description": "The tool call waiting for it."
+            },
+            "prompt": {
+              "$ref": "#/$defs/ApprovalPrompt",
+              "description": "What was shown."
+            },
+            "type": {
+              "const": "approval_request",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "approval_id",
+            "call_id",
+            "prompt"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/ApprovalOutcome",
+          "description": "The user's (or a rule's) answer to an approval request.",
+          "properties": {
+            "type": {
+              "const": "approval_decision",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Something failed; shown to the user, and for tool-level errors also sent to the model.",
+          "properties": {
+            "error": {
+              "$ref": "#/$defs/AgentError",
+              "description": "The error."
+            },
+            "type": {
+              "const": "error",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "error"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/ContextSummary",
+          "description": "Compaction replaced older items with this summary in the model's context (the full\ntranscript stays in the store).",
+          "properties": {
+            "type": {
+              "const": "context_summary",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        }
+      ],
+      "properties": {
+        "created_at": {
+          "$ref": "#/$defs/UnixMillis",
+          "description": "When it was created (for streamed items: when streaming started)."
+        },
+        "id": {
+          "$ref": "#/$defs/ItemId",
+          "description": "Id."
+        },
+        "turn_id": {
+          "$ref": "#/$defs/TurnId",
+          "description": "Turn it belongs to."
+        }
+      },
+      "required": [
+        "id",
+        "turn_id",
+        "created_at"
+      ],
+      "type": "object",
+      "x-manthan-open": true
+    },
+    "ItemDelta": {
+      "description": "A piece of streamed item content.",
+      "oneOf": [
+        {
+          "description": "Assistant text.",
+          "properties": {
+            "text": {
+              "description": "Appended text.",
+              "type": "string"
+            },
+            "type": {
+              "const": "text",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "text"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Reasoning text.",
+          "properties": {
+            "text": {
+              "description": "Appended text.",
+              "type": "string"
+            },
+            "type": {
+              "const": "reasoning",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "text"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A fragment of a tool call's JSON input (arrives before the call is complete).",
+          "properties": {
+            "json": {
+              "description": "Appended JSON text.",
+              "type": "string"
+            },
+            "type": {
+              "const": "tool_input",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "json"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Live output of a running tool (bash), for display only; the model gets the final result.",
+          "properties": {
+            "text": {
+              "description": "Appended output.",
+              "type": "string"
+            },
+            "type": {
+              "const": "tool_output",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "text"
+          ],
+          "type": "object"
+        }
+      ],
+      "x-manthan-open": true
+    },
+    "ItemId": {
+      "description": "Public id with prefix `item_`.",
+      "pattern": "^item_[0-9a-hjkmnp-tv-z]{26}$",
+      "type": "string"
+    },
+    "McpServerState": {
+      "description": "Where a configured MCP server is.",
+      "oneOf": [
+        {
+          "const": "starting",
+          "description": "Starting or connecting.",
+          "type": "string"
+        },
+        {
+          "const": "ready",
+          "description": "Connected; its tools are offered.",
+          "type": "string"
+        },
+        {
+          "const": "needs_auth",
+          "description": "It needs the user to sign in (OAuth) before it can connect.",
+          "type": "string"
+        },
+        {
+          "const": "failed",
+          "description": "It failed to start or connect; see the message.",
+          "type": "string"
+        },
+        {
+          "const": "disabled",
+          "description": "Configured but switched off (by the user, a project not yet approved, or org policy).",
+          "type": "string"
+        }
+      ],
+      "x-manthan-open": true
+    },
+    "McpServerStatus": {
+      "description": "One MCP server's status.",
+      "properties": {
+        "message": {
+          "description": "Why it failed or is disabled.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "Name from the MCP config.",
+          "type": "string"
+        },
+        "scope": {
+          "description": "Which config file it came from: `user`, `project`, `local`, `managed` or `plugin`.",
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/McpServerState",
+          "description": "State."
+        },
+        "tools": {
+          "default": 0,
+          "description": "Tools it offers (0 until ready).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "scope",
+        "state"
+      ],
+      "type": "object"
+    },
+    "ModelRef": {
+      "description": "Which model answers: a provider name from `config.toml` `[providers.<name>]` and a model id\nthat provider knows. Neither has a built-in default.",
+      "properties": {
+        "model": {
+          "description": "Model id as the provider names it.",
+          "type": "string"
+        },
+        "provider": {
+          "description": "Provider name (config key), e.g. `manthan`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider",
+        "model"
+      ],
+      "type": "object"
+    },
+    "NetworkAccess": {
+      "description": "Network access of a sandboxed command.",
+      "oneOf": [
+        {
+          "description": "No network at all (loopback included).",
+          "properties": {
+            "type": {
+              "const": "none",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Only through the local egress proxy, which lets through these hosts. `example.org`\nmatches that host only, `*.example.org` its subdomains only.",
+          "properties": {
+            "allow_domains": {
+              "description": "Allowed host patterns.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "proxy",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "allow_domains"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Unrestricted.",
+          "properties": {
+            "type": {
+              "const": "full",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        }
+      ],
+      "x-manthan-open": true
+    },
+    "Op": {
+      "description": "Something the client asks the thread to do.",
+      "oneOf": [
+        {
+          "description": "Start a turn with this message. If a turn is running it is queued as a steer.",
+          "properties": {
+            "input": {
+              "$ref": "#/$defs/UserInput",
+              "description": "The message."
+            },
+            "type": {
+              "const": "start_turn",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "input"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Add a message to the running turn; the model sees it at its next step.",
+          "properties": {
+            "input": {
+              "$ref": "#/$defs/UserInput",
+              "description": "The message."
+            },
+            "type": {
+              "const": "steer",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "input"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Cancel the running stream and tool, end the turn as `interrupted`.",
+          "properties": {
+            "type": {
+              "const": "interrupt",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Answer an approval request (protocol clients; the CLI answers through `ApprovalUi`).",
+          "properties": {
+            "approval_id": {
+              "$ref": "#/$defs/ApprovalId",
+              "description": "Request."
+            },
+            "decision": {
+              "$ref": "#/$defs/ApprovalDecision",
+              "description": "Answer."
+            },
+            "type": {
+              "const": "approve",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "approval_id",
+            "decision"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Change the permission mode.",
+          "properties": {
+            "mode": {
+              "$ref": "#/$defs/PermissionMode",
+              "description": "New mode."
+            },
+            "type": {
+              "const": "set_mode",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "mode"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Change the model for following turns.",
+          "properties": {
+            "model": {
+              "$ref": "#/$defs/ModelRef",
+              "description": "New model."
+            },
+            "type": {
+              "const": "set_model",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "model"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Change how much the model thinks in following turns (`None`: back to the configured\ndefault). Models that cannot think ignore it.",
+          "properties": {
+            "level": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ThinkingLevel"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "New level."
+            },
+            "type": {
+              "const": "set_thinking",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Compact the context now (`/compact`), optionally with instructions for the summary.",
+          "properties": {
+            "instructions": {
+              "description": "Extra instructions for the summary.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "compact",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Forget the conversation for the model (`/clear`); a new thread continues.",
+          "properties": {
+            "type": {
+              "const": "clear",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Restore files, the conversation or both to a checkpoint (`/rewind`, Esc Esc). Refused\nwhile a turn runs.",
+          "properties": {
+            "checkpoint_id": {
+              "$ref": "#/$defs/CheckpointId",
+              "description": "The checkpoint."
+            },
+            "scope": {
+              "$ref": "#/$defs/RewindScope",
+              "description": "What to restore."
+            },
+            "type": {
+              "const": "rewind",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "checkpoint_id",
+            "scope"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Answer a question from `Event::InputRequested`.",
+          "properties": {
+            "request_id": {
+              "$ref": "#/$defs/InputRequestId",
+              "description": "The question."
+            },
+            "response": {
+              "$ref": "#/$defs/InputResponse",
+              "description": "The answer."
+            },
+            "type": {
+              "const": "provide_input",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "request_id",
+            "response"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Rename the thread (`/rename`), also before the first message.",
+          "properties": {
+            "title": {
+              "description": "New title.",
+              "type": "string"
+            },
+            "type": {
+              "const": "set_title",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "title"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Stop a background task.",
+          "properties": {
+            "task_id": {
+              "$ref": "#/$defs/TaskId",
+              "description": "The task."
+            },
+            "type": {
+              "const": "kill_task",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "task_id"
+          ],
+          "type": "object"
+        }
+      ],
+      "x-manthan-open": true
+    },
+    "PathAccess": {
+      "description": "Read or write access to a path.",
+      "oneOf": [
+        {
+          "const": "read",
+          "description": "Read the path (or list/search a directory).",
+          "type": "string"
+        },
+        {
+          "const": "write",
+          "description": "Create, change or delete the path.",
+          "type": "string"
+        }
+      ]
+    },
+    "PeerInfo": {
+      "description": "Who is talking.",
+      "properties": {
+        "name": {
+          "description": "Name, e.g. `manthan-vscode`.",
+          "type": "string"
+        },
+        "version": {
+          "description": "Version.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "version"
+      ],
+      "type": "object"
+    },
+    "PermissionMode": {
+      "description": "How much the agent may do without asking. The user switches with Shift+Tab or `/mode`.\n\n`auto` needs the OS sandbox and is not available yet.",
+      "oneOf": [
+        {
+          "const": "plan",
+          "description": "Read-only: the agent researches and proposes a plan; nothing changes until approved.",
+          "type": "string"
+        },
+        {
+          "const": "default",
+          "description": "Ask as in §11.1 (reads inside the project run, edits/commands/network ask).",
+          "type": "string"
+        },
+        {
+          "const": "accept-edits",
+          "description": "File edits inside the project run without asking; commands and network still ask.",
+          "type": "string"
+        },
+        {
+          "const": "bypass",
+          "description": "Never ask. Refused unless `MANTHAN_CLI_ALLOW_BYPASS=1` and the server flag\n`agent.bypass_mode_allowed` permit it.",
+          "type": "string"
+        }
+      ]
+    },
+    "PermissionTarget": {
+      "description": "What a tool call touches, which permission rules match against. Computed by the tool from\nits input before it runs ([`ToolSpec`] alone is not enough: `bash` targets a command).",
+      "oneOf": [
+        {
+          "description": "Touches nothing outside agent state (todo).",
+          "properties": {
+            "type": {
+              "const": "none",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "One or more paths, absolute and normalised (no `..`, symlinks not resolved).",
+          "properties": {
+            "access": {
+              "$ref": "#/$defs/PathAccess",
+              "description": "Read or write."
+            },
+            "paths": {
+              "description": "The paths.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "paths",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "paths",
+            "access"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A shell command line, checked sub-command by sub-command.",
+          "properties": {
+            "command": {
+              "description": "The full command line as the model sent it.",
+              "type": "string"
+            },
+            "cwd": {
+              "description": "Directory it starts in (absolute).",
+              "type": "string"
+            },
+            "type": {
+              "const": "command",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "command",
+            "cwd"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A URL; rules match on its host (`WebFetch(domain:x)`).",
+          "properties": {
+            "type": {
+              "const": "url",
+              "type": "string"
+            },
+            "url": {
+              "description": "The URL as the model sent it.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "url"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "RequestId": {
+      "anyOf": [
+        {
+          "description": "Number.",
+          "format": "int64",
+          "type": "integer"
+        },
+        {
+          "description": "String.",
+          "type": "string"
+        }
+      ],
+      "description": "A request id: a number or a string, echoed in the response."
+    },
+    "RewindScope": {
+      "description": "What a rewind restores.",
+      "oneOf": [
+        {
+          "const": "files",
+          "description": "The project files only; the conversation goes on.",
+          "type": "string"
+        },
+        {
+          "const": "conversation",
+          "description": "The conversation only; files stay as they are.",
+          "type": "string"
+        },
+        {
+          "const": "both",
+          "description": "Both.",
+          "type": "string"
+        }
+      ]
+    },
+    "SandboxMode": {
+      "description": "How much of the file system a sandboxed command may change.",
+      "oneOf": [
+        {
+          "const": "off",
+          "description": "No OS sandbox: commands run with the user's own rights (today's behaviour).",
+          "type": "string"
+        },
+        {
+          "const": "read_only",
+          "description": "Reads anywhere the policy allows, writes nowhere (temp included only when\n[`SandboxPolicy::allow_temp`] is set).",
+          "type": "string"
+        },
+        {
+          "const": "workspace_write",
+          "description": "Writes inside the project root, [`SandboxPolicy::writable_roots`] and temp only.",
+          "type": "string"
+        }
+      ]
+    },
+    "SandboxPolicy": {
+      "description": "What one sandboxed command may do.",
+      "properties": {
+        "allow_temp": {
+          "default": false,
+          "description": "The per-user temporary directory is writable.",
+          "type": "boolean"
+        },
+        "deny_read": {
+          "description": "Absolute paths that stay unreadable even where reads are allowed (the sensitive-path\nlist: keys, `.env` files, the Manthan credentials).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "mode": {
+          "$ref": "#/$defs/SandboxMode",
+          "description": "File-system mode."
+        },
+        "network": {
+          "$ref": "#/$defs/NetworkAccess",
+          "default": {
+            "type": "none"
+          },
+          "description": "Network access."
+        },
+        "writable_roots": {
+          "description": "Absolute directories writable besides the project root (in `workspace_write`), e.g.\n`additionalDirectories`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "mode"
+      ],
+      "type": "object"
+    },
+    "SubagentRun": {
+      "description": "A subagent: a child thread started by the `task` tool with its own context, prompt, tools\nand model. Its events travel on its own thread id; the parent sees this summary.",
+      "properties": {
+        "agent": {
+          "description": "The agent definition's name (`.manthan/agents/<name>.md`), or `general` for the built-in\none.",
+          "type": "string"
+        },
+        "background": {
+          "default": false,
+          "description": "It runs in the background (the parent's turn does not wait for it).",
+          "type": "boolean"
+        },
+        "model": {
+          "$ref": "#/$defs/ModelRef",
+          "description": "The model it uses."
+        },
+        "parent_call_id": {
+          "$ref": "#/$defs/ToolCallId",
+          "description": "The parent's `task` tool call that started it."
+        },
+        "task_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The background task that tracks it, when `background` is set."
+        },
+        "thread_id": {
+          "$ref": "#/$defs/ThreadId",
+          "description": "The child thread."
+        }
+      },
+      "required": [
+        "thread_id",
+        "parent_call_id",
+        "agent",
+        "model"
+      ],
+      "type": "object"
+    },
+    "TaskId": {
+      "description": "Public id with prefix `task_`.",
+      "pattern": "^task_[0-9a-hjkmnp-tv-z]{26}$",
+      "type": "string"
+    },
+    "TaskKind": {
+      "description": "What kind of work a task is.",
+      "oneOf": [
+        {
+          "const": "shell",
+          "description": "A shell command started in the background (`bash` with `run_in_background`).",
+          "type": "string"
+        },
+        {
+          "const": "subagent",
+          "description": "A subagent running in the background.",
+          "type": "string"
+        },
+        {
+          "const": "scheduled",
+          "description": "A scheduled or recurring prompt.",
+          "type": "string"
+        }
+      ],
+      "x-manthan-open": true
+    },
+    "TaskStatus": {
+      "description": "Where a task is.",
+      "oneOf": [
+        {
+          "const": "running",
+          "description": "Running (or, for a scheduled task, waiting for its next run).",
+          "type": "string"
+        },
+        {
+          "const": "completed",
+          "description": "Finished on its own.",
+          "type": "string"
+        },
+        {
+          "const": "failed",
+          "description": "Ended with an error or a non-zero exit code.",
+          "type": "string"
+        },
+        {
+          "const": "killed",
+          "description": "Stopped by the user or the agent.",
+          "type": "string"
+        }
+      ]
+    },
+    "ThinkingLevel": {
+      "description": "How much a model that can think does so before it answers.",
+      "oneOf": [
+        {
+          "const": "low",
+          "description": "Brief.",
+          "type": "string"
+        },
+        {
+          "const": "medium",
+          "description": "The usual amount.",
+          "type": "string"
+        },
+        {
+          "const": "high",
+          "description": "Thorough.",
+          "type": "string"
+        }
+      ]
+    },
+    "Thread": {
+      "description": "One conversation with the agent in one working directory.",
+      "properties": {
+        "created_at": {
+          "$ref": "#/$defs/UnixMillis",
+          "description": "When it started."
+        },
+        "cwd": {
+          "description": "Working directory the session started in.",
+          "type": "string"
+        },
+        "forked_from": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ForkPoint"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Set when the thread is a fork."
+        },
+        "id": {
+          "$ref": "#/$defs/ThreadId",
+          "description": "Id."
+        },
+        "mode": {
+          "$ref": "#/$defs/PermissionMode",
+          "description": "Permission mode in use."
+        },
+        "model": {
+          "$ref": "#/$defs/ModelRef",
+          "description": "Model in use (can change during the thread; each turn records its own)."
+        },
+        "project_root": {
+          "description": "Project root (the git work tree containing `cwd`, else `cwd`).",
+          "type": "string"
+        },
+        "title": {
+          "description": "Short title (first user message, or set by the user).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "updated_at": {
+          "$ref": "#/$defs/UnixMillis",
+          "description": "When an item was last added."
+        }
+      },
+      "required": [
+        "id",
+        "created_at",
+        "updated_at",
+        "project_root",
+        "cwd",
+        "model",
+        "mode"
+      ],
+      "type": "object"
+    },
+    "ThreadForkParams": {
+      "description": "`thread/fork` params.",
+      "properties": {
+        "cwd": {
+          "description": "Working directory (absolute).",
+          "type": "string"
+        },
+        "fork": {
+          "$ref": "#/$defs/ForkPoint",
+          "description": "Where to fork."
+        },
+        "mode": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PermissionMode"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Starting mode."
+        },
+        "model": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ModelRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Model."
+        },
+        "project_root": {
+          "description": "Project root (default: the git work tree containing `cwd`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sandbox": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SandboxPolicy"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A sandbox policy narrower than the settings allow (a wider one is refused)."
+        }
+      },
+      "required": [
+        "fork",
+        "cwd"
+      ],
+      "type": "object"
+    },
+    "ThreadId": {
+      "description": "Public id with prefix `thr_`.",
+      "pattern": "^thr_[0-9a-hjkmnp-tv-z]{26}$",
+      "type": "string"
+    },
+    "ThreadIdParams": {
+      "description": "`thread/read` and `thread/close` params.",
+      "properties": {
+        "thread_id": {
+          "$ref": "#/$defs/ThreadId",
+          "description": "The thread."
+        }
+      },
+      "required": [
+        "thread_id"
+      ],
+      "type": "object"
+    },
+    "ThreadListParams": {
+      "description": "`thread/list` params.",
+      "properties": {
+        "limit": {
+          "default": 0,
+          "description": "Most results (0 = server default).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "project_root": {
+          "description": "Only threads of this project root.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "query": {
+          "description": "Full-text search over user and assistant text.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "ThreadListResult": {
+      "description": "`thread/list` result.",
+      "properties": {
+        "threads": {
+          "description": "Threads, newest first.",
+          "items": {
+            "$ref": "#/$defs/Thread"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "threads"
+      ],
+      "type": "object"
+    },
+    "ThreadOpParams": {
+      "description": "`thread/op` params: any operation.",
+      "properties": {
+        "op": {
+          "$ref": "#/$defs/Op",
+          "description": "The operation."
+        },
+        "thread_id": {
+          "$ref": "#/$defs/ThreadId",
+          "description": "The thread."
+        }
+      },
+      "required": [
+        "thread_id",
+        "op"
+      ],
+      "type": "object"
+    },
+    "ThreadOpened": {
+      "description": "Result of `thread/start`, `thread/resume` and `thread/fork`. Events of the thread follow\nas `thread/event` notifications, starting with `thread_started` (seq 0 for a new thread).",
+      "properties": {
+        "thread": {
+          "$ref": "#/$defs/Thread",
+          "description": "The thread."
+        }
+      },
+      "required": [
+        "thread"
+      ],
+      "type": "object"
+    },
+    "ThreadReadResult": {
+      "description": "`thread/read` result.",
+      "properties": {
+        "thread": {
+          "$ref": "#/$defs/Thread",
+          "description": "The thread."
+        },
+        "turns": {
+          "description": "Its turns with their items.",
+          "items": {
+            "$ref": "#/$defs/Turn"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "thread",
+        "turns"
+      ],
+      "type": "object"
+    },
+    "ThreadResumeParams": {
+      "description": "`thread/resume` params.",
+      "properties": {
+        "cwd": {
+          "description": "Working directory (absolute).",
+          "type": "string"
+        },
+        "mode": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PermissionMode"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Starting mode."
+        },
+        "model": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ModelRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Model."
+        },
+        "project_root": {
+          "description": "Project root (default: the git work tree containing `cwd`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sandbox": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SandboxPolicy"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A sandbox policy narrower than the settings allow (a wider one is refused)."
+        },
+        "thread_id": {
+          "$ref": "#/$defs/ThreadId",
+          "description": "The thread."
+        }
+      },
+      "required": [
+        "thread_id",
+        "cwd"
+      ],
+      "type": "object"
+    },
+    "ThreadStartParams": {
+      "description": "`thread/start` params.",
+      "properties": {
+        "cwd": {
+          "description": "Working directory (absolute).",
+          "type": "string"
+        },
+        "mode": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PermissionMode"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Starting mode."
+        },
+        "model": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ModelRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Model."
+        },
+        "project_root": {
+          "description": "Project root (default: the git work tree containing `cwd`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sandbox": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SandboxPolicy"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A sandbox policy narrower than the settings allow (a wider one is refused)."
+        }
+      },
+      "required": [
+        "cwd"
+      ],
+      "type": "object"
+    },
+    "TodoItem": {
+      "description": "One entry of the plan list the `todo` tool keeps (pinned after compaction).",
+      "properties": {
+        "content": {
+          "description": "What to do.",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/TodoStatus",
+          "description": "Status."
+        }
+      },
+      "required": [
+        "content",
+        "status"
+      ],
+      "type": "object"
+    },
+    "TodoStatus": {
+      "description": "Status of a todo.",
+      "oneOf": [
+        {
+          "const": "pending",
+          "description": "Not started.",
+          "type": "string"
+        },
+        {
+          "const": "in_progress",
+          "description": "Being worked on (at most one).",
+          "type": "string"
+        },
+        {
+          "const": "completed",
+          "description": "Done.",
+          "type": "string"
+        }
+      ]
+    },
+    "ToolCall": {
+      "description": "A tool call from the model.",
+      "properties": {
+        "call_id": {
+          "$ref": "#/$defs/ToolCallId",
+          "description": "Provider-assigned call id."
+        },
+        "input": {
+          "description": "Input as the model sent it (an object; invalid JSON is kept as a string value)."
+        },
+        "tool": {
+          "description": "Tool name.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "call_id",
+        "tool",
+        "input"
+      ],
+      "type": "object"
+    },
+    "ToolCallId": {
+      "description": "Id of one tool call, as the provider assigned it (`toolu_…`, `call_…`, or one the provider\nadapter made up for models that send none). Ties a tool result to its call.",
+      "type": "string"
+    },
+    "ToolKind": {
+      "description": "The kind of effect a tool has. Decides parallelism (only `read` runs in parallel) and the\npermission default per mode (§11.1, §11.3).",
+      "oneOf": [
+        {
+          "const": "read",
+          "description": "Reads files or state, changes nothing (read, glob, grep).",
+          "type": "string"
+        },
+        {
+          "const": "edit",
+          "description": "Changes files (write, edit).",
+          "type": "string"
+        },
+        {
+          "const": "execute",
+          "description": "Runs commands (bash).",
+          "type": "string"
+        },
+        {
+          "const": "network",
+          "description": "Reaches the network (web_fetch).",
+          "type": "string"
+        },
+        {
+          "const": "internal",
+          "description": "Changes only agent state (todo); never asks.",
+          "type": "string"
+        }
+      ]
+    },
+    "ToolOutput": {
+      "description": "Output of a tool run, as the model sees it.",
+      "properties": {
+        "content": {
+          "description": "Text for the model (already truncated: head + tail + \"N lines omitted …\").",
+          "type": "string"
+        },
+        "is_error": {
+          "default": false,
+          "description": "`true` when the tool failed; `content` then says why, in words the model can act on.",
+          "type": "boolean"
+        },
+        "truncation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Truncation"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Set when `content` is a truncated view of a larger output."
+        }
+      },
+      "required": [
+        "content"
+      ],
+      "type": "object"
+    },
+    "ToolResult": {
+      "description": "A tool's result for one call.",
+      "properties": {
+        "call_id": {
+          "$ref": "#/$defs/ToolCallId",
+          "description": "The call it answers."
+        },
+        "duration_ms": {
+          "description": "Wall time the tool ran, in milliseconds.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "output": {
+          "$ref": "#/$defs/ToolOutput",
+          "description": "What the model sees."
+        }
+      },
+      "required": [
+        "call_id",
+        "output",
+        "duration_ms"
+      ],
+      "type": "object"
+    },
+    "Truncation": {
+      "description": "Where the full output of a truncated result lives.",
+      "properties": {
+        "handle": {
+          "description": "Handle the `read` tool accepts to page through the full output.",
+          "type": "string"
+        },
+        "omitted_lines": {
+          "description": "Lines left out of `content`.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "total_bytes": {
+          "description": "Bytes in the full output.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "total_lines": {
+          "description": "Lines in the full output.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "handle",
+        "total_lines",
+        "omitted_lines",
+        "total_bytes"
+      ],
+      "type": "object"
+    },
+    "Turn": {
+      "description": "One user request and everything the agent did to answer it.",
+      "properties": {
+        "completed_at": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UnixMillis"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When it ended (`None` while in progress)."
+        },
+        "error": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AgentError"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Set when `status` is `failed`."
+        },
+        "id": {
+          "$ref": "#/$defs/TurnId",
+          "description": "Id."
+        },
+        "items": {
+          "description": "Items in order.",
+          "items": {
+            "$ref": "#/$defs/Item"
+          },
+          "type": "array"
+        },
+        "model": {
+          "$ref": "#/$defs/ModelRef",
+          "description": "Model used for this turn."
+        },
+        "started_at": {
+          "$ref": "#/$defs/UnixMillis",
+          "description": "When it started."
+        },
+        "status": {
+          "$ref": "#/$defs/TurnStatus",
+          "description": "Status."
+        },
+        "thread_id": {
+          "$ref": "#/$defs/ThreadId",
+          "description": "Thread it belongs to."
+        },
+        "usage": {
+          "$ref": "#/$defs/Usage",
+          "description": "Summed token usage of every model call in the turn."
+        }
+      },
+      "required": [
+        "id",
+        "thread_id",
+        "started_at",
+        "status",
+        "model",
+        "items",
+        "usage"
+      ],
+      "type": "object"
+    },
+    "TurnId": {
+      "description": "Public id with prefix `turn_`.",
+      "pattern": "^turn_[0-9a-hjkmnp-tv-z]{26}$",
+      "type": "string"
+    },
+    "TurnInputParams": {
+      "description": "`turn/start` and `turn/steer` params.",
+      "properties": {
+        "input": {
+          "$ref": "#/$defs/UserInput",
+          "description": "The message."
+        },
+        "thread_id": {
+          "$ref": "#/$defs/ThreadId",
+          "description": "The thread."
+        }
+      },
+      "required": [
+        "thread_id",
+        "input"
+      ],
+      "type": "object"
+    },
+    "TurnStatus": {
+      "description": "How a turn ended (or that it is still running).",
+      "oneOf": [
+        {
+          "const": "in_progress",
+          "description": "Still running.",
+          "type": "string"
+        },
+        {
+          "const": "completed",
+          "description": "The model stopped on its own.",
+          "type": "string"
+        },
+        {
+          "const": "interrupted",
+          "description": "The user interrupted it (Esc / `Op::Interrupt`).",
+          "type": "string"
+        },
+        {
+          "const": "failed",
+          "description": "An error ended it (see `Turn::error`).",
+          "type": "string"
+        }
+      ]
+    },
+    "UnixMillis": {
+      "description": "Unix epoch milliseconds, UTC: the unit of every `_at` database column.",
+      "format": "int64",
+      "type": "integer"
+    },
+    "Usage": {
+      "description": "Tokens one model call (or a sum of calls) used, normalised across providers.",
+      "properties": {
+        "cache_read_tokens": {
+          "default": 0,
+          "description": "Prompt tokens served from the provider's prompt cache.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "cache_write_tokens": {
+          "default": 0,
+          "description": "Prompt tokens written to the provider's prompt cache (Anthropic reports these).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "input_tokens": {
+          "description": "Prompt tokens processed, excluding cache reads.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "output_tokens": {
+          "description": "Generated tokens, including reasoning tokens.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "input_tokens",
+        "output_tokens"
+      ],
+      "type": "object"
+    },
+    "UserContent": {
+      "description": "A piece of a user message.",
+      "oneOf": [
+        {
+          "description": "Plain text.",
+          "properties": {
+            "text": {
+              "description": "The text.",
+              "type": "string"
+            },
+            "type": {
+              "const": "text",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "text"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "An `@path` mention; core attaches the file (or a directory listing).",
+          "properties": {
+            "path": {
+              "description": "Path as typed, resolved against the thread's `cwd`.",
+              "type": "string"
+            },
+            "type": {
+              "const": "mention",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "path"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "An image (pasted, dragged in, or named by path). Sent as an image part to a model with\nvision; otherwise described as text first.",
+          "properties": {
+            "source": {
+              "$ref": "#/$defs/ImageSource",
+              "description": "Where the image is."
+            },
+            "type": {
+              "const": "image",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "source"
+          ],
+          "type": "object"
+        }
+      ],
+      "x-manthan-open": true
+    },
+    "UserInput": {
+      "description": "A user message to send.",
+      "properties": {
+        "content": {
+          "description": "Text and mentions, in order.",
+          "items": {
+            "$ref": "#/$defs/UserContent"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "content"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "JSON-RPC 2.0 methods and payloads of `manthan app-server` (docs/specs/app-server.md). Generated from the Rust types; do not edit.",
+  "title": "Manthan app-server protocol",
+  "x-manthan-error-codes": {
+    "agent_error": -32005,
+    "internal_error": -32603,
+    "invalid_params": -32602,
+    "invalid_request": -32600,
+    "method_not_found": -32601,
+    "not_initialized": -32001,
+    "parse_error": -32700,
+    "request_cancelled": -32800,
+    "shutting_down": -32006,
+    "thread_not_found": -32003,
+    "turn_in_progress": -32004,
+    "unsupported_version": -32002
+  },
+  "x-manthan-methods": [
+    {
+      "direction": "client_to_server",
+      "kind": "request",
+      "name": "initialize",
+      "params": "InitializeParams",
+      "result": "InitializeResult"
+    },
+    {
+      "direction": "client_to_server",
+      "kind": "notification",
+      "name": "initialized",
+      "params": "Ack",
+      "result": null
+    },
+    {
+      "direction": "client_to_server",
+      "kind": "request",
+      "name": "thread/start",
+      "params": "ThreadStartParams",
+      "result": "ThreadOpened"
+    },
+    {
+      "direction": "client_to_server",
+      "kind": "request",
+      "name": "thread/resume",
+      "params": "ThreadResumeParams",
+      "result": "ThreadOpened"
+    },
+    {
+      "direction": "client_to_server",
+      "kind": "request",
+      "name": "thread/fork",
+      "params": "ThreadForkParams",
+      "result": "ThreadOpened"
+    },
+    {
+      "direction": "client_to_server",
+      "kind": "request",
+      "name": "thread/list",
+      "params": "ThreadListParams",
+      "result": "ThreadListResult"
+    },
+    {
+      "direction": "client_to_server",
+      "kind": "request",
+      "name": "thread/read",
+      "params": "ThreadIdParams",
+      "result": "ThreadReadResult"
+    },
+    {
+      "direction": "client_to_server",
+      "kind": "request",
+      "name": "thread/close",
+      "params": "ThreadIdParams",
+      "result": "Ack"
+    },
+    {
+      "direction": "client_to_server",
+      "kind": "request",
+      "name": "turn/start",
+      "params": "TurnInputParams",
+      "result": "Ack"
+    },
+    {
+      "direction": "client_to_server",
+      "kind": "request",
+      "name": "turn/steer",
+      "params": "TurnInputParams",
+      "result": "Ack"
+    },
+    {
+      "direction": "client_to_server",
+      "kind": "request",
+      "name": "turn/interrupt",
+      "params": "ThreadIdParams",
+      "result": "Ack"
+    },
+    {
+      "direction": "client_to_server",
+      "kind": "request",
+      "name": "thread/op",
+      "params": "ThreadOpParams",
+      "result": "Ack"
+    },
+    {
+      "direction": "client_to_server",
+      "kind": "request",
+      "name": "shutdown",
+      "params": "Ack",
+      "result": "Ack"
+    },
+    {
+      "direction": "client_to_server",
+      "kind": "notification",
+      "name": "$/cancelRequest",
+      "params": "CancelParams",
+      "result": null
+    },
+    {
+      "direction": "server_to_client",
+      "kind": "notification",
+      "name": "thread/event",
+      "params": "EventEnvelope",
+      "result": null
+    },
+    {
+      "direction": "server_to_client",
+      "kind": "notification",
+      "name": "$/cancelRequest",
+      "params": "CancelParams",
+      "result": null
+    },
+    {
+      "direction": "server_to_client",
+      "kind": "request",
+      "name": "approval/request",
+      "params": "ApprovalRequestParams",
+      "result": "ApprovalRequestResult"
+    },
+    {
+      "direction": "server_to_client",
+      "kind": "request",
+      "name": "input/request",
+      "params": "InputRequestParams",
+      "result": "InputRequestResult"
+    }
+  ],
+  "x-manthan-protocol-version": "1.0"
+}
