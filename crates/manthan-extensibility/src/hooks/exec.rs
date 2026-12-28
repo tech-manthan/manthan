@@ -120,23 +120,39 @@ pub(crate) async fn run_command(
     };
     // Something the hook started in the background may still hold the pipes open: give the
     // readers a moment, then end the group so they see the end of the output.
-    let grace = Duration::from_millis(200);
-    let (out, err) = tokio::join!(
-        tokio::time::timeout(grace, stdout),
-        tokio::time::timeout(grace, stderr)
-    );
+    let (mut stdout, mut stderr) = (stdout, stderr);
+    let first = tokio::time::timeout(
+        Duration::from_millis(200),
+        futures::future::join(&mut stdout, &mut stderr),
+    )
+    .await;
+    let read = if let Ok(read) = first {
+        Some(read)
+    } else {
+        group.kill();
+        tokio::time::timeout(
+            Duration::from_secs(2),
+            futures::future::join(&mut stdout, &mut stderr),
+        )
+        .await
+        .ok()
+    };
     group.kill();
-    let text = |r: Result<Result<Vec<u8>, tokio::task::JoinError>, tokio::time::error::Elapsed>| {
-        r.ok()
-            .and_then(Result::ok)
-            .map(|b| String::from_utf8_lossy(&b).into_owned())
+    stdout.abort();
+    stderr.abort();
+    let text = |r: Result<Vec<u8>, tokio::task::JoinError>| {
+        r.map(|b| String::from_utf8_lossy(&b).into_owned())
             .unwrap_or_default()
+    };
+    let (out, err) = match read {
+        Some((out, err)) => (text(out), text(err)),
+        None => (String::new(), String::new()),
     };
     match status {
         Ok(status) => Raw::Exited {
             code: status.code(),
-            stdout: text(out),
-            stderr: text(err),
+            stdout: out,
+            stderr: err,
         },
         Err(e) => Raw::Failed(format!("waiting for the hook failed: {e}")),
     }
