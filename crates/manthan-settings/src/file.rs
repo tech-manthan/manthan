@@ -99,6 +99,14 @@ pub struct PermissionsSection {
     pub disable_bypass_mode: Option<bool>,
 }
 
+impl SettingsFile {
+    /// `true` when nothing is set.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 impl PermissionsSection {
     /// `true` when nothing is set.
     #[must_use]
@@ -143,6 +151,67 @@ pub struct StatusLineSettings {
     pub refresh_ms: Option<u64>,
 }
 
+/// Parses settings JSON. `origin` names where it came from in the error (a file, `--settings`,
+/// the org policy). Blank text is an empty file.
+pub fn parse_settings(text: &str, origin: &Path) -> Result<SettingsFile, SettingsError> {
+    if text.trim().is_empty() {
+        return Ok(SettingsFile::default());
+    }
+    serde_json::from_str(text).map_err(|e| SettingsError::Invalid {
+        path: origin.to_owned(),
+        message: e.to_string(),
+    })
+}
+
+/// Writes a settings file: pretty JSON, owner-only (0600 on Unix), through a fresh temporary
+/// file created exclusively next to it (never through a link a repository planted) and renamed
+/// over it, so a reader never sees half a file.
+pub fn write_settings_file(path: &Path, file: &SettingsFile) -> Result<(), SettingsError> {
+    let io = |source| SettingsError::Io {
+        path: path.to_owned(),
+        source,
+    };
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(io)?;
+    }
+    let mut text = serde_json::to_string_pretty(file).map_err(|e| SettingsError::Invalid {
+        path: path.to_owned(),
+        message: e.to_string(),
+    })?;
+    text.push('\n');
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.subsec_nanos());
+    let tmp = path.with_extension(format!("json.tmp-{}-{nanos}", std::process::id()));
+    let mut open = std::fs::OpenOptions::new();
+    open.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut open, 0o600);
+    let written = open.open(&tmp).and_then(|mut f| {
+        std::io::Write::write_all(&mut f, text.as_bytes())?;
+        f.sync_all()
+    });
+    if let Err(e) = written.and_then(|()| std::fs::rename(&tmp, path)) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(io(e));
+    }
+    Ok(())
+}
+
+/// Reads `path` (missing = empty), lets `change` edit it, and writes it back when `change`
+/// returns `true`. Returns whether the file was written.
+pub fn update_settings_file(
+    path: &Path,
+    change: impl FnOnce(&mut SettingsFile) -> bool,
+) -> Result<bool, SettingsError> {
+    let mut file = read_settings_file(path)?.unwrap_or_default();
+    if !change(&mut file) {
+        return Ok(false);
+    }
+    write_settings_file(path, &file)?;
+    Ok(true)
+}
+
 /// Reads one settings file. A missing file is `Ok(None)`; an empty file is an empty
 /// [`SettingsFile`].
 pub fn read_settings_file(path: &Path) -> Result<Option<SettingsFile>, SettingsError> {
@@ -156,13 +225,5 @@ pub fn read_settings_file(path: &Path) -> Result<Option<SettingsFile>, SettingsE
             });
         }
     };
-    if text.trim().is_empty() {
-        return Ok(Some(SettingsFile::default()));
-    }
-    serde_json::from_str(&text)
-        .map(Some)
-        .map_err(|e| SettingsError::Invalid {
-            path: path.to_owned(),
-            message: e.to_string(),
-        })
+    parse_settings(&text, path).map(Some)
 }
