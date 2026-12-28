@@ -94,7 +94,7 @@ Reviewer on each merge. A wave starts its next agent as soon as a slot frees up.
 
 Items already built before this phase are ticked with their evidence.
 
-### 4.0 Contract (done on `ws/p4-0-contract`)
+### 4.0 Contract (merged 2026-12-29)
 - [x] Specs: `docs/specs/app-server.md`, `agent-settings.md`, `agent-extensions.md`; § Agent v1 additions in `agent-interfaces.md`; ADR-0022–0027.
 - [x] Protocol additions (sandbox policy, hooks, checkpoints, questions, tasks, MCP status, images; 10 events, 4 ops) with fixtures and round-trip tests.
 - [x] Crate skeletons with public types, traits, fakes behind `test-util` and tests: `manthan-settings`, `manthan-sandbox`, `manthan-mcp`, `manthan-extensibility`, `manthan-media`, `manthan-app-server`.
@@ -216,15 +216,15 @@ Items already built before this phase are ticked with their evidence.
 ## Progress
 | Workstream | Branch | State | Notes |
 |---|---|---|---|
-| 4.0 contract | `ws/p4-0-contract` | Ready for review | specs, ADRs, crates, requests 360–373 |
-| 4.A sandbox | — | Waiting (wave 1) | |
-| 4.B permissions + settings | — | Waiting (wave 1) | |
+| 4.0 contract | `ws/p4-0-contract` | Merged 2026-12-29 | specs, ADRs, crates, requests 360–373; `just check` 1,664 passed |
+| 4.A sandbox | `ws/p4-a-sandbox` | Building (wave 1) | |
+| 4.B permissions + settings | `ws/p4-b-permissions` | Building (wave 1) | |
 | 4.C MCP | — | Waiting (wave 2) | |
-| 4.D extensibility | — | Waiting (wave 1) | |
+| 4.D extensibility | `ws/p4-d-extensibility` | Building (wave 1) | |
 | 4.E subagents | — | Waiting (wave 2) | |
 | 4.F context + memory | — | Waiting (wave 2) | |
 | 4.G media | — | Waiting (wave 2) | |
-| 4.H app-server + SDKs | — | Waiting (wave 1) | |
+| 4.H app-server + SDKs | `ws/p4-h-app-server` | Building (wave 1) | |
 | 4.I tools | — | Waiting (wave 3) | |
 | 4.J evals | — | Waiting (wave 4) | |
 | 4.K terminal | — | Waiting (wave 3) | |
