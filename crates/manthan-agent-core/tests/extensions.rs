@@ -1088,3 +1088,46 @@ async fn a_marketplace_plugin_brings_a_working_skill_command_and_hook() {
         Some(&plugin.root.display().to_string())
     );
 }
+
+#[tokio::test]
+async fn automatic_compaction_runs_pre_compact() {
+    let mut config = hooks_on();
+    config.context.compact_percent = 1;
+    config.context.keep_recent_turns = 1;
+    let long = "x".repeat(4_000);
+    let provider = Arc::new(ScriptedProvider::new(
+        "fake",
+        [
+            text(&format!("answer {long}")),
+            text("## Goal\nSay hi."),
+            text("second answer"),
+            text("third answer"),
+        ],
+    ));
+    let hooks = TestHooks::new(|_| Some(HookOutcome::default()));
+    let (deps, _) = deps(
+        provider.clone(),
+        vec![],
+        Arc::new(StaticPermissionEngine::allow_all()),
+        Arc::new(ScriptedApprovalUi::new([])),
+        config,
+    );
+    let agent = CoreAgent::new(deps).with_hooks(hooks.clone());
+    let mut s = session(&agent, provider, options()).await;
+    s.turn(&format!("first {long}")).await;
+    s.turn("second").await;
+    let seen = hooks.seen();
+    assert!(seen.contains(&HookEventData::PreCompact {
+        trigger: "auto".into(),
+        custom_instructions: None
+    }));
+    let starts: Vec<&HookEventData> = seen
+        .iter()
+        .filter(|e| matches!(e, HookEventData::SessionStart { .. }))
+        .collect();
+    assert_eq!(starts.len(), 1, "the compact start waits for the next work");
+    s.turn("third").await;
+    assert!(hooks.seen().contains(&HookEventData::SessionStart {
+        source: "compact".into()
+    }));
+}
