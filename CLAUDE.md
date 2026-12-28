@@ -5,10 +5,12 @@ Self-hosted LLM platform + Claude Code-class coding agent, built in Rust.
 - **Manthan Server**: OpenAI-compatible LLM gateway (accounts, invites, API keys, quotas, multi-model, feature flags) running open-weight models through llama.cpp now, vLLM/SGLang later.
 - **Manthan Agent / CLI `manthan`**: headless agent engine + terminal UI; later VS Code extension, ACP adapter, and Manthan Editor (rscode fork).
 
-## Current state (2026-12-25)
+## Current state (2026-12-29)
 - **Phase 0** (foundation) approved 2026-12-19. **Phase 1** (Manthan Server MVP) approved 2026-12-24; the server runs live on this Mac from `main`, behind Tailscale Funnel.
 - **Phase 2** (agent + CLI MVP) approved 2026-12-25 (report `docs/phases/reports/PHASE-2-report.md`). Also merged: React web UI (ADR-0019), docs site at `/docs`, production email, product website (`web/site`), server front page.
-- **Phase 3** (Server v1) started 2026-12-25 at the user's request: the task checklist in `docs/phases/PHASE-3-status.md` waits for the user's approval before building. Phase 4 starts when the user asks.
+- **Phase 3** (Server v1) built 2026-12-25 to 2026-12-28; report `docs/phases/reports/PHASE-3-report.md` (51 of 54 items done; SAML, image publishing and the legal review wait for the user). The live server runs on PostgreSQL 16.
+- **Phase 4** (Agent v1) started 2026-12-28. On that day the user asked for continuous development, phase after phase, without waiting for approval between phases; outward-facing steps still need the user. Checklist and waves: `docs/phases/PHASE-4-status.md`.
+- Deferred by the user to the end of the whole work: Turnstile, publishing Docker images, monitoring set-up on the Mac, the SAML decision, publishing the client libraries.
 
 ## Read before working
 1. `docs/phases/README.md`: phase order and the **multi-agent working rules** (contracts first, path ownership, worktrees, definition of done). Follow them.
