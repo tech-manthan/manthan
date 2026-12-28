@@ -12,9 +12,11 @@ pub mod config;
 mod context;
 mod events;
 mod history;
+mod hooks;
 mod input;
 pub mod prompts;
 pub mod setup;
+mod skills;
 #[cfg(any(test, feature = "test-util"))]
 pub mod testing;
 mod thread;
@@ -40,6 +42,7 @@ use manthan_tools::Tool;
 
 pub use config::{AgentConfig, ContextConfig, LoopConfig, ServerConfig, StoreConfig, UiConfig};
 pub use setup::{BuiltinTools, Stores, ThreadResource, builtin_tools, open_stores};
+pub use skills::SkillSet;
 
 use crate::history::Replay;
 use crate::setup::ToolCatalog;
@@ -142,6 +145,8 @@ impl CoreAgent {
                 catalog,
                 tools_config,
                 resources: Vec::new(),
+                hooks: None,
+                skills: Arc::default(),
             }),
         }
     }
@@ -149,13 +154,10 @@ impl CoreAgent {
     /// Per-thread resources to close when a thread shuts down (see [`builtin_tools`]).
     #[must_use]
     pub fn with_thread_resources(self, resources: Vec<Arc<dyn ThreadResource>>) -> Self {
+        let mut shared = Shared::clone(&self.shared);
+        shared.resources = resources;
         Self {
-            shared: Arc::new(Shared {
-                deps: self.shared.deps.clone(),
-                catalog: self.shared.catalog.clone(),
-                tools_config: Arc::clone(&self.shared.tools_config),
-                resources,
-            }),
+            shared: Arc::new(shared),
         }
     }
 
@@ -205,6 +207,7 @@ impl CoreAgent {
             }
         };
         let id = thread.id;
+        let resumed = !replay.items.is_empty() || replay.turns > 0;
         let inner = Arc::new(Inner {
             id,
             shared: Arc::clone(&self.shared),
@@ -223,6 +226,7 @@ impl CoreAgent {
                 steers: std::collections::VecDeque::new(),
                 approvals: std::collections::HashMap::new(),
                 closed: false,
+                works: 0,
             }),
             state: tokio::sync::Mutex::new(ThreadState {
                 thread,
@@ -234,11 +238,15 @@ impl CoreAgent {
                 micro_through: None,
                 todos: Arc::new(std::sync::Mutex::new(replay.todos)),
                 caps: std::collections::HashMap::new(),
+                hooks: hooks::ThreadHooks::new(resumed),
             }),
             cwd: options.cwd.clone(),
             project_root: options.project_root.clone(),
             spill_dir: deps.home.outputs_dir(&project).join(id.to_string()),
-            system_prompt: prompts::system(&options.cwd, &options.project_root),
+            system_prompt: skills::system_prompt(
+                &self.shared,
+                prompts::system(&options.cwd, &options.project_root),
+            ),
             idle: tokio::sync::Notify::new(),
         });
         for warning in warnings {

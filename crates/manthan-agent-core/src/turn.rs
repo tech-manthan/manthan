@@ -51,6 +51,7 @@ pub(crate) async fn run(
     work: Work,
     cancel: &CancellationToken,
 ) {
+    crate::hooks::before_work(inner, state).await;
     let model = inner.control().model.clone();
     let mut turn = TurnCtx {
         id: TurnId::new_v7(),
@@ -83,11 +84,21 @@ pub(crate) async fn run(
         Ok(()) => match work {
             Work::Turn(user) => body(inner, state, &mut turn, user, cancel).await,
             Work::Compact(instructions) => {
-                compact::manual(inner, state, &mut turn, instructions.as_deref(), cancel).await
+                crate::hooks::pre_compact(inner, "manual", instructions.as_deref()).await;
+                let done =
+                    compact::manual(inner, state, &mut turn, instructions.as_deref(), cancel).await;
+                crate::hooks::restart(state, "compact");
+                done
             }
-            Work::Clear => compact::clear(inner, state, &turn).await,
+            Work::Clear => {
+                crate::hooks::session_end(inner, "clear").await;
+                let done = compact::clear(inner, state, &turn).await;
+                crate::hooks::restart(state, "clear");
+                done
+            }
         },
     };
+    crate::skills::turn_ended(inner);
     let (status, err) = match result {
         Ok(status) => (status, None),
         Err(e) => {
@@ -196,6 +207,8 @@ async fn record_user(
         inner.shared.tools_config.max_output_bytes,
     )
     .await;
+    let mut attachments = attachments;
+    attachments.extend(crate::hooks::take_context(state));
     if !attachments.is_empty() {
         state.mentions.insert(item.id, attachments);
     }
@@ -380,6 +393,7 @@ fn queued(inner: &Inner) -> Option<UserInput> {
     }
 }
 
+#[allow(clippy::too_many_lines)]
 async fn body(
     inner: &Inner,
     state: &mut ThreadState,
@@ -387,6 +401,11 @@ async fn body(
     user: UserInput,
     cancel: &CancellationToken,
 ) -> Result<TurnStatus, AgentError> {
+    let user = match crate::skills::before_prompt(inner, state, turn, user, cancel).await? {
+        crate::skills::Prompt::Send(user) => user,
+        crate::skills::Prompt::Dropped => return Ok(TurnStatus::Completed),
+        crate::skills::Prompt::Interrupted => return Ok(TurnStatus::Interrupted),
+    };
     record_user(inner, state, turn, user).await?;
     let cfg = inner.deps().config.agent.clone();
     let provider = provider(inner, &turn.model)?;
@@ -474,12 +493,21 @@ async fn body(
                 inner.warn("the model hit its output limit; the answer may be cut off");
             }
             if inner.control().steers.is_empty() {
+                if let Some(reason) = crate::hooks::stop(inner, state, false).await {
+                    record_user(inner, state, turn, crate::hooks::stop_instruction(&reason))
+                        .await?;
+                    continue;
+                }
                 return Ok(TurnStatus::Completed);
             }
             continue;
         }
         if run_calls(inner, state, turn, &calls, cancel).await? {
             return Ok(TurnStatus::Interrupted);
+        }
+        if let Some(reason) = crate::hooks::stopped(state) {
+            inner.warn(format!("a hook stopped the turn: {reason}"));
+            return Ok(TurnStatus::Completed);
         }
     }
     inner.warn(format!(
@@ -841,7 +869,7 @@ async fn stream(
 }
 
 /// What to do with one call after the permission check.
-enum Prepared {
+pub(crate) enum Prepared {
     Run {
         tool: Arc<dyn Tool>,
         input: serde_json::Value,
@@ -870,7 +898,7 @@ fn tool_error(tool: &str, e: &ToolError) -> ToolOutput {
     })
 }
 
-fn context_for(
+pub(crate) fn context_for(
     inner: &Inner,
     state: &ThreadState,
     call_id: &ToolCallId,
@@ -966,6 +994,7 @@ async fn run_calls(
         });
         let results = futures::future::join_all(runs).await;
         for (call, result_id, mut output, target, duration_ms) in results {
+            crate::hooks::post_tool(inner, state, call, &mut output).await;
             if let Some(PermissionTarget::Paths { paths, .. }) = &target
                 && !output.is_error
             {
@@ -1114,7 +1143,7 @@ fn summary(tool: &str, target: &PermissionTarget) -> String {
     }
 }
 
-async fn prepare(
+pub(crate) async fn prepare(
     inner: &Inner,
     state: &mut ThreadState,
     turn: &TurnCtx,
@@ -1134,18 +1163,36 @@ async fn prepare(
             call.tool, call.input
         ))));
     }
+    let hook = crate::hooks::pre_tool(inner, state, call).await;
+    if let Some(answer) = hook.answer {
+        return Ok(Prepared::Answer(answer));
+    }
+    let changed;
+    let call = if hook.input == call.input {
+        call
+    } else {
+        changed = ToolCall {
+            input: hook.input,
+            ..call.clone()
+        };
+        &changed
+    };
     let ctx = context_for(inner, state, &call.call_id, cancel);
     let (target, request) = match check_target(inner, &tool, &call.input, &ctx) {
         Ok(pair) => pair,
         Err(output) => return Ok(Prepared::Answer(output)),
     };
-    let ask = match inner.deps().permissions.check(&request) {
+    let decision = crate::hooks::apply_ask(
+        inner.deps().permissions.check(&request),
+        hook.ask.as_deref(),
+    );
+    let ask = match decision {
         PermissionDecision::Allow { .. } => {
             return Ok(Prepared::Run {
                 tool,
                 input: call.input.clone(),
                 target,
-                note: None,
+                note: hook.note,
             });
         }
         PermissionDecision::Deny(reason) => {
@@ -1193,7 +1240,7 @@ async fn prepare(
             tool,
             input: call.input.clone(),
             target,
-            note: None,
+            note: hook.note,
         },
     })
 }
@@ -1273,12 +1320,16 @@ async fn ask_user(
         request: request.clone(),
     });
     let ui = Arc::clone(&inner.deps().approvals);
-    let decision = tokio::select! {
-        biased;
-        () = cancel.cancelled() => None,
-        Ok(d) = rx => Some(d),
-        d = ui.ask(request) => Some(d),
-    };
+    let message = format!("Manthan needs your approval: {}", request.prompt.summary);
+    let decision = crate::hooks::notifying(inner, message, async {
+        tokio::select! {
+            biased;
+            () = cancel.cancelled() => None,
+            Ok(d) = rx => Some(d),
+            d = ui.ask(request) => Some(d),
+        }
+    })
+    .await;
     inner.control().approvals.remove(&approval_id);
     let Some(decision) = decision else {
         return Ok(None);
