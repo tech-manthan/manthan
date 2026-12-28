@@ -589,8 +589,7 @@ transcriptions. (The S3 `FileStore` and the leader-only expired-upload sweep are
 **Metrics** [214]: registering the routing and worker metrics in `manthan-telemetry` with help
 text, which needs `worker`, `kind` and `mode` in the allowed labels of the no-user-labels test.
 
-**Console and tooling** [126, 174, 198]: the console's capability picker (`web/admin`
-`CAPABILITIES`) does not offer `rerank` and `transcription` yet; the CI step `svelte-check` (it
+**Console and tooling** [126, 198]: the CI step `svelte-check` (it
 runs `tsc --noEmit`) and its comments should say `typecheck`; the threat-catalogue test reads only
 `.ts`/`.js` under `web/admin/src` and should also read `.tsx`; the console's dev server reads
 `MANTHAN_DEV_API`, a `MANTHAN_*` name, where the chat's uses `CHAT_DEV_*`.

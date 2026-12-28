@@ -312,6 +312,22 @@ question.
   the server flag `agent.bypass_mode_allowed` is not false.
 - 2.C adds: `pub fn load(home: &Path, project_root: &Path, cli: CliRules, policy: OrgPolicy) ->
   Result<Arc<dyn PermissionEngine>, PermissionError>` (`CliRules` and `OrgPolicy` are 2.C's types).
+- Loading (request 108): besides `load`, the crate exports `RuleEngine::load(LoadOptions, ..)`,
+  where `LoadOptions` names the user home and the bypass flag explicitly (tests and the CLI pass
+  them, so tests never read the real home) and `inspect_fs` (default on); also
+  `ALWAYS_ALLOW_LAYER`, `settings_path` and `default_manthan_home` (`MANTHAN_CLI_HOME`, else
+  `~/.manthan`). `CliRules` is `{allow, ask, deny, mode}`; `OrgPolicy` is `{deny, ask,
+  default_mode, bypass_mode_allowed}`. With `inspect_fs` on, `check` reads file metadata and
+  directory listings, never file contents, to resolve symlinks and expand shell globs.
+- Matching details (request 108): `plan` also allows commands it recognises as read-only (`ls`,
+  `cat`, `git status`, ...) inside the project; deny and ask `WebFetch(domain:x)` rules also
+  cover subdomains of `x`, while an allow rule needs `*.x` for them; deny and ask `Bash(...)`
+  rules match the program by base name ignoring case, flags as a set and the rule's words as a
+  subsequence; a command whose program or script is not known (`$X`, `bash script.sh`,
+  `curl x | sh`, `git -c`) needs an exact (not `:*`) allow rule and asks even in `bypass`;
+  `bypass` also asks when a file command's path is known only at run time; `Read(dir/**)` also
+  covers `dir` itself; an allow rule for a command covers its redirections only inside the
+  project.
 - Fakes: `testing::StaticPermissionEngine`, `testing::ScriptedApprovalUi`.
 
 ### Rule syntax

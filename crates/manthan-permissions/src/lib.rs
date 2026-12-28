@@ -168,8 +168,9 @@ pub enum PermissionError {
     },
 }
 
-/// The permission engine. In-memory and synchronous: `check` never touches disk; `record` and
-/// `remove_rule` may write a settings file (small, done inline).
+/// The permission engine. Synchronous: `check` reads file metadata and directory listings (never
+/// file contents) to resolve symlinks and globs; `record` and `remove_rule` may write a settings
+/// file (small, done inline).
 pub trait PermissionEngine: Send + Sync + 'static {
     /// Checks one call against policy, rules, session approvals and the mode.
     fn check(&self, request: &PermissionRequest) -> PermissionDecision;
