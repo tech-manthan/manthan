@@ -192,9 +192,12 @@ impl CompiledRule {
         }
         if name.is_empty()
             || !name.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
-            || !name
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-' || (c == '*' && name.starts_with("mcp__")))
+            || !name.chars().all(|c| {
+                c.is_ascii_alphanumeric()
+                    || c == '_'
+                    || c == '-'
+                    || (c == '*' && name.starts_with("mcp__"))
+            })
         {
             return Err(invalid(
                 "a rule starts with a tool name such as Bash, Read or Edit",

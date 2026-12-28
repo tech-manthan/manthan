@@ -351,8 +351,8 @@ fn filter(
 /// The parts of an untrusted project layer that only tighten.
 fn tighten_only(f: SettingsFile, note: &mut impl FnMut(&str, IgnoredReason)) -> SettingsFile {
     let mut kept = SettingsFile::default();
-    kept.permissions.deny = f.permissions.deny.clone();
-    kept.permissions.ask = f.permissions.ask.clone();
+    kept.permissions.deny.clone_from(&f.permissions.deny);
+    kept.permissions.ask.clone_from(&f.permissions.ask);
     if let Some(m) = f.permissions.default_mode {
         if matches!(m, PermissionMode::Plan | PermissionMode::Default) {
             kept.permissions.default_mode = Some(m);
@@ -360,7 +360,7 @@ fn tighten_only(f: SettingsFile, note: &mut impl FnMut(&str, IgnoredReason)) -> 
             note("permissions.defaultMode", IgnoredReason::UntrustedProject);
         }
     }
-    kept.disabled_mcpjson_servers = f.disabled_mcpjson_servers.clone();
+    kept.disabled_mcpjson_servers.clone_from(&f.disabled_mcpjson_servers);
     if let Some(s) = &f.sandbox {
         let network = s.network.as_ref();
         let denied = network

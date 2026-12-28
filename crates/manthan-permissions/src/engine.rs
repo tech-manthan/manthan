@@ -289,6 +289,7 @@ impl RuleEngine {
     /// The start mode is `policy.start_mode`, else the settings' `defaultMode`, else `default`.
     /// `bypass` there fails with [`PermissionError::ModeNotAllowed`]; `auto` that is not
     /// allowed falls back to `default` with a note ([`RuleEngine::notes`]).
+    #[allow(clippy::too_many_lines, clippy::needless_pass_by_value)] // one step after another
     pub fn from_settings(
         opts: LoadOptions,
         settings: &EffectiveSettings,
@@ -333,7 +334,10 @@ impl RuleEngine {
             excluded.push(rule::CommandPattern::parse(spec).map_err(|message| {
                 PermissionError::InvalidRule {
                     pattern: e.value.clone(),
-                    message: format!("in sandbox.excludedCommands of {}: {message}", e.source.label()),
+                    message: format!(
+                        "in sandbox.excludedCommands of {}: {message}",
+                        e.source.label()
+                    ),
                 }
             })?);
         }
@@ -381,7 +385,10 @@ impl RuleEngine {
             (&settings.deny, RuleEffect::Deny),
             (&settings.ask, RuleEffect::Ask),
         ] {
-            for r in list.iter().filter(|r| manthan_settings::is_policy(r.source)) {
+            for r in list
+                .iter()
+                .filter(|r| manthan_settings::is_policy(r.source))
+            {
                 add(&r.value, effect, RuleSource::from(r.source))?;
             }
         }
@@ -992,7 +999,7 @@ impl RuleEngine {
             return Verdict::Allow(None);
         };
         if self.sandboxed_without_asking(mode) {
-            return self.sandboxed(sc, &paths, cd_outside.as_deref(), suggestion);
+            return self.sandboxed(sc, &paths, cd_outside.as_deref(), suggestion.as_ref());
         }
         match mode {
             // Bypass still keeps sensitive paths safe: a file it cannot name now is asked.
@@ -1038,11 +1045,11 @@ impl RuleEngine {
         sc: &SubCommand,
         paths: &SubPaths,
         cd_outside: Option<&str>,
-        suggestion: Option<String>,
+        suggestion: Option<&String>,
     ) -> Verdict {
         let ask = |reason: String| Verdict::Ask {
             reason,
-            suggestion: suggestion.clone(),
+            suggestion: suggestion.cloned(),
             kind: AskKind::Mode,
         };
         for form in &sc.deny_forms {
@@ -1083,7 +1090,10 @@ impl RuleEngine {
             .iter()
             .find(|(forms, write)| *write && !writable(forms))
         {
-            let shown = forms.first().map(|f| f.display().to_string()).unwrap_or_default();
+            let shown = forms
+                .first()
+                .map(|f| f.display().to_string())
+                .unwrap_or_default();
             return ask(format!("`{}` writes {shown}, outside the project", sc.text));
         }
         if !self.redirects_writable(sc) {
@@ -1098,9 +1108,10 @@ impl RuleEngine {
                 && targets.iter().all(|t| {
                     t.lit().is_some_and(|t| {
                         sc.cwd.dirs.iter().all(|d| {
-                            paths::resolve(d, t, self.opts.user_home.as_deref()).is_some_and(
-                                |p| self.is_temp(&paths::forms(&p, self.opts.inspect_fs)),
-                            )
+                            paths::resolve(d, t, self.opts.user_home.as_deref()).is_some_and(|p| {
+                                let forms = paths::forms(&p, self.opts.inspect_fs);
+                                self.is_temp(&forms) && !self.is_inside(&forms)
+                            })
                         })
                     })
                 });
@@ -1535,7 +1546,11 @@ impl RuleEngine {
     /// denies; a hook `ask` asks unless something denies; a hook `allow` skips what the mode
     /// would ask, never a deny or ask rule, a check that could not be made, or a mode that
     /// refuses (plan mode stays read-only).
-    fn decide(&self, request: &PermissionRequest, hook: Option<&HookVerdict>) -> PermissionDecision {
+    fn decide(
+        &self,
+        request: &PermissionRequest,
+        hook: Option<&HookVerdict>,
+    ) -> PermissionDecision {
         if let Some(h) = hook
             && h.permission == HookPermission::Deny
         {

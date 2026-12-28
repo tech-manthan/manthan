@@ -239,7 +239,12 @@ impl Audited {
         &self.log
     }
 
-    fn entry(&self, request: &PermissionRequest, ctx: &CheckContext, event: AuditEvent) -> AuditEntry {
+    fn entry(
+        &self,
+        request: &PermissionRequest,
+        ctx: &CheckContext,
+        event: AuditEvent,
+    ) -> AuditEntry {
         AuditEntry {
             time: self.log.now(),
             event,
@@ -261,7 +266,12 @@ impl Audited {
         }
     }
 
-    fn log_decision(&self, request: &PermissionRequest, ctx: &CheckContext, d: &PermissionDecision) {
+    fn log_decision(
+        &self,
+        request: &PermissionRequest,
+        ctx: &CheckContext,
+        d: &PermissionDecision,
+    ) {
         let mut e = self.entry(request, ctx, AuditEvent::Decision);
         let hook = ctx.hook.as_ref().map(|h| h.permission);
         let by_rule = |r: &Rule| {
@@ -422,7 +432,7 @@ mod tests {
         assert_eq!(rfc3339(UNIX_EPOCH), "1970-01-01T00:00:00.000Z");
         let t = UNIX_EPOCH + Duration::from_millis(1_798_538_645_123);
         assert_eq!(rfc3339(t), "2026-12-29T10:04:05.123Z");
-        let leap = UNIX_EPOCH + Duration::from_secs(951_782_400); // 2000-02-29
+        let leap = UNIX_EPOCH + Duration::from_hours(264_384); // 2000-02-29
         assert_eq!(rfc3339(leap), "2000-02-29T00:00:00.000Z");
     }
 
@@ -431,7 +441,10 @@ mod tests {
         let url = PermissionTarget::Url {
             url: "https://user:pw@example.org/a?token=secret#x".into(),
         };
-        assert_eq!(target_summary("web_fetch", &url), "fetch https://example.org/a");
+        assert_eq!(
+            target_summary("web_fetch", &url),
+            "fetch https://example.org/a"
+        );
         let long = PermissionTarget::Command {
             command: "x".repeat(2000),
             cwd: PathBuf::from("/p"),
@@ -439,10 +452,7 @@ mod tests {
         let s = target_summary("bash", &long);
         assert_eq!(s.chars().count(), MAX_TARGET_CHARS + 1);
         assert!(s.ends_with('…'));
-        assert_eq!(
-            target_summary("todo", &PermissionTarget::None),
-            "use todo"
-        );
+        assert_eq!(target_summary("todo", &PermissionTarget::None), "use todo");
         let bad = PermissionTarget::Url { url: "::".into() };
         assert_eq!(target_summary("web_fetch", &bad), "fetch (not a URL)");
     }

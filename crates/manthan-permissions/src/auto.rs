@@ -105,10 +105,7 @@ pub(crate) fn always_ask(words: &[Word]) -> Option<String> {
         let Ok(p) = CommandPattern::parse(spec.trim_end_matches(":*").trim_end()) else {
             continue;
         };
-        let p = CommandPattern {
-            prefix: true,
-            ..p
-        };
+        let p = CommandPattern { prefix: true, ..p };
         match p.denies(words) {
             Match::Yes => {
                 return Some(format!(
@@ -138,7 +135,11 @@ fn http_write(words: &[Word]) -> Option<String> {
     if prog != "curl" && prog != "wget" {
         return None;
     }
-    let says = || Some(format!("`{prog}` sends data to a server, so auto mode asks"));
+    let says = || {
+        Some(format!(
+            "`{prog}` sends data to a server, so auto mode asks"
+        ))
+    };
     let mut args = words[1..].iter().peekable();
     while let Some(w) = args.next() {
         let Some(a) = w.lit() else {
@@ -169,8 +170,17 @@ fn http_write(words: &[Word]) -> Option<String> {
                 }
             }
             let data = [
-                "-d", "--data", "--data-raw", "--data-binary", "--data-urlencode", "--json",
-                "-F", "--form", "--form-string", "-T", "--upload-file",
+                "-d",
+                "--data",
+                "--data-raw",
+                "--data-binary",
+                "--data-urlencode",
+                "--json",
+                "-F",
+                "--form",
+                "--form-string",
+                "-T",
+                "--upload-file",
             ];
             let flag = a.split_once('=').map_or(a, |(f, _)| f);
             if data.contains(&flag)
@@ -331,10 +341,17 @@ mod tests {
     #[test]
     fn finds_recursive_rm_targets() {
         let t = |s: &str| {
-            recursive_rm_targets(&lit(s))
-                .map(|v| v.into_iter().filter_map(Word::lit).map(str::to_owned).collect::<Vec<_>>())
+            recursive_rm_targets(&lit(s)).map(|v| {
+                v.into_iter()
+                    .filter_map(Word::lit)
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>()
+            })
         };
-        assert_eq!(t("rm -rf build dist"), Some(vec!["build".into(), "dist".into()]));
+        assert_eq!(
+            t("rm -rf build dist"),
+            Some(vec!["build".into(), "dist".into()])
+        );
         assert_eq!(t("rm -R x"), Some(vec!["x".into()]));
         assert_eq!(t("rm --recursive x"), Some(vec!["x".into()]));
         assert_eq!(t("rm -f -- -r"), None);

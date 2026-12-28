@@ -1,6 +1,8 @@
 //! The whole hierarchy: reading every layer, policy-only keys, trust, plugins, locks, the
 //! sandbox merge, MCP server policy and the `--settings` option.
 
+#![allow(clippy::assert_is_empty, clippy::too_many_lines)]
+
 use std::path::{Path, PathBuf};
 
 use manthan_agent_protocol::{HookEventName, PermissionMode};
@@ -133,12 +135,12 @@ fn policy_only_keys_count_only_in_managed_and_org() {
         assert!(!m.rules_locked && !m.hooks_locked, "{source:?}");
         assert!(m.allowed_mcp_servers.is_none() && m.denied_mcp_servers.is_empty());
         let reasons: Vec<IgnoredReason> = ignored(&m).iter().map(|(_, _, r)| *r).collect();
-        assert!(
+        assert_eq!(
             reasons
                 .iter()
                 .filter(|r| **r == IgnoredReason::PolicyOnly)
-                .count()
-                == 4
+                .count(),
+            4
         );
         // `disableBypassMode` may come from the user file, not from the others.
         assert_eq!(

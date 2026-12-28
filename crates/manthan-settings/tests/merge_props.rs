@@ -1,5 +1,7 @@
 //! Properties of the merge, over random layers.
 
+#![allow(clippy::assert_is_empty, clippy::too_many_lines)]
+
 use std::collections::BTreeMap;
 
 use manthan_agent_protocol::{HookEventName, PermissionMode};
