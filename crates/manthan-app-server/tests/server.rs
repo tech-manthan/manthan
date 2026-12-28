@@ -270,7 +270,7 @@ async fn an_error_answer_or_a_bad_one_denies() {
             Event::ItemCompleted { item } if matches!(&item.kind, ItemKind::ApprovalDecision(o) if o.decision == manthan_agent_protocol::ApprovalDecision::Deny { note: None })
         ));
         assert!(denied);
-        assert!(h.tool.calls().is_empty());
+        assert_eq!(h.tool.calls().len(), 0);
     }
 }
 
@@ -292,7 +292,7 @@ async fn without_the_capability_approvals_come_as_events_and_thread_op_answers()
     let before = c
         .until(|m| event_type(m) == Some("approval_requested"))
         .await;
-    assert!(server_requests(&before).is_empty());
+    assert_eq!(server_requests(&before).len(), 0);
     let approval = envelopes(&before)
         .into_iter()
         .find_map(|e| match e.event {
@@ -317,7 +317,7 @@ async fn without_the_capability_approvals_come_as_events_and_thread_op_answers()
     .await
     .unwrap();
     let after = c.until_turn_completed().await;
-    assert!(server_requests(&after).is_empty());
+    assert_eq!(server_requests(&after).len(), 0);
     assert_eq!(h.tool.calls().len(), 1);
 }
 
@@ -374,7 +374,7 @@ async fn an_interrupt_withdraws_the_pending_approval() {
     ))
     .await;
     assert!(c.call(names::THREAD_LIST, json!({})).await.is_ok());
-    assert!(h.tool.calls().is_empty());
+    assert_eq!(h.tool.calls().len(), 0);
 }
 
 #[tokio::test]
@@ -514,7 +514,7 @@ async fn ops_shortcuts_and_errors() {
         .await
         .unwrap_err();
     assert_eq!(code(&closed), ErrorCode::ThreadNotFound.code());
-    assert!(h.server.open_threads().is_empty());
+    assert_eq!(h.server.open_threads().len(), 0);
 
     // Resumed from its transcript, then forked.
     let resumed = c
@@ -720,7 +720,7 @@ async fn shutdown_closes_threads_and_the_connection() {
         .await
         .unwrap()
         .unwrap();
-    assert!(h.server.open_threads().is_empty());
+    assert_eq!(h.server.open_threads().len(), 0);
 }
 
 #[tokio::test]
@@ -734,12 +734,12 @@ async fn a_client_that_goes_away_leaves_no_threads_open() {
         .await
         .unwrap()
         .unwrap();
-    assert!(h.server.open_threads().is_empty());
+    assert_eq!(h.server.open_threads().len(), 0);
 }
 
 #[tokio::test]
 async fn a_client_that_stops_reading_is_cut_off() {
-    let long: String = (0..400).map(|i| format!("w{i} ")).collect();
+    let long = "word ".repeat(400);
     let h = Harness::new(Options {
         script: vec![text(&long)],
         limits: Limits {
@@ -762,7 +762,7 @@ async fn a_client_that_stops_reading_is_cut_off() {
         .await
         .expect("the server kept a client that fell behind")
         .unwrap();
-    assert!(h.server.open_threads().is_empty());
+    assert_eq!(h.server.open_threads().len(), 0);
     let mut rest = Vec::new();
     while let Some(m) = c.next().await {
         rest.push(m);

@@ -1,7 +1,7 @@
 //! Test helpers: a JSON-RPC client over an in-memory connection, and an app-server over the
 //! real agent core with a scripted model, in-memory stores and a fake tool.
 
-#![allow(dead_code, clippy::missing_panics_doc)]
+#![allow(dead_code, clippy::missing_panics_doc, clippy::unnecessary_wraps)]
 
 use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;

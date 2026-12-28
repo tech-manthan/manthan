@@ -464,7 +464,7 @@ async fn without_the_capability_questions_are_events_only() {
     let before = c
         .until(|m| support::event_type(m) == Some("input_requested"))
         .await;
-    assert!(server_requests(&before).is_empty());
+    assert_eq!(server_requests(&before).len(), 0);
     let request_id = envelopes(&before)
         .into_iter()
         .find_map(|e| match e.event {
@@ -479,7 +479,7 @@ async fn without_the_capability_questions_are_events_only() {
     .await
     .unwrap();
     let after = c.until_turn_completed().await;
-    assert!(server_requests(&after).is_empty());
+    assert_eq!(server_requests(&after).len(), 0);
     assert_eq!(
         agent.threads.lock().unwrap()[0].answers.lock().unwrap()[0].1,
         InputResponse::Decline
@@ -528,7 +528,7 @@ async fn a_thread_that_does_not_start_is_an_internal_error() {
     let id = c.request(names::THREAD_START, json!({"cwd": cwd()})).await;
     let e = c.answer(&id).await.unwrap_err();
     assert_eq!(e.code, ErrorCode::InternalError.code());
-    assert!(server.open_threads().is_empty());
+    assert_eq!(server.open_threads().len(), 0);
 }
 
 #[tokio::test]

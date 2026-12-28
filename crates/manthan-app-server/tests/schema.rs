@@ -95,15 +95,15 @@ impl Validator<'_> {
             let target = self.defs.get(name).ok_or(format!("{path}: unknown {r}"))?;
             self.check(value, target, path)?;
         }
-        if let Some(c) = s.get("const") {
-            if value != c {
-                return Err(format!("{path}: {value} is not {c}"));
-            }
+        if let Some(c) = s.get("const")
+            && value != c
+        {
+            return Err(format!("{path}: {value} is not {c}"));
         }
-        if let Some(list) = s.get("enum").and_then(Value::as_array) {
-            if !list.contains(value) {
-                return Err(format!("{path}: {value} not in {list:?}"));
-            }
+        if let Some(list) = s.get("enum").and_then(Value::as_array)
+            && !list.contains(value)
+        {
+            return Err(format!("{path}: {value} not in {list:?}"));
         }
         if let Some(t) = s.get("type") {
             let types: Vec<&str> = match t {
@@ -158,10 +158,10 @@ impl Validator<'_> {
                 return Err(format!("{path}: {value} matches {ok} of oneOf"));
             }
         }
-        if let Some(alts) = s.get("anyOf").and_then(Value::as_array) {
-            if !alts.iter().any(|a| self.check(value, a, path).is_ok()) {
-                return Err(format!("{path}: {value} matches nothing in anyOf"));
-            }
+        if let Some(alts) = s.get("anyOf").and_then(Value::as_array)
+            && !alts.iter().any(|a| self.check(value, a, path).is_ok())
+        {
+            return Err(format!("{path}: {value} matches nothing in anyOf"));
         }
         Ok(())
     }

@@ -38,7 +38,7 @@ pub fn breaking_changes(old: &Model, new: &Model) -> Vec<String> {
         match new.error_codes.iter().find(|(n, _)| n == name) {
             None => out.push(format!("error code {name} was removed")),
             Some((_, c)) if c != code => {
-                out.push(format!("error code {name} changed from {code} to {c}"))
+                out.push(format!("error code {name} changed from {code} to {c}"));
             }
             Some(_) => {}
         }
@@ -165,6 +165,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::type_complexity)]
     fn removals_renames_and_tightening_break() {
         let old = model(&base(), "1.0");
         let cases: Vec<(Box<dyn Fn(&mut Value)>, &str)> = vec![

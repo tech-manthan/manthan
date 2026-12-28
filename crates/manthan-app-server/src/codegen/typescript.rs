@@ -64,6 +64,7 @@ fn open_note(open: bool) -> &'static str {
     }
 }
 
+#[allow(clippy::too_many_lines)] // one arm per kind of definition
 fn def(out: &mut String, n: &Named) {
     match &n.def {
         Def::Alias { ty: t, pattern } => {
