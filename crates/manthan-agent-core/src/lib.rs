@@ -41,6 +41,7 @@ use manthan_store::{
 use manthan_tools::Tool;
 
 pub use config::{AgentConfig, ContextConfig, LoopConfig, ServerConfig, StoreConfig, UiConfig};
+pub use hooks::SandboxWrapper;
 pub use setup::{BuiltinTools, Stores, ThreadResource, builtin_tools, open_stores};
 pub use skills::SkillSet;
 

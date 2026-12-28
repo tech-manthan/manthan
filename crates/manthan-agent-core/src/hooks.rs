@@ -338,8 +338,9 @@ pub(crate) async fn notifying<T>(
     loop {
         tokio::select! {
             biased;
-            out = &mut main => return out,
+            // The hook starts first, so a quick answer does not cancel it before it ran.
             _ = &mut side, if !side_done => side_done = true,
+            out = &mut main => return out,
         }
     }
 }
@@ -365,6 +366,56 @@ pub(crate) fn watch_idle(inner: &Arc<Inner>, works: u64) {
             let _ = fire(&inner, HookEventData::Notification { message }).await;
         }
     });
+}
+
+/// Runs command hooks inside the sandbox, with the policy `bash` commands get.
+pub struct SandboxWrapper {
+    sandbox: Arc<dyn manthan_sandbox::Sandbox>,
+    policy: manthan_sandbox::SandboxPolicy,
+    proxy: Option<manthan_sandbox::ProxyHandle>,
+}
+
+impl SandboxWrapper {
+    /// Hooks run through `sandbox` under `policy` (with the egress `proxy` when it uses one).
+    #[must_use]
+    pub fn new(
+        sandbox: Arc<dyn manthan_sandbox::Sandbox>,
+        policy: manthan_sandbox::SandboxPolicy,
+        proxy: Option<manthan_sandbox::ProxyHandle>,
+    ) -> Self {
+        Self {
+            sandbox,
+            policy,
+            proxy,
+        }
+    }
+}
+
+impl manthan_extensibility::hooks::CommandWrapper for SandboxWrapper {
+    fn wrap(
+        &self,
+        command: manthan_extensibility::hooks::HookCommand,
+    ) -> Result<manthan_extensibility::hooks::HookCommand, String> {
+        let spec = manthan_sandbox::CommandSpec {
+            program: command.program,
+            args: command.args,
+            cwd: command.cwd,
+            env: command.env,
+            clear_env: command.clear_env,
+        };
+        let wrapped = self
+            .sandbox
+            .wrap(spec, &self.policy, self.proxy.as_ref())
+            .map_err(|e| e.to_string())?;
+        Ok(manthan_extensibility::hooks::HookCommand {
+            program: wrapped.program,
+            args: wrapped.args,
+            cwd: wrapped.cwd,
+            env: wrapped.env,
+            env_remove: command.env_remove,
+            clear_env: wrapped.clear_env,
+        })
+    }
 }
 
 #[cfg(test)]
