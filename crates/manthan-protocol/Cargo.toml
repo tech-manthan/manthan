@@ -13,10 +13,13 @@ serde_json = { workspace = true }
 uuid = { workspace = true }
 thiserror = { workspace = true }
 utoipa = { workspace = true, optional = true }
+schemars = { workspace = true, optional = true }
 
 [features]
 # `utoipa::ToSchema` for the wire types, for `/openapi.json`.
 openapi = ["dep:utoipa"]
+# `schemars::JsonSchema` for public ids and `UnixMillis`, for the app-server JSON Schema.
+schema = ["dep:schemars"]
 
 [dev-dependencies]
 pretty_assertions = { workspace = true }

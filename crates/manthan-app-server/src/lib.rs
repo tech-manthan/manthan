@@ -1,14 +1,23 @@
 //! The app-server: the agent over JSON-RPC 2.0.
 //!
-//! [`jsonrpc`] has the envelope, [`methods`] every method with its params and result, and
+//! [`jsonrpc`] has the envelope, [`methods`] every method with its params and result,
 //! [`transport`] the framing (one JSON message per line on stdio and sockets, one per text
-//! frame on WebSocket). The server loop that binds these to an `Agent` is built against this
-//! contract.
+//! frame on WebSocket), [`server`] the loop that binds them to an `Agent`, and [`listen`] the
+//! listeners (`stdio`, `ws://`, `unix:`, `pipe:`). With the `schema` feature, [`schema`] builds
+//! the JSON Schema and [`codegen`] the TypeScript, Kotlin and Python types from it.
 //!
 //! Contract: `docs/specs/app-server.md`.
 
+pub mod approvals;
+#[cfg(feature = "schema")]
+pub mod codegen;
+pub mod history;
 pub mod jsonrpc;
+pub mod listen;
 pub mod methods;
+#[cfg(feature = "schema")]
+pub mod schema;
+pub mod server;
 #[cfg(any(test, feature = "test-util"))]
 pub mod testing;
 pub mod transport;
@@ -17,15 +26,8 @@ pub mod transport;
 /// and server with the same major number work together.
 pub const PROTOCOL_VERSION: &str = "1.0";
 
+pub use approvals::ClientApprovals;
 pub use jsonrpc::{ErrorCode, ErrorObject, Message, RequestId};
-pub use transport::{Connection, TransportError};
-
-/// Dependencies the server loop, WebSocket listener and schema export will use (ADR-0022),
-/// held until then.
-mod reserved_deps {
-    use axum as _;
-    use futures as _;
-    use manthan_agent_core as _;
-    use schemars as _;
-    use tracing as _;
-}
+pub use listen::{Listen, ListenError};
+pub use server::{AppServer, AppServerDeps, Limits, ThreadDefaults};
+pub use transport::{Connection, LineConnection, TransportError};

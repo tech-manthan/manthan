@@ -55,6 +55,7 @@ pub mod names {
 
 /// Who is talking.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct PeerInfo {
     /// Name, e.g. `manthan-vscode`.
     pub name: String,
@@ -64,6 +65,7 @@ pub struct PeerInfo {
 
 /// What the client can do.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ClientCapabilities {
     /// It answers `approval/request`. Without it approvals arrive only as
     /// `approval_requested` events and are answered with `thread/op` `approve`.
@@ -79,6 +81,7 @@ pub struct ClientCapabilities {
 
 /// `initialize` params.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct InitializeParams {
     /// The client.
     pub client_info: PeerInfo,
@@ -91,6 +94,7 @@ pub struct InitializeParams {
 
 /// `initialize` result.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct InitializeResult {
     /// The server (`manthan`, its version).
     pub server_info: PeerInfo,
@@ -103,6 +107,7 @@ pub struct InitializeResult {
 /// Options shared by `thread/start`, `thread/resume` and `thread/fork`. Absent fields take the
 /// config and settings defaults.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ThreadParams {
     /// Working directory (absolute).
     pub cwd: PathBuf,
@@ -122,6 +127,7 @@ pub struct ThreadParams {
 
 /// `thread/start` params.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ThreadStartParams {
     /// Options.
     #[serde(flatten)]
@@ -130,6 +136,7 @@ pub struct ThreadStartParams {
 
 /// `thread/resume` params.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ThreadResumeParams {
     /// The thread.
     pub thread_id: ThreadId,
@@ -140,6 +147,7 @@ pub struct ThreadResumeParams {
 
 /// `thread/fork` params.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ThreadForkParams {
     /// Where to fork.
     pub fork: ForkPoint,
@@ -151,6 +159,7 @@ pub struct ThreadForkParams {
 /// Result of `thread/start`, `thread/resume` and `thread/fork`. Events of the thread follow
 /// as `thread/event` notifications, starting with `thread_started` (seq 0 for a new thread).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ThreadOpened {
     /// The thread.
     pub thread: Thread,
@@ -158,6 +167,7 @@ pub struct ThreadOpened {
 
 /// `thread/list` params.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ThreadListParams {
     /// Only threads of this project root.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -172,6 +182,7 @@ pub struct ThreadListParams {
 
 /// `thread/list` result.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ThreadListResult {
     /// Threads, newest first.
     pub threads: Vec<Thread>,
@@ -179,6 +190,7 @@ pub struct ThreadListResult {
 
 /// `thread/read` and `thread/close` params.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ThreadIdParams {
     /// The thread.
     pub thread_id: ThreadId,
@@ -186,6 +198,7 @@ pub struct ThreadIdParams {
 
 /// `thread/read` result.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ThreadReadResult {
     /// The thread.
     pub thread: Thread,
@@ -195,6 +208,7 @@ pub struct ThreadReadResult {
 
 /// `turn/start` and `turn/steer` params.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct TurnInputParams {
     /// The thread.
     pub thread_id: ThreadId,
@@ -204,6 +218,7 @@ pub struct TurnInputParams {
 
 /// `thread/op` params: any operation.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ThreadOpParams {
     /// The thread.
     pub thread_id: ThreadId,
@@ -213,6 +228,7 @@ pub struct ThreadOpParams {
 
 /// `$/cancelRequest` params.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct CancelParams {
     /// The request to cancel.
     pub id: crate::RequestId,
@@ -223,6 +239,7 @@ pub type ThreadEventParams = EventEnvelope;
 
 /// `approval/request` params.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ApprovalRequestParams {
     /// The request.
     pub request: ApprovalRequest,
@@ -230,6 +247,7 @@ pub struct ApprovalRequestParams {
 
 /// `approval/request` result.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ApprovalRequestResult {
     /// The answer.
     pub decision: ApprovalDecision,
@@ -237,6 +255,7 @@ pub struct ApprovalRequestResult {
 
 /// `input/request` params.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct InputRequestParams {
     /// The question.
     pub request: InputRequest,
@@ -244,6 +263,7 @@ pub struct InputRequestParams {
 
 /// `input/request` result.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct InputRequestResult {
     /// The answer.
     pub response: InputResponse,
@@ -252,4 +272,169 @@ pub struct InputRequestResult {
 /// The empty result of methods that only acknowledge (`turn/*`, `thread/op`, `thread/close`,
 /// `shutdown`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Ack {}
+
+/// Who sends a method.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Direction {
+    /// The client calls the server.
+    ClientToServer,
+    /// The server calls the client.
+    ServerToClient,
+}
+
+/// Whether a method wants an answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MethodKind {
+    /// A request: one response or error comes back.
+    Request,
+    /// A notification: nothing comes back.
+    Notification,
+}
+
+/// One row of the method table: its name, direction, kind, and the names of its params and
+/// result types (as in the JSON Schema's `$defs`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct MethodSpec {
+    /// Method name.
+    pub name: &'static str,
+    /// Who sends it.
+    pub direction: Direction,
+    /// Request or notification.
+    pub kind: MethodKind,
+    /// Params type.
+    pub params: &'static str,
+    /// Result type (`None` for notifications).
+    pub result: Option<&'static str>,
+}
+
+const fn request(
+    name: &'static str,
+    direction: Direction,
+    params: &'static str,
+    result: &'static str,
+) -> MethodSpec {
+    MethodSpec {
+        name,
+        direction,
+        kind: MethodKind::Request,
+        params,
+        result: Some(result),
+    }
+}
+
+const fn notification(
+    name: &'static str,
+    direction: Direction,
+    params: &'static str,
+) -> MethodSpec {
+    MethodSpec {
+        name,
+        direction,
+        kind: MethodKind::Notification,
+        params,
+        result: None,
+    }
+}
+
+/// Every method of the protocol.
+pub const METHODS: &[MethodSpec] = &[
+    request(
+        names::INITIALIZE,
+        Direction::ClientToServer,
+        "InitializeParams",
+        "InitializeResult",
+    ),
+    notification(names::INITIALIZED, Direction::ClientToServer, "Ack"),
+    request(
+        names::THREAD_START,
+        Direction::ClientToServer,
+        "ThreadStartParams",
+        "ThreadOpened",
+    ),
+    request(
+        names::THREAD_RESUME,
+        Direction::ClientToServer,
+        "ThreadResumeParams",
+        "ThreadOpened",
+    ),
+    request(
+        names::THREAD_FORK,
+        Direction::ClientToServer,
+        "ThreadForkParams",
+        "ThreadOpened",
+    ),
+    request(
+        names::THREAD_LIST,
+        Direction::ClientToServer,
+        "ThreadListParams",
+        "ThreadListResult",
+    ),
+    request(
+        names::THREAD_READ,
+        Direction::ClientToServer,
+        "ThreadIdParams",
+        "ThreadReadResult",
+    ),
+    request(
+        names::THREAD_CLOSE,
+        Direction::ClientToServer,
+        "ThreadIdParams",
+        "Ack",
+    ),
+    request(
+        names::TURN_START,
+        Direction::ClientToServer,
+        "TurnInputParams",
+        "Ack",
+    ),
+    request(
+        names::TURN_STEER,
+        Direction::ClientToServer,
+        "TurnInputParams",
+        "Ack",
+    ),
+    request(
+        names::TURN_INTERRUPT,
+        Direction::ClientToServer,
+        "ThreadIdParams",
+        "Ack",
+    ),
+    request(
+        names::THREAD_OP,
+        Direction::ClientToServer,
+        "ThreadOpParams",
+        "Ack",
+    ),
+    request(names::SHUTDOWN, Direction::ClientToServer, "Ack", "Ack"),
+    notification(
+        names::CANCEL_REQUEST,
+        Direction::ClientToServer,
+        "CancelParams",
+    ),
+    notification(
+        names::THREAD_EVENT,
+        Direction::ServerToClient,
+        "EventEnvelope",
+    ),
+    notification(
+        names::CANCEL_REQUEST,
+        Direction::ServerToClient,
+        "CancelParams",
+    ),
+    request(
+        names::APPROVAL_REQUEST,
+        Direction::ServerToClient,
+        "ApprovalRequestParams",
+        "ApprovalRequestResult",
+    ),
+    request(
+        names::INPUT_REQUEST,
+        Direction::ServerToClient,
+        "InputRequestParams",
+        "InputRequestResult",
+    ),
+];

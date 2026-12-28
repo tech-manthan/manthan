@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 /// Tokens one model call (or a sum of calls) used, normalised across providers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Usage {
     /// Prompt tokens processed, excluding cache reads.
     pub input_tokens: u64,
@@ -19,6 +20,7 @@ pub struct Usage {
 
 /// How full the context window is, for the token meter and compaction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ContextUsage {
     /// Tokens the next request would send (system + tools + memory + history).
     pub used_tokens: u64,

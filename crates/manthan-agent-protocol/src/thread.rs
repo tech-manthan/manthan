@@ -14,6 +14,7 @@ use crate::usage::Usage;
 /// Which model answers: a provider name from `config.toml` `[providers.<name>]` and a model id
 /// that provider knows. Neither has a built-in default.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ModelRef {
     /// Provider name (config key), e.g. `manthan`.
     pub provider: String,
@@ -23,6 +24,7 @@ pub struct ModelRef {
 
 /// Where a forked thread branched off.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ForkPoint {
     /// The thread it was forked from.
     pub thread_id: ThreadId,
@@ -32,6 +34,7 @@ pub struct ForkPoint {
 
 /// One conversation with the agent in one working directory.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Thread {
     /// Id.
     pub id: ThreadId,
@@ -55,6 +58,7 @@ pub struct Thread {
 
 /// How a turn ended (or that it is still running).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum TurnStatus {
     /// Still running.
@@ -69,6 +73,7 @@ pub enum TurnStatus {
 
 /// One user request and everything the agent did to answer it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Turn {
     /// Id.
     pub id: TurnId,

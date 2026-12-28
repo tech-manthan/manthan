@@ -5,6 +5,7 @@ use serde_json::Value;
 
 /// A request id: a number or a string, echoed in the response.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(untagged)]
 pub enum RequestId {
     /// Number.
@@ -159,8 +160,10 @@ pub enum ErrorCode {
     TurnInProgress,
     /// The agent refused or failed; `data.agent_code` says why.
     AgentError,
-    /// The server is shutting down.
+    /// The server is shutting down, or the client fell too far behind.
     ShuttingDown,
+    /// The client cancelled the request with `$/cancelRequest`.
+    RequestCancelled,
 }
 
 impl ErrorCode {
@@ -179,6 +182,7 @@ impl ErrorCode {
             Self::TurnInProgress => -32004,
             Self::AgentError => -32005,
             Self::ShuttingDown => -32006,
+            Self::RequestCancelled => -32800,
         }
     }
 

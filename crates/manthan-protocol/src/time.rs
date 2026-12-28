@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 /// Unix epoch milliseconds, UTC: the unit of every `_at` database column.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(transparent)]
 pub struct UnixMillis(pub i64);
 

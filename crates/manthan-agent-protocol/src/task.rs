@@ -8,6 +8,8 @@ use crate::thread::ModelRef;
 
 /// What kind of work a task is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(extend("x-manthan-open" = true)))]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum TaskKind {
@@ -21,6 +23,7 @@ pub enum TaskKind {
 
 /// Where a task is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum TaskStatus {
     /// Running (or, for a scheduled task, waiting for its next run).
@@ -35,6 +38,7 @@ pub enum TaskStatus {
 
 /// One background task, as clients list it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct BackgroundTask {
     /// Id (the monitor tool and `Op::KillTask` use it).
     pub id: TaskId,
@@ -57,6 +61,7 @@ pub struct BackgroundTask {
 /// A subagent: a child thread started by the `task` tool with its own context, prompt, tools
 /// and model. Its events travel on its own thread id; the parent sees this summary.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct SubagentRun {
     /// The child thread.
     pub thread_id: ThreadId,

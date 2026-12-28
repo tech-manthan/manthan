@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 /// How much of the file system a sandboxed command may change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum SandboxMode {
     /// No OS sandbox: commands run with the user's own rights (today's behaviour).
@@ -25,6 +26,8 @@ pub enum SandboxMode {
 
 /// Network access of a sandboxed command.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(extend("x-manthan-open" = true)))]
 #[serde(tag = "type", rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum NetworkAccess {
@@ -43,6 +46,7 @@ pub enum NetworkAccess {
 
 /// What one sandboxed command may do.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct SandboxPolicy {
     /// File-system mode.
     pub mode: SandboxMode,
@@ -64,6 +68,8 @@ pub struct SandboxPolicy {
 
 /// What the sandbox reports about itself, for `/doctor`, `/status` and the app-server.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(extend("x-manthan-open" = true)))]
 #[serde(tag = "type", rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum SandboxStatus {

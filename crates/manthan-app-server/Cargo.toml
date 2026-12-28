@@ -8,12 +8,25 @@ license.workspace = true
 publish = false
 
 [features]
+default = ["schema"]
+# `schemars::JsonSchema` for every method payload (and the protocol crates' types), the schema
+# export and the type generators (`app-server-schema`).
+schema = ["manthan-agent-protocol/schema", "manthan-protocol/schema"]
 # In-memory transport pair for tests in other crates (`testing` module).
 test-util = []
 
+[[bin]]
+name = "app-server-schema"
+path = "src/bin/app-server-schema.rs"
+required-features = ["schema"]
+
 [dependencies]
 manthan-agent-protocol = { workspace = true }
+manthan-protocol = { workspace = true }
 manthan-agent-core = { workspace = true }
+manthan-permissions = { workspace = true }
+manthan-store = { workspace = true }
+manthan-os = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
@@ -24,12 +37,23 @@ tokio-util = { workspace = true }
 tracing = { workspace = true }
 axum = { workspace = true, features = ["ws"] }
 schemars = { workspace = true }
+rand = { workspace = true }
+subtle = { workspace = true }
+url = { workspace = true }
+# Field paths in `invalid_params` errors (already in the tree through axum).
+serde_path_to_error = "0.1.20"
 
 [dev-dependencies]
 manthan-app-server = { workspace = true, features = ["test-util"] }
+manthan-agent-core = { workspace = true, features = ["test-util"] }
+manthan-providers = { workspace = true, features = ["test-util"] }
+manthan-permissions = { workspace = true, features = ["test-util"] }
+manthan-store = { workspace = true, features = ["test-util"] }
+manthan-tools = { workspace = true, features = ["test-util"] }
 pretty_assertions = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
 tokio-tungstenite = { workspace = true }
+tempfile = { workspace = true }
 
 [lints]
 workspace = true

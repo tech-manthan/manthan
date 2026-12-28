@@ -19,6 +19,10 @@ const ENCODED_LEN: usize = 26;
 pub trait IdKind {
     /// Prefix without the trailing underscore, e.g. `"usr"`.
     const PREFIX: &'static str;
+
+    /// Name of the type in a JSON Schema (`ThreadId`); empty: `Id_<prefix>`.
+    #[cfg(feature = "schema")]
+    const SCHEMA_NAME: &'static str = "";
 }
 
 /// A typed public ID wrapping a row UUID.
@@ -75,6 +79,26 @@ impl<K: IdKind> utoipa::PartialSchema for PublicId<K> {
 impl<K: IdKind> utoipa::ToSchema for PublicId<K> {
     fn name() -> std::borrow::Cow<'static, str> {
         format!("Id_{}", K::PREFIX).into()
+    }
+}
+
+/// A string `<prefix>_<26 base32 characters>`.
+#[cfg(feature = "schema")]
+impl<K: IdKind> schemars::JsonSchema for PublicId<K> {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        if K::SCHEMA_NAME.is_empty() {
+            format!("Id_{}", K::PREFIX).into()
+        } else {
+            K::SCHEMA_NAME.into()
+        }
+    }
+
+    fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        schemars::json_schema!({
+            "type": "string",
+            "pattern": format!("^{}_[0-9a-hjkmnp-tv-z]{{{ENCODED_LEN}}}$", K::PREFIX),
+            "description": format!("Public id with prefix `{}_`.", K::PREFIX),
+        })
     }
 }
 

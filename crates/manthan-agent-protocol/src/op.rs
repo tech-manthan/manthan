@@ -11,6 +11,7 @@ use crate::thread::ModelRef;
 
 /// A user message to send.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct UserInput {
     /// Text and mentions, in order.
     pub content: Vec<UserContent>,
@@ -18,6 +19,7 @@ pub struct UserInput {
 
 /// How much a model that can think does so before it answers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum ThinkingLevel {
     /// Brief.
@@ -30,6 +32,8 @@ pub enum ThinkingLevel {
 
 /// Something the client asks the thread to do.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(extend("x-manthan-open" = true)))]
 #[serde(tag = "type", rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum Op {
