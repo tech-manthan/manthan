@@ -688,3 +688,125 @@ is enough), `rusqlite` (a second `libsqlite3-sys` conflicts with sqlx's `links`)
 duplicates; golden files + `pretty_assertions` do), `keyring` (needs D-Bus system libraries on
 Linux; credentials use an owner-only file), `html2md` (GPL), `tiktoken-rs` (exact counts come
 from the provider; others estimate).
+
+## Agent v1 additions (Phase 4 contract)
+
+Added by the Phase 4 contract step (4.0, `docs/phases/PHASE-4-status.md`). Everything above
+still holds. The details live in three new specs: [app-server.md](app-server.md) (JSON-RPC
+protocol, schema generation), [agent-settings.md](agent-settings.md) (settings hierarchy,
+permissions v1, auto mode, sandbox, `config.toml` sections, server flags) and
+[agent-extensions.md](agent-extensions.md) (hooks, skills, commands, agents, plugins, MCP,
+media). Decision records: ADR-0022 to ADR-0027.
+
+### Crate homes (v1)
+
+![agent-interfaces diagram 2](img/agent-interfaces-2.png)
+
+<details><summary>Mermaid source</summary>
+
+```mermaid
+flowchart BT
+    AP["manthan-agent-protocol<br/>+ sandbox policy · hooks · checkpoints<br/>questions · tasks · MCP status"]
+    SE["manthan-settings<br/>settings hierarchy"]
+    SB["manthan-sandbox<br/>Seatbelt · Landlock · AppContainer · proxy"]
+    TO["manthan-tools"]
+    MC["manthan-mcp<br/>client · config · server mode"]
+    EX["manthan-extensibility<br/>hooks · skills · commands · agents · plugins"]
+    ME["manthan-media<br/>images · PDF · Office · audio · video"]
+    PE["manthan-permissions"]
+    CO["manthan-agent-core<br/>+ subagents · checkpoints · memory"]
+    AS["manthan-app-server<br/>JSON-RPC"]
+    CLI["manthan-cli"]
+    SE --> AP
+    SB --> AP
+    MC --> AP & TO
+    EX --> AP & SE
+    PE -. "4.B" .-> SE
+    CO --> SE & SB & MC & EX & ME & PE & TO
+    AS --> CO
+    CLI --> AS & CO
+```
+
+</details>
+
+| Crate | Owns | Internal dependencies | Owner |
+|---|---|---|---|
+| `manthan-settings` | `SettingsFile`, `PermissionsSection`, `HooksSettings`, `HookMatcher`, `HookHandler`, `SandboxSettings`, `SandboxNetworkSettings`, `MarketplaceSource`, `StatusLineSettings`, `SettingsSource`, `Layers`, `EffectiveSettings`, `Sourced`, `SettingsPaths`, `managed_settings_path`, `read_settings_file`, `SettingsError` | agent-protocol | 4.B |
+| `manthan-sandbox` | `Sandbox`, `Mechanism`, `CommandSpec`, `SandboxError`, `detect`, `Unsupported`, `EgressProxy`, `ProxyHandle`, `DomainAllowList`, `SandboxConfig`, `LinuxMechanism`; fakes `RecordingSandbox`, `FakeProxy` | agent-protocol (`manthan-os` when needed) | 4.A |
+| `manthan-mcp` | `McpClient`, `McpConnector`, `ClientHandlers`, `McpTool`, `ToolAnnotations`, `McpContent`, `McpCallResult`, `McpResource`, `McpPrompt`, `McpNotification`, `SamplingRequest`, `McpError`, `McpFile`, `McpServerConfig`, `OAuthSettings`, `McpScope`, `ScopedServer`, `McpConfig`, `tool_name`, `parse_tool_name`; fakes `FakeMcpClient`, `FakeConnector` | agent-protocol, tools | 4.C |
+| `manthan-extensibility` | `hooks::{HookInput, HookEventData, HookOutput, HookSpecificOutput, HookPermission, HookRun, HookOutcome, HookRunner}`, `skills::{Skill, SkillFrontmatter}`, `commands::{SlashCommand, CommandFrontmatter}`, `agents::{AgentDefinition, AgentFrontmatter, ToolList}`, `plugins::{PluginManifest, MarketplaceIndex, MarketplaceEntry, PluginSource, PluginSignature, InstalledPlugin, PluginStore, tree_digest}`, `frontmatter`, `Source`, `ExtensionError`, `HooksConfig`, `SkillsConfig`, `CommandsConfig`, `PluginsConfig`; fake `ScriptedHookRunner` | agent-protocol, settings | 4.D (agents module: 4.E may extend) |
+| `manthan-media` | `MediaKind`, `detect`, `MediaConverter`, `VisionFallback`, `Converted`, `Part`, `Range`, `ModelLimits`, `MediaError`, `MediaConfig`; fakes `NameOnlyConverter`, `LabelVision` | none | 4.G |
+| `manthan-app-server` | `jsonrpc::{Message, RequestId, ErrorObject, ErrorCode, Version}`, `methods::*` (params and results of every method, `names`), `transport::{Connection, TransportError, read_line_message, write_line_message, MAX_MESSAGE_BYTES}`, `PROTOCOL_VERSION`; fake `testing::pair` | agent-protocol, agent-core | 4.H |
+| `manthan-agent-core` (added) | `SubagentsConfig`, `CheckpointsConfig`, `MemoryConfig`, `AppServerConfig`, and the new `AgentConfig` sections | + settings, sandbox, mcp, extensibility, media | 4.E, 4.F (config file: coordinator) |
+
+Rules: the graph stays a DAG. The new leaf crates never depend on core; core composes them.
+`manthan-permissions` moves onto `manthan-settings` in 4.B (dotted edge). As in Phase 2, each
+crate holds the dependencies its owner will use in a `reserved_deps` module until they are
+used, so `Cargo.lock` already has them.
+
+### Protocol additions (additive)
+
+| Type | Module | Meaning |
+|---|---|---|
+| ids `CheckpointId` (`ckpt_`), `InputRequestId` (`inp_`), `TaskId` (`task_`) | `ids` | checkpoints, questions, background tasks |
+| `SandboxPolicy {mode, writable_roots, deny_read, allow_temp, network}`, `SandboxMode` (`off`, `read_only`, `workspace_write`), `NetworkAccess` (`none`, `proxy {allow_domains}`, `full`), `SandboxStatus` (`available {mechanism}`, `unavailable {reason}`) | `sandbox` | the OS sandbox policy and state |
+| `HookEventName` (PascalCase in JSON: `SessionStart` … `SessionEnd`, `ALL`), `HookRunStatus` (`succeeded`, `blocked`, `failed`, `timed_out`) | `hook` | hook events |
+| `Checkpoint {id, turn_id, created_at, through_item, files}`, `RewindScope` (`files`, `conversation`, `both`) | `checkpoint` | rewind |
+| `InputRequest {id, turn_id, source, message, options, schema?}`, `InputSource` (`ask_user {call_id}`, `mcp_elicitation {server}`), `InputResponse` (`accept {content}`, `decline`, `cancel`) | `input` | questions to the user |
+| `BackgroundTask {id, kind, title, status, started_at, ended_at?, exit_code?}`, `TaskKind` (`shell`, `subagent`, `scheduled`), `TaskStatus`, `SubagentRun {thread_id, parent_call_id, agent, model, background, task_id?}` | `task` | background work and subagents |
+| `McpServerStatus {name, scope, state, tools, message?}`, `McpServerState` (`starting`, `ready`, `needs_auth`, `failed`, `disabled`) | `mcp` | `/mcp` and clients |
+| `UserContent::Image {source}`, `ImageSource` (`path`, `base64 {media_type, data}`, `url`) | `item` | images in user messages |
+| events `hook_completed`, `checkpoint_created`, `rewound`, `input_requested`, `input_resolved`, `subagent_started`, `subagent_completed`, `task_updated`, `mcp_server_updated`, `title_changed` | `event` | as named |
+| ops `rewind {checkpoint_id, scope}`, `provide_input {request_id, response}`, `set_title {title}`, `kill_task {task_id}` | `op` | as named (`set_title` settles request 147) |
+
+Every kind has a sample in `crates/manthan-agent-protocol/tests/fixtures/` (`events.jsonl`,
+`ops.json`, new `user-content.json` and `sandbox-policies.json`); the round-trip test fails if a
+tag is renamed. `PermissionMode::Auto` is not in the contract code: 4.B adds it with the
+engine's matches (request 360). The remaining Phase 2 "Left for later" items stay there unless
+a Phase 4 checklist item takes them.
+
+Who emits what: core (4.E/4.F) emits every new event and handles every new op; the CLI (4.K)
+and the app-server (4.H) display and send them; `hook_completed` comes from core's calls into
+the hook runner (4.D); `mcp_server_updated` from core's MCP manager (4.C code, called by core).
+
+### Dependencies (agent v1)
+
+Pre-approved in `[workspace.dependencies]` for Phase 4 (4.0). `cargo deny check` passes with all
+of them; new build scripts were read and listed in `deny.toml`.
+
+| Crate | Version | Licence | User | Why |
+|---|---|---|---|---|
+| rmcp | 3.17 (features `client`, `server`, `macros`, `transport-io`, `transport-async-rw`, `transport-streamable-http-client-reqwest`, `reqwest`, `elicitation`) | Apache-2.0 | 4.C | The official MCP Rust SDK: protocol types, client and server, streamable HTTP over our reqwest |
+| landlock | 0.4 (Linux only) | MIT OR Apache-2.0 | 4.A | Landlock file-system rules, safe API |
+| seccompiler | 0.5 (Linux only) | Apache-2.0 OR BSD-3-Clause | 4.A | seccomp-BPF filter (from Firecracker), safe API |
+| yaml_serde | 0.10 | MIT OR Apache-2.0 | 4.D | YAML front matter (maintained successor of serde_yaml; pure-Rust libyaml port) |
+| image | 0.25 (png, jpeg, gif, webp) | MIT OR Apache-2.0 | 4.G | Decode and resize images |
+| calamine | 0.41 | MIT | 4.G | xlsx/xls/ods reading |
+| zip | 9.10 (deflate) | MIT | 4.G | docx/pptx containers |
+| quick-xml | 0.42 | MIT | 4.G | docx/pptx XML (the version calamine uses) |
+| pdfium-render | 0.9 (`thread_safe`, `pdfium_latest`) | MIT OR Apache-2.0 | 4.G | PDF text and page images; loads a pdfium library at run time (not shipped) |
+| axum `ws` feature (existing axum) | 0.8 | MIT | 4.H | WebSocket listener (tungstenite) |
+| tokio-tungstenite (dev) | 0.29 | MIT | 4.H | WebSocket client in transport tests |
+| ed25519-dalek, sha2, reqwest, schemars (existing) | | | 4.D, 4.H | plugin signatures, digests, HTTP hooks, JSON Schema |
+
+New duplicate versions, each skipped in `deny.toml` with a reason: `digest` 0.10,
+`block-buffer` 0.10, `crypto-common` 0.1, `cpufeatures` 0.2 (WebSocket handshake via sha1 0.10),
+`nix` 0.28 and `cfg_aliases` 0.1 (portable-pty beside zip's nix 0.32), `miniz_oxide` 0.8 (png).
+New build scripts allowed: `rmcp`, `pdfium-render`, `unicode-general-category`,
+`constant_time_eq`, `crc32fast`, `generic-array`.
+
+Considered and not added: rmcp's `auth` feature (oauth2 5 pulls `chrono`, which cargo deny flags
+as unmaintained, plus `rand` 0.8 and `sha2` 0.10; OAuth is our own code on reqwest, sha2 and
+rand), rmcp's `transport-child-process` (process-wrap; we start stdio servers ourselves so the
+sandbox and process-tree kill apply), `serde_yaml`/`serde_yml` (unmaintained / unsound advisories),
+`docx-rs` (zip + quick-xml cover reading), `chromiumoxide` and `lsp-types` (4.I writes small CDP
+and LSP clients; a request if that proves wrong), `gix` (the `git` program does checkpoints,
+worktrees and git marketplaces), `ts-rs` (TypeScript comes from the JSON Schema).
+
+### Pre-approved changes outside a workstream's own paths
+
+Rows 360–373 in `docs/phases/requests.md`. In short: 4.B adds `PermissionMode::Auto`, the
+`agent.*` server flags and the `/v1/agent/policy` route; 4.H adds `schema` features with
+`JsonSchema` derives to the protocol crates; 4.G adds the image content block to providers;
+4.I and 4.K add their `[tools]` and `[ui]` keys; 4.E/4.F share `manthan-agent-core` and
+`manthan-store` by module; 4.J may tune `prompts/`.

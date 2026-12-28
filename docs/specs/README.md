@@ -14,6 +14,9 @@ These files are the contracts the Phase 1 and Phase 2 workstreams build against.
 | [threat-model.md](threat-model.md) | Assets, trust boundaries, STRIDE, mitigations and the tests that prove them | 0.D |
 | [agent-interfaces.md](agent-interfaces.md) | Phase 2 agent contract: protocol types (threads, turns, items, events, ops) and the Codex mapping; `ModelProvider`, `Tool`, `PermissionEngine`, `ApprovalUi`, store and core traits; ownership per workstream; `config.toml` and `settings.json`; pre-approved dependencies | 2.0 |
 | [server-v1.md](server-v1.md) | Phase 3 contract: organisations and roles, sign-in methods and challenges, SCIM, web chat, files and the extra APIs, workers, cluster mode, abuse reports; placeholder routes (api.md rows 93–203) and the traits with their fakes | 3.0 |
+| [app-server.md](app-server.md) | Phase 4: JSON-RPC app-server: transports, lifecycle, methods, server requests, errors, versioning, schema and SDK generation | 4.0 |
+| [agent-settings.md](agent-settings.md) | Phase 4: settings hierarchy and sources, permissions v1 and auto mode, sandbox policy per OS, new `config.toml` sections, `agent.*` server flags | 4.0 |
+| [agent-extensions.md](agent-extensions.md) | Phase 4: hooks, skills, slash commands, custom agents, plugins and marketplaces, output styles, MCP config and client, media | 4.0 |
 | [test-models.md](test-models.md) | Chosen test models for the 16 GB M4, measured speeds, `llama-server` flags we rely on | 0.E |
 
 Rust wire types for api/streaming/errors live in `crates/manthan-protocol`, with round-trip tests against real OpenAI-format samples in `crates/manthan-protocol/tests/fixtures/`.

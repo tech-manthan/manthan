@@ -29,6 +29,12 @@ specific than [`ARCHITECTURE-PLAN.md`](../../ARCHITECTURE-PLAN.md), the ADR wins
 | [0019](0019-web-ui-react.md) | Web UI: React + Vite SPA, TanStack Router/Query/Table, shadcn/ui on Radix, runtime theme | Accepted |
 | [0020](0020-organisations-tenancy.md) | Organisations as an optional tenant layer over personal accounts, isolated in the repositories | Accepted |
 | [0021](0021-identity-providers.md) | One identity-provider trait for OIDC, social OAuth, SAML and LDAP; Manthan stays the session issuer | Accepted |
+| [0022](0022-agent-v1-architecture.md) | App-server speaks the agent protocol's JSON over JSON-RPC; JSON Schema, TypeScript, Kotlin and Python generated from one schema | Accepted |
+| [0023](0023-mcp-library.md) | MCP through the official rmcp SDK; our own process start, OAuth and legacy SSE | Accepted |
+| [0024](0024-settings-hierarchy.md) | One settings crate with its own layered merge and the source of every value | Accepted |
+| [0025](0025-sandbox-per-os.md) | OS sandbox per platform (Seatbelt, bubblewrap or Landlock+seccomp, AppContainer) with a loopback egress proxy | Accepted |
+| [0026](0026-extension-formats.md) | Hook, skill, command, agent and plugin formats compatible with other coding agents; signed plugins | Accepted |
+| [0027](0027-media-pipeline.md) | Media in Rust crates, pdfium loaded at run time, ffmpeg and whisper as programs | Accepted |
 
 Statuses: **Proposed** (under discussion) · **Accepted** (in force) · **Superseded by ADR-NNNN** ·
 **Deprecated** (no longer relevant, nothing replaces it).
