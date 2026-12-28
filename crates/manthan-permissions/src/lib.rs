@@ -144,13 +144,15 @@ impl RuleSource {
         }
     }
 
-    /// `true` when the user may remove such a rule (`/permissions`): rules of their own files,
-    /// the command line and this session. Built-in, managed and server rules stay.
+    /// `true` when the user may remove such a rule (`/permissions`): rules of their own files
+    /// (`~/.manthan/settings.json`, `.manthan/settings.local.json`), the command line and this
+    /// session. Built-in, managed and server rules stay, and so do the rules of the shared
+    /// project file, which the team edits in the repository.
     #[must_use]
     pub const fn removable(self) -> bool {
         matches!(
             self,
-            Self::User | Self::Project | Self::Local | Self::CliFlag | Self::Session
+            Self::User | Self::Local | Self::CliFlag | Self::Session
         )
     }
 }
@@ -384,6 +386,12 @@ pub trait PermissionEngine: Send + Sync + 'static {
     fn mode_refusal(&self, mode: PermissionMode) -> Option<String> {
         let _ = mode;
         None
+    }
+
+    /// `true` when managed settings lock the rules (`allowManagedPermissionRulesOnly`): no
+    /// approval is remembered beyond the call, and none should be written to a file.
+    fn rules_locked(&self) -> bool {
+        false
     }
 
     /// Every active rule with its source, deny rules first (for `/permissions`).

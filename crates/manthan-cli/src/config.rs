@@ -22,8 +22,14 @@ use crate::CliError;
 pub const ENV_PREFIX: &str = "MANTHAN_CLI_";
 
 /// `MANTHAN_CLI_*` names that are not config keys: the home directory, the bypass switch,
-/// the config path, and the model (parsed from `<provider>/<model>`).
-pub const RESERVED_ENV: &[&str] = &["HOME", "ALLOW_BYPASS", "CONFIG", "MODEL"];
+/// the config path, the model (parsed from `<provider>/<model>`) and the managed settings file.
+pub const RESERVED_ENV: &[&str] = &[
+    "HOME",
+    "ALLOW_BYPASS",
+    "CONFIG",
+    "MODEL",
+    "MANAGED_SETTINGS",
+];
 
 /// The environment variable that points at another `config.toml`.
 pub const CONFIG_ENV: &str = "MANTHAN_CLI_CONFIG";

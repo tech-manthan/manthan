@@ -21,8 +21,8 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use manthan_agent_protocol::{ApprovalDecision, ApprovalRequest, PermissionMode};
 use manthan_permissions::{
-    ApprovalUi, PermissionDecision, PermissionEngine, PermissionError, PermissionRequest, Rule,
-    SettingsLayer, read_settings, settings_path,
+    ApprovalUi, CheckContext, PermissionDecision, PermissionEngine, PermissionError,
+    PermissionRequest, Rule, SettingsLayer, read_settings, settings_path,
 };
 use tokio::sync::{mpsc, oneshot};
 
@@ -163,22 +163,38 @@ impl PermissionEngine for LocalAlways {
         self.inner.check(request)
     }
 
+    fn check_with(&self, request: &PermissionRequest, ctx: &CheckContext) -> PermissionDecision {
+        self.inner.check_with(request, ctx)
+    }
+
     fn record(
         &self,
         request: &PermissionRequest,
         decision: &ApprovalDecision,
     ) -> Result<(), PermissionError> {
+        self.record_with(request, decision, &CheckContext::default())
+    }
+
+    fn record_with(
+        &self,
+        request: &PermissionRequest,
+        decision: &ApprovalDecision,
+        ctx: &CheckContext,
+    ) -> Result<(), PermissionError> {
         if let ApprovalDecision::AllowAlways { rule } = decision {
-            if self.trusted {
+            // With rules locked by managed settings the engine keeps no approval, so nothing
+            // is written either: the rule would never be loaded.
+            if self.trusted && !self.inner.rules_locked() {
                 self.write_rule(rule)?;
                 self.keep_trusted()?;
             }
-            return self.inner.record(
+            return self.inner.record_with(
                 request,
                 &ApprovalDecision::AllowSession { rule: rule.clone() },
+                ctx,
             );
         }
-        self.inner.record(request, decision)
+        self.inner.record_with(request, decision, ctx)
     }
 
     fn mode(&self) -> PermissionMode {
@@ -187,6 +203,18 @@ impl PermissionEngine for LocalAlways {
 
     fn set_mode(&self, mode: PermissionMode) -> Result<(), PermissionError> {
         self.inner.set_mode(mode)
+    }
+
+    fn available_modes(&self) -> Vec<PermissionMode> {
+        self.inner.available_modes()
+    }
+
+    fn mode_refusal(&self, mode: PermissionMode) -> Option<String> {
+        self.inner.mode_refusal(mode)
+    }
+
+    fn rules_locked(&self) -> bool {
+        self.inner.rules_locked()
     }
 
     fn rules(&self) -> Vec<Rule> {

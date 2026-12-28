@@ -1016,6 +1016,7 @@ fn the_user_removes_their_own_rules_but_not_policy_ones() {
         .to_string();
     assert!(err.contains("no such rule"), "{err}");
     assert!(RuleSource::Local.removable() && !RuleSource::Org.removable());
+    assert!(!RuleSource::Project.removable() && !RuleSource::Managed.removable());
 }
 
 // ---- audit ----

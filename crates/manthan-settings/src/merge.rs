@@ -360,7 +360,8 @@ fn tighten_only(f: SettingsFile, note: &mut impl FnMut(&str, IgnoredReason)) -> 
             note("permissions.defaultMode", IgnoredReason::UntrustedProject);
         }
     }
-    kept.disabled_mcpjson_servers.clone_from(&f.disabled_mcpjson_servers);
+    kept.disabled_mcpjson_servers
+        .clone_from(&f.disabled_mcpjson_servers);
     if let Some(s) = &f.sandbox {
         let network = s.network.as_ref();
         let denied = network

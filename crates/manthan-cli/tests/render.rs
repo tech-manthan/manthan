@@ -207,6 +207,92 @@ fn the_commands_menu_at_three_sizes() {
     }
 }
 
+/// `/permissions`: each rule with its source, the fixed ones marked, what was not applied.
+#[test]
+fn the_permissions_panel_at_three_sizes() {
+    use manthan_permissions::{EnginePolicy, LoadOptions, PermissionEngine, RuleEngine};
+    use manthan_settings::{Layers, MergeOptions, SettingsSource, parse_settings};
+
+    let mut layers = Layers::new();
+    for (source, json) in [
+        (
+            SettingsSource::Managed,
+            r#"{"permissions": {"deny": ["WebFetch(domain:paste.example)"]}}"#,
+        ),
+        (
+            SettingsSource::Org,
+            r#"{"permissions": {"ask": ["Bash(git push:*)"]}}"#,
+        ),
+        (
+            SettingsSource::CliFlag,
+            r#"{"permissions": {"allow": ["Bash(cargo test:*)"]}}"#,
+        ),
+        (
+            SettingsSource::Project,
+            r#"{"permissions": {"allow": ["Bash"]}}"#,
+        ),
+        (
+            SettingsSource::User,
+            r#"{"permissions": {"allow": ["mcp__tracker__list_issues"]}}"#,
+        ),
+    ] {
+        layers.push(
+            source,
+            parse_settings(json, std::path::Path::new("t")).unwrap(),
+        );
+    }
+    let merged = layers.merge_with(MergeOptions {
+        project_trusted: false,
+    });
+    let engine = RuleEngine::from_settings(
+        LoadOptions {
+            manthan_home: PathBuf::from("/home/me/.manthan"),
+            project_root: PathBuf::from("/work/project"),
+            user_home: None,
+            allow_bypass: false,
+            inspect_fs: false,
+            trust_project_settings: false,
+        },
+        &merged,
+        EnginePolicy::default(),
+    )
+    .unwrap();
+    // The user's own rules, without the built-in sensitive-path denies.
+    let lines: Vec<String> = manthan_cli::tui::permissions::lines(
+        &engine,
+        &merged,
+        Some(std::path::Path::new(
+            "/home/me/.manthan/projects/project-0a1b2c3d/audit.jsonl",
+        )),
+    )
+    .into_iter()
+    .filter(|l| !l.contains("built-in"))
+    .collect();
+    assert_eq!(engine.mode().as_str(), "default");
+    let mut app = base_app();
+    app.blocks.push(Block::Panel {
+        title: "Permissions".into(),
+        lines,
+    });
+    for (w, h) in SIZES {
+        let screen = draw(&app, w, h);
+        fits(&screen, w);
+        snapshot(&format!("permissions-{w}x{h}"), &screen);
+    }
+    let screen = draw(&app, 200, 60);
+    for want in [
+        "deny   WebFetch(domain:paste.example)",
+        "managed settings  (fixed)",
+        "server policy  (fixed)",
+        "a command-line flag",
+        "~/.manthan/settings.json",
+        "permissions.allow in .manthan/settings.json: this folder is not trusted",
+        "audit log:",
+    ] {
+        assert!(screen.contains(want), "{want}: {screen}");
+    }
+}
+
 /// A long session: `messages` messages, each a user line and a markdown answer, every fifth
 /// with a tool call and its output.
 fn long_conversation(messages: usize) -> App {

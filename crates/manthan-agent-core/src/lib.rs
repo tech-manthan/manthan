@@ -38,7 +38,9 @@ use manthan_store::{
 };
 use manthan_tools::Tool;
 
-pub use config::{AgentConfig, ContextConfig, LoopConfig, ServerConfig, StoreConfig, UiConfig};
+pub use config::{
+    AgentConfig, ContextConfig, LoopConfig, PermissionsConfig, ServerConfig, StoreConfig, UiConfig,
+};
 pub use setup::{BuiltinTools, Stores, ThreadResource, builtin_tools, open_stores};
 
 use crate::history::Replay;

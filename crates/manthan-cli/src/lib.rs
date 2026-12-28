@@ -18,6 +18,7 @@ pub mod exec;
 mod files;
 pub mod flags;
 pub mod login;
+pub mod policy;
 pub mod project;
 pub mod runtime;
 pub mod server;

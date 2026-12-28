@@ -166,8 +166,8 @@ pub enum Slash {
     Model(Option<String>),
     /// `/thinking [low|medium|high|default]`.
     Thinking(Option<String>),
-    /// `/permissions`.
-    Permissions,
+    /// `/permissions [remove <number or rule>]`.
+    Permissions(Option<String>),
     /// `/resume [thread id]`.
     Resume(Option<String>),
     /// `/init`: write the project instructions file.
@@ -360,14 +360,14 @@ pub const COMMANDS: &[CommandInfo] = &[
     cmd(
         Group::ModelMode,
         "/mode",
-        "[plan|default|accept-edits|bypass]",
+        "[default|accept-edits|plan|auto|bypass]",
         "show or set the permission mode",
     ),
     cmd(
         Group::ModelMode,
         "/permissions",
-        "",
-        "list the active rules and where they come from",
+        "[remove <number or rule>]",
+        "list the active rules and where they come from; remove one of yours",
     ),
     alias(
         cmd(
@@ -446,6 +446,10 @@ pub const MODES: &[(&str, &str)] = &[
     ("default", "asks before edits and commands"),
     ("accept-edits", "edits in the project without asking"),
     ("plan", "read and search only"),
+    (
+        "auto",
+        "commands in the sandbox and edits in the project without asking (needs [permissions] auto_mode and the sandbox)",
+    ),
     ("bypass", "everything (needs MANTHAN_CLI_ALLOW_BYPASS=1)"),
 ];
 
@@ -466,7 +470,10 @@ pub const KEYS: &[(&str, &str)] = &[
         "Esc",
         "close the menu / interrupt the agent / clear the input",
     ),
-    ("Shift+Tab", "next mode: default, accept-edits, plan"),
+    (
+        "Shift+Tab",
+        "next mode: default, accept-edits, plan, auto (when allowed)",
+    ),
     ("Up / Down", "input history (kept per project)"),
     ("Ctrl+R", "search the input history"),
     ("PgUp / PgDn", "scroll"),
@@ -486,7 +493,7 @@ impl Slash {
             "/mode" => Self::Mode(arg),
             "/model" => Self::Model(arg),
             "/thinking" | "/think" => Self::Thinking(arg),
-            "/permissions" => Self::Permissions,
+            "/permissions" => Self::Permissions(arg),
             "/resume" => Self::Resume(arg),
             "/init" => Self::Init,
             "/context" => Self::Context,
@@ -520,7 +527,7 @@ impl Slash {
             Self::Mode(_) => "/mode",
             Self::Model(_) => "/model",
             Self::Thinking(_) => "/thinking",
-            Self::Permissions => "/permissions",
+            Self::Permissions(_) => "/permissions",
             Self::Resume(_) => "/resume",
             Self::Init => "/init",
             Self::Context => "/context",
@@ -1242,13 +1249,15 @@ impl App {
         }
     }
 
-    /// The next mode for Shift+Tab: default → accept-edits → plan → default. Bypass is never
-    /// reached by cycling (only `/mode bypass` selects it); from bypass the next is default.
+    /// The next mode for Shift+Tab: default → accept-edits → plan → auto (when it may be
+    /// chosen) → default. Bypass is never reached by cycling (only `/mode bypass` selects it);
+    /// from bypass the next is default.
     pub fn next_mode(&self) -> PermissionMode {
         let cycle: Vec<PermissionMode> = [
             PermissionMode::Default,
             PermissionMode::AcceptEdits,
             PermissionMode::Plan,
+            PermissionMode::Auto,
         ]
         .into_iter()
         .filter(|m| self.modes.contains(m))
@@ -2052,7 +2061,11 @@ mod tests {
                 "/model manthan/m",
                 Ok(Slash::Model(Some("manthan/m".into()))),
             ),
-            ("/permissions", Ok(Slash::Permissions)),
+            ("/permissions", Ok(Slash::Permissions(None))),
+            (
+                "/permissions remove 3",
+                Ok(Slash::Permissions(Some("remove 3".into()))),
+            ),
             ("/resume", Ok(Slash::Resume(None))),
             ("/exit", Ok(Slash::Quit)),
         ] {
@@ -2381,7 +2394,7 @@ mod tests {
         typed(&mut app, "/mode ");
         assert_eq!(
             menu_values(&app),
-            ["plan", "default", "accept-edits", "bypass"]
+            ["plan", "default", "accept-edits", "auto", "bypass"]
         );
         typed(&mut app, "acc");
         assert_eq!(
@@ -2471,7 +2484,14 @@ mod tests {
             app.mode = *mode;
         }
         assert!(!seen.contains(&PermissionMode::Bypass), "{seen:?}");
+        assert!(!seen.contains(&PermissionMode::Auto), "{seen:?}");
         app.mode = PermissionMode::Bypass;
+        assert_eq!(app.next_mode(), PermissionMode::Default);
+        // Auto joins the cycle after plan once it may be chosen.
+        app.modes.push(PermissionMode::Auto);
+        app.mode = PermissionMode::Plan;
+        assert_eq!(app.next_mode(), PermissionMode::Auto);
+        app.mode = PermissionMode::Auto;
         assert_eq!(app.next_mode(), PermissionMode::Default);
         app.settings.mode_cycle = false;
         assert!(app.on_key(key(KeyCode::BackTab)).is_empty());

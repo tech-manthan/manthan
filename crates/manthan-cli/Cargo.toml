@@ -22,6 +22,7 @@ manthan-agent-core = { workspace = true }
 manthan-agent-protocol = { workspace = true }
 manthan-providers = { workspace = true }
 manthan-permissions = { workspace = true }
+manthan-settings = { workspace = true }
 manthan-store = { workspace = true }
 # The `bash` tool for `!` shell commands and the sensitive-file filter for `@` suggestions.
 manthan-tools = { workspace = true }
@@ -51,6 +52,7 @@ manthan-providers = { workspace = true, features = ["test-util"] }
 manthan-permissions = { workspace = true, features = ["test-util"] }
 manthan-store = { workspace = true, features = ["test-util"] }
 pretty_assertions = { workspace = true }
+tempfile = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
 # The end-to-end tests run the real binary in a pseudo-terminal and read its screen.
 portable-pty = { workspace = true }

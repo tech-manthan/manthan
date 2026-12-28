@@ -1723,6 +1723,10 @@ impl PermissionEngine for RuleEngine {
         }
     }
 
+    fn rules_locked(&self) -> bool {
+        self.rules_locked
+    }
+
     fn rules(&self) -> Vec<Rule> {
         let st = self.state();
         let mut out = Vec::new();

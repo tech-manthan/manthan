@@ -378,6 +378,10 @@ impl PermissionEngine for Audited {
         self.inner.mode_refusal(mode)
     }
 
+    fn rules_locked(&self) -> bool {
+        self.inner.rules_locked()
+    }
+
     fn rules(&self) -> Vec<Rule> {
         self.inner.rules()
     }
