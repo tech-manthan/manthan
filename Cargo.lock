@@ -2769,11 +2769,16 @@ name = "manthan-extensibility"
 version = "0.0.0"
 dependencies = [
  "async-trait",
+ "base64 0.23.1",
  "ed25519-dalek",
+ "futures",
  "manthan-agent-protocol",
  "manthan-extensibility",
  "manthan-settings",
+ "manthan-tools",
  "pretty_assertions",
+ "rand 0.10.5",
+ "regex",
  "reqwest",
  "serde",
  "serde_json",
@@ -2783,6 +2788,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
+ "url",
  "yaml_serde",
 ]
 
