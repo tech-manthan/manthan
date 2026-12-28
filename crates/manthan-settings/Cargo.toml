@@ -1,0 +1,26 @@
+[package]
+name = "manthan-settings"
+description = "The agent's settings hierarchy: managed policy, org policy, command line, local, project and user settings files, merged with the source of every value."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[features]
+# Helpers for tests in other crates (`testing` module).
+test-util = []
+
+[dependencies]
+manthan-agent-protocol = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+manthan-settings = { workspace = true, features = ["test-util"] }
+pretty_assertions = { workspace = true }
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

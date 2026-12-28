@@ -1,0 +1,7 @@
+[
+  {"type": "text", "text": "what is wrong in this screenshot?"},
+  {"type": "mention", "path": "src/main.rs"},
+  {"type": "image", "source": {"type": "path", "path": "screenshots/error.png"}},
+  {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "iVBORw0KGgo="}},
+  {"type": "image", "source": {"type": "url", "url": "https://images.example.org/diagram.webp"}}
+]

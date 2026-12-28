@@ -1,0 +1,6 @@
+[
+  {"mode": "off", "allow_temp": false, "network": {"type": "none"}},
+  {"mode": "read_only", "allow_temp": true, "network": {"type": "none"}},
+  {"mode": "workspace_write", "writable_roots": ["/work/shared-lib"], "deny_read": ["/home/dev/.ssh"], "allow_temp": true, "network": {"type": "proxy", "allow_domains": ["crates.io", "*.crates.io"]}},
+  {"mode": "workspace_write", "allow_temp": false, "network": {"type": "full"}}
+]

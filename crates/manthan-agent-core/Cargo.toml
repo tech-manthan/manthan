@@ -14,6 +14,11 @@ test-util = [
     "manthan-tools/test-util",
     "manthan-permissions/test-util",
     "manthan-store/test-util",
+    "manthan-settings/test-util",
+    "manthan-sandbox/test-util",
+    "manthan-mcp/test-util",
+    "manthan-extensibility/test-util",
+    "manthan-media/test-util",
 ]
 
 [dependencies]
@@ -22,6 +27,11 @@ manthan-providers = { workspace = true }
 manthan-tools = { workspace = true }
 manthan-permissions = { workspace = true }
 manthan-store = { workspace = true }
+manthan-settings = { workspace = true }
+manthan-sandbox = { workspace = true }
+manthan-mcp = { workspace = true }
+manthan-extensibility = { workspace = true }
+manthan-media = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

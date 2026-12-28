@@ -9,7 +9,8 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use manthan_agent_protocol::{
-    ApprovalDecision, Event, EventEnvelope, ItemKind, Op, PermissionTarget, Thread, Turn,
+    ApprovalDecision, Event, EventEnvelope, HookEventName, ItemKind, NetworkAccess, Op,
+    PermissionTarget, SandboxMode, SandboxPolicy, Thread, Turn, UserContent,
 };
 use pretty_assertions::assert_eq;
 use serde::Serialize;
@@ -118,6 +119,16 @@ fn every_event_kind_round_trips() {
             "mode_changed",
             "model_changed",
             "warning",
+            "hook_completed",
+            "checkpoint_created",
+            "rewound",
+            "input_requested",
+            "input_resolved",
+            "subagent_started",
+            "subagent_completed",
+            "task_updated",
+            "mcp_server_updated",
+            "title_changed",
             "turn_completed",
         ])
     );
@@ -143,7 +154,69 @@ fn every_op_round_trips() {
             "set_model",
             "compact",
             "clear",
+            "rewind",
+            "provide_input",
+            "set_title",
+            "kill_task",
         ])
+    );
+}
+
+#[test]
+fn every_user_content_kind_round_trips() {
+    let v: Value = serde_json::from_str(&fixture("user-content.json")).unwrap();
+    let parts: Vec<UserContent> = round_trip(&v, "user-content.json");
+    let kinds: BTreeSet<String> = parts.iter().map(tag).collect();
+    assert_eq!(kinds, set(&["text", "mention", "image"]));
+    let sources: BTreeSet<String> = v
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|p| p["source"]["type"].as_str().map(str::to_owned))
+        .collect();
+    assert_eq!(sources, set(&["path", "base64", "url"]));
+}
+
+#[test]
+fn sandbox_policies_round_trip_and_default_to_off() {
+    let v: Value = serde_json::from_str(&fixture("sandbox-policies.json")).unwrap();
+    let policies: Vec<SandboxPolicy> = round_trip(&v, "sandbox-policies.json");
+    let modes: std::collections::HashSet<SandboxMode> = policies.iter().map(|p| p.mode).collect();
+    assert_eq!(modes.len(), 3, "every mode appears");
+    assert!(matches!(
+        policies[2].network,
+        NetworkAccess::Proxy { ref allow_domains } if allow_domains.len() == 2
+    ));
+    // An empty object is the default policy: no sandbox, no network, no temp.
+    let empty: SandboxPolicy = serde_json::from_str(r#"{"mode": "off"}"#).unwrap();
+    assert_eq!(empty, SandboxPolicy::default());
+}
+
+#[test]
+fn hook_event_names_are_pascal_case() {
+    let names: Vec<String> = HookEventName::ALL
+        .iter()
+        .map(|e| {
+            serde_json::to_value(e)
+                .unwrap()
+                .as_str()
+                .unwrap()
+                .to_owned()
+        })
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "SessionStart",
+            "UserPromptSubmit",
+            "PreToolUse",
+            "PostToolUse",
+            "Notification",
+            "Stop",
+            "SubagentStop",
+            "PreCompact",
+            "SessionEnd",
+        ]
     );
 }
 

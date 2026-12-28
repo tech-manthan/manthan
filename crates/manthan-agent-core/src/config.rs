@@ -3,7 +3,11 @@
 use std::collections::BTreeMap;
 
 use manthan_agent_protocol::ModelRef;
+use manthan_extensibility::{CommandsConfig, HooksConfig, PluginsConfig, SkillsConfig};
+use manthan_mcp::McpConfig;
+use manthan_media::MediaConfig;
 use manthan_providers::{ProviderConfig, ReasoningEffort};
+use manthan_sandbox::SandboxConfig;
 use manthan_tools::ToolsConfig;
 use serde::{Deserialize, Serialize};
 use url::Url;
@@ -28,6 +32,145 @@ pub struct AgentConfig {
     pub store: StoreConfig,
     /// Terminal UI.
     pub ui: UiConfig,
+    /// The OS sandbox.
+    pub sandbox: SandboxConfig,
+    /// MCP servers.
+    pub mcp: McpConfig,
+    /// Hooks.
+    pub hooks: HooksConfig,
+    /// Skills.
+    pub skills: SkillsConfig,
+    /// Custom slash commands.
+    pub commands: CommandsConfig,
+    /// Plugins.
+    pub plugins: PluginsConfig,
+    /// Subagents and background tasks.
+    pub subagents: SubagentsConfig,
+    /// Checkpoints and rewind.
+    pub checkpoints: CheckpointsConfig,
+    /// Auto-memory and semantic recall.
+    pub memory: MemoryConfig,
+    /// Images, documents, audio and video.
+    pub media: MediaConfig,
+    /// The app-server.
+    pub app_server: AppServerConfig,
+}
+
+/// `[subagents]`: the subagent tool, background tasks and scheduled runs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+#[allow(clippy::struct_excessive_bools)] // independent switches, one per setting
+pub struct SubagentsConfig {
+    /// Offer the subagent tool and custom agents. Off by default.
+    pub enabled: bool,
+    /// Most subagents running at once per session.
+    pub max_parallel: u32,
+    /// Most nesting (a subagent starting a subagent); 1 = subagents cannot start more.
+    pub max_depth: u32,
+    /// Most model calls of one subagent run.
+    pub max_steps: u32,
+    /// Allow worktree isolation (`git worktree add` under the Manthan home).
+    pub worktrees: bool,
+    /// Background shell commands and the monitor tool.
+    pub background_tasks: bool,
+    /// Most background tasks alive per session.
+    pub max_background_tasks: u32,
+    /// Scheduled and recurring prompts (`/loop`).
+    pub scheduled_tasks: bool,
+}
+
+impl Default for SubagentsConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            max_parallel: 4,
+            max_depth: 1,
+            max_steps: 100,
+            worktrees: true,
+            background_tasks: false,
+            max_background_tasks: 8,
+            scheduled_tasks: false,
+        }
+    }
+}
+
+/// `[checkpoints]`: shadow-git snapshots per turn for `/rewind`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct CheckpointsConfig {
+    /// Take checkpoints. Off by default.
+    pub enabled: bool,
+    /// Checkpoints kept per session (oldest dropped first).
+    pub keep: u32,
+    /// Skip files larger than this, in bytes (they are listed as not restorable).
+    pub max_file_bytes: u64,
+}
+
+impl Default for CheckpointsConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            keep: 100,
+            max_file_bytes: 10 * 1024 * 1024,
+        }
+    }
+}
+
+/// `[memory]`: what the agent remembers across sessions besides `AGENTS.md`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct MemoryConfig {
+    /// The auto-memory directory (`~/.manthan/projects/<key>/memory/` with `MEMORY.md`), and
+    /// the tool that writes it. Off by default.
+    pub auto_memory: bool,
+    /// Largest `MEMORY.md` index kept in the prompt, in bytes.
+    pub index_max_bytes: u64,
+    /// Org memory pushed by Manthan Server (managed settings).
+    pub org_memory: bool,
+    /// Semantic recall over memory and docs through the server's embeddings. Off by default.
+    pub semantic_recall: bool,
+    /// Embedding model, `<provider>/<model>` (`None`: no recall).
+    pub embedding_model: Option<String>,
+}
+
+impl Default for MemoryConfig {
+    fn default() -> Self {
+        Self {
+            auto_memory: false,
+            index_max_bytes: 25 * 1024,
+            org_memory: false,
+            semantic_recall: false,
+            embedding_model: None,
+        }
+    }
+}
+
+/// `[app_server]`: `manthan app-server`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct AppServerConfig {
+    /// Allow `manthan app-server` at all. Off by default.
+    pub enabled: bool,
+    /// Allow WebSocket listening (loopback only; a token from the Manthan home is required).
+    pub websocket: bool,
+    /// Allow a unix socket (or named pipe) listener.
+    pub local_socket: bool,
+    /// Most open threads per connection.
+    pub max_threads_per_connection: u32,
+    /// Events buffered per connection before the slowest client is cut off.
+    pub max_queued_events: u32,
+}
+
+impl Default for AppServerConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            websocket: false,
+            local_socket: true,
+            max_threads_per_connection: 16,
+            max_queued_events: 10_000,
+        }
+    }
 }
 
 /// `[agent]`: the loop.
@@ -260,5 +403,32 @@ mod tests {
         assert_eq!(parsed.agent.reasoning, Some(ReasoningEffort::High));
         let bogus = serde_json::json!({"agent": {"bogus": 1}});
         assert!(serde_json::from_value::<AgentConfig>(bogus).is_err());
+    }
+
+    #[test]
+    fn new_capabilities_are_off_by_default() {
+        let c = AgentConfig::default();
+        assert!(!c.sandbox.enabled);
+        assert!(!c.mcp.enabled);
+        assert!(!c.hooks.enabled);
+        assert!(!c.skills.enabled);
+        assert!(!c.commands.enabled);
+        assert!(!c.plugins.enabled);
+        assert!(!c.subagents.enabled && !c.subagents.background_tasks);
+        assert!(!c.checkpoints.enabled);
+        assert!(!c.memory.auto_memory && !c.memory.semantic_recall);
+        assert!(!c.media.enabled);
+        assert!(!c.app_server.enabled);
+        let on: AgentConfig = serde_json::from_value(serde_json::json!({
+            "sandbox": {"enabled": true},
+            "mcp": {"enabled": true, "deferred_tools_threshold": 10},
+            "app_server": {"enabled": true},
+        }))
+        .unwrap();
+        assert!(on.sandbox.enabled && on.mcp.enabled && on.app_server.enabled);
+        assert!(
+            serde_json::from_value::<AgentConfig>(serde_json::json!({"hooks": {"bogus": 1}}))
+                .is_err()
+        );
     }
 }

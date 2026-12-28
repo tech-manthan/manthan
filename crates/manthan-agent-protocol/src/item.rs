@@ -88,6 +88,36 @@ pub enum UserContent {
         /// Path as typed, resolved against the thread's `cwd`.
         path: PathBuf,
     },
+    /// An image (pasted, dragged in, or named by path). Sent as an image part to a model with
+    /// vision; otherwise described as text first.
+    Image {
+        /// Where the image is.
+        source: ImageSource,
+    },
+}
+
+/// Where an image comes from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum ImageSource {
+    /// A file, resolved against the thread's `cwd` (read after a `read` permission check).
+    Path {
+        /// The path.
+        path: PathBuf,
+    },
+    /// Bytes in the message (a pasted image), base64 encoded.
+    Base64 {
+        /// MIME type: `image/png`, `image/jpeg`, `image/webp` or `image/gif`.
+        media_type: String,
+        /// Standard base64 with padding.
+        data: String,
+    },
+    /// An `https` URL (fetched through the `web_fetch` rules).
+    Url {
+        /// The URL.
+        url: String,
+    },
 }
 
 /// A tool call from the model.

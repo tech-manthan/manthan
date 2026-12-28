@@ -2,7 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::ids::ApprovalId;
+use crate::checkpoint::RewindScope;
+use crate::ids::{ApprovalId, CheckpointId, InputRequestId, TaskId};
+use crate::input::InputResponse;
 use crate::item::{ApprovalDecision, UserContent};
 use crate::mode::PermissionMode;
 use crate::thread::ModelRef;
@@ -75,4 +77,29 @@ pub enum Op {
     },
     /// Forget the conversation for the model (`/clear`); a new thread continues.
     Clear,
+    /// Restore files, the conversation or both to a checkpoint (`/rewind`, Esc Esc). Refused
+    /// while a turn runs.
+    Rewind {
+        /// The checkpoint.
+        checkpoint_id: CheckpointId,
+        /// What to restore.
+        scope: RewindScope,
+    },
+    /// Answer a question from `Event::InputRequested`.
+    ProvideInput {
+        /// The question.
+        request_id: InputRequestId,
+        /// The answer.
+        response: InputResponse,
+    },
+    /// Rename the thread (`/rename`), also before the first message.
+    SetTitle {
+        /// New title.
+        title: String,
+    },
+    /// Stop a background task.
+    KillTask {
+        /// The task.
+        task_id: TaskId,
+    },
 }
