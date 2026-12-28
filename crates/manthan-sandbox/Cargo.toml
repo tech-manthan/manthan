@@ -17,15 +17,26 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 async-trait = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 landlock = { workspace = true }
 seccompiler = { workspace = true }
 
+[target.'cfg(windows)'.dependencies]
+manthan-os = { workspace = true }
+
 [dev-dependencies]
 manthan-sandbox = { workspace = true, features = ["test-util"] }
 pretty_assertions = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
+tempfile = { workspace = true }
+
+# The escape suite: one file per OS under tests/escape/, run as one test binary.
+[[test]]
+name = "escape"
+path = "tests/escape/main.rs"
 
 [lints]
 workspace = true

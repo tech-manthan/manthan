@@ -2986,13 +2986,16 @@ dependencies = [
  "async-trait",
  "landlock",
  "manthan-agent-protocol",
+ "manthan-os",
  "manthan-sandbox",
  "pretty_assertions",
  "seccompiler",
  "serde",
  "serde_json",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "tokio-util",
 ]
 
 [[package]]

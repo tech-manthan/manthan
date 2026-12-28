@@ -5,11 +5,13 @@
 //!   identity, executables, opening without following links;
 //! - [`process`]: child processes in their own process group that die with the server (Windows
 //!   Job Objects);
-//! - [`sys`]: machine facts (physical memory).
+//! - [`sys`]: machine facts (physical memory);
+//! - [`app_container`]: Windows AppContainer runs for the agent's sandbox.
 //!
 //! Unsafe code is allowed only in the private `windows` module (Win32 calls through
 //! `windows-sys`); see README.md and ADR-0017.
 
+pub mod app_container;
 pub mod fs;
 pub mod process;
 pub mod sys;

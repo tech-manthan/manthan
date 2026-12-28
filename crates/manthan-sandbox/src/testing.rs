@@ -98,6 +98,7 @@ impl EgressProxy for FakeProxy {
         Ok(ProxyHandle {
             url: "http://127.0.0.1:9".to_owned(),
             port: 9,
+            unix_socket: None,
         })
     }
 

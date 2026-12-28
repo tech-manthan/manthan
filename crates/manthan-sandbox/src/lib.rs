@@ -5,13 +5,31 @@
 //! form and start that instead (the `bash` tool starts its persistent shell this way, so every
 //! command in it is confined).
 //!
+//! Mechanisms: [`seatbelt`] (macOS), [`bwrap`] and Landlock + seccomp (Linux), AppContainer
+//! (Windows); [`detect`] picks one. [`proxy::HttpEgressProxy`] is the egress proxy;
+//! [`CommandSandbox`] bundles a sandbox, a policy and the proxy for one session, as the tools
+//! use it. [`auto`] holds the sandbox side of auto mode, [`blocked`] the "blocked by the
+//! sandbox" marker, [`status`] what `/sandbox` and `/doctor` show.
+//!
 //! Contract: `docs/specs/agent-settings.md` § Sandbox.
 
 pub mod allowlist;
+pub mod auto;
+pub mod blocked;
+pub mod bwrap;
 pub mod config;
+pub mod helper;
+#[cfg(target_os = "linux")]
+pub mod linux;
+pub mod linux_rules;
+pub mod policy;
 pub mod proxy;
+pub mod seatbelt;
+pub mod status;
 #[cfg(any(test, feature = "test-util"))]
 pub mod testing;
+#[cfg(windows)]
+pub mod windows;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -104,14 +122,177 @@ pub trait Sandbox: Send + Sync + 'static {
     ) -> Result<CommandSpec, SandboxError>;
 }
 
-/// The sandbox for this machine under `config`. Until a mechanism is built for the OS this
-/// returns one whose status is `Unavailable` and whose `wrap` refuses any mode but `off`.
+/// The sandbox for this machine under `config`, running the helper (where the OS needs one)
+/// from this executable. Whether the sandbox is switched on is not decided here
+/// ([`auto::run_mode`]); this reports what the machine supports.
 #[must_use]
 pub fn detect(config: &SandboxConfig) -> Arc<dyn Sandbox> {
-    let _ = config;
-    Arc::new(Unsupported {
-        reason: "no sandbox mechanism is built for this operating system yet".to_owned(),
-    })
+    match helper_path() {
+        Ok(helper) => detect_with_helper(config, helper),
+        Err(reason) => Arc::new(Unsupported { reason }),
+    }
+}
+
+/// The `manthan` binary that runs the hidden `sandbox-exec` helper: this executable.
+pub fn helper_path() -> Result<PathBuf, String> {
+    std::env::current_exe().map_err(|e| format!("cannot find the manthan executable: {e}"))
+}
+
+/// [`detect`] with an explicit helper binary (tests use a small one).
+#[must_use]
+#[allow(clippy::needless_pass_by_value)] // the helper path is kept on Linux and Windows
+pub fn detect_with_helper(config: &SandboxConfig, helper: PathBuf) -> Arc<dyn Sandbox> {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = (config, helper);
+        Arc::new(seatbelt::Seatbelt::new())
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let bubblewrap = || Arc::new(bwrap::Bubblewrap::new(helper.clone()));
+        let landlock = || Arc::new(linux::Landlock::new(helper.clone()));
+        match config.linux_mechanism {
+            LinuxMechanism::Bubblewrap => bubblewrap(),
+            LinuxMechanism::Landlock => landlock(),
+            LinuxMechanism::Auto => {
+                let b = bubblewrap();
+                if matches!(b.status(), SandboxStatus::Available { .. }) {
+                    b
+                } else {
+                    landlock()
+                }
+            }
+        }
+    }
+    #[cfg(windows)]
+    {
+        let _ = config;
+        Arc::new(windows::AppContainer::new(helper))
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+    {
+        let _ = (config, helper);
+        Arc::new(Unsupported {
+            reason: "no sandbox mechanism exists for this operating system".to_owned(),
+        })
+    }
+}
+
+/// Sets the proxy variables for a command under `policy`: `HTTP_PROXY`, `HTTPS_PROXY`,
+/// `ALL_PROXY` (and lower-case forms) to the proxy, and `NO_PROXY` to loopback only, so that
+/// every client goes through the proxy (direct connections are blocked anyway).
+pub fn add_network_env(
+    env: &mut BTreeMap<String, String>,
+    policy: &SandboxPolicy,
+    proxy: Option<&ProxyHandle>,
+) {
+    if let (NetworkAccess::Proxy { .. }, Some(h)) = (&policy.network, proxy) {
+        for k in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"] {
+            env.insert(k.to_owned(), h.url.clone());
+        }
+        for k in ["NO_PROXY", "no_proxy"] {
+            env.insert(k.to_owned(), "localhost,127.0.0.1,::1".to_owned());
+        }
+    }
+}
+
+/// A sandbox, the policy for a session's commands and the running egress proxy: what the
+/// `bash` tool (and hooks and stdio MCP servers) start their processes through.
+#[derive(Clone)]
+pub struct CommandSandbox {
+    sandbox: Arc<dyn Sandbox>,
+    policy: SandboxPolicy,
+    proxy: Option<Arc<dyn EgressProxy>>,
+    handle: Option<ProxyHandle>,
+}
+
+impl std::fmt::Debug for CommandSandbox {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CommandSandbox")
+            .field("mechanism", &self.sandbox.mechanism())
+            .field("policy", &self.policy)
+            .field("proxy", &self.handle)
+            .finish_non_exhaustive()
+    }
+}
+
+impl CommandSandbox {
+    /// Bundles `sandbox` and `policy`, starting `proxy` with the policy's allowed hosts when
+    /// the policy routes the network through it.
+    pub async fn start(
+        sandbox: Arc<dyn Sandbox>,
+        policy: SandboxPolicy,
+        proxy: Option<Arc<dyn EgressProxy>>,
+    ) -> Result<Self, SandboxError> {
+        let handle = match (&policy.network, &proxy) {
+            (NetworkAccess::Proxy { allow_domains }, Some(p)) => {
+                Some(p.start(DomainAllowList::new(allow_domains, &[])).await?)
+            }
+            (NetworkAccess::Proxy { .. }, None) => {
+                return Err(SandboxError::Policy(
+                    "the policy routes the network through the egress proxy, but the proxy is \
+                     off ([sandbox] egress_proxy = false)"
+                        .to_owned(),
+                ));
+            }
+            _ => None,
+        };
+        Ok(Self {
+            sandbox,
+            policy,
+            proxy,
+            handle,
+        })
+    }
+
+    /// Without a proxy (policies with no network or full network).
+    #[must_use]
+    pub fn without_proxy(sandbox: Arc<dyn Sandbox>, policy: SandboxPolicy) -> Self {
+        Self {
+            sandbox,
+            policy,
+            proxy: None,
+            handle: None,
+        }
+    }
+
+    /// The mechanism.
+    #[must_use]
+    pub fn mechanism(&self) -> Mechanism {
+        self.sandbox.mechanism()
+    }
+
+    /// The policy.
+    #[must_use]
+    pub fn policy(&self) -> &SandboxPolicy {
+        &self.policy
+    }
+
+    /// The running proxy.
+    #[must_use]
+    pub fn proxy_handle(&self) -> Option<&ProxyHandle> {
+        self.handle.as_ref()
+    }
+
+    /// The confined form of `command`.
+    pub fn wrap(&self, command: CommandSpec) -> Result<CommandSpec, SandboxError> {
+        self.sandbox.wrap(command, &self.policy, self.handle.as_ref())
+    }
+
+    /// Hosts the proxy refused so far.
+    #[must_use]
+    pub fn refused(&self) -> Vec<String> {
+        self.proxy.as_ref().map(|p| p.refused()).unwrap_or_default()
+    }
+
+    /// Whether `other` confines the same way (a running shell started under one can serve the
+    /// other).
+    #[must_use]
+    pub fn same_confinement(&self, other: &Self) -> bool {
+        self.sandbox.mechanism() == other.sandbox.mechanism()
+            && self.policy == other.policy
+            && self.handle == other.handle
+    }
 }
 
 /// A sandbox that is not available.
@@ -144,9 +325,3 @@ impl Sandbox for Unsupported {
     }
 }
 
-/// Dependencies chosen for the Linux mechanism (ADR-0025), held here until the code uses them.
-#[cfg(target_os = "linux")]
-mod reserved_deps {
-    use landlock as _;
-    use seccompiler as _;
-}
