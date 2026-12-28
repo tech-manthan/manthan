@@ -1,0 +1,67 @@
+(version 1)
+(deny default)
+
+;; Processes: run programs, fork, signal and inspect only processes in this sandbox.
+(allow process-exec)
+(allow process-fork)
+(allow signal (target same-sandbox))
+(allow process-info* (target same-sandbox))
+(allow process-info-pidinfo)
+(allow sysctl-read)
+(allow user-preference-read)
+(allow ipc-posix-sem)
+(allow ipc-posix-shm)
+(allow pseudo-tty)
+
+;; System services (no service that starts other programs).
+(allow mach-lookup
+  (global-name "com.apple.system.opendirectoryd.libinfo")
+  (global-name "com.apple.system.opendirectoryd.membership")
+  (global-name "com.apple.system.notification_center")
+  (global-name "com.apple.system.logger")
+  (global-name "com.apple.logd")
+  (global-name "com.apple.diagnosticd")
+  (global-name "com.apple.cfprefsd.daemon")
+  (global-name "com.apple.cfprefsd.agent")
+  (global-name "com.apple.trustd")
+  (global-name "com.apple.trustd.agent")
+  (global-name "com.apple.SecurityServer")
+  (global-name "com.apple.ocspd")
+  (global-name "com.apple.analyticsd")
+  (global-name "com.apple.system.DirectoryService.libinfo_v1")
+  (global-name "com.apple.dnssd.service")
+  (global-name "com.apple.SystemConfiguration.configd")
+  (global-name "com.apple.SystemConfiguration.DNSConfiguration")
+  (global-name "com.apple.networkd")
+  (global-name "com.apple.nsurlsessiond"))
+
+;; Files: read everywhere except the denied paths below.
+(allow file-read*)
+(allow file-ioctl (literal "/dev/tty") (literal "/dev/ptmx") (regex #"^/dev/ttys[0-9]+$"))
+(allow file-write-data
+  (literal "/dev/null")
+  (literal "/dev/zero")
+  (literal "/dev/tty")
+  (literal "/dev/ptmx")
+  (literal "/dev/dtracehelper")
+  (regex #"^/dev/ttys[0-9]+$"))
+
+;; Writable: the project, the extra roots and temp.
+(allow file-write*
+  (subpath (param "WRITABLE_ROOT_0")))
+
+;; Read-only inside every writable root: the agent's settings, MCP servers and git hooks.
+(deny file-write*
+  (literal (string-append (param "WRITABLE_ROOT_0") "/.manthan"))
+  (literal (string-append (param "WRITABLE_ROOT_0") "/.git"))
+  (require-all (subpath (param "WRITABLE_ROOT_0")) (regex #"/\.manthan/settings[^/]*\.json$"))
+  (require-all (subpath (param "WRITABLE_ROOT_0")) (regex #"/\.manthan/mcp[^/]*\.json$"))
+  (subpath (string-append (param "WRITABLE_ROOT_0") "/.git/hooks"))
+  (literal (string-append (param "WRITABLE_ROOT_0") "/.git/config")))
+
+;; Network: unrestricted.
+(allow network*)
+(allow system-socket)
+
+;; parameters (-D)
+;; WRITABLE_ROOT_0=/work/app

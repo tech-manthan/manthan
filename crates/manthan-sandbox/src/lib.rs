@@ -179,8 +179,10 @@ pub fn detect_with_helper(config: &SandboxConfig, helper: PathBuf) -> Arc<dyn Sa
 }
 
 /// Sets the proxy variables for a command under `policy`: `HTTP_PROXY`, `HTTPS_PROXY`,
-/// `ALL_PROXY` (and lower-case forms) to the proxy, and `NO_PROXY` to loopback only, so that
-/// every client goes through the proxy (direct connections are blocked anyway).
+/// `ALL_PROXY` (and lower-case forms) to the proxy, and `NO_PROXY` to nothing, so that every
+/// client goes through the proxy, local addresses included: direct connections are blocked by
+/// the sandbox anyway, and the proxy answers a refused host with a clear "blocked by the
+/// sandbox" message.
 pub fn add_network_env(
     env: &mut BTreeMap<String, String>,
     policy: &SandboxPolicy,
@@ -191,7 +193,7 @@ pub fn add_network_env(
             env.insert(k.to_owned(), h.url.clone());
         }
         for k in ["NO_PROXY", "no_proxy"] {
-            env.insert(k.to_owned(), "localhost,127.0.0.1,::1".to_owned());
+            env.insert(k.to_owned(), String::new());
         }
     }
 }
