@@ -1,0 +1,36 @@
+[package]
+name = "manthan-extensibility"
+description = "Hooks, skills, slash commands, custom agents and plugins with their marketplaces: the file formats, loaders and the hook runner."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[features]
+# Fakes for tests in other crates (`testing` module).
+test-util = []
+
+[dependencies]
+manthan-agent-protocol = { workspace = true }
+manthan-settings = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+async-trait = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+tracing = { workspace = true }
+reqwest = { workspace = true }
+yaml_serde = { workspace = true }
+sha2 = { workspace = true }
+ed25519-dalek = { workspace = true }
+
+[dev-dependencies]
+manthan-extensibility = { workspace = true, features = ["test-util"] }
+pretty_assertions = { workspace = true }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }
+
+[lints]
+workspace = true

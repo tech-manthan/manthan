@@ -1,0 +1,34 @@
+[package]
+name = "manthan-media"
+description = "Media input for the agent: images, PDF, Office files, CSV, notebooks, audio and video turned into what the model can read."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[features]
+# Fakes for tests in other crates (`testing` module).
+test-util = []
+
+[dependencies]
+serde = { workspace = true }
+thiserror = { workspace = true }
+async-trait = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+base64 = { workspace = true }
+image = { workspace = true }
+calamine = { workspace = true }
+zip = { workspace = true }
+quick-xml = { workspace = true }
+pdfium-render = { workspace = true }
+
+[dev-dependencies]
+manthan-media = { workspace = true, features = ["test-util"] }
+pretty_assertions = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }
+
+[lints]
+workspace = true

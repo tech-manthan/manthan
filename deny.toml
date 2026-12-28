@@ -95,6 +95,14 @@ skip = [
     # Sign-in methods (LDAP, request 150):
     { crate = "nom@7", reason = "asn1-rs 0.7 (x509-parser, ldap3 TLS) still uses nom 7; lettre uses nom 8" },
     { crate = "synstructure@0.13", reason = "asn1-rs-derive 0.6 (ldap3 TLS) still uses 0.13; build-time only" },
+    # Agent v1 (docs/specs/agent-interfaces.md § Dependencies, agent v1):
+    { crate = "digest@0.10", reason = "the WebSocket handshake (sha1 0.10) in axum 0.8 `ws` and tungstenite 0.29; everything else uses digest 0.11" },
+    { crate = "block-buffer@0.10", reason = "via digest 0.10 (axum `ws`, tungstenite)" },
+    { crate = "crypto-common@0.1", reason = "via digest 0.10 (axum `ws`, tungstenite)" },
+    { crate = "cpufeatures@0.2", reason = "via sha1 0.10 (axum `ws`, tungstenite)" },
+    { crate = "nix@0.28", reason = "portable-pty 0.9 still uses nix 0.28; zip 9 uses 0.32" },
+    { crate = "cfg_aliases@0.1", reason = "via nix 0.28 (portable-pty); build-time only" },
+    { crate = "miniz_oxide@0.8", reason = "png 0.18 (image) still uses miniz_oxide 0.8; flate2 uses 0.9" },
 ]
 skip-tree = []
 deny = [
@@ -119,17 +127,30 @@ allow-build-scripts = [
     # parse shell commands for permission checks (2.C). Read for Phase 2.0.
     "tree-sitter",
     "tree-sitter-bash",
+    # Agent v1, read when added (docs/specs/agent-interfaces.md § Dependencies, agent v1):
+    # rmcp's build.rs only sets `core.hooksPath` when it is built as its own repository's root
+    # (a `.githooks` and `.git` next to it), never as a registry dependency. pdfium-render's
+    # generates bindings or links pdfium statically only with features we do not enable
+    # (`bindings`, `static`); it loads pdfium at run time. unicode-general-category generates its
+    # table into OUT_DIR from the crate's own source.
+    "pdfium-render",
+    "rmcp",
+    "unicode-general-category",
     # Only probe rustc, set cfg/link flags, or generate Rust code into OUT_DIR. pulldown-cmark and
     # signal-hook do nothing unless a feature we do not enable is on (test generation, C helper);
     # winreg only fails the build on non-Windows targets.
     "anyhow",
+    # constant_time_eq (zip), crc32fast (png, zip), generic-array (digest 0.10): probe rustc.
+    "constant_time_eq",
     "cpufeatures",
+    "crc32fast",
     "crossbeam-deque",
     "crossbeam-epoch",
     "crossbeam-utils",
     "curve25519-dalek",
     "encoding_rs",
     "figment",
+    "generic-array",
     "getrandom",
     "httparse",
     "icu_normalizer_data",

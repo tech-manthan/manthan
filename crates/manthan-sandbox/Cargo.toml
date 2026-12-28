@@ -1,0 +1,31 @@
+[package]
+name = "manthan-sandbox"
+description = "The OS sandbox for commands the agent runs: Seatbelt on macOS, Landlock and seccomp (or bubblewrap) on Linux, AppContainer on Windows, and a local egress proxy with a domain allow-list."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[features]
+# Fakes for tests in other crates (`testing` module).
+test-util = []
+
+[dependencies]
+manthan-agent-protocol = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+async-trait = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+landlock = { workspace = true }
+seccompiler = { workspace = true }
+
+[dev-dependencies]
+manthan-sandbox = { workspace = true, features = ["test-util"] }
+pretty_assertions = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }
+
+[lints]
+workspace = true
