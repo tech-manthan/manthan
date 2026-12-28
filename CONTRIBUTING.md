@@ -97,6 +97,10 @@ Run `just --list` for the full set. The ones you need most:
 | `just web` | Build the admin UI (Phase 1) |
 | `scripts/setup-mac.sh` | Set up the Mac dev/inference environment (from Phase 0.E) |
 
+Some agent checks need extra tools (pdfium, ffmpeg, whisper.cpp, the GitHub MCP server, Linux or
+Windows for the sandbox). [`docs/ops/agent-test-setup.md`](docs/ops/agent-test-setup.md) says how
+to install them and which token to use.
+
 ## 7. Hard rules
 
 - **Diagrams**: write Mermaid, then run `python3 scripts/render_diagrams.py <file.md>` so a rendered PNG sits above the source. The user's Markdown viewer does not render Mermaid.

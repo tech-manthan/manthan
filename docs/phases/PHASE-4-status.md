@@ -208,10 +208,21 @@ Items already built before this phase are ticked with their evidence.
 - [ ] Capability table §7.1: a test or recorded demo per row; exit criteria 1–7 each with evidence; report `reports/PHASE-4-report.md`.
 
 ## Decisions for the user
-1. A GitHub token for the end-to-end GitHub MCP check (exit criterion 3), or accept a recorded fake.
-2. Whether to add a Linux CI runner with bubblewrap and a Windows runner to the CI matrix (costs CI minutes; needed for exit criterion 2).
-3. A pdfium library for PDF page images (downloaded binary, BSD-3/Apache), and whether `ffmpeg` and `whisper.cpp` may be installed with Homebrew on this Mac for the media tests.
-4. Publishing the SDKs (npm, PyPI) and a public plugin marketplace: not in this phase unless asked.
+Answered by the user on 2026-12-29 ("yes do all these and make proper documentations and all"):
+1. **GitHub MCP check:** both. The tests use a recorded fake. A separate check runs the real
+   `github-mcp-server` (Homebrew, MIT, installed 2026-12-29) with a read-only fine-grained token
+   that the user creates and stores in a file. It runs only by hand, never in CI. The token type
+   and steps are in [`docs/ops/agent-test-setup.md`](../ops/agent-test-setup.md).
+2. **Linux and Windows sandbox tests in CI:** yes. A new CI job `sandbox` runs on Linux (with
+   bubblewrap), Windows and macOS, with `MANTHAN_SANDBOX_REQUIRE=1` so a sandbox test cannot pass by
+   skipping. The `check` matrix already ran on all three systems.
+3. **Media tools on this Mac:** yes. `ffmpeg` 9.0.2 and whisper.cpp 1.9.4 were already installed
+   by Homebrew, and the Whisper model `ggml-base.en.bin` is already in `models/`. pdfium
+   (pdfium-binaries `chromium/8230`, `pdfium-mac-arm64.tgz`, SHA-256 `ff40366e…4110`) was
+   installed in `~/.manthan/lib/pdfium/` on 2026-12-29. Media tests use
+   `MANTHAN_TEST_PDFIUM_LIBRARY`, `MANTHAN_TEST_WHISPER_MODEL` and `MANTHAN_TEST_MEDIA_REQUIRE`.
+4. **Publishing the SDKs (npm, PyPI) and a public plugin marketplace:** not in this phase unless
+   the user asks.
 
 ## Progress
 | Workstream | Branch | State | Notes |
