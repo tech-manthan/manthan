@@ -886,6 +886,7 @@ fn context_for(
         progress: None,
         todos: Arc::clone(&state.todos),
         config: Arc::clone(&inner.shared.tools_config),
+        sandbox: None,
     }
 }
 

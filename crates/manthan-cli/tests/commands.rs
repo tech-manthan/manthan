@@ -105,7 +105,7 @@ async fn doctor_passes_when_everything_is_right() {
     logged_in(&home, &url);
     let checks = panels::doctor(input(&home, Some(url), "fake-model")).await;
     let names: Vec<&str> = checks.iter().map(|c| c.name).collect();
-    assert_eq!(names, ["config file", "server", "login", "model", "git"]);
+    assert_eq!(names, ["config file", "server", "login", "model", "sandbox", "git"]);
     for c in &checks {
         assert!(c.ok, "{c:?}");
     }

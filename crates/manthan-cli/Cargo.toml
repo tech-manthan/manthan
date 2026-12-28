@@ -25,6 +25,7 @@ manthan-permissions = { workspace = true }
 manthan-store = { workspace = true }
 # The `bash` tool for `!` shell commands and the sensitive-file filter for `@` suggestions.
 manthan-tools = { workspace = true }
+manthan-sandbox = { workspace = true }
 async-trait = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

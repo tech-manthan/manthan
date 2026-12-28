@@ -103,6 +103,7 @@ pub fn context(root: PathBuf) -> ToolContext {
         progress: None,
         todos: Arc::default(),
         config: Arc::new(ToolsConfig::default()),
+        sandbox: None,
     }
 }
 

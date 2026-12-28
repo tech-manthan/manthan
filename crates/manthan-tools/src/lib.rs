@@ -58,6 +58,9 @@ pub struct ToolContext {
     pub todos: Arc<Mutex<Vec<TodoItem>>>,
     /// Tool settings from config.
     pub config: Arc<ToolsConfig>,
+    /// The OS sandbox `bash` starts its shell in; `None` runs it unconfined (the sandbox is off,
+    /// or the user approved running this command outside it).
+    pub sandbox: Option<Arc<manthan_sandbox::CommandSandbox>>,
 }
 
 /// Failures that are not an answer for the model. Errors the model can act on (no such file,

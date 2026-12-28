@@ -27,6 +27,8 @@ use serde::Deserialize;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
+use manthan_sandbox::{CommandSandbox, CommandSpec, SandboxError, blocked};
+
 use crate::output::{create_private_dir, finish, model_error, open_new_private};
 use crate::{PermissionTarget, Tool, ToolContext, ToolError, ToolKind, ToolOutput, input, paths};
 
@@ -63,6 +65,31 @@ struct Shell {
     /// Bytes read after the last complete command.
     pending: Vec<u8>,
     script_dir: PathBuf,
+    /// The sandbox it was started in (`None`: unconfined).
+    sandbox: Option<Arc<CommandSandbox>>,
+}
+
+/// Why a shell did not start.
+enum StartError {
+    /// The environment failed.
+    Tool(ToolError),
+    /// The sandbox could not confine it (unavailable here, or the policy cannot be applied).
+    Sandbox(SandboxError),
+}
+
+impl From<ToolError> for StartError {
+    fn from(e: ToolError) -> Self {
+        Self::Tool(e)
+    }
+}
+
+/// Whether a shell started under `have` may run a command that asks for `want`.
+fn same_sandbox(have: Option<&Arc<CommandSandbox>>, want: Option<&Arc<CommandSandbox>>) -> bool {
+    match (have, want) {
+        (None, None) => true,
+        (Some(a), Some(b)) => a.same_confinement(b),
+        _ => false,
+    }
 }
 
 impl Drop for Shell {
@@ -196,14 +223,38 @@ type PtyParts = (
     mpsc::UnboundedReceiver<Vec<u8>>,
 );
 
-/// Opens a PTY, starts `program` in `cwd` inside it and a thread that forwards its output.
-async fn spawn_pty(
-    program: &str,
-    cwd: &Path,
-    env_remove: &[String],
-) -> Result<PtyParts, ToolError> {
-    let program_owned = program.to_owned();
-    let cwd_owned = cwd.to_path_buf();
+/// The shell's command: `program` with its no-rc flags, in `cwd`, with pagers and colours off.
+fn shell_command(program: &str, cwd: &Path) -> CommandSpec {
+    let args: Vec<String> = match shell_name(program).as_str() {
+        "bash" => vec!["--noprofile".to_owned(), "--norc".to_owned()],
+        "zsh" => vec!["-f".to_owned()],
+        _ => Vec::new(),
+    };
+    let env = [
+        ("TERM", "dumb"),
+        ("NO_COLOR", "1"),
+        ("PAGER", "cat"),
+        ("GIT_PAGER", "cat"),
+        ("MANPAGER", "cat"),
+        ("GIT_TERMINAL_PROMPT", "0"),
+        ("PS1", ""),
+        ("PS2", ""),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_owned(), v.to_owned()))
+    .collect();
+    CommandSpec {
+        program: program.to_owned(),
+        args,
+        cwd: cwd.to_path_buf(),
+        env,
+        clear_env: false,
+    }
+}
+
+/// Opens a PTY, starts `command` inside it and a thread that forwards its output.
+async fn spawn_pty(command: CommandSpec, env_remove: &[String]) -> Result<PtyParts, ToolError> {
+    let program_owned = command.program.clone();
     let removed = env_removal(env_remove)?;
     tokio::task::spawn_blocking(move || {
         let pty = native_pty_system();
@@ -216,30 +267,17 @@ async fn spawn_pty(
             })
             .map_err(|e| ToolError::Internal(format!("cannot open a PTY: {e:#}")))?;
         let mut cmd = CommandBuilder::new(&program_owned);
-        match shell_name(&program_owned).as_str() {
-            "bash" => {
-                cmd.arg("--noprofile");
-                cmd.arg("--norc");
-            }
-            "zsh" => cmd.arg("-f"),
-            _ => {}
+        cmd.args(&command.args);
+        cmd.cwd(&command.cwd);
+        if command.clear_env {
+            cmd.env_clear();
         }
-        cmd.cwd(&cwd_owned);
         for (name, _) in std::env::vars_os() {
             if removed.is_match(&name) {
                 cmd.env_remove(&name);
             }
         }
-        for (k, v) in [
-            ("TERM", "dumb"),
-            ("NO_COLOR", "1"),
-            ("PAGER", "cat"),
-            ("GIT_PAGER", "cat"),
-            ("MANPAGER", "cat"),
-            ("GIT_TERMINAL_PROMPT", "0"),
-            ("PS1", ""),
-            ("PS2", ""),
-        ] {
+        for (k, v) in &command.env {
             cmd.env(k, v);
         }
         let child = pair.slave.spawn_command(cmd).map_err(|e| {
@@ -299,10 +337,15 @@ impl Shell {
         cwd: &Path,
         script_dir: PathBuf,
         env_remove: &[String],
-    ) -> Result<Self, ToolError> {
+        sandbox: Option<&Arc<CommandSandbox>>,
+    ) -> Result<Self, StartError> {
         create_private_dir(&script_dir)
             .map_err(|e| ToolError::Internal(format!("cannot create the bash script dir: {e}")))?;
-        let (writer, child, master, rx) = spawn_pty(program, cwd, env_remove).await?;
+        let mut command = shell_command(program, cwd);
+        if let Some(sb) = sandbox {
+            command = sb.wrap(command).map_err(StartError::Sandbox)?;
+        }
+        let (writer, child, master, rx) = spawn_pty(command, env_remove).await?;
 
         let mut shell = Self {
             writer,
@@ -311,6 +354,7 @@ impl Shell {
             rx,
             pending: Vec::new(),
             script_dir,
+            sandbox: sandbox.cloned(),
         };
         let id = nonce();
         // Only builtins this shell has: a failing special builtin may abort the whole line.
@@ -328,7 +372,7 @@ impl Shell {
             " stty -echo 2>/dev/null; set +m 2>/dev/null; PS1=''; PS2='';{specific} \
              printf '__MANTHAN_%s_READY__\\n' {id}\n"
         );
-        shell.send(&init)?;
+        shell.send(&init).map_err(StartError::Tool)?;
         let marker = format!("__MANTHAN_{id}_READY__");
         let deadline = Instant::now() + START_TIMEOUT;
         loop {
@@ -345,12 +389,14 @@ impl Shell {
                     return Err(ToolError::Internal(format!(
                         "the shell {program} exited at start: {}",
                         clean(&shell.pending).trim()
-                    )));
+                    ))
+                    .into());
                 }
                 Err(_) => {
                     return Err(ToolError::Internal(format!(
                         "the shell {program} did not start within {START_TIMEOUT:?}"
-                    )));
+                    ))
+                    .into());
                 }
             }
         }
@@ -656,6 +702,62 @@ impl BashTool {
     }
 }
 
+/// Stops a shell that was started under another sandbox than this call asks for, and returns
+/// the note for the model.
+fn drop_if_sandbox_changed(guard: &mut ThreadShell, ctx: &ToolContext) -> Option<&'static str> {
+    let changed = guard
+        .shell
+        .as_ref()
+        .is_some_and(|sh| !same_sandbox(sh.sandbox.as_ref(), ctx.sandbox.as_ref()));
+    if !changed {
+        return None;
+    }
+    guard.shell = None;
+    Some(if ctx.sandbox.is_some() {
+        "\n[The shell restarted inside the sandbox; exported variables and functions from \
+         earlier commands are gone.]"
+    } else {
+        "\n[The shell restarted outside the sandbox; exported variables and functions from \
+         earlier commands are gone.]"
+    })
+}
+
+impl BashTool {
+    /// Starts the thread's shell (in the sandbox when the context has one). `Ok(Err(output))`
+    /// is the answer for the model when the sandbox cannot start it.
+    async fn start_shell(
+        &self,
+        program: &str,
+        ctx: &ToolContext,
+    ) -> Result<Result<Shell, ToolOutput>, ToolError> {
+        let mut cwd = self.cwd(ctx);
+        if !cwd.is_dir() {
+            cwd = paths::normalize(&ctx.cwd);
+        }
+        let started = tokio::select! {
+            () = ctx.cancel.cancelled() => return Err(ToolError::Cancelled),
+            s = Shell::start(
+                program,
+                &cwd,
+                ctx.spill_dir.join("bash"),
+                &ctx.config.bash_env_remove,
+                ctx.sandbox.as_ref(),
+            ) => s,
+        };
+        match started {
+            Ok(shell) => {
+                self.set_cwd(&ctx.thread_id, cwd);
+                Ok(Ok(shell))
+            }
+            Err(StartError::Tool(e)) => Err(e),
+            Err(StartError::Sandbox(e)) => Ok(Err(model_error(format!(
+                "The command did not run: the shell could not start in the sandbox.\n{}: {e}]",
+                blocked::MARKER
+            )))),
+        }
+    }
+}
+
 #[async_trait]
 impl Tool for BashTool {
     fn name(&self) -> &'static str {
@@ -722,27 +824,20 @@ impl Tool for BashTool {
         let slot = self.slot(&ctx.thread_id);
         let mut guard = slot.lock().await;
         let mut notes = String::new();
+        if let Some(note) = drop_if_sandbox_changed(&mut guard, &ctx) {
+            notes.push_str(note);
+        }
         if guard.shell.is_none() {
-            let mut cwd = self.cwd(&ctx);
-            if !cwd.is_dir() {
-                cwd = paths::normalize(&ctx.cwd);
+            match self.start_shell(&program, &ctx).await? {
+                Ok(started) => guard.shell = Some(started),
+                Err(refused) => return Ok(refused),
             }
-            let started = tokio::select! {
-                () = ctx.cancel.cancelled() => return Err(ToolError::Cancelled),
-                s = Shell::start(
-                    &program,
-                    &cwd,
-                    ctx.spill_dir.join("bash"),
-                    &ctx.config.bash_env_remove,
-                ) => s?,
-            };
-            self.set_cwd(&ctx.thread_id, cwd);
-            guard.shell = Some(started);
         }
         let before = self.cwd(&ctx);
         let Some(shell) = guard.shell.as_mut() else {
             return Err(ToolError::Internal("no shell".to_owned()));
         };
+        let refused_before = ctx.sandbox.as_ref().map_or(0, |sb| sb.refused().len());
         let outcome = run_command(shell, &input.command, timeout, &ctx).await;
         let (text, end) = match outcome {
             Ok(v) => v,
@@ -752,7 +847,6 @@ impl Tool for BashTool {
                 return Err(e);
             }
         };
-        let out = text;
         let is_error = match end {
             End::Done { code, cwd } => {
                 if let Some(cwd) = cwd.map(|c| session_path(c, &ctx)) {
@@ -764,7 +858,15 @@ impl Tool for BashTool {
                 if code != 0 {
                     let _ = write!(notes, "\n[exit code {code}]");
                 }
-                code != 0
+                let blocked = ctx.sandbox.as_ref().and_then(|sb| {
+                    let refused = sb.refused();
+                    let new = refused.get(refused_before.min(refused.len())..).unwrap_or_default();
+                    blocked::detect(&text, code, sb.mechanism(), new)
+                });
+                if let Some(b) = &blocked {
+                    let _ = write!(notes, "\n{}", b.marker());
+                }
+                code != 0 || blocked.is_some()
             }
             End::ShellExited => {
                 guard.shell = None;
@@ -788,7 +890,7 @@ impl Tool for BashTool {
                 true
             }
         };
-        let mut out = out.trim_end_matches(['\n', '\r']).to_owned();
+        let mut out = text.trim_end_matches(['\n', '\r']).to_owned();
         if out.trim().is_empty() && notes.is_empty() {
             "(no output)".clone_into(&mut out);
         }
