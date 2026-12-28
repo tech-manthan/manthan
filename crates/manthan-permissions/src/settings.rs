@@ -1,12 +1,12 @@
-//! `settings.json` files (ARCHITECTURE-PLAN §11.5): user, project and local layers.
+//! `settings.json` files (ARCHITECTURE-PLAN §11.5). The file format and the hierarchy live in
+//! `manthan-settings`; this module keeps the names the engine has always exported.
 
-use std::collections::BTreeMap;
-use std::path::PathBuf;
-
-use manthan_agent_protocol::PermissionMode;
 use serde::{Deserialize, Serialize};
 
-/// Which file a layer came from. Later layers win for scalar keys; rule lists are merged.
+pub use manthan_settings::{PermissionsSection as PermissionSettings, SettingsFile};
+
+/// One of the three settings files the user edits. Later layers win for scalar keys; rule
+/// lists are merged.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SettingsLayer {
@@ -18,37 +18,14 @@ pub enum SettingsLayer {
     Local,
 }
 
-/// One settings file. Unknown keys are an error, so typos never pass silently.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields, rename_all = "camelCase")]
-pub struct SettingsFile {
-    /// Permission rules and mode.
-    pub permissions: PermissionSettings,
-    /// Model for this scope, as `<provider>/<model>` (`None`: inherit).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub model: Option<String>,
-    /// Environment variables set for tools (`bash`).
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    pub env: BTreeMap<String, String>,
-}
-
-/// `"permissions"` in a settings file.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields, rename_all = "camelCase")]
-pub struct PermissionSettings {
-    /// Allow rules, e.g. `"Bash(npm test:*)"`, `"Edit(src/**)"`.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub allow: Vec<String>,
-    /// Ask rules (always ask, even when allowed).
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub ask: Vec<String>,
-    /// Deny rules; beat every allow.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub deny: Vec<String>,
-    /// Mode a session starts in.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub default_mode: Option<PermissionMode>,
-    /// Directories outside the project treated like the project for reads and edits.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub additional_directories: Vec<PathBuf>,
+impl SettingsLayer {
+    /// The source of this layer in the settings hierarchy.
+    #[must_use]
+    pub const fn source(self) -> manthan_settings::SettingsSource {
+        match self {
+            Self::User => manthan_settings::SettingsSource::User,
+            Self::Project => manthan_settings::SettingsSource::Project,
+            Self::Local => manthan_settings::SettingsSource::Local,
+        }
+    }
 }

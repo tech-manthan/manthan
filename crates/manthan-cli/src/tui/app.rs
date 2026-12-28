@@ -2009,12 +2009,7 @@ impl App {
 
 /// The name of a mode as `/mode` takes it.
 pub fn mode_name(mode: PermissionMode) -> &'static str {
-    match mode {
-        PermissionMode::Plan => "plan",
-        PermissionMode::Default => "default",
-        PermissionMode::AcceptEdits => "accept-edits",
-        PermissionMode::Bypass => "bypass",
-    }
+    mode.as_str()
 }
 
 /// The newest entry of `history` below index `below` that contains `query` (any case).
