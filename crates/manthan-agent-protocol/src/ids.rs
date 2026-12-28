@@ -1,8 +1,8 @@
 //! Ids of threads, turns, items and approvals.
 //!
 //! These are prefixed UUIDv7 public ids (ADR-0006), the same encoding as the server's ids:
-//! `thr_`, `turn_`, `item_`, `apr_` + 26 Crockford base32 characters. Tool call ids are
-//! assigned by the model provider, so they are opaque strings.
+//! `thr_`, `turn_`, `item_`, `apr_`, `ckpt_`, `inp_`, `task_` + 26 Crockford base32 characters.
+//! Tool call ids are assigned by the model provider, so they are opaque strings.
 
 use std::fmt;
 
@@ -33,6 +33,13 @@ agent_id_kinds! {
     ItemKind, ItemId, "item";
     /// Marker: approval request (`apr_`).
     ApprovalKind, ApprovalId, "apr";
+    /// Marker: checkpoint, a snapshot of the files and the conversation after a turn (`ckpt_`).
+    CheckpointKind, CheckpointId, "ckpt";
+    /// Marker: a question the agent asks the user, from the `ask_user` tool or an MCP server
+    /// (`inp_`).
+    InputRequestKind, InputRequestId, "inp";
+    /// Marker: background task: a shell command, a subagent or a scheduled run (`task_`).
+    TaskKind, TaskId, "task";
 }
 
 /// Id of one tool call, as the provider assigned it (`toolu_…`, `call_…`, or one the provider

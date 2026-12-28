@@ -8,10 +8,15 @@
 use manthan_protocol::time::UnixMillis;
 use serde::{Deserialize, Serialize};
 
+use crate::checkpoint::{Checkpoint, RewindScope};
 use crate::error::AgentError;
-use crate::ids::{ItemId, ThreadId, TurnId};
+use crate::hook::{HookEventName, HookRunStatus};
+use crate::ids::{CheckpointId, InputRequestId, ItemId, ThreadId, TurnId};
+use crate::input::InputRequest;
 use crate::item::{ApprovalRequest, Item, TodoItem};
+use crate::mcp::McpServerStatus;
 use crate::mode::PermissionMode;
+use crate::task::{BackgroundTask, SubagentRun};
 use crate::thread::{ModelRef, Thread, TurnStatus};
 use crate::usage::{ContextUsage, Usage};
 
@@ -111,6 +116,73 @@ pub enum Event {
     Warning {
         /// Message.
         message: String,
+    },
+    /// A hook ran (shown in the transcript view; its output is not sent to the model unless the
+    /// hook added context).
+    HookCompleted {
+        /// The event it was attached to.
+        event: HookEventName,
+        /// The hook's name: the command line or URL, shortened.
+        name: String,
+        /// How it ended.
+        status: HookRunStatus,
+        /// What it said (the reason for a block, the error), at most a few lines.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        message: Option<String>,
+        /// Wall time in milliseconds.
+        duration_ms: u64,
+    },
+    /// A checkpoint was taken after a turn that changed files.
+    CheckpointCreated {
+        /// The checkpoint.
+        checkpoint: Checkpoint,
+    },
+    /// Files, the conversation or both were restored to a checkpoint (`Op::Rewind`).
+    Rewound {
+        /// The checkpoint restored.
+        checkpoint_id: CheckpointId,
+        /// What was restored.
+        scope: RewindScope,
+    },
+    /// The agent waits for an answer to a question (`ask_user`, MCP elicitation); answer with
+    /// `Op::ProvideInput`.
+    InputRequested {
+        /// The question.
+        request: InputRequest,
+    },
+    /// A question was answered or withdrawn (the turn was interrupted).
+    InputResolved {
+        /// The question.
+        request_id: InputRequestId,
+    },
+    /// A subagent started; its own events carry `subagent.thread_id`.
+    SubagentStarted {
+        /// The subagent.
+        subagent: SubagentRun,
+    },
+    /// A subagent finished; its summary is what the parent's model gets.
+    SubagentCompleted {
+        /// The child thread.
+        thread_id: ThreadId,
+        /// How its last turn ended.
+        status: TurnStatus,
+        /// The summary handed back.
+        summary: String,
+    },
+    /// A background task started or changed status.
+    TaskUpdated {
+        /// The task as it is now.
+        task: BackgroundTask,
+    },
+    /// An MCP server's state changed.
+    McpServerUpdated {
+        /// Its status.
+        server: McpServerStatus,
+    },
+    /// The thread's title changed (`Op::SetTitle`, or the first message).
+    TitleChanged {
+        /// New title.
+        title: String,
     },
     /// A turn ended.
     TurnCompleted {

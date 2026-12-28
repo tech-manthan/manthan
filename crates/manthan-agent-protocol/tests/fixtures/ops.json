@@ -1,11 +1,18 @@
 [
-  { "type": "start_turn", "input": { "content": [ { "type": "text", "text": "fix the test" } ] } },
-  { "type": "steer", "input": { "content": [ { "type": "text", "text": "use pnpm, not npm" } ] } },
-  { "type": "interrupt" },
-  { "type": "approve", "approval_id": "apr_01kd7jw40ce00800000000000d", "decision": { "type": "allow_once" } },
-  { "type": "set_mode", "mode": "bypass" },
-  { "type": "set_model", "model": { "provider": "openai-compat", "model": "local-model" } },
-  { "type": "compact", "instructions": "keep the failing test names" },
-  { "type": "compact" },
-  { "type": "clear" }
+  {"type": "start_turn", "input": {"content": [{"type": "text", "text": "fix the test"}]}},
+  {"type": "steer", "input": {"content": [{"type": "text", "text": "use pnpm, not npm"}]}},
+  {"type": "interrupt"},
+  {"type": "approve", "approval_id": "apr_01kd7jw40ce00800000000000d", "decision": {"type": "allow_once"}},
+  {"type": "set_mode", "mode": "bypass"},
+  {"type": "set_model", "model": {"provider": "openai-compat", "model": "local-model"}},
+  {"type": "compact", "instructions": "keep the failing test names"},
+  {"type": "compact"},
+  {"type": "clear"},
+  {"type": "rewind", "checkpoint_id": "ckpt_01kd7jw410e00800000000000h", "scope": "files"},
+  {"type": "provide_input", "request_id": "inp_01kd7jw411e00800000000000j", "response": {"type": "accept", "content": "sqlite"}},
+  {"type": "provide_input", "request_id": "inp_01kd7jw411e00800000000000j", "response": {"type": "accept", "content": {"project": "web"}}},
+  {"type": "provide_input", "request_id": "inp_01kd7jw411e00800000000000j", "response": {"type": "decline"}},
+  {"type": "provide_input", "request_id": "inp_01kd7jw411e00800000000000j", "response": {"type": "cancel"}},
+  {"type": "set_title", "title": "Fix the flaky test"},
+  {"type": "kill_task", "task_id": "task_01kd7jw412e00800000000000k"}
 ]
