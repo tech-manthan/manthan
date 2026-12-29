@@ -1,0 +1,1 @@
+`services/mail/config.toml` sets max_connections = 48.

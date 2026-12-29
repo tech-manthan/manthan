@@ -1,0 +1,3 @@
+prompt = "Add the line `// SPDX-License-Identifier: MIT` as the very first line of every .js file under src/, at any depth. Change nothing else: not the rest of those files, and no file outside src/ (vendor/ and scripts/ stay as they are)."
+category = "search"
+language = "javascript"

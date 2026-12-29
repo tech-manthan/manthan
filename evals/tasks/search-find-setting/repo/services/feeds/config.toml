@@ -1,0 +1,5 @@
+# Settings of the feeds service
+[feeds]
+pool_size = 4
+timeout_ms = 1891
+log_level = "info"

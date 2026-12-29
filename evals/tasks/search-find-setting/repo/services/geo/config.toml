@@ -1,0 +1,5 @@
+# Settings of the geo service
+[geo]
+pool_size = 18
+timeout_ms = 317
+log_level = "debug"

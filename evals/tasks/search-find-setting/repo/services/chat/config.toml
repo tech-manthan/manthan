@@ -1,0 +1,5 @@
+# Settings of the chat service
+[chat]
+pool_size = 19
+timeout_ms = 812
+log_level = "debug"

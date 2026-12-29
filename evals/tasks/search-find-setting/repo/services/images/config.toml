@@ -1,0 +1,5 @@
+# Settings of the images service
+[images]
+pool_size = 8
+timeout_ms = 4564
+log_level = "warn"
