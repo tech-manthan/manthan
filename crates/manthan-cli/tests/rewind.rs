@@ -240,6 +240,6 @@ fn the_checkpoint_list_renders() {
     for line in rewind::lines(&list, now) {
         app.notice(line);
     }
-    app.notice(rewind::done(manthan_agent_protocol::RewindScope::Files));
+    app.notice(rewind::done(manthan_agent_protocol::RewindScope::Files, false));
     snapshot("rewind_list", &draw(&app, 90, 16));
 }

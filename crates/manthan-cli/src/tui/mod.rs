@@ -459,7 +459,9 @@ pub async fn run_loop<B: Backend>(
     .await;
     app.starting = false;
     let mut session = match built {
-        Ok(runtime) => {
+        Ok(mut runtime) => {
+            // The terminal shows questions from the agent (ask_user, MCP servers).
+            runtime.agent = runtime.agent.with_input_requests();
             flags::refresh_in_background(&home_root, server, refresh);
             app.modes = runtime.modes();
             app.mode = runtime.permissions.mode();
@@ -1226,6 +1228,20 @@ async fn rewind_command(s: &Session, app: &mut App, arg: Option<&str>) {
             let now = manthan_protocol::time::Clock::now(&manthan_protocol::time::SystemClock);
             for line in rewind::lines(&list, now) {
                 app.notice(line);
+            }
+        }
+        rewind::Request::BeforeFirst { scope } => {
+            let Some(record) = list.first() else {
+                return app.error("no checkpoints yet; /rewind says when they are taken");
+            };
+            if let Err(e) = thread
+                .submit(Op::RewindBefore {
+                    checkpoint_id: record.checkpoint.id,
+                    scope,
+                })
+                .await
+            {
+                app.error(e.message);
             }
         }
         rewind::Request::To { n, scope } => {

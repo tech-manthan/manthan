@@ -2,7 +2,8 @@
 //! to one of them.
 //!
 //! `/rewind` lists them, newest first and numbered from 1; `/rewind <n> [files|conversation|both]`
-//! rewinds to number `n` (both by default). Checkpoints exist when `[checkpoints] enabled` is
+//! rewinds to number `n` (both by default); `/rewind first [scope]` goes back to before the
+//! first turn the checkpoints cover (the oldest one's turn is undone too). Checkpoints exist when `[checkpoints] enabled` is
 //! on; the agent takes one after every turn.
 
 use manthan_agent_protocol::{RewindScope, UnixMillis};
@@ -20,6 +21,11 @@ pub enum Request {
         /// What to put back.
         scope: RewindScope,
     },
+    /// Rewind to the state before the oldest checkpoint's turn.
+    BeforeFirst {
+        /// What to put back.
+        scope: RewindScope,
+    },
 }
 
 /// Parses the arguments of `/rewind`.
@@ -28,12 +34,19 @@ pub fn parse(arg: Option<&str>) -> Result<Request, String> {
         return Ok(Request::List);
     };
     let mut words = arg.split_whitespace();
-    let usage = "usage: /rewind [<n> [files|conversation|both]]";
-    let n = words
-        .next()
-        .and_then(|w| w.parse::<usize>().ok())
-        .filter(|n| *n >= 1)
-        .ok_or_else(|| usage.to_owned())?;
+    let usage = "usage: /rewind [<n>|first [files|conversation|both]]";
+    let first = words.next().unwrap_or_default();
+    let n = if first == "first" {
+        None
+    } else {
+        Some(
+            first
+                .parse::<usize>()
+                .ok()
+                .filter(|n| *n >= 1)
+                .ok_or_else(|| usage.to_owned())?,
+        )
+    };
     let scope = match words.next() {
         None | Some("both") => RewindScope::Both,
         Some("files" | "code") => RewindScope::Files,
@@ -43,7 +56,10 @@ pub fn parse(arg: Option<&str>) -> Result<Request, String> {
     if words.next().is_some() {
         return Err(usage.to_owned());
     }
-    Ok(Request::To { n, scope })
+    Ok(match n {
+        Some(n) => Request::To { n, scope },
+        None => Request::BeforeFirst { scope },
+    })
 }
 
 /// The checkpoint numbered `n` (newest first, from 1) of `list` (oldest first).
@@ -92,17 +108,25 @@ pub fn lines(list: &[CheckpointRecord], now: UnixMillis) -> Vec<String> {
     out.push(
         "/rewind <n> [files|conversation|both] goes back to the state after that turn".to_owned(),
     );
+    out.push("/rewind first [files|conversation|both] goes back to before the first turn".to_owned());
     out
 }
 
-/// The notice after a rewind.
-pub fn done(scope: RewindScope) -> &'static str {
-    match scope {
-        RewindScope::Files => "rewound the files; the conversation is unchanged",
-        RewindScope::Conversation => {
+/// The notice after a rewind (`before`: to the state before the checkpoint's turn).
+pub fn done(scope: RewindScope, before: bool) -> &'static str {
+    match (scope, before) {
+        (RewindScope::Files, false) => "rewound the files; the conversation is unchanged",
+        (RewindScope::Conversation, false) => {
             "rewound the conversation (the model no longer sees later turns); files unchanged"
         }
-        RewindScope::Both => "rewound the files and the conversation",
+        (RewindScope::Both, false) => "rewound the files and the conversation",
+        (RewindScope::Files, true) => {
+            "rewound the files to before that turn; the conversation is unchanged"
+        }
+        (RewindScope::Conversation, true) => {
+            "rewound the conversation to before that turn; files unchanged"
+        }
+        (RewindScope::Both, true) => "rewound the files and the conversation to before that turn",
     }
 }
 
@@ -152,7 +176,21 @@ mod tests {
                 scope: RewindScope::Conversation
             })
         );
-        for bad in ["0", "x", "-1", "1 everything", "1 files more"] {
+        assert_eq!(
+            parse(Some("first files")),
+            Ok(Request::BeforeFirst {
+                scope: RewindScope::Files
+            })
+        );
+        assert_eq!(
+            parse(Some("first")),
+            Ok(Request::BeforeFirst {
+                scope: RewindScope::Both
+            })
+        );
+        assert!(done(RewindScope::Both, true).contains("before"));
+        assert!(!done(RewindScope::Both, false).contains("before"));
+        for bad in ["0", "x", "-1", "1 everything", "1 files more", "first x"] {
             assert!(parse(Some(bad)).is_err(), "{bad}");
         }
     }

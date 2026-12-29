@@ -711,6 +711,8 @@ pub enum Action {
         checkpoint_id: CheckpointId,
         /// What to put back.
         scope: RewindScope,
+        /// To the state before the checkpoint's turn.
+        before: bool,
     },
     /// Open a session (from the resume picker).
     ResumeSession(ThreadId),
@@ -1216,7 +1218,9 @@ impl App {
             Event::Warning { message } => {
                 self.blocks.push(Block::Warning(message.clone()));
             }
-            Event::Rewound { scope, .. } => self.notice(super::rewind::done(*scope)),
+            Event::Rewound { scope, before, .. } => {
+                self.notice(super::rewind::done(*scope, *before));
+            }
             Event::TitleChanged { title } => self.retitle(title),
             Event::ThinkingChanged { level } => {
                 self.notice(format!("thinking: {}", thinking_name(*level)));

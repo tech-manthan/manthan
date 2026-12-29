@@ -91,6 +91,7 @@ pub(super) async fn perform(s: &mut Session, app: &mut App, action: Action) {
         Action::Rewind {
             checkpoint_id,
             scope,
+            before,
         } => {
             let Some(thread) = &s.thread else {
                 return app.error("no session yet");
@@ -98,12 +99,18 @@ pub(super) async fn perform(s: &mut Session, app: &mut App, action: Action) {
             if app.running {
                 return app.error("a turn is running; interrupt it first (Esc)");
             }
-            if let Err(e) = thread
-                .submit(Op::Rewind {
+            let op = if before {
+                Op::RewindBefore {
                     checkpoint_id,
                     scope,
-                })
-                .await
+                }
+            } else {
+                Op::Rewind {
+                    checkpoint_id,
+                    scope,
+                }
+            };
+            if let Err(e) = thread.submit(op).await
             {
                 app.error(e.message);
             }

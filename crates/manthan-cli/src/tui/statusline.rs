@@ -344,7 +344,7 @@ mod tests {
             running: false,
         };
         let line = run(
-            r#"printf '\n'; sed 's/.*"model":"\([^"]*\)".*/model is \1/'; echo second"#,
+            r#"printf '\n'; sed 's/.*"model":"\([^"]*\)".*/model is \1/'; echo; echo second"#,
             &input,
             &dir,
         )

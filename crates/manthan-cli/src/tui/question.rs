@@ -249,8 +249,21 @@ pub fn form_fields(schema: &Value) -> Vec<Field> {
     let Some(props) = schema.get("properties").and_then(Value::as_object) else {
         return Vec::new();
     };
-    props
-        .iter()
+    // Required fields first, in the order `required` names them; then the rest by name (JSON
+    // objects carry no order here).
+    let mut names: Vec<&String> = props.keys().collect();
+    names.sort_by_key(|n| {
+        (
+            required
+                .iter()
+                .position(|r| r == n)
+                .unwrap_or(usize::MAX),
+            (*n).clone(),
+        )
+    });
+    names
+        .into_iter()
+        .filter_map(|name| props.get(name).map(|p| (name, p)))
         .map(|(name, p)| {
             let kind = match p.get("type").and_then(Value::as_str) {
                 Some("number") => FieldKind::Number,
@@ -509,12 +522,22 @@ mod tests {
             "required": ["name", "colour"]
         });
         let mut q = Question::new(request(&[], Some(schema)));
-        assert_eq!(q.fields.len(), 5);
+        let names: Vec<&str> = q.fields.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(names, ["name", "colour", "age", "ok", "ratio"], "required first");
         assert_eq!(q.fields[3].choices, ["yes", "no"]);
         // A required field cannot be left empty.
         assert_eq!(q.key(key(KeyCode::Enter), Duration::ZERO), Outcome::Open);
         assert!(q.hint.as_deref().unwrap().contains("required"));
         typed(&mut q, "Ada");
+        q.key(key(KeyCode::Enter), Duration::ZERO);
+        assert_eq!(q.current_field().unwrap().name, "colour");
+        // A field with fixed values cannot be typed.
+        assert!(!q.may_type());
+        typed(&mut q, "z");
+        assert!(!q.typing);
+        q.key(key(KeyCode::Down), Duration::ZERO);
+        q.key(key(KeyCode::Down), Duration::ZERO);
+        assert_eq!(q.selected, 1, "no type-an-answer row");
         q.key(key(KeyCode::Enter), Duration::ZERO);
         typed(&mut q, "x");
         q.key(key(KeyCode::Enter), Duration::ZERO);
@@ -522,17 +545,10 @@ mod tests {
         q.key(key(KeyCode::Backspace), Duration::ZERO);
         typed(&mut q, "36");
         q.key(key(KeyCode::Enter), Duration::ZERO);
-        // An optional field may be skipped.
-        q.key(key(KeyCode::Enter), Duration::ZERO);
         assert_eq!(q.current_field().unwrap().name, "ok");
-        // A field with fixed values cannot be typed.
-        assert!(!q.may_type());
-        typed(&mut q, "z");
-        assert!(!q.typing);
         q.key(key(KeyCode::Char('1')), Duration::ZERO);
-        q.key(key(KeyCode::Down), Duration::ZERO);
-        q.key(key(KeyCode::Down), Duration::ZERO);
-        assert_eq!(q.selected, 1, "no type-an-answer row");
+        // An optional field may be skipped.
+        assert_eq!(q.current_field().unwrap().name, "ratio");
         let content = accepted(q.key(key(KeyCode::Enter), Duration::ZERO));
         assert_eq!(
             content,

@@ -57,6 +57,15 @@ impl App {
                 vec![Action::Rewind {
                     checkpoint_id,
                     scope,
+                    before: false,
+                }]
+            }
+            Choice::RewindBefore(checkpoint_id, scope) => {
+                self.picker = None;
+                vec![Action::Rewind {
+                    checkpoint_id,
+                    scope,
+                    before: true,
                 }]
             }
             Choice::Resume(id) => {

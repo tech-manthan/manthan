@@ -3,8 +3,8 @@
   ·   2. 10m ago, 2 files: src/lib.rs, src/main.rs
   ·   3. 1d ago, no file changes
   · /rewind <n> [files|conversation|both] goes back to the state after that turn
+  · /rewind first [files|conversation|both] goes back to before the first turn
   · rewound the files; the conversation is unchanged
-
 
 
 

@@ -56,6 +56,9 @@ pub enum Choice {
     Closed,
     /// Rewind to this checkpoint.
     Rewind(CheckpointId, RewindScope),
+    /// Rewind to the state before this checkpoint's turn (the last row: before the first
+    /// turn the session still has).
+    RewindBefore(CheckpointId, RewindScope),
     /// Open this session.
     Resume(ThreadId),
 }
@@ -84,6 +87,12 @@ impl Picker {
             rows.push(Row {
                 label,
                 detail: format!("{}, {files}", ago(now, c.created_at)),
+            });
+        }
+        if !rows.is_empty() {
+            rows.push(Row {
+                label: "(before the first message: undo every turn)".to_owned(),
+                detail: String::new(),
             });
         }
         Self {
@@ -159,9 +168,13 @@ impl Picker {
             }
             KeyCode::Enter => {
                 return match &self.kind {
-                    PickerKind::Rewind { ids, scope } => ids
-                        .get(self.selected)
-                        .map_or(Choice::Closed, |id| Choice::Rewind(*id, *scope)),
+                    PickerKind::Rewind { ids, scope } => match ids.get(self.selected) {
+                        Some(id) => Choice::Rewind(*id, *scope),
+                        None if self.selected == ids.len() => ids
+                            .last()
+                            .map_or(Choice::Closed, |id| Choice::RewindBefore(*id, *scope)),
+                        None => Choice::Closed,
+                    },
                     PickerKind::Resume { ids } => ids
                         .get(self.selected)
                         .map_or(Choice::Closed, |id| Choice::Resume(*id)),
@@ -244,9 +257,18 @@ mod tests {
         p.key(key(KeyCode::Tab));
         p.key(key(KeyCode::Down));
         p.key(key(KeyCode::Down));
+        p.key(key(KeyCode::Up));
         assert_eq!(
             p.key(key(KeyCode::Enter)),
             Choice::Rewind(list[0].checkpoint.id, RewindScope::Files)
+        );
+        // The last row goes back to before the oldest checkpoint's turn.
+        assert_eq!(p.rows.len(), 3);
+        assert!(p.rows[2].label.contains("before the first message"));
+        p.key(key(KeyCode::Down));
+        assert_eq!(
+            p.key(key(KeyCode::Enter)),
+            Choice::RewindBefore(list[0].checkpoint.id, RewindScope::Files)
         );
         assert_eq!(p.key(key(KeyCode::Esc)), Choice::Closed);
     }
@@ -271,8 +293,8 @@ mod tests {
         assert_eq!(p.selected, 16);
         assert_eq!(p.first_visible(), 9);
         p.key(key(KeyCode::PageDown));
-        assert_eq!(p.selected, 19);
+        assert_eq!(p.selected, 20);
         p.key(key(KeyCode::PageUp));
-        assert_eq!(p.selected, 11);
+        assert_eq!(p.selected, 12);
     }
 }

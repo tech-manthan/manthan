@@ -239,7 +239,7 @@ mod tests {
         assert_eq!(parse_key("f2"), Some((KeyCode::F(2), KeyModifiers::NONE)));
         assert_eq!(parse_key("ctrl++"), Some((KeyCode::Char('+'), KeyModifiers::CONTROL)));
         assert_eq!(parse_key("shift+a"), Some((KeyCode::Char('a'), KeyModifiers::NONE)));
-        for bad in ["", "hyper+x", "f13", "ctrl+banana", "f"] {
+        for bad in ["", "hyper+x", "f13", "ctrl+banana", "ctrl+"] {
             assert_eq!(parse_key(bad), None, "{bad}");
         }
         // Every default key parses.
