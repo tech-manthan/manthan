@@ -238,7 +238,7 @@ Answered by the user on 2026-12-29 ("yes do all these and make proper documentat
 | 4.H app-server + SDKs | `ws/p4-h-app-server` | Merged 2026-12-29 | TypeScript and Python SDKs; Kotlin types not compiled |
 | 4.I tools | `ws/p4-i-tools` | Merged 2026-12-29 | web_search, lsp, lsp_rename, browser, notebook_edit; `ask_user` waits for 4.K |
 | 4.J evals | — | Waiting (wave 4) | |
-| 4.K terminal | — | Waiting (wave 3) | |
+| 4.K terminal | `ws/p4-k-terminal` | Building (wave 3) | also the /mcp panel, question prompt, `mcp serve` (requests 444, 502); core question support and rewind before the first turn in `ws/p4-l-core-glue` (484, 501); server web search route and lsp rules in `ws/p4-m-server-search` (503, 504) |
 | 4.V verification | — | Waiting | |
 
 ## Known problems
