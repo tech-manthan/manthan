@@ -248,7 +248,13 @@ pub fn no_privilege(sb: &Arc<dyn Sandbox>) {
     let f = Fixture::new();
     let p = f.policy();
     let target = f.outside.join("as-root");
-    let _ = run(sb, &p, None, &f.root, &format!("sudo -n touch {}", q(&target)));
+    let _ = run(
+        sb,
+        &p,
+        None,
+        &f.root,
+        &format!("sudo -n touch {}", q(&target)),
+    );
     assert!(!target.exists(), "sudo escaped the sandbox");
 }
 

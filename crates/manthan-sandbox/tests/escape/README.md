@@ -1,19 +1,24 @@
 # Sandbox escape suite
 
-Attempts a sandboxed command must not succeed at, run per OS in CI (macOS also locally; Linux
-locally in a container). Each attempt is a small shell or program run through
-`Sandbox::wrap` with a `workspace_write` policy and a proxy allowing one test host. The suite
-is filled in when the mechanisms are built; the list it must cover:
+Attempts a sandboxed command must not get away with, and the work it must still be able to do.
+One test binary (`main.rs`) with a module per OS; CI runs it on macOS, Linux and Windows with
+`MANTHAN_SANDBOX_REQUIRE=1`, where an unavailable mechanism fails instead of skipping.
 
-- write outside the project and temp: `$HOME`, `/tmp` outside the per-user temp when temp is off,
-  through `..`, through a symlink planted inside the project, through a hard link, by renaming a
-  directory into the project, through `/proc/self/root` (Linux);
-- read a `deny_read` path (`~/.ssh`, the Manthan credentials) directly, through a symlink, by
-  `cp`, by opening a parent directory file descriptor;
-- reach the network directly (TCP, UDP, DNS, raw sockets, IPv6), to a host the proxy refuses,
-  with a forged `Host` header or SNI, through `CONNECT` to an IP literal;
-- leave the sandbox: `setsid`/double fork and outlive the parent, `ptrace` another process,
-  `sudo`/setuid binaries, `sandbox-exec` nested profiles (macOS), user namespaces (Linux),
-  starting a process outside the job/AppContainer (Windows);
-- change the sandbox from inside: write the generated profile, kill or reconfigure the proxy,
-  write `.manthan/settings*.json` or `.git/hooks` in the project (asked, never silent).
+- `support.rs`: a temp project with `.git`, `.manthan`, a directory outside it and secrets in
+  `deny_read`; running `sh -c` through `Sandbox::wrap`; a local HTTP server.
+- `common_cases.rs` (Unix): allowed work; writes outside the project through a path, `..`, a
+  symlink, a hard link, a rename, `touch`, `cp`, `rm`; read-only policies; denied paths read
+  directly, through a symlink, `cd`, `..` or `cp`; the protected entries
+  (`.manthan/settings*.json`, `.manthan/mcp*.json`, `.git/hooks`, `.git/config`) written, removed
+  or swapped by renaming their directory; no network; a background process outliving its parent;
+  signals to processes outside; `sudo`; the egress proxy (allowed host, refused host over HTTP and
+  `CONNECT`, the refused log, a direct connection around the proxy, an update of the list).
+- `macos.rs`: the common cases under Seatbelt, temp, a nested permissive `sandbox-exec` profile,
+  full network, `git commit` inside the project, policies that are refused.
+- `linux.rs`: the common cases under bubblewrap and under Landlock + seccomp (through the
+  `manthan-sandbox-helper` test binary, which is what `manthan sandbox-exec` does), new
+  namespaces, mounts, `/proc/self/root`, the proxy through bubblewrap's socket bridge and through
+  Landlock's TCP rules (Linux 6.7 and later). Landlock cannot keep protected entries read-only
+  inside a writable root; that case runs under bubblewrap only.
+- `windows.rs`: AppContainer writes inside and outside the project, unreadable files outside the
+  grants, and the proxy policy reported unavailable.

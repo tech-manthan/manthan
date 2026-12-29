@@ -111,11 +111,16 @@ fn bubblewrap_keeps_protected_entries_read_only() {
 
 #[test]
 fn landlock_refuses_signals_outside() {
-    let Some(sb) = sandbox(LinuxMechanism::Landlock) else { return };
+    let Some(sb) = sandbox(LinuxMechanism::Landlock) else {
+        return;
+    };
     // Landlock scopes signals from Linux 6.12 (bubblewrap uses its own PID namespace).
     let release = std::fs::read_to_string("/proc/sys/kernel/osrelease").unwrap_or_default();
     if manthan_sandbox::linux_rules::kernel_version(&release).is_none_or(|v| v < (6, 12)) {
-        eprintln!("skipped: Linux {} cannot scope signals with Landlock", release.trim());
+        eprintln!(
+            "skipped: Linux {} cannot scope signals with Landlock",
+            release.trim()
+        );
         return;
     }
     cases::signals_outside(&sb);
