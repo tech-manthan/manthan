@@ -8,16 +8,20 @@
 
 use std::sync::Arc;
 
-use manthan_agent_protocol::{AgentError, ApprovalDecision, PermissionTarget, ToolCall, ToolOutput};
+use manthan_agent_protocol::{
+    AgentError, ApprovalDecision, PermissionTarget, ToolCall, ToolOutput,
+};
 use manthan_permissions::AskPrompt;
 use manthan_sandbox::CommandSandbox;
-use manthan_sandbox::session::{SessionSandbox, SessionSettings, may_offer_unsandboxed, unsandboxed_question};
+use manthan_sandbox::session::{
+    SessionSandbox, SessionSettings, may_offer_unsandboxed, unsandboxed_question,
+};
 use manthan_tools::Tool;
 use tokio_util::sync::CancellationToken;
 
+use crate::CoreAgent;
 use crate::thread::{Inner, Shared, ThreadState};
 use crate::turn::TurnCtx;
-use crate::CoreAgent;
 
 /// The session's sandbox and its settings.
 #[derive(Debug, Clone)]
@@ -52,7 +56,11 @@ impl CoreAgent {
 
 /// What `ToolContext::sandbox` gets.
 pub(crate) fn command_sandbox(inner: &Inner) -> Option<Arc<CommandSandbox>> {
-    inner.shared.sandbox.as_ref().and_then(|s| s.session.sandbox.clone())
+    inner
+        .shared
+        .sandbox
+        .as_ref()
+        .and_then(|s| s.session.sandbox.clone())
 }
 
 /// Runs hook commands in the session's sandbox, with the policy and proxy `bash` gets.
@@ -99,7 +107,11 @@ impl manthan_media::CommandWrapper for MediaWrapper {
             .0
             .wrap(manthan_sandbox::CommandSpec {
                 program: call.program.to_string_lossy().into_owned(),
-                args: call.args.iter().map(|a| a.to_string_lossy().into_owned()).collect(),
+                args: call
+                    .args
+                    .iter()
+                    .map(|a| a.to_string_lossy().into_owned())
+                    .collect(),
                 cwd,
                 env: std::collections::BTreeMap::new(),
                 clear_env: false,
@@ -110,8 +122,11 @@ impl manthan_media::CommandWrapper for MediaWrapper {
             if wrapped.env.is_empty() || cfg!(windows) {
                 (wrapped.program.into(), Vec::new())
             } else {
-                let mut a: Vec<std::ffi::OsString> =
-                    wrapped.env.iter().map(|(k, v)| format!("{k}={v}").into()).collect();
+                let mut a: Vec<std::ffi::OsString> = wrapped
+                    .env
+                    .iter()
+                    .map(|(k, v)| format!("{k}={v}").into())
+                    .collect();
                 a.push(wrapped.program.into());
                 ("env".into(), a)
             };
@@ -128,7 +143,10 @@ impl manthan_media::CommandWrapper for MediaWrapper {
 /// Hook commands run in the same sandbox as `bash` (`None` when commands run unconfined).
 #[must_use]
 pub fn hook_wrapper(session: &SessionSandbox) -> Option<SessionHookWrapper> {
-    session.sandbox.as_ref().map(|s| SessionHookWrapper(Arc::clone(s)))
+    session
+        .sandbox
+        .as_ref()
+        .map(|s| SessionHookWrapper(Arc::clone(s)))
 }
 
 /// After a sandboxed `bash` call: when the sandbox blocked it and the settings allow it, asks
@@ -144,11 +162,15 @@ pub(crate) async fn offer_unsandboxed(
     output: &ToolOutput,
     cancel: &CancellationToken,
 ) -> Result<Option<ToolOutput>, AgentError> {
-    let Some(setup) = &inner.shared.sandbox else { return Ok(None) };
+    let Some(setup) = &inner.shared.sandbox else {
+        return Ok(None);
+    };
     if !may_offer_unsandboxed(&setup.settings) || cancel.is_cancelled() {
         return Ok(None);
     }
-    let Some(what) = manthan_sandbox::blocked::find(&output.content) else { return Ok(None) };
+    let Some(what) = manthan_sandbox::blocked::find(&output.content) else {
+        return Ok(None);
+    };
     let what = what.to_owned();
     let command = input["command"].as_str().unwrap_or_default().to_owned();
     let mut ctx = crate::turn::context_for(inner, state, &call.call_id, cancel);
@@ -168,14 +190,20 @@ pub(crate) async fn offer_unsandboxed(
     };
     if let ApprovalDecision::Deny { .. } = decision {
         let mut kept = output.clone();
-        kept.content.push_str("\n\nThe user chose not to run it outside the sandbox.");
+        kept.content
+            .push_str("\n\nThe user chose not to run it outside the sandbox.");
         return Ok(Some(kept));
     }
     Ok(Some(match tool.run(input, ctx).await {
         Ok(mut out) => {
-            out.content = format!("Ran outside the sandbox, as the user allowed.\n\n{}", out.content);
+            out.content = format!(
+                "Ran outside the sandbox, as the user allowed.\n\n{}",
+                out.content
+            );
             out
         }
-        Err(e) => manthan_tools::output::model_error(format!("bash failed outside the sandbox: {e}")),
+        Err(e) => {
+            manthan_tools::output::model_error(format!("bash failed outside the sandbox: {e}"))
+        }
     }))
 }

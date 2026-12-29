@@ -137,6 +137,12 @@ pub enum Command {
         #[command(subcommand)]
         action: crate::plugins::PluginAction,
     },
+    /// MCP servers: add, remove, list, show, sign in.
+    Mcp {
+        /// What to do.
+        #[command(subcommand)]
+        action: crate::tui::mcp::McpAction,
+    },
 }
 
 /// `manthan sessions ...`.

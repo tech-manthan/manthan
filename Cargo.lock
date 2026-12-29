@@ -2629,6 +2629,7 @@ dependencies = [
  "manthan-agent-protocol",
  "manthan-app-server",
  "manthan-extensibility",
+ "manthan-mcp",
  "manthan-permissions",
  "manthan-protocol",
  "manthan-providers",

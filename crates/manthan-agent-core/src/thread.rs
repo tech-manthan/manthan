@@ -13,7 +13,8 @@ use async_trait::async_trait;
 use futures::stream::BoxStream;
 use manthan_agent_protocol::{
     AgentError, AgentErrorCode, ApprovalDecision, ApprovalId, Event, EventEnvelope, InputRequestId,
-    InputResponse, Item, ItemId, ModelRef, Op, PermissionMode, ThinkingLevel, Thread, ThreadId, TodoItem, UserInput,
+    InputResponse, Item, ItemId, ModelRef, Op, PermissionMode, ThinkingLevel, Thread, ThreadId,
+    TodoItem, UserInput,
 };
 use manthan_providers::{ModelCapabilities, ReasoningEffort};
 use manthan_store::{MemoryFile, SessionPatch, TranscriptEntry};

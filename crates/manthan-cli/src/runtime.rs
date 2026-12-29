@@ -192,11 +192,33 @@ impl Runtime {
         };
         let extensions = crate::extensions::load(&home, &project, trust_project, &config, &flags);
         warnings.extend(extensions.warnings.iter().cloned());
-        let agent = extensions.apply(
-            CoreAgent::new(deps).with_thread_resources(tools.resources),
+        let sandbox =
+            crate::tui::mcp::prepare_sandbox(&config, &settings, &home, &project, &mut warnings)
+                .await;
+        if sandbox.is_some() {
+            permissions.set_sandbox_available(true);
+        }
+        let mcp = crate::tui::mcp::session_setup(
             &config,
+            &settings,
+            &home,
             &project,
+            trust_project,
+            &extensions.plugin_mcp,
+            sandbox.as_ref().map(|(s, _)| s),
+            &mut warnings,
         );
+        let mut agent = CoreAgent::new(deps).with_thread_resources(tools.resources);
+        if let Some(mcp) = mcp {
+            agent = agent.with_mcp(mcp);
+        }
+        let hook_wrapper = sandbox
+            .as_ref()
+            .and_then(|(s, _)| manthan_agent_core::sandbox::hook_wrapper(s));
+        if let Some((session, session_settings)) = sandbox {
+            agent = agent.with_sandbox(session, session_settings);
+        }
+        let agent = extensions.apply(agent, &config, &project, hook_wrapper);
         Ok(Self {
             agent,
             permissions,

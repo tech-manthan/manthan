@@ -215,6 +215,7 @@ async fn dispatch(cli: Cli, started: Instant) -> Result<i32, CliError> {
         Some(Command::Config { action }) => run_config(&ctx, action),
         Some(Command::AppServer { listen }) => run_app_server(ctx, &listen).await,
         Some(Command::Plugin { action }) => run_plugin(&ctx, action).await,
+        Some(Command::Mcp { action }) => run_mcp(&ctx, action).await,
     }
 }
 
@@ -234,6 +235,36 @@ async fn run_plugin(ctx: &Context, action: crate::plugins::PluginAction) -> Resu
         trusted,
     };
     for line in crate::plugins::run(&plugin_ctx, action, &cwd).await? {
+        println!("{line}");
+    }
+    Ok(0)
+}
+
+async fn run_mcp(ctx: &Context, action: crate::tui::mcp::McpAction) -> Result<i32, CliError> {
+    let cwd = std::env::current_dir().map_err(CliError::io("."))?;
+    let project = Project::detect(&cwd).ok();
+    let flags = crate::flags::FlagsCache::load(ctx.home.root(), ctx.config.server.url.as_ref());
+    let trusted = match &project {
+        Some(p) => ctx.global.trust_project || trust::state(ctx.home.root(), &p.root)?.trusted(),
+        None => false,
+    };
+    let (settings, plugins) = match &project {
+        Some(p) => {
+            let ext = crate::extensions::load(&ctx.home, p, trusted, &ctx.config, &flags);
+            (ext.settings.clone(), ext.plugin_mcp.clone())
+        }
+        None => (manthan_settings::EffectiveSettings::default(), Vec::new()),
+    };
+    let lines = crate::tui::mcp::run(
+        &ctx.home,
+        project.as_ref(),
+        &settings,
+        trusted,
+        &plugins,
+        action,
+    )
+    .await?;
+    for line in lines {
         println!("{line}");
     }
     Ok(0)

@@ -436,7 +436,11 @@ mod tests {
 
     #[test]
     fn hook_answers_map_to_engine_verdicts() {
-        let v = verdict(HookPermission::Ask, Some("check".into()), vec!["lint".into()]);
+        let v = verdict(
+            HookPermission::Ask,
+            Some("check".into()),
+            vec!["lint".into()],
+        );
         assert_eq!(v.permission, manthan_permissions::HookPermission::Ask);
         assert_eq!(v.reason.as_deref(), Some("check"));
         assert_eq!(v.hooks, ["lint"]);

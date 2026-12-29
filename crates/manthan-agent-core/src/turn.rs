@@ -1055,9 +1055,10 @@ async fn run_calls(
         let results = futures::future::join_all(runs).await;
         for (call, result_id, mut output, target, duration_ms, rerun) in results {
             if let Some((tool, input)) = rerun
-                && let Some(again) =
-                    crate::sandbox::offer_unsandboxed(inner, state, turn, call, &tool, input, &output, cancel)
-                        .await?
+                && let Some(again) = crate::sandbox::offer_unsandboxed(
+                    inner, state, turn, call, &tool, input, &output, cancel,
+                )
+                .await?
             {
                 output = again;
             }
@@ -1278,7 +1279,11 @@ pub(crate) async fn prepare(
     else {
         return Ok(Prepared::Interrupted);
     };
-    if let Err(e) = inner.deps().permissions.record_with(&request, &decision, &check) {
+    if let Err(e) = inner
+        .deps()
+        .permissions
+        .record_with(&request, &decision, &check)
+    {
         inner.warn(format!("could not save the approval: {e}"));
     }
     Ok(match decision {

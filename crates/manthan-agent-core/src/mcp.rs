@@ -25,13 +25,13 @@ use base64::Engine as _;
 use futures::StreamExt as _;
 use manthan_agent_protocol::{
     ApprovalDecision, ApprovalDetail, ApprovalId, ApprovalPrompt, ApprovalRequest, Event,
-    ImagePart, ImageSource, InputRequest, InputRequestId, InputResponse, InputSource, McpServerState,
-    McpServerStatus, PermissionTarget, ToolCallId, ToolKind, ToolOutput, ToolSpec, TurnId,
-    UserContent, UserInput,
+    ImagePart, ImageSource, InputRequest, InputRequestId, InputResponse, InputSource,
+    McpServerState, McpServerStatus, PermissionTarget, ToolCallId, ToolKind, ToolOutput, ToolSpec,
+    TurnId, UserContent, UserInput,
 };
 use manthan_mcp::{
-    ClientHandlers, McpCallResult, McpClient, McpConnector, McpContent, McpError,
-    McpNotification, McpTool, SamplingRequest, ScopedServer, SkippedServer, scope_name, tool_name,
+    ClientHandlers, McpCallResult, McpClient, McpConnector, McpContent, McpError, McpNotification,
+    McpTool, SamplingRequest, ScopedServer, SkippedServer, scope_name, tool_name,
 };
 use manthan_providers::{ChatRequest, ContentBlock, Message, ProviderEvent, Role, ToolChoice};
 use manthan_tools::{Tool, ToolContext, ToolError};
@@ -159,7 +159,11 @@ impl ThreadMcp {
         for slot in slots {
             let Some(client) = &slot.client else { continue };
             for tool in &slot.tools {
-                index.push((tool_name(&slot.server.name, &tool.name), Arc::clone(client), tool.clone()));
+                index.push((
+                    tool_name(&slot.server.name, &tool.name),
+                    Arc::clone(client),
+                    tool.clone(),
+                ));
             }
         }
         *lock(&self.index) = index;
@@ -177,7 +181,9 @@ fn enabled(inner: &Inner) -> Option<Arc<McpSetup>> {
 async fn connect(inner: &Inner, setup: &McpSetup, slot: &mut Slot) {
     slot.state = McpServerState::Starting;
     slot.message = None;
-    inner.events.emit(Event::McpServerUpdated { server: slot.status() });
+    inner.events.emit(Event::McpServerUpdated {
+        server: slot.status(),
+    });
     let handlers = inner.mcp.handlers();
     match setup.connector.connect(&slot.server, handlers).await {
         Ok(client) => match client.list_tools().await {
@@ -204,7 +210,9 @@ async fn connect(inner: &Inner, setup: &McpSetup, slot: &mut Slot) {
             slot.message = Some(e.to_string());
         }
     }
-    inner.events.emit(Event::McpServerUpdated { server: slot.status() });
+    inner.events.emit(Event::McpServerUpdated {
+        server: slot.status(),
+    });
 }
 
 /// Before a turn: connects the servers the first time, tries those waiting for sign-in again,
@@ -238,21 +246,31 @@ pub(crate) async fn prepare(inner: &Inner, turn: TurnId) {
             .collect();
         futures::future::join_all(slots.iter_mut().map(|slot| connect(inner, &setup, slot))).await;
     } else {
-        let retry = slots
-            .iter_mut()
-            .filter(|s| s.state == McpServerState::NeedsAuth || s.client.as_ref().is_some_and(|c| c.state() == McpServerState::Failed));
+        let retry = slots.iter_mut().filter(|s| {
+            s.state == McpServerState::NeedsAuth
+                || s.client
+                    .as_ref()
+                    .is_some_and(|c| c.state() == McpServerState::Failed)
+        });
         futures::future::join_all(retry.map(|slot| connect(inner, &setup, slot))).await;
     }
     if inner.mcp.live.stale.swap(false, Ordering::SeqCst) {
         for slot in slots.iter_mut() {
-            let Some(client) = slot.client.clone() else { continue };
+            let Some(client) = slot.client.clone() else {
+                continue;
+            };
             match client.list_tools().await {
                 Ok(tools) if tools != slot.tools => {
                     slot.tools = tools;
-                    inner.events.emit(Event::McpServerUpdated { server: slot.status() });
+                    inner.events.emit(Event::McpServerUpdated {
+                        server: slot.status(),
+                    });
                 }
                 Ok(_) => {}
-                Err(e) => inner.warn(format!("MCP server {}: could not list its tools again: {e}", slot.server.name)),
+                Err(e) => inner.warn(format!(
+                    "MCP server {}: could not list its tools again: {e}",
+                    slot.server.name
+                )),
             }
         }
     }
@@ -281,7 +299,9 @@ fn deferred(inner: &Inner, count: usize) -> bool {
 
 fn spec_of(name: &str, tool: &McpTool) -> ToolSpec {
     let mut description = match &tool.annotations.title {
-        Some(t) if !tool.description.starts_with(t.as_str()) => format!("{t}. {}", tool.description),
+        Some(t) if !tool.description.starts_with(t.as_str()) => {
+            format!("{t}. {}", tool.description)
+        }
         _ => tool.description.clone(),
     };
     if description.len() > MAX_DESCRIPTION {
@@ -332,9 +352,18 @@ pub(crate) fn specs(inner: &Inner, base: &[ToolSpec]) -> Vec<ToolSpec> {
 }
 
 fn search_spec(names: &[&str]) -> ToolSpec {
-    let mut listed = names.iter().take(MAX_LISTED).copied().collect::<Vec<_>>().join(", ");
+    let mut listed = names
+        .iter()
+        .take(MAX_LISTED)
+        .copied()
+        .collect::<Vec<_>>()
+        .join(", ");
     if names.len() > MAX_LISTED {
-        let _ = write!(listed, ", and {} more (search to find them)", names.len() - MAX_LISTED);
+        let _ = write!(
+            listed,
+            ", and {} more (search to find them)",
+            names.len() - MAX_LISTED
+        );
     }
     ToolSpec {
         name: TOOL_SEARCH.to_owned(),
@@ -381,7 +410,10 @@ pub(crate) fn tool(inner: &Inner, name: &str) -> Option<Arc<dyn Tool>> {
     let max_output = inner.deps().config.mcp.max_output_bytes;
     match name {
         TOOL_SEARCH if deferred(inner, index.len()) => Some(Arc::new(SearchTool {
-            index: index.iter().map(|(n, _, t)| (n.clone(), t.clone())).collect(),
+            index: index
+                .iter()
+                .map(|(n, _, t)| (n.clone(), t.clone()))
+                .collect(),
             loaded: Arc::new(LoadedHandle(inner.mcp.inner.clone())),
         })),
         RESOURCE_TOOL => {
@@ -391,7 +423,10 @@ pub(crate) fn tool(inner: &Inner, name: &str) -> Option<Arc<dyn Tool>> {
                     clients.push(Arc::clone(c));
                 }
             }
-            Some(Arc::new(ResourceTool { clients, max_output }))
+            Some(Arc::new(ResourceTool {
+                clients,
+                max_output,
+            }))
         }
         _ => {
             let (agent_name, client, tool) = index.iter().find(|(n, _, _)| n == name)?.clone();
@@ -420,7 +455,10 @@ async fn client_of(inner: &Inner, server: &str) -> Option<Arc<dyn McpClient>> {
 
 /// Splits `@server:uri` mentions of connected servers from file mentions, reading each
 /// resource. Returns the remaining content and the attachments.
-pub(crate) async fn resource_mentions(inner: &Inner, content: &[UserContent]) -> (Vec<UserContent>, Vec<String>) {
+pub(crate) async fn resource_mentions(
+    inner: &Inner,
+    content: &[UserContent],
+) -> (Vec<UserContent>, Vec<String>) {
     let mut rest = Vec::with_capacity(content.len());
     let mut attached = Vec::new();
     if enabled(inner).is_none() {
@@ -441,7 +479,9 @@ pub(crate) async fn resource_mentions(inner: &Inner, content: &[UserContent]) ->
                     }
                     Err(e) => format!("Not attached: {e}"),
                 };
-                attached.push(format!("<resource server=\"{server}\" uri=\"{uri}\">\n{body}\n</resource>"));
+                attached.push(format!(
+                    "<resource server=\"{server}\" uri=\"{uri}\">\n{body}\n</resource>"
+                ));
                 continue;
             }
         }
@@ -468,31 +508,49 @@ pub(crate) async fn expand_prompt(inner: &Inner, user: UserInput) -> UserInput {
         return user;
     }
     let text = crate::input::text_of(&user.content);
-    let Some(line) = text.trim_start().strip_prefix('/') else { return user };
+    let Some(line) = text.trim_start().strip_prefix('/') else {
+        return user;
+    };
     let (command, args) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
-    let Some((server, cleaned)) = manthan_mcp::parse_tool_name(command) else { return user };
-    let Some(client) = client_of(inner, server).await else { return user };
+    let Some((server, cleaned)) = manthan_mcp::parse_tool_name(command) else {
+        return user;
+    };
+    let Some(client) = client_of(inner, server).await else {
+        return user;
+    };
     let prompts = match client.list_prompts().await {
         Ok(p) => p,
         Err(e) => {
-            inner.warn(format!("MCP server {server}: could not list its prompts: {e}"));
+            inner.warn(format!(
+                "MCP server {server}: could not list its prompts: {e}"
+            ));
             return user;
         }
     };
-    let Some(prompt) = prompts.iter().find(|p| tool_name(server, &p.name) == command || p.name == cleaned) else {
+    let Some(prompt) = prompts
+        .iter()
+        .find(|p| tool_name(server, &p.name) == command || p.name == cleaned)
+    else {
         return user;
     };
     let words: Vec<&str> = args.split_whitespace().collect();
     let mut map = serde_json::Map::new();
     let count = prompt.arguments.len();
     for (n, arg) in prompt.arguments.iter().enumerate() {
-        let value = if n + 1 == count { words.get(n..).map(|w| w.join(" ")) } else { words.get(n).map(|w| (*w).to_owned()) };
+        let value = if n + 1 == count {
+            words.get(n..).map(|w| w.join(" "))
+        } else {
+            words.get(n).map(|w| (*w).to_owned())
+        };
         match value.filter(|v| !v.is_empty()) {
             Some(v) => {
                 map.insert(arg.name.clone(), serde_json::Value::String(v));
             }
             None if arg.required => {
-                inner.warn(format!("/{command} needs the argument {}; the message is sent as typed", arg.name));
+                inner.warn(format!(
+                    "/{command} needs the argument {}; the message is sent as typed",
+                    arg.name
+                ));
                 return user;
             }
             None => {}
@@ -523,8 +581,15 @@ impl Handlers {
 
 #[async_trait]
 impl ClientHandlers for Handlers {
-    async fn elicit(&self, server: &str, message: String, schema: serde_json::Value) -> InputResponse {
-        let Some(inner) = self.inner.upgrade() else { return InputResponse::Cancel };
+    async fn elicit(
+        &self,
+        server: &str,
+        message: String,
+        schema: serde_json::Value,
+    ) -> InputResponse {
+        let Some(inner) = self.inner.upgrade() else {
+            return InputResponse::Cancel;
+        };
         let Some(turn_id) = *lock(&self.live.turn) else {
             return InputResponse::Decline;
         };
@@ -539,7 +604,9 @@ impl ClientHandlers for Handlers {
             request: InputRequest {
                 id,
                 turn_id,
-                source: InputSource::McpElicitation { server: server.to_owned() },
+                source: InputSource::McpElicitation {
+                    server: server.to_owned(),
+                },
                 message,
                 options: Vec::new(),
                 schema: Some(schema),
@@ -563,10 +630,20 @@ impl ClientHandlers for Handlers {
             return Err("sampling is off ([mcp] sampling)".to_owned());
         }
         let turn_id = (*lock(&self.live.turn)).ok_or("no turn is running")?;
-        let running = self.running(&request.server).ok_or("sampling is allowed only while one of the server's tools runs")?;
-        let cancel = inner.control().running.clone().ok_or("no turn is running")?;
+        let running = self
+            .running(&request.server)
+            .ok_or("sampling is allowed only while one of the server's tools runs")?;
+        let cancel = inner
+            .control()
+            .running
+            .clone()
+            .ok_or("no turn is running")?;
         let approval_id = ApprovalId::new_v7();
-        let shown: Vec<String> = request.messages.iter().map(|(r, t)| format!("{r}: {t}")).collect();
+        let shown: Vec<String> = request
+            .messages
+            .iter()
+            .map(|(r, t)| format!("{r}: {t}"))
+            .collect();
         let prompt = ApprovalPrompt {
             tool: format!("mcp__{}__sampling", request.server),
             kind: ToolKind::Network,
@@ -587,7 +664,9 @@ impl ClientHandlers for Handlers {
         };
         let (tx, rx) = tokio::sync::oneshot::channel();
         inner.control().approvals.insert(approval_id, tx);
-        inner.events.emit(Event::ApprovalRequested { request: approval.clone() });
+        inner.events.emit(Event::ApprovalRequested {
+            request: approval.clone(),
+        });
         let ui = Arc::clone(&inner.deps().approvals);
         let decision = tokio::select! {
             biased;
@@ -598,14 +677,18 @@ impl ClientHandlers for Handlers {
         inner.control().approvals.remove(&approval_id);
         match decision {
             None => return Err("the user interrupted the turn".to_owned()),
-            Some(ApprovalDecision::Deny { .. }) => return Err("the user declined the model call".to_owned()),
+            Some(ApprovalDecision::Deny { .. }) => {
+                return Err("the user declined the model call".to_owned());
+            }
             Some(_) => {}
         }
         run_model(&inner, request, &cancel).await
     }
 
     fn roots(&self) -> Vec<PathBuf> {
-        let Some(inner) = self.inner.upgrade() else { return Vec::new() };
+        let Some(inner) = self.inner.upgrade() else {
+            return Vec::new();
+        };
         let mut roots = vec![inner.project_root.clone()];
         if let Some(setup) = &inner.shared.mcp {
             for r in &setup.roots {
@@ -620,8 +703,15 @@ impl ClientHandlers for Handlers {
     fn notify(&self, server: &str, notification: McpNotification) {
         match notification {
             McpNotification::ToolsChanged => self.live.stale.store(true, Ordering::SeqCst),
-            McpNotification::Progress { progress, total, message } => {
-                if let Some(Running { progress: Some(tx), .. }) = self.running(server) {
+            McpNotification::Progress {
+                progress,
+                total,
+                message,
+            } => {
+                if let Some(Running {
+                    progress: Some(tx), ..
+                }) = self.running(server)
+                {
                     let mut line = match total {
                         Some(t) => format!("[progress {progress}/{t}]"),
                         None => format!("[progress {progress}]"),
@@ -643,14 +733,27 @@ impl ClientHandlers for Handlers {
 }
 
 /// Runs a sampling request with the thread's model.
-async fn run_model(inner: &Inner, request: SamplingRequest, cancel: &tokio_util::sync::CancellationToken) -> Result<String, String> {
+async fn run_model(
+    inner: &Inner,
+    request: SamplingRequest,
+    cancel: &tokio_util::sync::CancellationToken,
+) -> Result<String, String> {
     let model = inner.control().model.clone();
-    let provider = inner.deps().providers.get(&model.provider).cloned().ok_or("the session's model has no provider")?;
+    let provider = inner
+        .deps()
+        .providers
+        .get(&model.provider)
+        .cloned()
+        .ok_or("the session's model has no provider")?;
     let messages = request
         .messages
         .into_iter()
         .map(|(role, text)| Message {
-            role: if role == "assistant" { Role::Assistant } else { Role::User },
+            role: if role == "assistant" {
+                Role::Assistant
+            } else {
+                Role::User
+            },
             content: vec![ContentBlock::Text { text }],
         })
         .collect();
@@ -711,10 +814,18 @@ impl Tool for McpToolAdapter {
     fn kind(&self) -> ToolKind {
         // Hints only: read-only tools may run in parallel; the permission rules for MCP tools
         // go by name and never trust the hint.
-        if self.tool.annotations.read_only { ToolKind::Read } else { ToolKind::Network }
+        if self.tool.annotations.read_only {
+            ToolKind::Read
+        } else {
+            ToolKind::Network
+        }
     }
 
-    fn permission_target(&self, _input: &serde_json::Value, _ctx: &ToolContext) -> Result<PermissionTarget, ToolError> {
+    fn permission_target(
+        &self,
+        _input: &serde_json::Value,
+        _ctx: &ToolContext,
+    ) -> Result<PermissionTarget, ToolError> {
         Ok(PermissionTarget::None)
     }
 
@@ -722,13 +833,23 @@ impl Tool for McpToolAdapter {
         self.spec.clone()
     }
 
-    async fn run(&self, input: serde_json::Value, ctx: ToolContext) -> Result<ToolOutput, ToolError> {
+    async fn run(
+        &self,
+        input: serde_json::Value,
+        ctx: ToolContext,
+    ) -> Result<ToolOutput, ToolError> {
         let server = self.client.server().to_owned();
         lock(&self.live.running).insert(
             server.clone(),
-            Running { call_id: ctx.call_id.clone(), progress: ctx.progress.clone() },
+            Running {
+                call_id: ctx.call_id.clone(),
+                progress: ctx.progress.clone(),
+            },
         );
-        let result = self.client.call_tool(&self.tool.name, input, ctx.cancel.clone()).await;
+        let result = self
+            .client
+            .call_tool(&self.tool.name, input, ctx.cancel.clone())
+            .await;
         lock(&self.live.running).remove(&server);
         match result {
             Ok(r) => render(&r, &ctx, self.max_output),
@@ -752,7 +873,11 @@ fn extension(mime: &str) -> &'static str {
 }
 
 /// A tool result as the model sees it.
-pub(crate) fn render(result: &McpCallResult, ctx: &ToolContext, max_output: u64) -> Result<ToolOutput, ToolError> {
+pub(crate) fn render(
+    result: &McpCallResult,
+    ctx: &ToolContext,
+    max_output: u64,
+) -> Result<ToolOutput, ToolError> {
     let mut parts = Vec::new();
     let mut images = Vec::new();
     for part in &result.content {
@@ -776,7 +901,10 @@ pub(crate) fn render(result: &McpCallResult, ctx: &ToolContext, max_output: u64)
         }
     }
     if let Some(s) = &result.structured
-        && !result.content.iter().any(|c| matches!(c, McpContent::Text { .. }))
+        && !result
+            .content
+            .iter()
+            .any(|c| matches!(c, McpContent::Text { .. }))
     {
         parts.push(serde_json::to_string_pretty(s).unwrap_or_default());
     }
@@ -786,7 +914,10 @@ pub(crate) fn render(result: &McpCallResult, ctx: &ToolContext, max_output: u64)
     }
     let mut config = (*ctx.config).clone();
     config.max_output_bytes = max_output;
-    let capped = ToolContext { config: Arc::new(config), ..ctx.clone() };
+    let capped = ToolContext {
+        config: Arc::new(config),
+        ..ctx.clone()
+    };
     let mut out = manthan_tools::output::finish(content, result.is_error, &capped)?;
     out.images = images;
     Ok(out)
@@ -796,11 +927,21 @@ fn save_image(ctx: &ToolContext, n: usize, mime: &str, data: &str) -> String {
     let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(data.trim()) else {
         return format!("[an image ({mime}) that was not valid base64]");
     };
-    let path = ctx.spill_dir.join(format!("mcp-image-{}-{n}.{}", ctx.call_id, extension(mime)));
-    let saved = std::fs::create_dir_all(&ctx.spill_dir).and_then(|()| std::fs::write(&path, &bytes));
+    let path = ctx
+        .spill_dir
+        .join(format!("mcp-image-{}-{n}.{}", ctx.call_id, extension(mime)));
+    let saved =
+        std::fs::create_dir_all(&ctx.spill_dir).and_then(|()| std::fs::write(&path, &bytes));
     match saved {
-        Ok(()) => format!("[image ({mime}, {} bytes) saved to {}]", bytes.len(), path.display()),
-        Err(e) => format!("[an image ({mime}, {} bytes) that could not be saved: {e}]", bytes.len()),
+        Ok(()) => format!(
+            "[image ({mime}, {} bytes) saved to {}]",
+            bytes.len(),
+            path.display()
+        ),
+        Err(e) => format!(
+            "[an image ({mime}, {} bytes) that could not be saved: {e}]",
+            bytes.len()
+        ),
     }
 }
 
@@ -821,7 +962,11 @@ impl Tool for NotLoaded {
     fn kind(&self) -> ToolKind {
         ToolKind::Internal
     }
-    fn permission_target(&self, _: &serde_json::Value, _: &ToolContext) -> Result<PermissionTarget, ToolError> {
+    fn permission_target(
+        &self,
+        _: &serde_json::Value,
+        _: &ToolContext,
+    ) -> Result<PermissionTarget, ToolError> {
         Ok(PermissionTarget::None)
     }
     async fn run(&self, _: serde_json::Value, _: ToolContext) -> Result<ToolOutput, ToolError> {
@@ -863,17 +1008,38 @@ impl Tool for SearchTool {
     fn kind(&self) -> ToolKind {
         ToolKind::Internal
     }
-    fn permission_target(&self, _: &serde_json::Value, _: &ToolContext) -> Result<PermissionTarget, ToolError> {
+    fn permission_target(
+        &self,
+        _: &serde_json::Value,
+        _: &ToolContext,
+    ) -> Result<PermissionTarget, ToolError> {
         Ok(PermissionTarget::None)
     }
-    async fn run(&self, input: serde_json::Value, _ctx: ToolContext) -> Result<ToolOutput, ToolError> {
-        let names: Vec<String> = input["names"].as_array().map(|a| a.iter().filter_map(|n| n.as_str().map(str::to_owned)).collect()).unwrap_or_default();
+    async fn run(
+        &self,
+        input: serde_json::Value,
+        _ctx: ToolContext,
+    ) -> Result<ToolOutput, ToolError> {
+        let names: Vec<String> = input["names"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|n| n.as_str().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default();
         let query = input["query"].as_str().unwrap_or_default().to_lowercase();
         if names.is_empty() && query.trim().is_empty() {
-            return Err(ToolError::InvalidInput("give `names` or `query`".to_owned()));
+            return Err(ToolError::InvalidInput(
+                "give `names` or `query`".to_owned(),
+            ));
         }
         let words: Vec<&str> = query.split_whitespace().collect();
-        let mut found: Vec<&(String, McpTool)> = self.index.iter().filter(|(n, _)| names.contains(n)).collect();
+        let mut found: Vec<&(String, McpTool)> = self
+            .index
+            .iter()
+            .filter(|(n, _)| names.contains(n))
+            .collect();
         if !words.is_empty() {
             let mut scored: Vec<(usize, &(String, McpTool))> = self
                 .index
@@ -888,11 +1054,25 @@ impl Tool for SearchTool {
             scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.0.cmp(&b.1.0)));
             found.extend(scored.into_iter().take(MAX_MATCHES).map(|(_, e)| e));
         }
-        let missing: Vec<&String> = names.iter().filter(|n| !self.index.iter().any(|(x, _)| x == *n)).collect();
+        let missing: Vec<&String> = names
+            .iter()
+            .filter(|n| !self.index.iter().any(|(x, _)| x == *n))
+            .collect();
         if found.is_empty() {
             return Ok(manthan_tools::output::model_error(format!(
                 "No MCP tool matched{}.",
-                if missing.is_empty() { String::new() } else { format!(" (unknown: {})", missing.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")) }
+                if missing.is_empty() {
+                    String::new()
+                } else {
+                    format!(
+                        " (unknown: {})",
+                        missing
+                            .iter()
+                            .map(|s| s.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    )
+                }
             )));
         }
         let loaded: Vec<String> = found.iter().map(|(n, _)| n.clone()).collect();
@@ -904,7 +1084,10 @@ impl Tool for SearchTool {
                 serde_json::json!({"name": s.name, "description": s.description, "input_schema": s.input_schema})
             })
             .collect();
-        let mut text = format!("Loaded {} tool(s); call them by name from now on.\n", schemas.len());
+        let mut text = format!(
+            "Loaded {} tool(s); call them by name from now on.\n",
+            schemas.len()
+        );
         text.push_str(&serde_json::to_string_pretty(&schemas).unwrap_or_default());
         Ok(manthan_tools::output::ok(text))
     }
@@ -929,21 +1112,35 @@ impl Tool for ResourceTool {
     fn kind(&self) -> ToolKind {
         ToolKind::Read
     }
-    fn permission_target(&self, _: &serde_json::Value, _: &ToolContext) -> Result<PermissionTarget, ToolError> {
+    fn permission_target(
+        &self,
+        _: &serde_json::Value,
+        _: &ToolContext,
+    ) -> Result<PermissionTarget, ToolError> {
         Ok(PermissionTarget::None)
     }
-    async fn run(&self, input: serde_json::Value, ctx: ToolContext) -> Result<ToolOutput, ToolError> {
+    async fn run(
+        &self,
+        input: serde_json::Value,
+        ctx: ToolContext,
+    ) -> Result<ToolOutput, ToolError> {
         let server = input["server"].as_str();
         let pick = |name: &str| self.clients.iter().find(|c| c.server() == name);
         if let Some(s) = server
             && pick(s).is_none()
         {
-            return Err(ToolError::InvalidInput(format!("no connected MCP server named {s}")));
+            return Err(ToolError::InvalidInput(format!(
+                "no connected MCP server named {s}"
+            )));
         }
         let content = match input["action"].as_str() {
             Some("list") => {
                 let mut lines = Vec::new();
-                for c in self.clients.iter().filter(|c| server.is_none_or(|s| s == c.server())) {
+                for c in self
+                    .clients
+                    .iter()
+                    .filter(|c| server.is_none_or(|s| s == c.server()))
+                {
                     match c.list_resources().await {
                         Ok(list) => lines.extend(list.iter().map(|r| {
                             let mut l = format!("{}:{} — {}", r.server, r.uri, r.name);
@@ -958,25 +1155,46 @@ impl Tool for ResourceTool {
                         Err(e) => lines.push(format!("{}: {e}", c.server())),
                     }
                 }
-                if lines.is_empty() { "No resources.".to_owned() } else { lines.join("\n") }
+                if lines.is_empty() {
+                    "No resources.".to_owned()
+                } else {
+                    lines.join("\n")
+                }
             }
             Some("read") => {
                 let (Some(s), Some(uri)) = (server, input["uri"].as_str()) else {
-                    return Err(ToolError::InvalidInput("read needs `server` and `uri`".to_owned()));
+                    return Err(ToolError::InvalidInput(
+                        "read needs `server` and `uri`".to_owned(),
+                    ));
                 };
                 match pick(s).map(|c| c.read_resource(uri)) {
                     Some(f) => match f.await {
                         Ok(t) => t,
                         Err(e) => return Ok(manthan_tools::output::model_error(e.to_string())),
                     },
-                    None => return Err(ToolError::InvalidInput(format!("no connected MCP server named {s}"))),
+                    None => {
+                        return Err(ToolError::InvalidInput(format!(
+                            "no connected MCP server named {s}"
+                        )));
+                    }
                 }
             }
-            _ => return Err(ToolError::InvalidInput("action is \"list\" or \"read\"".to_owned())),
+            _ => {
+                return Err(ToolError::InvalidInput(
+                    "action is \"list\" or \"read\"".to_owned(),
+                ));
+            }
         };
         let mut config = (*ctx.config).clone();
         config.max_output_bytes = self.max_output;
-        manthan_tools::output::finish(content, false, &ToolContext { config: Arc::new(config), ..ctx })
+        manthan_tools::output::finish(
+            content,
+            false,
+            &ToolContext {
+                config: Arc::new(config),
+                ..ctx
+            },
+        )
     }
 }
 
@@ -1016,7 +1234,10 @@ mod tests {
             name: "get_me".into(),
             description: "x".repeat(5000),
             input_schema: serde_json::json!("not an object"),
-            annotations: manthan_mcp::ToolAnnotations { title: Some("Me".into()), ..Default::default() },
+            annotations: manthan_mcp::ToolAnnotations {
+                title: Some("Me".into()),
+                ..Default::default()
+            },
         };
         let s = spec_of("mcp__gh__get_me", &tool);
         assert!(s.description.starts_with("(MCP server gh) Me. xxx"));
@@ -1028,7 +1249,12 @@ mod tests {
         assert_eq!(extension("image/jpeg"), "jpg");
         assert_eq!(
             image_block("image/png", "AAAA"),
-            UserContent::Image { source: ImageSource::Base64 { media_type: "image/png".into(), data: "AAAA".into() } }
+            UserContent::Image {
+                source: ImageSource::Base64 {
+                    media_type: "image/png".into(),
+                    data: "AAAA".into()
+                }
+            }
         );
         let mut t = "héllo".to_owned();
         cut(&mut t, 2);

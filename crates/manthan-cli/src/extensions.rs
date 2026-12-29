@@ -223,7 +223,13 @@ pub fn load(
 
 impl Extensions {
     /// Gives `agent` the hooks (a runner in `project`) and the skills.
-    pub fn apply(&self, agent: CoreAgent, config: &AgentConfig, project: &Project) -> CoreAgent {
+    pub fn apply(
+        &self,
+        agent: CoreAgent,
+        config: &AgentConfig,
+        project: &Project,
+        wrapper: Option<manthan_agent_core::sandbox::SessionHookWrapper>,
+    ) -> CoreAgent {
         let mut env_remove = config.tools.bash_env_remove.clone();
         for provider in config.providers.values() {
             if let Some(name) = &provider.api_key_env {
@@ -236,7 +242,7 @@ impl Extensions {
             .iter()
             .map(|(k, v)| (k.clone(), v.value.clone()))
             .collect();
-        let runner = SettingsHookRunner::new(
+        let mut runner = SettingsHookRunner::new(
             self.hooks.clone(),
             config.hooks.clone(),
             HookEnvironment {
@@ -245,6 +251,10 @@ impl Extensions {
                 env_remove,
             },
         );
+        if let Some(w) = wrapper {
+            // Hook commands run in the same sandbox as `bash`.
+            runner = runner.with_wrapper(Arc::new(w));
+        }
         agent
             .with_hooks(Arc::new(runner))
             .with_skills(self.skills.clone())
