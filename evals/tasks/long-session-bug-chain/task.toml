@@ -1,0 +1,13 @@
+prompt = "tests/test_inventory.py has a failing test about adding the same SKU twice. Fix inventory.py for it (not the tests)."
+category = "long-session"
+language = "python"
+timeout_secs = 1500
+
+[[turns]]
+prompt = "Read logs/app.log and tell me which error appears most often."
+
+[[turns]]
+prompt = "Now make the other failing test pass too: removing more than is in stock must raise ValueError and leave the stock as it was."
+
+[[turns]]
+prompt = "The support log in logs/support.log describes one more bug report. Read it and fix that bug in inventory.py too, with a test for it in tests/test_inventory.py."

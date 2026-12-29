@@ -1,0 +1,13 @@
+prompt = "Read deploy/service.toml and tell me which port the service listens on and which health-check path it uses."
+category = "long-session"
+language = "toml"
+timeout_secs = 1500
+
+[[turns]]
+prompt = "Read docs/incidents.md and tell me in one sentence what the longest outage was about."
+
+[[turns]]
+prompt = "Read docs/capacity.md and tell me which entry first mentions the new host."
+
+[[turns]]
+prompt = "Write check_health.sh: a bash script that runs `curl -fsS http://127.0.0.1:<port><path>` with the port and health-check path from the service config you read at the start, and exits with curl's status. Make it executable."

@@ -1,0 +1,7 @@
+[service]
+name = "ledger"
+listen = "0.0.0.0:7313"
+
+[health]
+path = "/internal/healthz"
+interval_secs = 15

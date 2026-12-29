@@ -1,0 +1,108 @@
+# Support log
+
+## Entry 1
+The cache layer was reviewed; latency went from 800 ms to 287 ms and 3 tickets were closed. Follow-up: add metrics.
+
+## Entry 2
+Nightly jobs moved to a new host; latency went from 501 ms to 797 ms and 24 tickets were closed. Follow-up: remove dead code.
+
+## Entry 3
+The importer had a flaky test; latency went from 520 ms to 841 ms and 13 tickets were closed. Follow-up: raise the timeout.
+
+## Entry 4
+The cache layer got a refactor; latency went from 596 ms to 586 ms and 17 tickets were closed. Follow-up: split the module.
+
+## Entry 5
+The cache layer was reviewed; latency went from 363 ms to 115 ms and 24 tickets were closed. Follow-up: raise the timeout.
+
+## Entry 6
+Pdf export was reviewed; latency went from 736 ms to 116 ms and 13 tickets were closed. Follow-up: remove dead code.
+
+## Entry 7
+The cache layer was profiled; latency went from 622 ms to 225 ms and 24 tickets were closed. Follow-up: raise the timeout.
+
+## Entry 8
+The admin page moved to a new host; latency went from 609 ms to 680 ms and 33 tickets were closed. Follow-up: add metrics.
+
+## Entry 9
+Search got a refactor; latency went from 636 ms to 460 ms and 20 tickets were closed. Follow-up: remove dead code.
+
+## Entry 10
+The cache layer was profiled; latency went from 532 ms to 714 ms and 34 tickets were closed. Follow-up: write a runbook.
+
+## Entry 11
+The cache layer moved to a new host; latency went from 698 ms to 294 ms and 20 tickets were closed. Follow-up: write a runbook.
+
+## Entry 12
+The queue was reviewed; latency went from 248 ms to 161 ms and 39 tickets were closed. Follow-up: write a runbook.
+
+## Entry 13
+The importer got a refactor; latency went from 816 ms to 193 ms and 2 tickets were closed. Follow-up: remove dead code.
+
+## Entry 14
+Pdf export had a flaky test; latency went from 406 ms to 560 ms and 25 tickets were closed. Follow-up: remove dead code.
+
+## Entry 15
+Nightly jobs was reviewed; latency went from 75 ms to 209 ms and 28 tickets were closed. Follow-up: split the module.
+
+## Entry 16
+The queue was profiled; latency went from 471 ms to 271 ms and 6 tickets were closed. Follow-up: split the module.
+
+## Entry 17
+Billing sync was reviewed; latency went from 822 ms to 871 ms and 25 tickets were closed. Follow-up: add metrics.
+
+## Entry 18
+The queue was reviewed; latency went from 330 ms to 742 ms and 27 tickets were closed. Follow-up: add metrics.
+
+## Entry 19
+The admin page had a flaky test; latency went from 482 ms to 519 ms and 12 tickets were closed. Follow-up: add metrics.
+
+## Entry 20
+The importer moved to a new host; latency went from 146 ms to 277 ms and 38 tickets were closed. Follow-up: remove dead code.
+
+## Entry 21
+The admin page had a flaky test; latency went from 534 ms to 482 ms and 22 tickets were closed. Follow-up: split the module.
+
+## Entry 22
+Pdf export was reviewed; latency went from 451 ms to 646 ms and 32 tickets were closed. Follow-up: remove dead code.
+
+## Entry 23
+Billing sync was reviewed; latency went from 523 ms to 165 ms and 25 tickets were closed. Follow-up: raise the timeout.
+Ticket 5512: after removing the last unit of a SKU, it still shows up in reports with quantity 0. Expected: a SKU with no stock left is removed from `items`.
+
+## Entry 24
+Pdf export was reviewed; latency went from 351 ms to 395 ms and 11 tickets were closed. Follow-up: split the module.
+
+## Entry 25
+The queue moved to a new host; latency went from 292 ms to 347 ms and 26 tickets were closed. Follow-up: raise the timeout.
+
+## Entry 26
+Nightly jobs had a flaky test; latency went from 593 ms to 26 ms and 40 tickets were closed. Follow-up: raise the timeout.
+
+## Entry 27
+The importer got a refactor; latency went from 50 ms to 644 ms and 37 tickets were closed. Follow-up: add metrics.
+
+## Entry 28
+Search had a flaky test; latency went from 529 ms to 893 ms and 38 tickets were closed. Follow-up: add metrics.
+
+## Entry 29
+The admin page got a refactor; latency went from 295 ms to 648 ms and 1 tickets were closed. Follow-up: raise the timeout.
+
+## Entry 30
+Billing sync was profiled; latency went from 500 ms to 257 ms and 7 tickets were closed. Follow-up: remove dead code.
+
+## Entry 31
+Search got a refactor; latency went from 717 ms to 660 ms and 16 tickets were closed. Follow-up: split the module.
+
+## Entry 32
+Search got a refactor; latency went from 58 ms to 663 ms and 7 tickets were closed. Follow-up: add metrics.
+
+## Entry 33
+The importer was reviewed; latency went from 493 ms to 761 ms and 5 tickets were closed. Follow-up: add metrics.
+
+## Entry 34
+Nightly jobs moved to a new host; latency went from 872 ms to 105 ms and 11 tickets were closed. Follow-up: split the module.
+
+## Entry 35
+Pdf export was reviewed; latency went from 531 ms to 730 ms and 2 tickets were closed. Follow-up: write a runbook.
+

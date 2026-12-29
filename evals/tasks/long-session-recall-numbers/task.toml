@@ -1,0 +1,16 @@
+prompt = "We'll go through four log files, one at a time. Read logs/week1.log and tell me how many lines contain `FAILED`."
+category = "long-session"
+language = "text"
+timeout_secs = 1800
+
+[[turns]]
+prompt = "Now the same for logs/week2.log."
+
+[[turns]]
+prompt = "Now logs/week3.log."
+
+[[turns]]
+prompt = "Now logs/week4.log."
+
+[[turns]]
+prompt = "Write failures.txt with the four counts you found, one line per week, formatted `week1: N` and so on. You may recount if you are not sure."
