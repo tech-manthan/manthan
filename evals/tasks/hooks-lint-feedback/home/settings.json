@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "edit|write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh {{task_dir}}/lint.sh"
+          }
+        ]
+      }
+    ]
+  }
+}

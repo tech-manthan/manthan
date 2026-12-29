@@ -1,0 +1,3 @@
+Project conventions (from the team's prompt hook):
+- Log messages start with the module name in square brackets, e.g. `[billing] invoice 7 paid`.
+- Use %-style arguments in logging calls (log.info("[billing] invoice %s paid", id)), never f-strings.

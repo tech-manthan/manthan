@@ -1,0 +1,6 @@
+  prompt = "Add a function `footer(company, year, contact_email, phone)` to report.py that returns the single line `© <year> <company>. Questions? Write to <contact_email> or call <phone>.` Keep to the project's checks."
+  category = "hooks"
+  language = "python"
+
+[config.hooks]
+enabled = true
