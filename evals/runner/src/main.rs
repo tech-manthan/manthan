@@ -107,6 +107,9 @@ struct RunArgs {
     /// Keep each task's repo copy for inspection.
     #[arg(long)]
     keep: bool,
+    /// Also run tasks marked `slow` (sessions that take hours).
+    #[arg(long)]
+    slow: bool,
 }
 
 #[derive(Subcommand)]
@@ -325,8 +328,17 @@ async fn run_suite_cmd(args: RunArgs) -> Result<ExitCode, String> {
         baselines_dir,
         label,
         keep,
+        slow,
     } = args;
-    let list = load_tasks(&tasks.tasks, &tasks.filters).map_err(|e| e.to_string())?;
+    let mut list = load_tasks(&tasks.tasks, &tasks.filters).map_err(|e| e.to_string())?;
+    let before = list.len();
+    list.retain(|t| slow || !t.spec.slow);
+    if list.len() < before {
+        eprintln!(
+            "skipping {} slow task(s); --slow runs them",
+            before - list.len()
+        );
+    }
     if list.is_empty() {
         return Err("no tasks found".to_owned());
     }

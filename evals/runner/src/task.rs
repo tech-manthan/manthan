@@ -177,6 +177,10 @@ pub struct TaskFile {
     /// string values may hold placeholders (see [`Placeholders`]).
     #[serde(default)]
     pub config: Option<toml::Table>,
+    /// A task that takes hours (a very long session): `manthan-eval run` skips it unless
+    /// `--slow` is given. `check-tasks` always checks it.
+    #[serde(default)]
+    pub slow: bool,
 }
 
 impl TaskFile {

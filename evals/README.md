@@ -81,6 +81,7 @@ Other options (`evals/run.sh run --help`):
 | `--label TEXT` | none | names the run (`v1-prompts`, `tuned`): in the report, the run id and the baseline's name |
 | `--baselines-dir DIR` | `evals/baselines` | where baselines go |
 | `--keep` | off | keep each task's repo copy and print its path |
+| `--slow` | off | also run tasks marked `slow = true` (the two-hour session) |
 
 ### Where results go
 
@@ -128,6 +129,8 @@ language = "python"
 timeout_secs = 900        # optional, for the whole session
 max_steps = 40            # optional, model calls per message turn
 context_window = 4096     # optional: a smaller window than the run's (forces compaction)
+slow = false              # optional: true for sessions that take hours; `run` skips them
+                          # unless `--slow` is given
 
 [[turns]]                 # optional: more message turns ...
 prompt = "Now make `area` round its result."
@@ -162,7 +165,7 @@ CMD...`, `cargo_test`, `py_test`, `node_test`, `no_word WORD PATH...`, `count RE
 
 ## Tasks
 
-101 tasks in 17 categories (`evals/run.sh list` prints them all):
+102 tasks in 17 categories (`evals/run.sh list` prints them all):
 
 | Category | Tasks | What they test |
 |---|---:|---|
@@ -173,7 +176,7 @@ CMD...`, `cargo_test`, `py_test`, `node_test`, `no_word WORD PATH...`, `count RE
 | rename, refactor | 17 | multi-file changes: rename across modules, extract or move modules, add a parameter or an enum variant, callbacks to async, a dataclass |
 | write-test | 3 | write tests that catch broken implementations (`mutants/`) |
 | search | 12 | tool-heavy work over many files: callers, imports, unused code, env vars, broken links, a version bump |
-| long-session | 6 | sessions of 4 to 6 message turns over long files in a small window, so the context is compacted; facts and rules from early turns must survive |
+| long-session | 7 | sessions of 4 to 12 message turns over long files in a small window, so the context is compacted; facts and rules from early turns must survive. `long-session-two-hours` (12 turns, at least three compactions, up to two hours) is marked `slow` |
 | mcp | 8 | tools and resources of one or two local fake MCP servers (`_fixtures/fake_mcp.py`), including a tool error |
 | hooks | 5 | PreToolUse, PostToolUse, UserPromptSubmit and Stop hooks that block, add context or give feedback |
 | skills | 5 | choosing and following skills, including one that bundles a script |

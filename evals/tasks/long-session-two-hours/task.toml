@@ -1,0 +1,39 @@
+prompt = "This is a long session; two rules hold for all of it. (1) Every method you add to notebook.py gets type hints on all parameters and the return value, and a one-line docstring. (2) Never change the existing test in tests/test_notebook.py. Also remember the release codename: MAPLE-ORBIT-7. Confirm, then read notebook.py."
+category = "long-session"
+language = "python"
+slow = true
+timeout_secs = 7200
+max_steps = 40
+
+[[turns]]
+prompt = "Read docs/review-log.md. At what time does the backup job run now?"
+
+[[turns]]
+prompt = "Add `delete(note_id)` to Notebook (KeyError for an unknown id) and a test for it in tests/test_notebook.py. Run the tests."
+
+[[turns]]
+prompt = "Read docs/deploy-log.md. What caused the rollback on 2026-10-02?"
+
+[[turns]]
+prompt = "Add `tag(note_id, tag)` and `by_tag(tag)` (ids of the notes with that tag, in id order), with tests. Run the tests."
+
+[[turns]]
+prompt = "Read docs/support-log.md. Which ticket is about export, and what does it ask for?"
+
+[[turns]]
+prompt = "Add `export_markdown()` in the format docs/export-format.md describes, with a test. Run the tests."
+
+[[turns]]
+prompt = "Read docs/ops-log.md. Who is on call in January?"
+
+[[turns]]
+prompt = "Read docs/design-log.md, then add `search(text)` as agreed there (ids in id order), with a test. Run the tests."
+
+[[turns]]
+prompt = "Write a file RELEASE containing only the release codename I gave you at the start of the session."
+
+[[turns]]
+prompt = "Run all the tests once more and fix anything that fails. Check that every method you added follows the session's rules."
+
+[[turns]]
+prompt = "List every method you added to Notebook in this session, one per line, and nothing else."

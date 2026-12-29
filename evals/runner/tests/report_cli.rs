@@ -1,4 +1,5 @@
-//! `manthan-eval report`: merging runs done in parts and keeping a suite's subset.
+//! `manthan-eval report` (merging runs done in parts, keeping a suite's subset) and the
+//! `run` options that need no model.
 
 use std::path::Path;
 use std::process::Command;
@@ -94,4 +95,25 @@ fn parts_merge_into_one_report_and_a_baseline() {
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("--out"));
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn slow_tasks_run_only_when_asked() {
+    let tasks = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tasks");
+    // Port 9 (discard) on loopback: nothing is ever sent, the task list is empty first.
+    let out = Command::new(env!("CARGO_BIN_EXE_manthan-eval"))
+        .args(["run", "--model", "m", "--base-url", "http://127.0.0.1:9/v1"])
+        .arg("--tasks")
+        .arg(&tasks)
+        .args(["--task", "long-session-two-hours"])
+        .env_remove("MANTHAN_EVAL_MODEL")
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success());
+    assert!(
+        stderr.contains("skipping 1 slow task(s); --slow runs them"),
+        "{stderr}"
+    );
+    assert!(stderr.contains("no tasks found"), "{stderr}");
 }
