@@ -8,7 +8,8 @@ use std::time::Duration;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use manthan_evals::agent::ProviderSettings;
-use manthan_evals::suite::{RunOptions, run_suite, self_check};
+use manthan_evals::report::RunReport;
+use manthan_evals::suite::{RunOptions, run_suite, self_check, write_markdown};
 use manthan_evals::task::load_tasks;
 use manthan_providers::{Credentials, ProviderKind};
 
@@ -92,9 +93,14 @@ struct RunArgs {
     /// Results directory (each run writes `<run id>/` here).
     #[arg(long, default_value = "evals/results")]
     results: PathBuf,
-    /// Also write the markdown table as a baseline, `<baselines-dir>/<date>-<model>.md`.
+    /// Also write the markdown table as a baseline,
+    /// `<baselines-dir>/<date>-<model>[-<label>].md`.
     #[arg(long)]
     baseline: bool,
+    /// A word or two naming this run (`v1-prompts`, `tuned`): recorded in the report and
+    /// added to the run id and the baseline's file name.
+    #[arg(long)]
+    label: Option<String>,
     /// Where baselines go.
     #[arg(long, default_value = "evals/baselines")]
     baselines_dir: PathBuf,
@@ -122,6 +128,21 @@ enum Command {
         /// Checker cases run at the same time.
         #[arg(long, default_value_t = 4)]
         jobs: usize,
+    },
+    /// Rewrite `results.md` (and, with `--baseline`, the baseline copy) from a run's
+    /// `results.json`, e.g. one written by an older runner.
+    Report {
+        /// The run's `results.json`.
+        results: PathBuf,
+        /// Set or replace the run's label.
+        #[arg(long)]
+        label: Option<String>,
+        /// Also write the baseline copy.
+        #[arg(long)]
+        baseline: bool,
+        /// Where baselines go.
+        #[arg(long, default_value = "evals/baselines")]
+        baselines_dir: PathBuf,
     },
     /// List the tasks.
     List {
@@ -196,6 +217,30 @@ async fn run(cli: Cli) -> Result<ExitCode, String> {
             })
         }
         Command::Run(args) => run_suite_cmd(args).await,
+        Command::Report {
+            results,
+            label,
+            baseline,
+            baselines_dir,
+        } => {
+            let text = std::fs::read_to_string(&results)
+                .map_err(|e| format!("{}: {e}", results.display()))?;
+            let mut report: RunReport =
+                serde_json::from_str(&text).map_err(|e| format!("{}: {e}", results.display()))?;
+            if label.is_some() {
+                report.label = label;
+            }
+            let dir = results
+                .parent()
+                .map_or_else(|| PathBuf::from("."), std::path::Path::to_path_buf);
+            let (md, base) = write_markdown(&report, &dir, baseline.then_some(&*baselines_dir))
+                .map_err(|e| e.to_string())?;
+            println!("table:   {}", md.display());
+            if let Some(b) = base {
+                println!("baseline: {}", b.display());
+            }
+            Ok(ExitCode::SUCCESS)
+        }
     }
 }
 
@@ -214,6 +259,7 @@ async fn run_suite_cmd(args: RunArgs) -> Result<ExitCode, String> {
         results,
         baseline,
         baselines_dir,
+        label,
         keep,
     } = args;
     let list = load_tasks(&tasks.tasks, &tasks.filters).map_err(|e| e.to_string())?;
@@ -237,6 +283,7 @@ async fn run_suite_cmd(args: RunArgs) -> Result<ExitCode, String> {
         results_dir: results,
         baseline_dir: baseline.then_some(baselines_dir),
         keep_workdirs: keep,
+        label,
     };
     let (report, files) = run_suite(&settings, &credentials, &list, &options)
         .await

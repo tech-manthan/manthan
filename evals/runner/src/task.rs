@@ -202,9 +202,13 @@ impl TaskFile {
         if self.prompt.trim().is_empty() {
             return Some("`prompt` is empty".to_owned());
         }
-        if self.timeout_secs == Some(0) || self.max_steps == Some(0) || self.context_window == Some(0)
+        if self.timeout_secs == Some(0)
+            || self.max_steps == Some(0)
+            || self.context_window == Some(0)
         {
-            return Some("`timeout_secs`, `max_steps` and `context_window` must be positive".to_owned());
+            return Some(
+                "`timeout_secs`, `max_steps` and `context_window` must be positive".to_owned(),
+            );
         }
         let mut prompts = 1;
         for (n, turn) in self.turns.iter().enumerate() {
@@ -220,7 +224,11 @@ impl TaskFile {
                     ));
                 }
                 (None, Some(_)) => {}
-                _ => return Some(format!("turns[{n}]: set exactly one of `prompt` and `rewind`")),
+                _ => {
+                    return Some(format!(
+                        "turns[{n}]: set exactly one of `prompt` and `rewind`"
+                    ));
+                }
             }
         }
         None
@@ -486,7 +494,12 @@ mod tests {
             let problem = spec.problems().unwrap_or_default();
             assert!(problem.contains(want), "{tail}: {problem}");
         }
-        assert!(parse(&format!("{head}[[turns]]\nrewind = {{ turn = 1, scope = \"all\" }}\n")).is_err());
+        assert!(
+            parse(&format!(
+                "{head}[[turns]]\nrewind = {{ turn = 1, scope = \"all\" }}\n"
+            ))
+            .is_err()
+        );
     }
 
     #[test]

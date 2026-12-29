@@ -44,6 +44,16 @@ pub struct RunReport {
     pub prompt_version: String,
     /// Runner version.
     pub runner_version: String,
+    /// What this run is, in a word or two (`v1-prompts`, `tuned`), also in the baseline's
+    /// file name so runs of one day do not overwrite each other.
+    #[serde(default)]
+    pub label: Option<String>,
+    /// Git commit of the suite (short hash, `-dirty` when the tree had changes).
+    #[serde(default)]
+    pub commit: Option<String>,
+    /// Context window the run gave the model, when set on the command line.
+    #[serde(default)]
+    pub context_window: Option<u64>,
     /// Per task, in task order.
     pub tasks: Vec<TaskResult>,
     /// Totals.
@@ -145,11 +155,31 @@ fn note(t: &TaskResult) -> String {
     }
 }
 
+/// Passed and total per category, in the order categories first appear.
+pub fn by_category(tasks: &[TaskResult]) -> Vec<(String, u64, u64)> {
+    let mut rows: Vec<(String, u64, u64)> = Vec::new();
+    for t in tasks {
+        let i = rows
+            .iter()
+            .position(|(c, _, _)| *c == t.category)
+            .unwrap_or_else(|| {
+                rows.push((t.category.clone(), 0, 0));
+                rows.len() - 1
+            });
+        rows[i].1 += u64::from(t.passed);
+        rows[i].2 += 1;
+    }
+    rows
+}
+
 /// The markdown report.
 pub fn markdown(report: &RunReport) -> String {
     let s = &report.summary;
     let mut out = String::new();
     let _ = writeln!(out, "# Eval run `{}`\n", report.run_id);
+    if let Some(label) = &report.label {
+        let _ = writeln!(out, "- Label: `{label}`");
+    }
     let _ = writeln!(
         out,
         "- Model: `{}` ({})",
@@ -161,6 +191,12 @@ pub fn markdown(report: &RunReport) -> String {
         "- Agent prompts: `{}`; runner {}",
         report.prompt_version, report.runner_version
     );
+    if let Some(commit) = &report.commit {
+        let _ = writeln!(out, "- Suite commit: `{commit}`");
+    }
+    if let Some(window) = report.context_window {
+        let _ = writeln!(out, "- Context window: {window} tokens");
+    }
     let _ = writeln!(
         out,
         "- **Pass rate: {}/{} ({}%)**",
@@ -179,6 +215,14 @@ pub fn markdown(report: &RunReport) -> String {
         s.tool_errors,
         s.timeouts
     );
+    let categories = by_category(&report.tasks);
+    if categories.len() > 1 {
+        out.push_str("| Category | Passed |\n|---|---:|\n");
+        for (category, passed, total) in &categories {
+            let _ = writeln!(out, "| {category} | {passed}/{total} |");
+        }
+        out.push('\n');
+    }
     out.push_str(
         "| Task | Category | Lang | Result | Time (s) | Tokens in | Tokens out | Model calls | Tool calls | Tool errors | Note |\n",
     );
@@ -255,6 +299,9 @@ mod tests {
             provider_kind: "openai-compatible".to_owned(),
             prompt_version: "v1".to_owned(),
             runner_version: "0.0.0".to_owned(),
+            label: Some("tuned".to_owned()),
+            commit: Some("abc1234".to_owned()),
+            context_window: Some(8192),
             summary: Summary::of(&tasks),
             tasks,
         };
@@ -268,8 +315,48 @@ mod tests {
         assert!(md.contains("| b | fix-test | rust | FAIL |"));
         assert!(md.contains("expected 10 \\| got 6"), "pipes escaped: {md}");
         assert!(md.contains("agent timeout"));
+        assert!(md.contains("- Label: `tuned`") && md.contains("- Suite commit: `abc1234`"));
+        assert!(md.contains("- Context window: 8192 tokens"));
+        assert!(
+            !md.contains("| Category | Passed |"),
+            "one category needs no table: {md}"
+        );
         let json = serde_json::to_string(&report).unwrap();
         let back: RunReport = serde_json::from_str(&json).unwrap();
         assert_eq!(back, report);
+    }
+
+    #[test]
+    fn categories_are_counted_in_order_and_old_reports_still_load() {
+        let mut tasks = vec![
+            result("a", true, "completed"),
+            result("b", false, "completed"),
+            result("c", true, "completed"),
+        ];
+        tasks[1].category = "mcp".to_owned();
+        assert_eq!(
+            by_category(&tasks),
+            vec![("fix-test".to_owned(), 2, 2), ("mcp".to_owned(), 0, 1)]
+        );
+        // A report written before labels, commits and windows were recorded.
+        let old = r#"{"schema_version":1,"run_id":"r","started_at":"t","model":"m",
+            "provider_kind":"openai-compatible","prompt_version":"v1","runner_version":"0.0.0",
+            "tasks":[],"summary":{"total":0,"passed":0,"pass_rate_percent":0.0,
+            "input_tokens":0,"output_tokens":0,"cache_read_tokens":0,"agent_ms":0,
+            "model_calls":0,"tool_calls":0,"tool_errors":0,"timeouts":0}}"#;
+        let report: RunReport = serde_json::from_str(old).unwrap();
+        assert_eq!(
+            (
+                report.label.clone(),
+                report.commit.clone(),
+                report.context_window
+            ),
+            (None, None, None)
+        );
+        let mut report = report;
+        report.summary = Summary::of(&tasks);
+        report.tasks = tasks;
+        let md = markdown(&report);
+        assert!(md.contains("| fix-test | 2/2 |\n| mcp | 0/1 |"), "{md}");
     }
 }

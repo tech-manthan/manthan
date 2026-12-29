@@ -15,8 +15,8 @@ use futures::StreamExt;
 use manthan_agent_core::setup::effective_tools_config;
 use manthan_agent_core::{Agent, AgentConfig, ThreadHandle, ThreadOptions};
 use manthan_agent_protocol::{
-    ApprovalDecision, ApprovalRequest, CheckpointId, Event, EventEnvelope, ItemKind, ModelRef,
-    Op, PermissionMode, TurnId, TurnStatus, Usage, UserContent, UserInput,
+    ApprovalDecision, ApprovalRequest, CheckpointId, Event, EventEnvelope, ItemKind, ModelRef, Op,
+    PermissionMode, RewindScope, TurnId, TurnStatus, Usage, UserContent, UserInput,
 };
 use manthan_cli::project::Project;
 use manthan_cli::runtime::{Runtime, RuntimeSpec};
@@ -306,6 +306,36 @@ async fn build(
     .map_err(|e| e.to_string())
 }
 
+/// Rewinds to the checkpoint of message turn `turn` (1-based), or notes why it could not.
+async fn rewind(
+    thread: &dyn ThreadHandle,
+    (turn, scope, before): (u32, RewindScope, bool),
+    events: &mut (impl futures::Stream<Item = EventEnvelope> + Unpin),
+    tally: &mut Tally,
+    log: &EventLog,
+) {
+    let Some(checkpoint_id) = checkpoint_of(turn, events, tally, log).await else {
+        tally
+            .warnings
+            .push(format!("rewind: no checkpoint for message turn {turn}"));
+        return;
+    };
+    let op = if before {
+        Op::RewindBefore {
+            checkpoint_id,
+            scope,
+        }
+    } else {
+        Op::Rewind {
+            checkpoint_id,
+            scope,
+        }
+    };
+    if let Err(e) = thread.submit(op).await {
+        tally.warnings.push(format!("rewind: {}", e.message));
+    }
+}
+
 async fn drive(
     settings: &ProviderSettings,
     credentials: &Credentials,
@@ -367,27 +397,14 @@ async fn drive(
                 scope,
                 before,
             } => {
-                let id = checkpoint_of(*turn, &mut events, &mut tally, &log).await;
-                let Some(checkpoint_id) = id else {
-                    tally
-                        .warnings
-                        .push(format!("rewind: no checkpoint for message turn {turn}"));
-                    continue;
-                };
-                let op = if *before {
-                    Op::RewindBefore {
-                        checkpoint_id,
-                        scope: *scope,
-                    }
-                } else {
-                    Op::Rewind {
-                        checkpoint_id,
-                        scope: *scope,
-                    }
-                };
-                if let Err(e) = thread.submit(op).await {
-                    tally.warnings.push(format!("rewind: {}", e.message));
-                }
+                rewind(
+                    &*thread,
+                    (*turn, *scope, *before),
+                    &mut events,
+                    &mut tally,
+                    &log,
+                )
+                .await;
             }
         }
         if timed_out || tally.status.as_deref() == Some("error") {

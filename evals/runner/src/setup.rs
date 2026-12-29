@@ -33,7 +33,11 @@ impl Placeholders {
         self.fill_with(text, &|name| std::env::var(name).ok())
     }
 
-    fn fill_with(&self, text: &str, env: &dyn Fn(&str) -> Option<String>) -> Result<String, String> {
+    fn fill_with(
+        &self,
+        text: &str,
+        env: &dyn Fn(&str) -> Option<String>,
+    ) -> Result<String, String> {
         let mut out = String::with_capacity(text.len());
         let mut rest = text;
         while let Some(start) = rest.find("{{") {
@@ -114,7 +118,7 @@ pub fn apply_config(config: &AgentConfig, overlay: &toml::Table) -> Result<Agent
 pub fn copy_home(from: &Path, to: &Path, fill: &Placeholders) -> Result<(), String> {
     std::fs::create_dir_all(to).map_err(|e| format!("{}: {e}", to.display()))?;
     let mut entries: Vec<_> = std::fs::read_dir(from)
-        .and_then(|d| d.collect::<Result<Vec<_>, _>>())
+        .and_then(Iterator::collect::<Result<Vec<_>, _>>)
         .map_err(|e| format!("{}: {e}", from.display()))?;
     entries.sort_by_key(std::fs::DirEntry::file_name);
     for entry in entries {
@@ -196,7 +200,10 @@ mod tests {
         assert!(config.mcp.enabled);
         assert_eq!(config.context.compact_percent, 50);
         assert_eq!(config.agent.max_steps, 9);
-        assert_eq!(config.tools, base.tools, "untouched sections keep their values");
+        assert_eq!(
+            config.tools, base.tools,
+            "untouched sections keep their values"
+        );
 
         let typo: toml::Table = toml::from_str("[mcp]\nenabeld = true\n").unwrap();
         let err = apply_config(&base, &typo).unwrap_err();

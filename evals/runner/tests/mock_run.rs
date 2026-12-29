@@ -25,6 +25,7 @@ enum Step {
 
 /// Per message: a phrase of it, then the replies in order (the n-th model call after the
 /// message gets the n-th reply; n = assistant messages after the last user message).
+#[allow(clippy::too_many_lines)] // one entry per scripted task: a table, not logic
 fn script() -> Vec<(&'static str, Vec<Step>)> {
     vec![
         (
@@ -102,7 +103,9 @@ fn script() -> Vec<(&'static str, Vec<Step>)> {
                     json!({"path": "config/app.toml", "old_string": "retries = 5",
                            "new_string": "retries = 5\ntimeout_secs = 45"}),
                 )]),
-                Step::Text("The hook said vendor/ is generated, so the override is in config/app.toml."),
+                Step::Text(
+                    "The hook said vendor/ is generated, so the override is in config/app.toml.",
+                ),
             ],
         ),
         (
@@ -546,9 +549,24 @@ async fn mcp_hooks_skills_and_rewinds_work_in_a_run() {
         .args(["--context-window", "32768"])
         .arg("--tasks")
         .arg(tasks_dir())
-        .args(["--task", "mcp-stock-report", "--task", "hooks-generated-file"])
-        .args(["--task", "skills-changelog", "--task", "rewind-drop-experiment"])
-        .args(["--task", "mcp-resource-guide", "--task", "skills-run-script"])
+        .args([
+            "--task",
+            "mcp-stock-report",
+            "--task",
+            "hooks-generated-file",
+        ])
+        .args([
+            "--task",
+            "skills-changelog",
+            "--task",
+            "rewind-drop-experiment",
+        ])
+        .args([
+            "--task",
+            "mcp-resource-guide",
+            "--task",
+            "skills-run-script",
+        ])
         .args(["--timeout-secs", "120", "--max-steps", "8"])
         .arg("--results")
         .arg(&out)
@@ -585,7 +603,10 @@ async fn mcp_hooks_skills_and_rewinds_work_in_a_run() {
     assert_eq!(mcp["agent"]["tool_errors"], 0, "{mcp:#}");
 
     let hook = by_name("hooks-generated-file");
-    assert_eq!(hook["agent"]["tool_errors"], 1, "the hook blocked the vendor edit");
+    assert_eq!(
+        hook["agent"]["tool_errors"], 1,
+        "the hook blocked the vendor edit"
+    );
     assert!(hook["agent"]["hooks"]["PreToolUse"].as_u64().unwrap() >= 2);
 
     let rewind = by_name("rewind-drop-experiment");
@@ -610,7 +631,10 @@ async fn media_samples_convert_to_what_the_tasks_need() {
     let mut cases: Vec<(&str, &[&str])> = vec![
         ("media-docx-policy", &["at most 64 characters", "No spaces"]),
         ("media-xlsx-prices", &["Discontinued", "P-200", "4.25"]),
-        ("media-pptx-roadmap", &["offline mode (moved from Q2)", "owned by Priya"]),
+        (
+            "media-pptx-roadmap",
+            &["offline mode (moved from Q2)", "owned by Priya"],
+        ),
         ("media-notebook-error", &["1,234.50"]),
         ("media-docx-table", &["Not allowed for this plan", "5031"]),
     ];
@@ -656,8 +680,7 @@ async fn media_samples_convert_to_what_the_tasks_need() {
         .find(|p| p.join("results.json").is_file())
         .expect("a run directory");
     for (task, needles) in &cases {
-        let events =
-            std::fs::read_to_string(run_dir.join(format!("{task}.events.jsonl"))).unwrap();
+        let events = std::fs::read_to_string(run_dir.join(format!("{task}.events.jsonl"))).unwrap();
         let results: Vec<String> = events
             .lines()
             .filter_map(|l| serde_json::from_str::<Value>(l).ok())
