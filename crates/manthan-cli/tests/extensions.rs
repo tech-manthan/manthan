@@ -586,7 +586,11 @@ fn a_plugin_command_skill_and_hook_reach_the_model_in_the_tui() {
     term.type_text("/skills");
     term.send(keys::ENTER);
     let screen = term.wait_for("Custom commands (1):");
-    assert!(screen.text().contains("review-kit:lint-check"), "{}", screen.text());
+    assert!(
+        screen.text().contains("review-kit:lint-check"),
+        "{}",
+        screen.text()
+    );
 }
 
 #[test]

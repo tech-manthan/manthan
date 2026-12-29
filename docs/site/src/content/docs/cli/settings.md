@@ -69,7 +69,30 @@ review_command = true          # /review
 memory_command = true          # /memory
 rename_command = true          # /rename
 login_command = true           # /login, /logout
+
+[hooks]
+enabled = false                # run hooks from the settings files and plugins
+default_timeout_secs = 60      # a hook without its own timeout is stopped after this
+max_output_bytes = 1048576     # hook output beyond this is cut (an HTTP answer beyond it fails)
+http = true                    # false: HTTP hooks are skipped
+
+[skills]
+enabled = false                # list skills to the model and offer the skill tool
+max_listed = 50                # most skills in the list
+max_description_chars = 1024   # each description is cut to this
+
+[commands]
+enabled = false                # custom slash commands from .manthan/commands and plugins
+shell_expansion = true         # run !`cmd` lines of a command (through the permission rules)
+
+[plugins]
+enabled = false                # load enabled plugins; allow `manthan plugin` to install them
+require_signature = true       # only plugins signed by a trusted key
+trusted_keys = []              # base64 Ed25519 public keys
 ```
+
+[Hooks](../hooks/), [skills](../skills/), [custom commands](../custom-commands/) and
+[plugins](../plugins/) each have their own page.
 
 What each `[ui]` key does is on [Keyboard and shortcuts](../keyboard/#settings) and
 [Slash commands](../commands/#switching-commands-off). In the interface, `/config` shows every
@@ -121,12 +144,28 @@ approvals, then `--allow` / `--deny`. Unknown keys are errors.
 `defaultMode` is one of `plan`, `default`, `accept-edits`, `bypass` ([Modes](../modes/)).
 Rule syntax: [Permissions and rules](../permissions/).
 
+Keys for hooks, plugins and output styles:
+
+| Key | What it is |
+|---|---|
+| `hooks` | [hooks](../hooks/) by event; hooks from every layer run |
+| `disableAllHooks` | `true`: no hook runs, plugins' included |
+| `allowManagedHooksOnly` | in the managed file: only its own hooks run |
+| `enabledPlugins` | `{"<plugin>@<marketplace>": true}`; `manthan plugin enable` writes it in `~/.manthan/settings.json` |
+| `extraKnownMarketplaces` | marketplaces by name, `{"acme": {"source": "git", "url": "…"}}` (also `"url"` and `"directory"` with `"path"`) |
+| `outputStyle` | the [output style](../output-styles/) by name |
+
+A managed settings file (`/Library/Application Support/Manthan/managed-settings.json` on macOS,
+`/etc/manthan/managed-settings.json` on Linux, or the path in `MANTHAN_CLI_MANAGED_SETTINGS`) is
+read first and is meant for an administrator.
+
 ## Environment variables
 
 | Variable | Effect |
 |---|---|
 | `MANTHAN_CLI_HOME` | the CLI's folder (default `~/.manthan`) |
 | `MANTHAN_CLI_ALLOW_BYPASS=1` | permits `bypass` mode |
+| `MANTHAN_CLI_MANAGED_SETTINGS` | the managed settings file to read instead of the system one |
 | `MANTHAN_CLI_*` | any `config.toml` key, `__` between levels: `MANTHAN_CLI_MODEL`, `MANTHAN_CLI_UI__SUGGESTIONS=false` |
 | the names in `api_key_env` | provider API keys |
 | `NO_COLOR` | no colour |

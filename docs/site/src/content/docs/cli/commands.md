@@ -76,6 +76,7 @@ Very large copies (over about 100 KB) are dropped by some terminals; `/export` h
 | `/permissions` | the active rules and where each comes from |
 | `/config` (`/settings`) `[prefix]` | every setting, its value and where it comes from |
 | `/config set <key> <value>` | change a `[ui]` setting in `config.toml` |
+| `/output-style [name]` | list [output styles](../output-styles/), or choose one for the next sessions |
 
 ### /config
 
@@ -98,6 +99,9 @@ take `true`/`false` (or `on`/`off`), numbers a whole number. If a `MANTHAN_CLI_*
 | `/memory` | edit `AGENTS.md` in your editor |
 | `/diff` | the project's uncommitted changes and untracked files |
 | `/review [branch\|commit\|range]` | have the agent review changes |
+| `/hooks` | the configured [hooks](../hooks/), where each comes from, and which are skipped |
+| `/skills` | the [skills](../skills/) and [custom commands](../custom-commands/) found |
+| `/plugin [action]` | the [plugins](../plugins/) of this session; `/plugin install <id>` and the other `manthan plugin` actions |
 
 ### /memory
 

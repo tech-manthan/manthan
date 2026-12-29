@@ -87,6 +87,14 @@ beats `allow`; contexts are joined in config order; the last `updatedInput` in c
   `hook_completed` event (`HookRunStatus`) and in the audit log.
 - Trust: hooks from an untrusted project's files are not run (listed by `/hooks` as "not
   trusted").
+- Timing: `SessionStart` runs just before the thread's first work (its first message, or
+  compaction), so a client that subscribes after starting the thread sees its events. After
+  `/clear` and after a compaction it runs again (`clear`, `compact`) before the next work.
+  `UserPromptSubmit` sees the text as typed (`/fix 42`, before a custom command is expanded);
+  messages sent while a turn runs (steering) do not run it. A `PreToolUse` `allow` never skips
+  an `ask` that the permission rules or mode would give; `ask` turns an engine allow into a
+  question. After a `Stop` block, the next `Stop` of that turn has `stop_hook_active: true`, so
+  a hook can let the turn end the second time.
 
 ## Skills
 
@@ -112,6 +120,9 @@ Run `scripts/fill.py <pdf> <json>` …
   so it can `read` bundled files and run bundled scripts (through the normal permission checks;
   `allowed-tools` adds session allow rules while the skill is active, never past deny rules).
 - Unknown front-matter keys are an error (the skill is skipped with a warning).
+- The allow rules from `allowed-tools` last until the end of the turn in which the skill was
+  used; rules the session already had stay. Skills and commands of an untrusted project lose
+  their `allowed-tools`.
 
 ## Slash commands
 
@@ -125,7 +136,10 @@ Front matter (all optional, kebab-case): `description`, `argument-hint`, `allowe
 (words), `@path` (attached like a mention), and lines `` !`cmd` `` run before sending (each
 through the permission engine like a `!` shell command; output replaces the line; off with
 `commands.shell_expansion = false`). The expanded text is sent as a normal user message;
-`allowed-tools` apply for that turn; `model` for that turn only.
+`allowed-tools` apply for that turn; `model` for that turn only. A body that uses neither
+`$ARGUMENTS` nor `$1`…`$9` gets the arguments appended as `\n\nARGUMENTS: <args>`. A command
+without `disable-model-invocation` can also be used by the model through the `skill` tool, as
+`/<name>`, with its `!` lines left as written.
 
 ## Custom agents (subagents)
 
@@ -180,6 +194,14 @@ by the settings key `extraKnownMarketplaces`).
   plugin to `~/.manthan/plugins/<marketplace>/<plugin>/<version>/`; enabling writes
   `enabledPlugins` in the user settings. Update keeps the enabled state; uninstall removes the
   folder and the key. Git sources are fetched with the `git` program (no git library).
+  A marketplace fetched by `url` cannot use relative plugin paths (there is no folder to
+  resolve them against); a plugin entry whose source is `{"source": "url"}` is cloned as a git
+  repository over `https`.
+- Each session start re-checks an enabled plugin's tree digest against the one recorded at
+  install (and its signature when required); a changed plugin is skipped with a warning.
+- MCP hand-off: the plugin's servers (from `.mcp.json` or `mcpServers`, with
+  `${MANTHAN_PLUGIN_ROOT}` filled in) are collected as one `{"mcpServers": {...}}` document per
+  plugin, readable by `McpFile::parse`, for the MCP client to load with scope `plugin`.
 - **Signature**: `plugin.sig` = `{"key": base64 Ed25519 public key, "signature": base64}` over
   the `tree_digest` text (`<sha256 hex>  <relative path>` per regular file, sorted, without
   `plugin.sig` and `.git/`; symlinks refused). With `plugins.require_signature` (default true)

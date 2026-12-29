@@ -22,7 +22,8 @@ use crate::CliError;
 pub const ENV_PREFIX: &str = "MANTHAN_CLI_";
 
 /// `MANTHAN_CLI_*` names that are not config keys: the home directory, the bypass switch,
-/// the config path, and the model (parsed from `<provider>/<model>`).
+/// the config path, the model (parsed from `<provider>/<model>`), and the managed settings
+/// file.
 pub const RESERVED_ENV: &[&str] = &[
     "HOME",
     "ALLOW_BYPASS",
