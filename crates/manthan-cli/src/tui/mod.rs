@@ -7,18 +7,31 @@
 pub mod app;
 pub mod clipboard;
 pub mod extensions;
+mod features;
 pub mod format;
+pub mod highlight;
 pub mod history;
+pub mod images;
+pub mod keybindings;
 pub mod markdown;
 pub mod mcp;
+pub mod memory_line;
+pub mod notify;
 pub mod panels;
+pub mod panes;
 pub mod permissions;
+pub mod picker;
+pub mod question;
 pub mod render;
 pub mod rewind;
+pub mod sandbox;
+mod session_ops;
 pub mod shell;
+pub mod statusline;
 pub mod suggest;
 pub mod tasks;
 pub mod theme;
+pub mod vim;
 pub mod wrap;
 
 use std::path::PathBuf;
@@ -58,6 +71,23 @@ pub enum Resume {
     Latest,
     /// This session.
     Id(ThreadId),
+    /// Choose one of the project's sessions from a list (`--resume` without an id).
+    Pick,
+}
+
+/// The parts of the status line that come from outside the session's events.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct StatusParts {
+    /// The git branch (`ui.status_git_branch`).
+    pub branch: Option<String>,
+    /// What is left of the plan's quota (`ui.status_quota`).
+    pub quota: Option<String>,
+    /// The status line command's line, replacing the built-in line.
+    pub line: Option<String>,
+    /// Tokens of the plan left today, for the status line command.
+    pub quota_left: Option<u64>,
+    /// The status line command failed (its error was shown once).
+    pub failed: bool,
 }
 
 /// Everything the TUI needs to build the agent.
@@ -233,6 +263,13 @@ struct Session {
     account_busy: Arc<std::sync::atomic::AtomicBool>,
     /// The `/thinking` level chosen in this run, applied to every thread it opens.
     thinking: Option<ThinkingLevel>,
+    /// The status line command, when one is set.
+    status_command: Option<statusline::StatusCommand>,
+    /// When the status line command last started, and whether it still runs.
+    status_ran: Option<Instant>,
+    status_running: Arc<std::sync::atomic::AtomicBool>,
+    /// An `/mcp login` is running.
+    mcp_login_busy: Arc<std::sync::atomic::AtomicBool>,
 }
 
 /// Results of work done off the input loop.
@@ -255,6 +292,12 @@ pub enum Background {
     Notice(String),
     /// A failure (from `/login`, `/logout`).
     Error(String),
+    /// The status line command answered.
+    StatusLine(Result<String, String>),
+    /// The quota for the status line: tokens left, and the text.
+    Quota(Option<u64>, String),
+    /// An image read from the clipboard (Ctrl+V).
+    ClipboardImage(Result<Vec<u8>, String>),
     /// A `!` command finished.
     Shell {
         /// Its id (the tool block).
@@ -416,7 +459,9 @@ pub async fn run_loop<B: Backend>(
     .await;
     app.starting = false;
     let mut session = match built {
-        Ok(runtime) => {
+        Ok(mut runtime) => {
+            // The terminal shows questions from the agent (ask_user, MCP servers).
+            runtime.agent = runtime.agent.with_input_requests();
             flags::refresh_in_background(&home_root, server, refresh);
             app.modes = runtime.modes();
             app.mode = runtime.permissions.mode();
@@ -456,6 +501,10 @@ pub async fn run_loop<B: Backend>(
                 sets: config_sets,
                 account_busy: Arc::default(),
                 thinking: None,
+                status_command: None,
+                status_ran: None,
+                status_running: Arc::default(),
+                mcp_login_busy: Arc::default(),
             })
         }
         Err(e) => {
@@ -464,10 +513,15 @@ pub async fn run_loop<B: Backend>(
         }
     };
     if let Some(s) = &mut session {
+        session_ops::setup(s, app);
         let resume = match &options.resume {
             Resume::New => Ok(None),
             Resume::Id(id) => Ok(Some(*id)),
             Resume::Latest => latest(&s.runtime).await,
+            Resume::Pick => {
+                session_ops::open_resume_picker(s, app).await;
+                Ok(None)
+            }
         };
         let opened = match resume {
             Ok(id) => s.open(app, id).await,
@@ -535,10 +589,14 @@ pub async fn run_loop<B: Backend>(
             }
             _ = tick.tick() => {
                 changed = app.tick();
+                if let Some(s) = &mut session {
+                    changed |= session_ops::tick(s, app);
+                }
                 continue;
             }
         }
         changed = true;
+        session_ops::notify(app);
         if app.history_dirty {
             app.history_dirty = false;
             if app.settings.save_history
@@ -656,6 +714,7 @@ async fn perform(s: &mut Session, app: &mut App, action: Action) {
         }
         Action::Command(cmd) => command(s, app, cmd).await,
         Action::Quit => {}
+        other => session_ops::perform(s, app, other).await,
     }
 }
 
@@ -971,6 +1030,8 @@ async fn command(s: &mut Session, app: &mut App, cmd: Slash) {
                 ),
             );
         }
+        Slash::Mcp(arg) => session_ops::mcp_command(s, app, arg.as_deref()),
+        Slash::Sandbox => session_ops::sandbox_command(s, app),
         Slash::Bug => app.panel(
             "Report a problem",
             panels::bug_lines(app.thread, app.model.as_ref(), &log_file(&s.runtime.home)),
@@ -1169,6 +1230,20 @@ async fn rewind_command(s: &Session, app: &mut App, arg: Option<&str>) {
                 app.notice(line);
             }
         }
+        rewind::Request::BeforeFirst { scope } => {
+            let Some(record) = list.first() else {
+                return app.error("no checkpoints yet; /rewind says when they are taken");
+            };
+            if let Err(e) = thread
+                .submit(Op::RewindBefore {
+                    checkpoint_id: record.checkpoint.id,
+                    scope,
+                })
+                .await
+            {
+                app.error(e.message);
+            }
+        }
         rewind::Request::To { n, scope } => {
             let Some(record) = rewind::pick(&list, n) else {
                 return app.error(format!(
@@ -1355,6 +1430,7 @@ fn run_shell(s: &mut Session, app: &mut App, command: String) {
         output: String::new(),
         is_error: false,
         done: false,
+        lang: None,
     }));
     app.scroll = 0;
     let tx = s.background.clone();
@@ -1376,6 +1452,9 @@ fn on_background(app: &mut App, session: Option<&mut Session>, done: Background)
         Background::Panel { title, lines } => app.panel(title, lines),
         Background::Notice(text) => app.notice(text),
         Background::Error(text) => app.error(text),
+        done @ (Background::StatusLine(_)
+        | Background::Quota(..)
+        | Background::ClipboardImage(_)) => session_ops::on_background(app, done),
         Background::Shell {
             id,
             command,

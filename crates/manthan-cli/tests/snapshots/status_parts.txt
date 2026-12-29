@@ -1,0 +1,6 @@
+Manthan  /work/project
+Type a task and press Enter. /help lists commands and keys.
+ ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Ask Manthan to do something  (/ commands, @ files, ! shell, /help)
+ ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ default  (shift+tab) local/tiny  style explanatory  ⎇ feature-x  quota 90k left of 100k  ctx 25% ~2.1k/8.2k

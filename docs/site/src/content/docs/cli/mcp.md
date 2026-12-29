@@ -75,6 +75,24 @@ kept in `mcp-credentials.json` in the manthan home, readable only by you, and re
 expire. A server that refuses the refresh token needs sign-in again. The next turn of a running
 session connects with the new token.
 
+In the terminal interface, `/mcp login <name>` does the same without leaving the session: the
+address to open is shown in the conversation.
+
+## /mcp
+
+`/mcp` lists the session's servers with their scope and state:
+
+```
+MCP servers
+  ○ docs    [project]  disabled: not approved for this project
+  ● github  [user]     ready, 12 tools
+  ! linear  [local]    needs sign-in: the server asks for sign-in
+  Sign in with /mcp login linear (opens the address to visit).
+```
+
+Servers connect with the first message; before that they show as starting. `[ui] mcp_command =
+false` switches the command off.
+
 ## What servers can do
 
 - **Tools**, with progress and cancellation (Esc stops the call and tells the server). Results
@@ -92,6 +110,22 @@ session connects with the new token.
   each request asks for your approval first. Off by default.
 - **Roots**: servers that ask get the project folder.
 - A server that changes its tool list is read again before the next model call.
+
+## Manthan as an MCP server
+
+`manthan mcp serve` offers this agent to an MCP client (an editor, another agent) over stdio:
+
+```json
+{"mcpServers": {"manthan": {"command": "manthan", "args": ["mcp", "serve"]}}}
+```
+
+It lists the built-in tools (`read`, `write`, `edit`, `glob`, `grep`, `bash`, `web_fetch`, and
+the ones switched on in `[tools]`) and `run_agent`, which runs a whole task as one agent turn in
+the project the server was started in and answers with the agent's last message. Every call goes
+through the project's [permission rules](../permissions/), as the agent's own calls do. Nobody
+is there to approve, so a call the rules would ask about is refused with the rule that would
+allow it (add it to a settings file, or start the server with `--allow`); `--mode` sets the
+mode as for `manthan exec`.
 
 ## The sandbox
 

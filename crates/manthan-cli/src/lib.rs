@@ -20,6 +20,7 @@ pub mod extensions;
 mod files;
 pub mod flags;
 pub mod login;
+pub mod mcp_serve;
 pub mod plugins;
 pub mod policy;
 pub mod project;
@@ -28,5 +29,6 @@ pub mod server;
 pub mod sessions;
 pub mod trust;
 pub mod tui;
+pub mod web_search;
 
 pub use error::CliError;

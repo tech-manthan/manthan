@@ -1,0 +1,14 @@
+Manthan  /work/project
+Type a task and press Enter. /help lists commands and keys.
+
+
+┌ MCP server deploy asks ──────────────────────────────────────────────────────┐
+│Which database should the service use?                                        │
+│branch (1 of 2), required: Branch to deploy                                   │
+│answer: ▏                                                                     │
+│Enter send · Esc decline                                                      │
+└──────────────────────────────────────────────────────────────────────────────┘
+ ───────────────────────────────────────────────────────────────────────────────
+ answer the question above; Esc declines
+ ───────────────────────────────────────────────────────────────────────────────
+ default  (shift+tab) local/tiny  waiting for your answer

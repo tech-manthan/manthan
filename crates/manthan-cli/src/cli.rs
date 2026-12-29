@@ -24,6 +24,18 @@ pub struct Cli {
     /// Settings shared by every command.
     #[command(flatten)]
     pub global: Global,
+    /// Open the TUI on this project's most recent session.
+    #[arg(long = "continue", short = 'c', conflicts_with = "resume")]
+    pub continue_session: bool,
+    /// Open the TUI on an earlier session: this id, or (without one) choose from a list.
+    #[arg(
+        long,
+        short = 'r',
+        value_name = "THREAD_ID",
+        num_args = 0..=1,
+        default_missing_value = ""
+    )]
+    pub resume: Option<String>,
     /// Run this command (none: the interactive TUI).
     #[command(subcommand)]
     pub command: Option<Command>,

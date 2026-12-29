@@ -54,6 +54,9 @@ pub async fn run(spec: RuntimeSpec, listen: &str) -> Result<i32, CliError> {
         ..spec
     })
     .await?;
+    // Clients get `input_requested` and answer with `provide_input`.
+    let mut runtime = runtime;
+    runtime.agent = runtime.agent.with_input_requests();
     for warning in &runtime.warnings {
         tracing::warn!("{warning}");
     }

@@ -13,8 +13,8 @@ Type `/` at the start of the input to open the [commands menu](../keyboard/#the-
 it lists every command with a one-line description, narrows as you type, and scrolls with
 Up and Down. `/help` shows the same list grouped as on this page, with the keys.
 
-Commands that are not built yet are not listed. MCP servers, hooks, sub-agents, plugins,
-rewinding a session and a vim input mode are planned.
+Vim keys, Esc Esc to rewind, `#` notes and the other switched features are on
+[Terminal features](../terminal/).
 
 ## Session
 
@@ -26,7 +26,7 @@ rewinding a session and a vim input mode are planned.
 | `/cost` (`/usage`) | this session's tokens, your plan's limits and today's use |
 | `/resume [session id]` | list this project's sessions, or resume one |
 | `/rename <title>` | name this session |
-| `/rewind [<n> [files\|conversation\|both]]` | list checkpoints, or go back to one ([Checkpoints](../checkpoints/)) |
+| `/rewind [<n>\|first [files\|conversation\|both]]` | list checkpoints, go back to one, or to before the first turn ([Checkpoints](../checkpoints/)) |
 | `/export [file]` | write the conversation to a Markdown file |
 | `/copy [all]` | copy the last answer (or the whole conversation) to the clipboard |
 | `/quit` (`/exit`) | leave (also Ctrl+D on an empty input) |
@@ -105,6 +105,8 @@ take `true`/`false` (or `on`/`off`), numbers a whole number. If a `MANTHAN_CLI_*
 | `/agents` | the agents [subagents](../subagents/) can use, with their tools and model |
 | `/tasks [kill <id>]` | background commands, subagents and schedules of the session; stop one |
 | `/plugin [action]` | the [plugins](../plugins/) of this session; `/plugin install <id>` and the other `manthan plugin` actions |
+| `/mcp [login <server>]` | the [MCP servers](../mcp/) with their state and tools; sign in to one |
+| `/sandbox` | the [OS sandbox](../sandbox/): how commands run, files, network, proxy, refused hosts |
 
 ### /memory
 
@@ -233,6 +235,8 @@ is left out of the menu and `/help`, and typing it says which setting turned it 
 | `rename_command` | `/rename` |
 | `rewind_command` | `/rewind` |
 | `login_command` | `/login`, `/logout` |
+| `mcp_command` | `/mcp` |
+| `sandbox_command` | `/sandbox` |
 
 For example `manthan --set ui.login_command=false`, or in `config.toml`:
 

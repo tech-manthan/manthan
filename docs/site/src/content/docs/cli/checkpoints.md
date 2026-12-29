@@ -58,7 +58,10 @@ checkpoints (newest first):
 ```
 
 `/rewind <n> [files|conversation|both]` goes back to checkpoint `n`, the state right after that
-turn. The scope is `both` when left out.
+turn. `/rewind first [files|conversation|both]` goes back to **before the first turn** the
+checkpoints cover: the state before the oldest checkpoint's turn, which is undone too (in a
+session with every checkpoint kept, the start of the session). The scope is `both` when left
+out.
 
 | Scope | Files | Conversation |
 |---|---|---|
@@ -72,13 +75,31 @@ model is told with your next message which files changed under it (or, for `conv
 which files keep changes the conversation no longer shows), so it reads them again before
 editing.
 
-A rewind is refused while a turn runs. The first checkpoint is taken after the first turn, so
-`/rewind` goes back as far as the end of the first turn.
+A rewind is refused while a turn runs.
+
+## Esc Esc
+
+With `[ui] double_esc_rewind = true`, pressing **Esc twice** on an empty input opens the
+checkpoints as a list, newest first, each named by the message that started its turn:
+
+```
+┌ Rewind to the state after ──────────────────────────────────────────────┐
+│› make the parser faster                       4s ago, 2 files           │
+│  add a parser                                 10m ago, no file changes  │
+│  (before the first message: undo every turn)                            │
+│↑↓ choose · Enter rewind · Tab what to put back: files and conversation  │
+└─────────────────────────────────────────────────────────────────────────┘
+```
+
+Enter rewinds to the highlighted row, Tab changes the scope, Esc closes the list. The last row
+goes back to before the first message, like `/rewind first`.
 
 `/rewind` can be switched off with `[ui] rewind_command = false`.
 
 ## Clients
 
 Clients of the [app server](../app-server/) get a `checkpoint_created` event after each turn and
-send `Op::Rewind` with a checkpoint id and a scope (`files`, `conversation` or `both`); the
-agent answers with `rewound`.
+send `Op::Rewind` with a checkpoint id and a scope (`files`, `conversation` or `both`) for the
+state after that checkpoint's turn, or `Op::RewindBefore` for the state before it (on the oldest
+checkpoint: before the first turn); the agent answers with `rewound`, whose `before` field is
+`true` for the second kind.
