@@ -185,7 +185,10 @@ async fn readyz_result_cached() {
     // One check serves them all; on a loaded machine the 100 requests can outlast the cached
     // result once, so a second check is allowed. Without the cache there would be 100.
     let pings = pings.load(Ordering::SeqCst);
-    assert!((1..=2).contains(&pings), "{pings} health checks for 100 requests");
+    assert!(
+        (1..=2).contains(&pings),
+        "{pings} health checks for 100 requests"
+    );
 }
 
 /// The readiness gauge shows every check, also those after the one that failed.
