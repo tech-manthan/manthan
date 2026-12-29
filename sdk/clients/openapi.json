@@ -306,6 +306,90 @@
         ],
         "description": "A user in the admin API."
       },
+      "AgentWebSearchRequest": {
+        "description": "The body: one search, as the agent's `web_search` tool sends it.",
+        "properties": {
+          "language": {
+            "description": "Language tag such as `en`; none = the provider's default.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Results wanted, 1–20; at most `web_search.max_results` are given. Default: that maximum.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "q": {
+            "description": "What to look for (1–400 characters after trimming).",
+            "type": "string"
+          },
+          "safe": {
+            "description": "SafeSearch 0 (off) to 2 (strict). The server never searches less strictly than\n`web_search.safe_search`. Default: that level.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "q"
+        ],
+        "type": "object"
+      },
+      "AgentWebSearchResult": {
+        "description": "One result.",
+        "properties": {
+          "published": {
+            "description": "Publication date if the provider knows it, ISO 8601.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "snippet": {
+            "description": "Short text from the page.",
+            "type": "string"
+          },
+          "title": {
+            "description": "Page title.",
+            "type": "string"
+          },
+          "url": {
+            "description": "`http` or `https` URL of the page.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "url",
+          "snippet"
+        ],
+        "type": "object"
+      },
+      "AgentWebSearchResults": {
+        "description": "The answer: `{\"results\": [...]}`, best first.",
+        "properties": {
+          "results": {
+            "description": "At most the smaller of `limit` and `web_search.max_results`.",
+            "items": {
+              "$ref": "#/components/schemas/AgentWebSearchResult"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "results"
+        ],
+        "type": "object"
+      },
       "ApiKey": {
         "description": "API key record (never contains the secret).",
         "properties": {
@@ -15534,6 +15618,53 @@
           }
         ],
         "summary": "The coding agent's org settings",
+        "tags": [
+          "v1"
+        ]
+      }
+    },
+    "/v1/agent/web_search": {
+      "post": {
+        "description": "Auth: key|jwt. See docs/specs/api.md.",
+        "operationId": "post_v1_agent_web_search",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentWebSearchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentWebSearchResults"
+                }
+              }
+            },
+            "description": "See docs/specs/api.md"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "An error (errors.md); see docs/specs/api.md"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Web search for the coding agent",
         "tags": [
           "v1"
         ]

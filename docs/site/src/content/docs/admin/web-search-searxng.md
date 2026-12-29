@@ -81,6 +81,32 @@ manthan-server --config <config> flags set chat.tools.web_search.enabled true
 Open the chat, click **Web search** under the message box, and ask about something recent. The
 answer shows a "Web search" line with the query, then the answer.
 
+## 5. Search for the coding agent
+
+The same switches also let the `manthan` coding agent search through your server, so people
+need no SearXNG of their own. In their `~/.manthan/config.toml`:
+
+```toml
+[tools]
+web_search = true
+web_search_provider = "server"
+```
+
+The agent then sends each search to `POST /v1/agent/web_search` with the API key it signed in
+with (the key needs the `inference` scope). The server answers only while `web_search.provider`
+is not `off` and `chat.tools.web_search.enabled` is on for that person, and gives at most
+`web_search.max_results` results, never less strict than `web_search.safe_search`. Each search
+counts against the plan's requests per minute, and none is made once the person's monthly token
+quota or their organisation's budget is used up. Search texts are not logged.
+
+| The agent says | Why |
+|---|---|
+| Web search is not enabled | One of the two flags is off for this person, or `base_url` is empty |
+| The search provider is rate limiting | The plan's requests per minute are used up, or SearXNG itself refused (`429`) |
+| The search provider is unavailable (HTTP 502) | SearXNG failed or is not reachable from the server |
+| The search provider is unavailable (HTTP 504) | SearXNG took longer than `web_search.searxng.timeout` |
+| The search provider is unavailable (HTTP 401) | The agent's API key is wrong or revoked: sign in again |
+
 ## When it does not work
 
 | What you see | What to check |

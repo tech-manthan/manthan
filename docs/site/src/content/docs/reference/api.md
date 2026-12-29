@@ -55,6 +55,7 @@ The model routes take an API key or a sign-in token; the account routes are what
 
 <div class="ref-scroll"><table class="ref-table" data-ref="api"><thead><tr><th scope="col">Method</th><th scope="col">Path</th><th scope="col">Auth</th><th scope="col">What it does</th><th scope="col">Request body</th><th scope="col">Responses</th></tr></thead><tbody>
 <tr><td><span class="ref-method ref-method-get">GET</span></td><th scope="row"><a class="ref-key" id="get-v1-agent-policy" href="#get-v1-agent-policy">/v1/agent/policy</a></th><td class="ref-muted"><code>key|jwt</code></td><td>The coding agent's org settings</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> object</td></tr>
+<tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-v1-agent-web_search" href="#post-v1-agent-web_search">/v1/agent/web_search</a></th><td class="ref-muted"><code>key|jwt</code></td><td>Web search for the coding agent</td><td><a href="#schema-agentwebsearchrequest">AgentWebSearchRequest</a></td><td><span class="ref-status">200</span> <a href="#schema-agentwebsearchresults">AgentWebSearchResults</a></td></tr>
 <tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-v1-audio-transcriptions" href="#post-v1-audio-transcriptions">/v1/audio/transcriptions</a></th><td class="ref-muted"><code>key|jwt</code></td><td>Transcribe audio</td><td><span class="ref-muted">—</span></td><td><span class="ref-status">200</span> <a href="#schema-transcription">Transcription</a><br><span class="ref-status">200</span> string<br><span class="ref-status">200</span> string</td></tr>
 <tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-v1-chat-completions" href="#post-v1-chat-completions">/v1/chat/completions</a></th><td class="ref-muted"><code>key|jwt</code></td><td>Chat completion</td><td><a href="#schema-chatcompletionrequest">ChatCompletionRequest</a></td><td><span class="ref-status">200</span> <a href="#schema-chatcompletion">ChatCompletion</a><br><span class="ref-status">200</span> <a href="#schema-chatcompletionchunk">ChatCompletionChunk</a> <span class="ref-muted">(stream)</span></td></tr>
 <tr><td><span class="ref-method ref-method-post">POST</span></td><th scope="row"><a class="ref-key" id="post-v1-completions" href="#post-v1-completions">/v1/completions</a></th><td class="ref-muted"><code>key|jwt</code></td><td>Legacy completion</td><td><a href="#schema-completionrequest">CompletionRequest</a></td><td><span class="ref-status">200</span> <a href="#schema-textcompletion">TextCompletion</a><br><span class="ref-status">200</span> <a href="#schema-textcompletion">TextCompletion</a> <span class="ref-muted">(stream)</span></td></tr>
@@ -337,6 +338,36 @@ The request and response bodies named above, with their fields. Required fields 
 <p>A user in the admin API.</p>
 
 <p>Type: <a href="#schema-user">User</a> &amp; object</p>
+
+<h3 id="schema-agentwebsearchrequest" class="ref-schema"><code>AgentWebSearchRequest</code></h3>
+
+<p>The body: one search, as the agent's <code>web_search</code> tool sends it.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>language</code></th><td class="ref-type">string | null</td><td>Language tag such as <code>en</code>; none = the provider's default.</td></tr>
+<tr><th scope="row"><code>limit</code></th><td class="ref-type">integer | null</td><td>Results wanted, 1–20; at most <code>web_search.max_results</code> are given. Default: that maximum.</td></tr>
+<tr><th scope="row"><code>q</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>What to look for (1–400 characters after trimming).</td></tr>
+<tr><th scope="row"><code>safe</code></th><td class="ref-type">integer | null</td><td>SafeSearch 0 (off) to 2 (strict). The server never searches less strictly than <code>web_search.safe_search</code>. Default: that level.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-agentwebsearchresult" class="ref-schema"><code>AgentWebSearchResult</code></h3>
+
+<p>One result.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>published</code></th><td class="ref-type">string | null</td><td>Publication date if the provider knows it, ISO 8601.</td></tr>
+<tr><th scope="row"><code>snippet</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Short text from the page.</td></tr>
+<tr><th scope="row"><code>title</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td>Page title.</td></tr>
+<tr><th scope="row"><code>url</code> <span class="ref-req">required</span></th><td class="ref-type">string</td><td><code>http</code> or <code>https</code> URL of the page.</td></tr>
+</tbody></table></div>
+
+<h3 id="schema-agentwebsearchresults" class="ref-schema"><code>AgentWebSearchResults</code></h3>
+
+<p>The answer: <code>{&quot;results&quot;: [...]}</code>, best first.</p>
+
+<div class="ref-scroll"><table class="ref-table ref-fields"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Description</th></tr></thead><tbody>
+<tr><th scope="row"><code>results</code> <span class="ref-req">required</span></th><td class="ref-type">array of <a href="#schema-agentwebsearchresult">AgentWebSearchResult</a></td><td>At most the smaller of <code>limit</code> and <code>web_search.max_results</code>.</td></tr>
+</tbody></table></div>
 
 <h3 id="schema-apikey" class="ref-schema"><code>ApiKey</code></h3>
 

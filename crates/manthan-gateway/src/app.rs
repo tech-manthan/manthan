@@ -11,8 +11,8 @@ use tower_http::cors::{AllowOrigin, CorsLayer};
 
 use crate::{
     AppState, admin, admin_catalog as catalog, admin_flags as flags, admin_models as models,
-    agent_policy, auth_routes as auth, connectors, docs, edge, extra_apis, files_api, health, me,
-    messages_api, openapi, orgs, planned, public, reports, responses_api, scim,
+    agent_policy, agent_search, auth_routes as auth, connectors, docs, edge, extra_apis, files_api,
+    health, me, messages_api, openapi, orgs, planned, public, reports, responses_api, scim,
     signin_routes as signin, ui, v1, workers,
 };
 
@@ -79,6 +79,7 @@ pub const ROUTES: &[&str] = &[
     "/v1/models/{model}",
     "/v1/flags",
     "/v1/agent/policy",
+    "/v1/agent/web_search",
     "/v1/me",
     "/v1/me/preferences",
     "/v1/me/export",
@@ -301,6 +302,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/models/{model}", get(v1::model))
         .route("/v1/flags", get(me::flags))
         .route("/v1/agent/policy", get(agent_policy::policy))
+        .route("/v1/agent/web_search", post(agent_search::web_search))
         .route("/v1/me", get(me::me))
         .route(
             "/v1/me/preferences",

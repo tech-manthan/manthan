@@ -190,11 +190,18 @@ impl WebSearchProvider for SearxngSearch {
         let request = self.client.get(url).send();
         let response = tokio::select! {
             () = cancel.cancelled() => return Err(SearchError::Cancelled),
-            r = request => r.map_err(|_| SearchError::Unavailable("unreachable".to_owned()))?,
+            r = request => r.map_err(|e| {
+                SearchError::Unavailable(if e.is_timeout() { "timed out" } else { "unreachable" }.to_owned())
+            })?,
         };
         let status = response.status();
         if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
-            return Err(SearchError::RateLimited(None));
+            let after = response
+                .headers()
+                .get(http::header::RETRY_AFTER)
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.trim().parse().ok());
+            return Err(SearchError::RateLimited(after));
         }
         if !status.is_success() {
             return Err(SearchError::Unavailable(format!(
@@ -202,10 +209,12 @@ impl WebSearchProvider for SearxngSearch {
                 status.as_u16()
             )));
         }
-        let body: Value = response
-            .json()
-            .await
-            .map_err(|_| SearchError::Unavailable("not JSON".to_owned()))?;
+        let body: Value = tokio::select! {
+            () = cancel.cancelled() => return Err(SearchError::Cancelled),
+            body = response.json() => body.map_err(|e| {
+                SearchError::Unavailable(if e.is_timeout() { "timed out" } else { "not JSON" }.to_owned())
+            })?,
+        };
         Ok(parse_searxng(&body, usize::from(query.limit)))
     }
 }

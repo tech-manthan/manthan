@@ -38,8 +38,9 @@ parser does not understand is asked about. Redirections (`> file`) count as writ
 | `Read(~/notes/**)`, `Read(//etc/hosts)` | `~/` is your home folder, `//` an absolute path |
 | `WebFetch(domain:example.org)` | URLs on that host; `domain:*.example.org` includes subdomains |
 | `WebSearch(domain:example.org)`, `Browser(domain:example.org)` | searches or browser pages on that host |
-| `Edit` | every edit, write and notebook edit |
-| `NotebookEdit`, `Lsp`, `Glob`, `Grep`, `Todo` | every call of that tool |
+| `Edit` | every edit, write, notebook edit and language-server rename (`lsp_rename`) |
+| `Read` | every file read and language-server lookup (`lsp`) |
+| `NotebookEdit`, `Lsp`, `LspRename`, `Glob`, `Grep`, `Todo` | every call of that tool |
 | `mcp__tracker__list_issues` | that tool of the MCP server `tracker` |
 | `mcp__tracker`, `mcp__tracker__*` | every tool of the MCP server `tracker` |
 

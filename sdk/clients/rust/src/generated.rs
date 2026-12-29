@@ -192,6 +192,7 @@ pub const OPERATIONS: &[Operation] = &[
     Operation { id: "post_internal_workers_register", method: "POST", path: "/internal/workers/register", auth: "worker token", summary: "Register an inference worker", available: true, flags: &[] },
     Operation { id: "post_scim_v2_Groups", method: "POST", path: "/scim/v2/Groups", auth: "scim token", summary: "Create a team from a group", available: true, flags: &[] },
     Operation { id: "post_scim_v2_Users", method: "POST", path: "/scim/v2/Users", auth: "scim token", summary: "Provision a user", available: true, flags: &[] },
+    Operation { id: "post_v1_agent_web_search", method: "POST", path: "/v1/agent/web_search", auth: "key|jwt", summary: "Web search for the coding agent", available: true, flags: &[] },
     Operation { id: "post_v1_audio_transcriptions", method: "POST", path: "/v1/audio/transcriptions", auth: "key|jwt", summary: "Transcribe audio", available: true, flags: &[] },
     Operation { id: "post_v1_chat_completions", method: "POST", path: "/v1/chat/completions", auth: "key|jwt", summary: "Chat completion", available: true, flags: &[] },
     Operation { id: "post_v1_completions", method: "POST", path: "/v1/completions", auth: "key|jwt", summary: "Legacy completion", available: true, flags: &[] },

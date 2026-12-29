@@ -8,6 +8,7 @@ pub mod admin_catalog;
 pub mod admin_flags;
 pub mod admin_models;
 pub mod agent_policy;
+pub mod agent_search;
 mod app;
 pub mod auth_routes;
 pub mod authz;

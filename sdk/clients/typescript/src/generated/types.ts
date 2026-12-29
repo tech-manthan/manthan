@@ -93,6 +93,39 @@ export interface AdminStats {
 /** A user in the admin API. */
 export type AdminUser = User & ({ active_api_keys: number; deleted_at?: number | null; invited_by?: null | Id_usr; signup_source: SignupSource; updated_at: number });
 
+/** The body: one search, as the agent's `web_search` tool sends it. */
+export interface AgentWebSearchRequest {
+  /** Language tag such as `en`; none = the provider's default. */
+  language?: string | null;
+  /** Results wanted, 1–20; at most `web_search.max_results` are given. Default: that maximum. */
+  limit?: number | null;
+  /** What to look for (1–400 characters after trimming). */
+  q: string;
+  /**
+   * SafeSearch 0 (off) to 2 (strict). The server never searches less strictly than
+   * `web_search.safe_search`. Default: that level.
+   */
+  safe?: number | null;
+}
+
+/** One result. */
+export interface AgentWebSearchResult {
+  /** Publication date if the provider knows it, ISO 8601. */
+  published?: string | null;
+  /** Short text from the page. */
+  snippet: string;
+  /** Page title. */
+  title: string;
+  /** `http` or `https` URL of the page. */
+  url: string;
+}
+
+/** The answer: `{"results": [...]}`, best first. */
+export interface AgentWebSearchResults {
+  /** At most the smaller of `limit` and `web_search.max_results`. */
+  results: Array<AgentWebSearchResult>;
+}
+
 /** API key record (never contains the secret). */
 export interface ApiKey {
   /** Unix seconds. */

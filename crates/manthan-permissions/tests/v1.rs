@@ -785,6 +785,66 @@ fn new_tools_follow_their_kinds_and_rules() {
     );
 }
 
+#[test]
+fn edit_rules_cover_renames_and_read_rules_cover_the_language_server() {
+    let env = Env::new();
+    // A rename may change any file, so its targets are the file and the project root.
+    let rename = PermissionRequest {
+        tool: "lsp_rename".into(),
+        kind: ToolKind::Edit,
+        target: PermissionTarget::Paths {
+            paths: vec![env.root.join("src/a.rs"), env.root.clone()],
+            access: PathAccess::Write,
+        },
+        input: serde_json::json!({"path": "src/a.rs", "new_name": "b"}),
+        project_root: env.root.clone(),
+    };
+    let lookup = env.tool(
+        "lsp",
+        ToolKind::Read,
+        PermissionTarget::Paths {
+            paths: vec![env.root.join("src/a.rs")],
+            access: PathAccess::Read,
+        },
+    );
+    let engine = |json: &str| env.engine(&[(S::User, json)], EnginePolicy::default());
+
+    // Without a rule: a rename asks like any edit, a lookup in the project runs like a read.
+    let none = engine(r#"{"permissions": {}}"#);
+    assert_eq!(kind(&none.check(&rename)), "ask");
+    assert_eq!(kind(&none.check(&lookup)), "allow");
+
+    let allowed = engine(r#"{"permissions": {"allow": ["Edit"]}}"#);
+    assert_eq!(kind(&allowed.check(&rename)), "allow");
+
+    let denied = engine(r#"{"permissions": {"deny": ["Edit"]}}"#);
+    assert_eq!(kind(&denied.check(&rename)), "deny");
+    assert_eq!(
+        kind(&denied.check(&lookup)),
+        "allow",
+        "Edit does not cover lsp"
+    );
+
+    let asked = engine(r#"{"permissions": {"ask": ["Read"]}}"#);
+    assert_eq!(kind(&asked.check(&lookup)), "ask");
+    let no_reads = engine(r#"{"permissions": {"deny": ["Read"]}}"#);
+    assert_eq!(kind(&no_reads.check(&lookup)), "deny");
+    assert_eq!(
+        kind(&no_reads.check(&rename)),
+        "ask",
+        "Read does not cover lsp_rename"
+    );
+
+    // The tools' own names still work, and say no more than their own tool.
+    let own = engine(r#"{"permissions": {"deny": ["LspRename"], "ask": ["Lsp"]}}"#);
+    assert_eq!(kind(&own.check(&rename)), "deny");
+    assert_eq!(kind(&own.check(&lookup)), "ask");
+
+    // A plain Write rule is narrower than Edit: it does not cover a rename.
+    let writes = engine(r#"{"permissions": {"allow": ["Write"]}}"#);
+    assert_eq!(kind(&writes.check(&rename)), "ask");
+}
+
 // ---- layers, locks, bypass ----
 
 #[test]

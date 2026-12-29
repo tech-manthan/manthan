@@ -45,8 +45,8 @@ web_search_url = "http://127.0.0.1:8888"
 ```
 
 Its `settings.yml` must allow the `json` format. With `web_search_provider = "server"` the
-agent asks the Manthan Server you are signed in to (`POST /v1/agent/web_search`), once your
-server offers search. A rule such as `"allow": ["WebSearch(domain:127.0.0.1)"]` stops the
+agent asks the Manthan Server you are signed in to (`POST /v1/agent/web_search`) with your API
+key; your admin turns this on as in [Web search with SearXNG](../../admin/web-search-searxng/#5-search-for-the-coding-agent). A rule such as `"allow": ["WebSearch(domain:127.0.0.1)"]` stops the
 question for each search.
 
 ## Language servers

@@ -178,6 +178,12 @@ impl ChatRuntime {
         self
     }
 
+    /// The web search provider set up on this server, if any (whether search is on for a
+    /// caller is up to the flags).
+    pub(crate) fn search(&self) -> Option<Arc<dyn manthan_tools::web_search::WebSearchProvider>> {
+        self.search.clone()
+    }
+
     /// Settings from the server config.
     #[must_use]
     pub fn from_config(config: &manthan_config::Config) -> Self {
