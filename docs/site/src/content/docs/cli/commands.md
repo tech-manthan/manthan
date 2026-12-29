@@ -101,6 +101,8 @@ take `true`/`false` (or `on`/`off`), numbers a whole number. If a `MANTHAN_CLI_*
 | `/review [branch\|commit\|range]` | have the agent review changes |
 | `/hooks` | the configured [hooks](../hooks/), where each comes from, and which are skipped |
 | `/skills` | the [skills](../skills/) and [custom commands](../custom-commands/) found |
+| `/agents` | the agents [subagents](../subagents/) can use, with their tools and model |
+| `/tasks [kill <id>]` | background commands, subagents and schedules of the session; stop one |
 | `/plugin [action]` | the [plugins](../plugins/) of this session; `/plugin install <id>` and the other `manthan plugin` actions |
 
 ### /memory
