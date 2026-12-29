@@ -48,6 +48,7 @@ pub fn valid_server_name(name: &str) -> bool {
 }
 
 #[cfg(test)]
+#[allow(clippy::assert_is_empty)] // `assert!(x.is_empty())` reads plainly
 mod tests {
     use super::*;
 

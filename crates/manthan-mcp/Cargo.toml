@@ -8,12 +8,20 @@ license.workspace = true
 publish = false
 
 [features]
-# Fakes for tests in other crates (`testing` module).
-test-util = []
+# Fakes for tests in other crates (`testing` module): scripted clients, in-process and HTTP
+# servers, a fake authorization server, and the recorded GitHub server.
+test-util = ["dep:axum"]
+
+[[bin]]
+# A scripted MCP server on stdio for the tests (never installed: tests only).
+name = "manthan-mcp-fake"
+path = "src/bin/manthan-mcp-fake.rs"
+required-features = ["test-util"]
+test = false
+doc = false
 
 [dependencies]
 manthan-agent-protocol = { workspace = true }
-manthan-tools = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
@@ -23,6 +31,14 @@ tokio-util = { workspace = true }
 tracing = { workspace = true }
 url = { workspace = true }
 rmcp = { workspace = true }
+manthan-os = { workspace = true }
+futures = { workspace = true }
+reqwest = { workspace = true }
+http = { workspace = true }
+sha2 = { workspace = true }
+rand = { workspace = true }
+base64 = { workspace = true }
+axum = { workspace = true, optional = true }
 
 [dev-dependencies]
 manthan-mcp = { workspace = true, features = ["test-util"] }

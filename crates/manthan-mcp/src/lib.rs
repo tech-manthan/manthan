@@ -7,8 +7,16 @@
 //!
 //! Contract: `docs/specs/agent-extensions.md` § MCP.
 
+pub mod client;
 pub mod config;
+pub mod connector;
+pub mod expand;
+pub mod load;
 pub mod names;
+pub mod oauth;
+pub mod serve;
+pub mod sse;
+pub mod stdio;
 #[cfg(any(test, feature = "test-util"))]
 pub mod testing;
 
@@ -21,7 +29,12 @@ use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
 pub use config::{McpConfig, McpFile, McpScope, McpServerConfig, OAuthSettings, ScopedServer};
+pub use connector::RmcpConnector;
+pub use load::{
+    LoadedServers, McpSources, PluginServers, ServerPolicy, SkipReason, SkippedServer, scope_name,
+};
 pub use names::{parse_tool_name, tool_name};
+pub use stdio::{ProcessSpec, ProcessWrapper};
 
 /// What a tool says about itself (MCP tool annotations). Hints only: a server can lie, so the
 /// permission engine never trusts them to allow anything; they only pick the display and
@@ -297,11 +310,4 @@ pub trait McpConnector: Send + Sync + 'static {
         server: &ScopedServer,
         handlers: Arc<dyn ClientHandlers>,
     ) -> Result<Arc<dyn McpClient>, McpError>;
-}
-
-/// The SDK this crate is built on (ADR-0023), held until the client uses it.
-mod reserved_deps {
-    use manthan_tools as _;
-    use rmcp as _;
-    use tracing as _;
 }

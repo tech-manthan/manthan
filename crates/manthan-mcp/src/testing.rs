@@ -1,4 +1,9 @@
-//! Fakes: a scripted MCP client and a connector that hands out fakes by server name.
+//! Fakes: a scripted MCP client and a connector that hands out fakes by server name; a
+//! scripted rmcp server and the recorded GitHub server ([`server`]); a local HTTP and SSE
+//! server with a fake OAuth authorization server ([`http`]).
+
+pub mod http;
+pub mod server;
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};

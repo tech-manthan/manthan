@@ -1,4 +1,5 @@
 //! MCP config files.
+#![allow(clippy::assert_is_empty)] // `assert!(x.is_empty())` reads plainly
 
 use manthan_mcp::testing::FakeMcpClient;
 use manthan_mcp::{McpClient, McpConfig, McpFile, McpServerConfig};

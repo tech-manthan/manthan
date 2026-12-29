@@ -1,0 +1,100 @@
+{
+  "_about": "A recording of GitHub's MCP server (github-mcp-server stdio, read-only toolsets), trimmed to the tools and answers the tests use. The account, repository and issue are made up.",
+  "serverInfo": {"name": "github-mcp-server", "version": "recorded"},
+  "instructions": "The GitHub MCP Server provides tools to interact with GitHub platform.",
+  "tools": [
+    {
+      "name": "get_me",
+      "description": "Get details of the authenticated GitHub user. Use this when a request is about the user's own profile for GitHub.",
+      "inputSchema": {"type": "object", "properties": {}},
+      "annotations": {"title": "Get my user profile", "readOnlyHint": true}
+    },
+    {
+      "name": "search_repositories",
+      "description": "Find GitHub repositories by name, description, readme, topics, or other metadata.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {"type": "string", "description": "Repository search query."},
+          "page": {"type": "number", "description": "Page number for pagination (min 1)", "minimum": 1},
+          "perPage": {"type": "number", "description": "Results per page for pagination (min 1, max 100)", "minimum": 1, "maximum": 100}
+        },
+        "required": ["query"]
+      },
+      "annotations": {"title": "Search repositories", "readOnlyHint": true}
+    },
+    {
+      "name": "get_file_contents",
+      "description": "Get the contents of a file or directory from a GitHub repository",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "owner": {"type": "string", "description": "Repository owner (username or organization)"},
+          "repo": {"type": "string", "description": "Repository name"},
+          "path": {"type": "string", "description": "Path to file/directory (directories must end with a slash '/')", "default": "/"},
+          "ref": {"type": "string", "description": "Accepts optional git refs such as `refs/tags/{tag}`, `refs/heads/{branch}` or `refs/pull/{pr_number}/head`"}
+        },
+        "required": ["owner", "repo"]
+      },
+      "annotations": {"title": "Get file or directory contents", "readOnlyHint": true}
+    },
+    {
+      "name": "list_issues",
+      "description": "List issues in a GitHub repository. For pagination, use the 'endCursor' from the previous response's 'pageInfo' in the 'after' parameter.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "owner": {"type": "string", "description": "Repository owner"},
+          "repo": {"type": "string", "description": "Repository name"},
+          "state": {"type": "string", "enum": ["OPEN", "CLOSED"], "description": "Filter by state, by default both open and closed issues are returned when not provided"},
+          "perPage": {"type": "number", "minimum": 1, "maximum": 100}
+        },
+        "required": ["owner", "repo"]
+      },
+      "annotations": {"title": "List issues", "readOnlyHint": true}
+    },
+    {
+      "name": "create_issue",
+      "description": "Create a new issue in a GitHub repository.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "owner": {"type": "string"}, "repo": {"type": "string"},
+          "title": {"type": "string"}, "body": {"type": "string"}
+        },
+        "required": ["owner", "repo", "title"]
+      },
+      "annotations": {"title": "Open new issue", "readOnlyHint": false}
+    }
+  ],
+  "calls": [
+    {
+      "tool": "get_me",
+      "arguments": {},
+      "result": {"content": [{"type": "text", "text": "{\"login\":\"octo-tester\",\"id\":1000001,\"profile_url\":\"https://github.com/octo-tester\",\"details\":{\"name\":\"Octo Tester\",\"public_repos\":3}}"}]}
+    },
+    {
+      "tool": "search_repositories",
+      "arguments": {"query": "manthan-fixture"},
+      "result": {"content": [{"type": "text", "text": "{\"total_count\":1,\"incomplete_results\":false,\"items\":[{\"id\":2000002,\"name\":\"manthan-fixture\",\"full_name\":\"octo-tester/manthan-fixture\",\"description\":\"A repository for tests\",\"html_url\":\"https://github.com/octo-tester/manthan-fixture\",\"stargazers_count\":2,\"default_branch\":\"main\"}]}"}]}
+    },
+    {
+      "tool": "get_file_contents",
+      "arguments": {"owner": "octo-tester", "repo": "manthan-fixture", "path": "README.md"},
+      "result": {"content": [
+        {"type": "text", "text": "successfully downloaded text file (SHA: 3b18e512dba79e4c8300dd08aeb37f8e728b8dad)"},
+        {"type": "resource", "resource": {"uri": "repo://octo-tester/manthan-fixture/contents/README.md", "mimeType": "text/markdown", "text": "# manthan-fixture\n\nHello from the fixture repository.\n"}}
+      ]}
+    },
+    {
+      "tool": "list_issues",
+      "arguments": {"owner": "octo-tester", "repo": "manthan-fixture", "state": "OPEN"},
+      "result": {"content": [{"type": "text", "text": "{\"issues\":[{\"number\":7,\"title\":\"Tests should not talk to GitHub\",\"state\":\"OPEN\",\"user\":{\"login\":\"octo-tester\"}}],\"pageInfo\":{\"hasNextPage\":false,\"endCursor\":\"Y3Vyc29yOjE=\"},\"totalCount\":1}"}]}
+    },
+    {
+      "tool": "get_file_contents",
+      "arguments": {"owner": "octo-tester", "repo": "missing", "path": "README.md"},
+      "result": {"content": [{"type": "text", "text": "failed to get file contents: GET https://api.github.com/repos/octo-tester/missing/contents/README.md: 404 Not Found []"}], "isError": true}
+    }
+  ]
+}
