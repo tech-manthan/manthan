@@ -57,6 +57,9 @@ pub fn report(
 /// The panel's lines, with how to change it at the end.
 pub fn lines(report: &SandboxReport) -> Vec<String> {
     let mut out = report.lines();
+    if report.run_mode != RunMode::Off {
+        return out;
+    }
     out.push(String::new());
     out.push(
         "Turn it on with [sandbox] enabled = true in config.toml (or sandbox.enabled in \
@@ -84,6 +87,12 @@ mod tests {
         assert!(text[0].contains("off ([sandbox] enabled = false"), "{text:?}");
         assert!(text[1].contains("seatbelt is available"));
         assert!(text.last().unwrap().contains("[sandbox] enabled = true"));
+        let on = SandboxConfig {
+            enabled: true,
+            ..SandboxConfig::default()
+        };
+        let r = report(&on, &EffectiveSandbox::default(), None, SandboxStatus::Unavailable { reason: "x".into() });
+        assert!(!lines(&r).last().unwrap().contains("Turn it on"));
         assert!(r.allow_unsandboxed, "allowed unless a setting says no");
 
         let on = SandboxConfig {

@@ -82,6 +82,7 @@ impl App {
             return;
         }
         self.menu = None;
+        self.status_notice = None;
         self.picker = Some(picker);
         self.scroll = 0;
     }

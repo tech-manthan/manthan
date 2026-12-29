@@ -1,0 +1,16 @@
+Sandbox
+  Sandbox      unavailable, every command asks first: bwrap is not installed
+  Mechanism    not available: bwrap is not installed
+  Settings     auto-allow bash: no; may ask to run outside: yes; fail closed: yes
+
+
+
+
+
+
+
+
+ ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Ask Manthan to do something  (/ commands, @ files, ! shell, /help)
+ ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ default  (shift+tab) local/tiny

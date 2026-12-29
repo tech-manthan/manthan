@@ -1,0 +1,16 @@
+Manthan  /work/project
+Type a task and press Enter. /help lists commands and keys.
+
+
+
+
+┌ Rewind to the state after ─────────────────────────────────────────────────────────────┐
+│› make the parser faster                       4s ago, 2 files                          │
+│  add a parser                                 10m ago, no file changes                 │
+│  (before the first message: undo every turn)                                           │
+│↑↓ choose · Enter rewind · Tab what to put back: files and conversation · Esc close     │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+ ─────────────────────────────────────────────────────────────────────────────────────────
+ choose above (Up/Down, Enter); Esc closes
+ ─────────────────────────────────────────────────────────────────────────────────────────
+ default  (shift+tab) local/tiny

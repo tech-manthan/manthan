@@ -97,8 +97,15 @@ pub fn todo_panel_open(app: &App) -> bool {
 /// Most plan rows shown (the panel shows the ones around the item in progress).
 pub const TODO_ROWS: usize = 8;
 
-/// The plan panel's lines: one per item with its state, at most [`TODO_ROWS`].
-pub fn todo_lines(todos: &[TodoItem], theme: &Theme, width: usize) -> Vec<Line<'static>> {
+/// The plan panel's lines in at most `room` lines: the heading, one row per item with its
+/// state (at most [`TODO_ROWS`]), and how many are left out above and below.
+pub fn todo_lines(
+    todos: &[TodoItem],
+    theme: &Theme,
+    width: usize,
+    room: usize,
+) -> Vec<Line<'static>> {
+    let rows = TODO_ROWS.min(room.saturating_sub(3)).max(1);
     let done = todos
         .iter()
         .filter(|t| t.status == TodoStatus::Completed)
@@ -109,8 +116,8 @@ pub fn todo_lines(todos: &[TodoItem], theme: &Theme, width: usize) -> Vec<Line<'
         .or_else(|| todos.iter().position(|t| t.status == TodoStatus::Pending))
         .unwrap_or(0);
     let start = current
-        .saturating_sub(TODO_ROWS / 2)
-        .min(todos.len().saturating_sub(TODO_ROWS));
+        .saturating_sub(rows / 2)
+        .min(todos.len().saturating_sub(rows));
     let mut lines = vec![Line::from(vec![
         Span::styled(format!("Plan {done}/{}", todos.len()), theme.heading),
         Span::styled("  (Ctrl+T hides)", theme.dim),
@@ -121,7 +128,7 @@ pub fn todo_lines(todos: &[TodoItem], theme: &Theme, width: usize) -> Vec<Line<'
             theme.dim,
         )));
     }
-    for t in todos.iter().skip(start).take(TODO_ROWS) {
+    for t in todos.iter().skip(start).take(rows) {
         let (mark, style) = match t.status {
             TodoStatus::Completed => ("✔", theme.dim.crossed_out()),
             TodoStatus::InProgress => ("▶", theme.accent),
@@ -132,7 +139,7 @@ pub fn todo_lines(todos: &[TodoItem], theme: &Theme, width: usize) -> Vec<Line<'
             Span::styled(t.content.clone(), style),
         ]));
     }
-    let after = todos.len().saturating_sub(start + TODO_ROWS);
+    let after = todos.len().saturating_sub(start + rows);
     if after > 0 {
         lines.push(Line::from(Span::styled(
             format!("  … {after} more"),

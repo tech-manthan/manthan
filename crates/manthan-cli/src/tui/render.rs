@@ -30,13 +30,13 @@ pub fn draw(frame: &mut Frame<'_>, app: &App) {
     let max_prompt = area.height.saturating_mul(2) / 3;
     let prompt = prompt_lines(app, &theme, width, max_prompt.saturating_sub(2));
     let todos = if super::panes::todo_panel_open(app) {
-        super::panes::todo_lines(&app.todos, &theme, width)
+        super::panes::todo_lines(&app.todos, &theme, width, todo_room(area.height))
     } else {
         Vec::new()
     };
     let todo_height = u16::try_from(todos.len())
         .unwrap_or(0)
-        .min(area.height / 3);
+        .min(u16::try_from(todo_room(area.height)).unwrap_or(0));
     let prompt_height = if prompt.is_empty() {
         0
     } else {
@@ -96,6 +96,12 @@ pub fn draw(frame: &mut Frame<'_>, app: &App) {
         Paragraph::new(status_line(app, &theme, usize::from(status_area.width))),
         status_area,
     );
+}
+
+/// Lines the plan panel may take on a screen `height` rows high: what is left after the input
+/// and a few transcript rows, at most the panel's own size.
+fn todo_room(height: u16) -> usize {
+    usize::from(height.saturating_sub(8)).min(super::panes::TODO_ROWS + 3)
 }
 
 /// The suggestions menu (empty when closed): one row per visible entry, the highlighted one

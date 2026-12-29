@@ -1,0 +1,10 @@
+● read notes.txt
+  ▸ 12 lines of output  (Ctrl+O to show)
+
+
+
+
+ ───────────────────────────────────────────────────────────────────────────────
+ Ask Manthan to do something  (/ commands, @ files, ! shell, /help)
+ ───────────────────────────────────────────────────────────────────────────────
+ default  (shift+tab) local/tiny

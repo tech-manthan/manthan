@@ -489,6 +489,11 @@ pub fn panel_lines(
         return vec!["No MCP servers. Add one with `manthan mcp add <name> -- <command>`.".into()];
     }
     let width = all.keys().map(|k| k.chars().count()).max().unwrap_or(0);
+    let scope_width = all
+        .values()
+        .map(|s| s.scope.chars().count() + 2)
+        .max()
+        .unwrap_or(0);
     let mut lines = Vec::new();
     let mut needs_auth = Vec::new();
     for s in all.values() {
@@ -513,7 +518,8 @@ pub fn panel_lines(
             McpServerState::NeedsAuth => "!",
             _ => "○",
         };
-        let mut line = format!("{mark} {:<width$}  [{}]  {state}", s.name, s.scope);
+        let scope = format!("[{}]", s.scope);
+        let mut line = format!("{mark} {:<width$}  {scope:<scope_width$}  {state}", s.name);
         if let Some(m) = &s.message
             && s.state != McpServerState::Ready
         {

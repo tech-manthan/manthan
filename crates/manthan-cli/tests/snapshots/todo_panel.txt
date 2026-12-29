@@ -1,0 +1,14 @@
+Manthan  /work/project
+Type a task and press Enter. /help lists commands and keys.
+
+
+
+
+│Plan 1/3  (Ctrl+T hides)
+│  ✔ read the code
+│  ▶ write the fix
+│  ○ run the tests
+ ───────────────────────────────────────────────────────────────────────────────
+ Ask Manthan to do something  (/ commands, @ files, ! shell, /help)
+ ───────────────────────────────────────────────────────────────────────────────
+ default  (shift+tab) local/tiny  plan 1/3
