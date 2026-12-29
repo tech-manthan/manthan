@@ -356,7 +356,10 @@ mod tests {
                 root.join(".manthan/settings.local.json")
             ]
         );
-        assert_eq!(existing_matches(root, ".manthan/mcp*.json"), Vec::<PathBuf>::new());
+        assert_eq!(
+            existing_matches(root, ".manthan/mcp*.json"),
+            Vec::<PathBuf>::new()
+        );
         assert_eq!(
             existing_matches(root, ".git/hooks/"),
             vec![root.join(".git/hooks")]

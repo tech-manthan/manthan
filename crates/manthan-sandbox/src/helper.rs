@@ -110,9 +110,7 @@ impl HelperArgs {
             if flag == "--" {
                 break;
             }
-            let value = it
-                .next()
-                .ok_or_else(|| format!("{flag} needs a value"))?;
+            let value = it.next().ok_or_else(|| format!("{flag} needs a value"))?;
             match flag.as_str() {
                 "--mode" => {
                     mode = Some(

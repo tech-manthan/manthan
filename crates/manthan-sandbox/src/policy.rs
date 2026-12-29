@@ -288,7 +288,10 @@ mod tests {
             p.deny_read
                 .contains(&PathBuf::from("/home/dev/.manthan/credentials.json"))
         );
-        assert!(p.deny_read.contains(&PathBuf::from("/home/dev/.manthan/sessions.db")));
+        assert!(
+            p.deny_read
+                .contains(&PathBuf::from("/home/dev/.manthan/sessions.db"))
+        );
         validate(&p).unwrap();
     }
 

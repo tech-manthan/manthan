@@ -25,6 +25,7 @@ pub mod linux_rules;
 pub mod policy;
 pub mod proxy;
 pub mod seatbelt;
+pub mod session;
 pub mod status;
 #[cfg(any(test, feature = "test-util"))]
 pub mod testing;
@@ -189,7 +190,14 @@ pub fn add_network_env(
     proxy: Option<&ProxyHandle>,
 ) {
     if let (NetworkAccess::Proxy { .. }, Some(h)) = (&policy.network, proxy) {
-        for k in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"] {
+        for k in [
+            "HTTP_PROXY",
+            "HTTPS_PROXY",
+            "ALL_PROXY",
+            "http_proxy",
+            "https_proxy",
+            "all_proxy",
+        ] {
             env.insert(k.to_owned(), h.url.clone());
         }
         for k in ["NO_PROXY", "no_proxy"] {
@@ -219,17 +227,20 @@ impl std::fmt::Debug for CommandSandbox {
 }
 
 impl CommandSandbox {
-    /// Bundles `sandbox` and `policy`, starting `proxy` with the policy's allowed hosts when
-    /// the policy routes the network through it.
+    /// Bundles `sandbox` and `policy`, starting `proxy` with the policy's allowed hosts (minus
+    /// `denied_domains`, `sandbox.network.deniedDomains`) when the policy routes the network
+    /// through it.
     pub async fn start(
         sandbox: Arc<dyn Sandbox>,
         policy: SandboxPolicy,
         proxy: Option<Arc<dyn EgressProxy>>,
+        denied_domains: &[String],
     ) -> Result<Self, SandboxError> {
         let handle = match (&policy.network, &proxy) {
-            (NetworkAccess::Proxy { allow_domains }, Some(p)) => {
-                Some(p.start(DomainAllowList::new(allow_domains, &[])).await?)
-            }
+            (NetworkAccess::Proxy { allow_domains }, Some(p)) => Some(
+                p.start(DomainAllowList::new(allow_domains, denied_domains))
+                    .await?,
+            ),
             (NetworkAccess::Proxy { .. }, None) => {
                 return Err(SandboxError::Policy(
                     "the policy routes the network through the egress proxy, but the proxy is \
@@ -278,7 +289,23 @@ impl CommandSandbox {
 
     /// The confined form of `command`.
     pub fn wrap(&self, command: CommandSpec) -> Result<CommandSpec, SandboxError> {
-        self.sandbox.wrap(command, &self.policy, self.handle.as_ref())
+        self.sandbox
+            .wrap(command, &self.policy, self.handle.as_ref())
+    }
+
+    /// Changes the hosts the running proxy lets through, without restarting it or the shell
+    /// (when the user allows a host, or a settings file changes).
+    pub async fn update_domains(
+        &self,
+        allow: &[String],
+        deny: &[String],
+    ) -> Result<(), SandboxError> {
+        match &self.proxy {
+            Some(p) if self.handle.is_some() => p.update(DomainAllowList::new(allow, deny)).await,
+            _ => Err(SandboxError::Policy(
+                "no egress proxy runs for this sandbox".to_owned(),
+            )),
+        }
     }
 
     /// Hosts the proxy refused so far.
@@ -326,4 +353,3 @@ impl Sandbox for Unsupported {
         }
     }
 }
-

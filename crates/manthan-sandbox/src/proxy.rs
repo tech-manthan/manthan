@@ -148,7 +148,11 @@ impl HttpEgressProxy {
 impl EgressProxy for HttpEgressProxy {
     async fn start(&self, allow: DomainAllowList) -> Result<ProxyHandle, SandboxError> {
         let mut running = self.running.lock().await;
-        *self.inner.allow.write().unwrap_or_else(PoisonError::into_inner) = allow;
+        *self
+            .inner
+            .allow
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = allow;
         if let Some(r) = running.as_ref() {
             return Ok(r.handle.clone());
         }
@@ -204,7 +208,11 @@ impl EgressProxy for HttpEgressProxy {
     }
 
     async fn update(&self, allow: DomainAllowList) -> Result<(), SandboxError> {
-        *self.inner.allow.write().unwrap_or_else(PoisonError::into_inner) = allow;
+        *self
+            .inner
+            .allow
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = allow;
         Ok(())
     }
 
@@ -437,7 +445,9 @@ async fn connect(inner: &Inner, host: &str, port: u16) -> Result<TcpStream, Refu
             Err(_) => "timed out".clone_into(&mut last),
         }
     }
-    Err(Refusal::Unreachable(format!("cannot connect to {h}:{port}: {last}")))
+    Err(Refusal::Unreachable(format!(
+        "cannot connect to {h}:{port}: {last}"
+    )))
 }
 
 async fn respond<S: AsyncWrite + Unpin>(stream: &mut S, status: &str, body: &str) {
@@ -485,7 +495,9 @@ async fn refuse<S: AsyncWrite + Unpin>(stream: &mut S, inner: &Inner, host: &str
 }
 
 /// Reads up to the end of the head; returns the head text and any bytes read after it.
-async fn read_head<S: AsyncRead + Unpin>(stream: &mut S) -> Result<(String, Vec<u8>), &'static str> {
+async fn read_head<S: AsyncRead + Unpin>(
+    stream: &mut S,
+) -> Result<(String, Vec<u8>), &'static str> {
     let mut buf = Vec::with_capacity(4096);
     let mut chunk = [0u8; 4096];
     loop {
@@ -512,7 +524,12 @@ async fn handle<S: AsyncRead + AsyncWrite + Unpin>(mut client: S, inner: &Inner)
         Ok(v) => v,
         Err("") => return,
         Err(status) => {
-            respond(&mut client, status, "the egress proxy could not read the request\n").await;
+            respond(
+                &mut client,
+                status,
+                "the egress proxy could not read the request\n",
+            )
+            .await;
             return;
         }
     };
@@ -567,6 +584,7 @@ const DROPPED: &[&str] = &[
     "host",
 ];
 
+#[allow(clippy::too_many_lines)] // one request from head to the last relayed byte
 async fn forward<S: AsyncRead + AsyncWrite + Unpin>(
     mut client: S,
     inner: &Inner,
@@ -601,7 +619,12 @@ async fn forward<S: AsyncRead + AsyncWrite + Unpin>(
         None
     };
     if chunked && length.is_some() {
-        respond(&mut client, "400 Bad Request", "both Content-Length and chunked\n").await;
+        respond(
+            &mut client,
+            "400 Bad Request",
+            "both Content-Length and chunked\n",
+        )
+        .await;
         return;
     }
     if length.is_some_and(|n| n > max) {
@@ -619,10 +642,17 @@ async fn forward<S: AsyncRead + AsyncWrite + Unpin>(
     };
     let named: Vec<String> = head
         .header("connection")
-        .map(|v| v.split(',').map(|s| s.trim().to_ascii_lowercase()).collect())
+        .map(|v| {
+            v.split(',')
+                .map(|s| s.trim().to_ascii_lowercase())
+                .collect()
+        })
         .unwrap_or_default();
     let path = if path.is_empty() { "/" } else { path };
-    let mut out = format!("{} {} {}\r\nHost: {}\r\n", head.method, path, head.version, authority);
+    let mut out = format!(
+        "{} {} {}\r\nHost: {}\r\n",
+        head.method, path, head.version, authority
+    );
     for (k, v) in &head.headers {
         let lk = k.to_ascii_lowercase();
         if DROPPED.contains(&lk.as_str()) || named.contains(&lk) {
@@ -749,7 +779,8 @@ async fn copy_chunked<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
             .map_err(|e| format!("reading a chunk: {e}"))?;
         let text = String::from_utf8_lossy(&line);
         let size_text = text.trim_end().split(';').next().unwrap_or_default().trim();
-        let size = u64::from_str_radix(size_text, 16).map_err(|_| "invalid chunk size".to_owned())?;
+        let size =
+            u64::from_str_radix(size_text, 16).map_err(|_| "invalid chunk size".to_owned())?;
         total = total.saturating_add(size);
         if total > max {
             return Err(format!(
@@ -794,10 +825,19 @@ mod tests {
 
     #[test]
     fn authorities_split() {
-        assert_eq!(split_authority("a.org:443", None), Some(("a.org".into(), 443)));
-        assert_eq!(split_authority("a.org", Some(80)), Some(("a.org".into(), 80)));
+        assert_eq!(
+            split_authority("a.org:443", None),
+            Some(("a.org".into(), 443))
+        );
+        assert_eq!(
+            split_authority("a.org", Some(80)),
+            Some(("a.org".into(), 80))
+        );
         assert_eq!(split_authority("a.org", None), None);
-        assert_eq!(split_authority("[::1]:8080", None), Some(("::1".into(), 8080)));
+        assert_eq!(
+            split_authority("[::1]:8080", None),
+            Some(("::1".into(), 8080))
+        );
         assert_eq!(split_authority("[::1]", Some(80)), Some(("::1".into(), 80)));
         assert_eq!(split_authority("[::1]x", Some(80)), None);
         assert_eq!(split_authority("::1:80", None), None);
@@ -820,7 +860,15 @@ mod tests {
 
     #[test]
     fn local_addresses() {
-        for a in ["127.0.0.1", "0.0.0.0", "169.254.169.254", "::1", "::", "fe80::1", "::ffff:127.0.0.1"] {
+        for a in [
+            "127.0.0.1",
+            "0.0.0.0",
+            "169.254.169.254",
+            "::1",
+            "::",
+            "fe80::1",
+            "::ffff:127.0.0.1",
+        ] {
             assert!(is_local(a.parse().unwrap()), "{a}");
         }
         for a in ["93.184.216.34", "10.0.0.1", "2606:4700::1"] {

@@ -116,7 +116,9 @@ pub fn profile(input: &ProfileInput) -> Profile {
          (allow ipc-posix-shm)\n\
          (allow pseudo-tty)\n\n",
     );
-    text.push_str(";; System services (no service that starts other programs).\n(allow mach-lookup");
+    text.push_str(
+        ";; System services (no service that starts other programs).\n(allow mach-lookup",
+    );
     let mut services: Vec<&str> = MACH_SERVICES.to_vec();
     if input.network == Network::Full {
         services.extend_from_slice(MACH_SERVICES_NETWORK);
@@ -195,9 +197,9 @@ pub fn profile(input: &ProfileInput) -> Profile {
                  (allow network-outbound (remote ip \"localhost:{port}\"))\n"
             );
         }
-        Network::Full => text.push_str(
-            ";; Network: unrestricted.\n(allow network*)\n(allow system-socket)\n",
-        ),
+        Network::Full => {
+            text.push_str(";; Network: unrestricted.\n(allow network*)\n(allow system-socket)\n");
+        }
     }
     Profile { text, params }
 }
@@ -214,11 +216,7 @@ fn protected_filter(root: &str, entry: &str) -> String {
     if let Some((before, after)) = entry.split_once('*') {
         // A wildcard entry: the root as a subpath plus a regex on the tail, anchored at the end.
         // The regex holds only the fixed entry text, never a path.
-        let re = format!(
-            "/{}[^/]*{}$",
-            regex_escape(before),
-            regex_escape(after)
-        );
+        let re = format!("/{}[^/]*{}$", regex_escape(before), regex_escape(after));
         return format!(
             "(require-all (subpath (param {})) (regex #\"{}\"))",
             quote(root),

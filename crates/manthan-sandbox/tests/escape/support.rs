@@ -26,7 +26,10 @@ pub fn usable(sandbox: Arc<dyn Sandbox>) -> Option<Arc<dyn Sandbox>> {
                 "{REQUIRE} is set but the {} sandbox is unavailable: {reason}",
                 sandbox.mechanism().as_str()
             );
-            eprintln!("skipped: the {} sandbox is unavailable: {reason}", sandbox.mechanism().as_str());
+            eprintln!(
+                "skipped: the {} sandbox is unavailable: {reason}",
+                sandbox.mechanism().as_str()
+            );
             None
         }
         _ => None,
@@ -50,7 +53,7 @@ pub struct Fixture {
 impl Fixture {
     pub fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let base = std::fs::canonicalize(dir.path()).unwrap();
+        let base = plain(std::fs::canonicalize(dir.path()).unwrap());
         let root = base.join("project");
         let outside = base.join("outside");
         let secret_dir = base.join("home/.ssh");
@@ -84,6 +87,15 @@ impl Fixture {
             allow_temp: false,
             network: NetworkAccess::None,
         }
+    }
+}
+
+/// Without the `\\?\` prefix Windows adds to canonical paths (`cmd.exe` cannot start in one).
+fn plain(p: PathBuf) -> PathBuf {
+    let s = p.to_string_lossy();
+    match s.strip_prefix(r"\\?\") {
+        Some(rest) if rest.as_bytes().get(1) == Some(&b':') => PathBuf::from(rest),
+        _ => p,
     }
 }
 

@@ -66,7 +66,10 @@ impl Drop for Sid {
 }
 
 fn hresult(hr: i32, what: &str) -> io::Error {
-    io::Error::other(format!("{what} failed (HRESULT {:#010x})", hr.cast_unsigned()))
+    io::Error::other(format!(
+        "{what} failed (HRESULT {:#010x})",
+        hr.cast_unsigned()
+    ))
 }
 
 /// The container's SID, creating its profile the first time.
@@ -296,8 +299,8 @@ pub(crate) fn run(run: &AppContainerRun) -> io::Result<i32> {
     let token = restricted_token()?;
     let mut line = wide(OsStr::new(&command_line(&run.program, &run.args)));
     let mut startup = STARTUPINFOEXW::default();
-    startup.StartupInfo.cb =
-        u32::try_from(std::mem::size_of::<STARTUPINFOEXW>()).map_err(|_| io::ErrorKind::InvalidInput)?;
+    startup.StartupInfo.cb = u32::try_from(std::mem::size_of::<STARTUPINFOEXW>())
+        .map_err(|_| io::ErrorKind::InvalidInput)?;
     startup.lpAttributeList = attrs.list();
     let mut info = PROCESS_INFORMATION::default();
     // SAFETY: the token is open; `line` is a writable NUL-terminated buffer; the standard
@@ -330,7 +333,12 @@ pub(crate) fn run(run: &AppContainerRun) -> io::Result<i32> {
     // SAFETY: the thread handle is open; the process was created suspended.
     unsafe { ResumeThread(std::os::windows::io::AsRawHandle::as_raw_handle(&thread)) };
     // SAFETY: the process handle is open.
-    unsafe { WaitForSingleObject(std::os::windows::io::AsRawHandle::as_raw_handle(&process), INFINITE) };
+    unsafe {
+        WaitForSingleObject(
+            std::os::windows::io::AsRawHandle::as_raw_handle(&process),
+            INFINITE,
+        )
+    };
     let mut code = 1u32;
     // SAFETY: the process handle is open; `code` receives the exit code.
     unsafe {

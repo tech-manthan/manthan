@@ -28,9 +28,15 @@ case!(writes_outside_the_project_fail, cases::writes_outside);
 case!(read_only_writes_nowhere, cases::read_only);
 case!(denied_paths_stay_unreadable, cases::deny_read);
 case!(protected_entries_stay_read_only, cases::protected);
-case!(protected_directories_cannot_be_swapped, cases::protected_dirs);
+case!(
+    protected_directories_cannot_be_swapped,
+    cases::protected_dirs
+);
 case!(no_network_means_none, cases::no_network);
-case!(background_processes_stay_confined, cases::background_stays_confined);
+case!(
+    background_processes_stay_confined,
+    cases::background_stays_confined
+);
 case!(signals_to_outside_processes_fail, cases::signals_outside);
 case!(setuid_gains_nothing, cases::no_privilege);
 
@@ -74,7 +80,13 @@ fn full_network_reaches_loopback() {
     let mut p = f.policy();
     p.network = NetworkAccess::Full;
     let port = http_server();
-    let r = run(&sb, &p, None, &f.root, &format!("curl -sS --max-time 5 http://127.0.0.1:{port}/"));
+    let r = run(
+        &sb,
+        &p,
+        None,
+        &f.root,
+        &format!("curl -sS --max-time 5 http://127.0.0.1:{port}/"),
+    );
     assert!(r.ok() && r.out.contains("hello"), "{r:?}");
 }
 

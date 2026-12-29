@@ -61,30 +61,48 @@ async fn the_shell_starts_through_the_sandbox_once() {
 async fn changing_the_sandbox_restarts_the_shell_and_says_so() {
     let mut p = project();
     let sb: Arc<dyn Sandbox> = Arc::new(RecordingSandbox::default());
-    let confined = Some(Arc::new(CommandSandbox::without_proxy(Arc::clone(&sb), policy(&p))));
+    let confined = Some(Arc::new(CommandSandbox::without_proxy(
+        Arc::clone(&sb),
+        policy(&p),
+    )));
     p.ctx.sandbox.clone_from(&confined);
     let tool = BashTool::new();
     assert_eq!(bash(&tool, &p, "export A=1; echo x").await.content, "x");
     p.ctx.sandbox = None;
     let out = bash(&tool, &p, "echo \"[$A]\"").await;
     assert!(out.content.starts_with("[]"), "{}", out.content);
-    assert!(out.content.contains("The shell restarted outside the sandbox"), "{}", out.content);
+    assert!(
+        out.content
+            .contains("The shell restarted outside the sandbox"),
+        "{}",
+        out.content
+    );
     p.ctx.sandbox = confined;
     let out = bash(&tool, &p, "echo back").await;
-    assert!(out.content.contains("restarted inside the sandbox"), "{}", out.content);
+    assert!(
+        out.content.contains("restarted inside the sandbox"),
+        "{}",
+        out.content
+    );
     // A different policy is a different sandbox too.
     let mut read_only = policy(&p);
     read_only.mode = SandboxMode::ReadOnly;
     read_only.writable_roots.clear();
     p.ctx.sandbox = Some(Arc::new(CommandSandbox::without_proxy(sb, read_only)));
     let out = bash(&tool, &p, "echo ro").await;
-    assert!(out.content.contains("restarted inside the sandbox"), "{}", out.content);
+    assert!(
+        out.content.contains("restarted inside the sandbox"),
+        "{}",
+        out.content
+    );
 }
 
 #[tokio::test]
 async fn an_unavailable_sandbox_blocks_with_the_marker() {
     let mut p = project();
-    let sb: Arc<dyn Sandbox> = Arc::new(RecordingSandbox::unavailable_because("bwrap is not on PATH"));
+    let sb: Arc<dyn Sandbox> = Arc::new(RecordingSandbox::unavailable_because(
+        "bwrap is not on PATH",
+    ));
     p.ctx.sandbox = Some(Arc::new(CommandSandbox::without_proxy(sb, policy(&p))));
     let tool = BashTool::new();
     let out = bash(&tool, &p, "echo hi").await;
@@ -106,7 +124,10 @@ mod seatbelt {
         match sb.status() {
             SandboxStatus::Available { .. } => Some(Arc::new(sb)),
             other => {
-                assert!(std::env::var_os("MANTHAN_SANDBOX_REQUIRE").is_none(), "{other:?}");
+                assert!(
+                    std::env::var_os("MANTHAN_SANDBOX_REQUIRE").is_none(),
+                    "{other:?}"
+                );
                 None
             }
         }
@@ -133,7 +154,11 @@ mod seatbelt {
         assert!(out.content.ends_with("/sub"), "{}", out.content);
         // An ordinary failure is not a block.
         let out = bash(&tool, &p, "ls does-not-exist").await;
-        assert!(out.is_error && blocked::find(&out.content).is_none(), "{}", out.content);
+        assert!(
+            out.is_error && blocked::find(&out.content).is_none(),
+            "{}",
+            out.content
+        );
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -145,13 +170,20 @@ mod seatbelt {
             allow_domains: vec!["127.0.0.1".to_owned()],
         };
         let proxy: Arc<dyn EgressProxy> = Arc::new(HttpEgressProxy::new(ProxyOptions::default()));
-        let cs = CommandSandbox::start(sb, pol, Some(Arc::clone(&proxy))).await.unwrap();
+        let cs = CommandSandbox::start(sb, pol, Some(Arc::clone(&proxy)), &[])
+            .await
+            .unwrap();
         let url = cs.proxy_handle().unwrap().url.clone();
         p.ctx.sandbox = Some(Arc::new(cs));
         let tool = BashTool::new();
         let out = bash(&tool, &p, "echo \"$HTTPS_PROXY|$NO_PROXY|\"").await;
         assert_eq!(out.content, format!("{url}||"));
-        let out = bash(&tool, &p, "curl -sS --max-time 10 http://blocked.example.invalid/").await;
+        let out = bash(
+            &tool,
+            &p,
+            "curl -sS --max-time 10 http://blocked.example.invalid/",
+        )
+        .await;
         let what = blocked::find(&out.content).expect("marker");
         assert!(what.contains("refused blocked.example.invalid"), "{what}");
         assert!(out.is_error);

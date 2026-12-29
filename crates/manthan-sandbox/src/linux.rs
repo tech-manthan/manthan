@@ -24,8 +24,8 @@ use seccompiler::{
 
 use crate::helper::{HelperArgs, HelperMode, exit_code};
 use crate::linux_rules::{
-    self, Arch, CLONE3, LANDLOCK_MIN_KERNEL, ReadGrants, SeccompNetwork, kernel_version,
-    list_dir, read_grants,
+    self, Arch, CLONE3, LANDLOCK_MIN_KERNEL, ReadGrants, SeccompNetwork, kernel_version, list_dir,
+    read_grants,
 };
 use crate::policy;
 use crate::{
@@ -148,8 +148,7 @@ impl Sandbox for Landlock {
                     proxy
                         .ok_or_else(|| {
                             SandboxError::Policy(
-                                "network through the proxy needs a running egress proxy"
-                                    .to_owned(),
+                                "network through the proxy needs a running egress proxy".to_owned(),
                             )
                         })?
                         .port,
@@ -277,7 +276,11 @@ fn apply_landlock(policy: &SandboxPolicy, proxy_port: Option<u16>) -> Result<(),
         .map_err(|e| e.to_string())?;
     let mut created = ruleset.create().map_err(|e| e.to_string())?;
 
-    let deny: Vec<PathBuf> = policy.deny_read.iter().map(|d| policy::real_path(d)).collect();
+    let deny: Vec<PathBuf> = policy
+        .deny_read
+        .iter()
+        .map(|d| policy::real_path(d))
+        .collect();
     let ReadGrants { full, list_only } = read_grants(&deny, list_dir);
     for p in &full {
         created = add(created, p, read)?;
@@ -291,7 +294,13 @@ fn apply_landlock(policy: &SandboxPolicy, proxy_port: Option<u16>) -> Result<(),
     if policy.allow_temp {
         created = add(created, &policy::temp_dir(), write)?;
     }
-    for dev in ["/dev/null", "/dev/zero", "/dev/full", "/dev/tty", "/dev/ptmx"] {
+    for dev in [
+        "/dev/null",
+        "/dev/zero",
+        "/dev/full",
+        "/dev/tty",
+        "/dev/ptmx",
+    ] {
         created = add(created, Path::new(dev), write)?;
     }
     for dir in ["/dev/pts", "/dev/shm"] {
@@ -327,12 +336,22 @@ fn condition(c: &linux_rules::ArgCheck) -> Result<SeccompCondition, String> {
     } else {
         SeccompCmpOp::MaskedEq(c.mask)
     };
-    SeccompCondition::new(c.index, SeccompCmpArgLen::Dword, op, c.value).map_err(|e| format!("{e:?}"))
+    SeccompCondition::new(c.index, SeccompCmpArgLen::Dword, op, c.value)
+        .map_err(|e| format!("{e:?}"))
 }
 
-fn install(rules: BTreeMap<i64, Vec<SeccompRule>>, errno: u32, arch: TargetArch) -> Result<(), String> {
-    let filter = SeccompFilter::new(rules, SeccompAction::Allow, SeccompAction::Errno(errno), arch)
-        .map_err(|e| format!("{e:?}"))?;
+fn install(
+    rules: BTreeMap<i64, Vec<SeccompRule>>,
+    errno: u32,
+    arch: TargetArch,
+) -> Result<(), String> {
+    let filter = SeccompFilter::new(
+        rules,
+        SeccompAction::Allow,
+        SeccompAction::Errno(errno),
+        arch,
+    )
+    .map_err(|e| format!("{e:?}"))?;
     let program: BpfProgram = filter.try_into().map_err(|e| format!("{e:?}"))?;
     seccompiler::apply_filter(&program).map_err(|e| format!("{e:?}"))
 }
@@ -344,7 +363,10 @@ fn apply_seccomp(network: SeccompNetwork) -> Result<(), String> {
     for r in linux_rules::refusals(arch, network) {
         let mut out = Vec::new();
         for checks in &r.rules {
-            let conds = checks.iter().map(condition).collect::<Result<Vec<_>, _>>()?;
+            let conds = checks
+                .iter()
+                .map(condition)
+                .collect::<Result<Vec<_>, _>>()?;
             out.push(SeccompRule::new(conds).map_err(|e| format!("{e:?}"))?);
         }
         rules.insert(r.nr, out);

@@ -105,7 +105,8 @@ pub fn detect(
     }
     // A proxy refusal shows in the output; a denial line that is only the proxy's own
     // message is not a file refusal.
-    let denial = denial.filter(|l| !NETWORK_PATTERNS.iter().any(|p| l.contains(p)) || hosts.is_empty());
+    let denial =
+        denial.filter(|l| !NETWORK_PATTERNS.iter().any(|p| l.contains(p)) || hosts.is_empty());
     Some(Blocked { hosts, denial })
 }
 
@@ -134,12 +135,23 @@ mod tests {
     fn file_denials_are_found_per_mechanism() {
         let out = "building\n/bin/sh: /etc/x: Operation not permitted\nmore";
         let b = detect(out, 1, Mechanism::Seatbelt, &[]).unwrap();
-        assert_eq!(b.denial.as_deref(), Some("/bin/sh: /etc/x: Operation not permitted"));
+        assert_eq!(
+            b.denial.as_deref(),
+            Some("/bin/sh: /etc/x: Operation not permitted")
+        );
         assert_eq!(b.hosts, Vec::<String>::new());
         let m = b.marker();
         assert!(m.starts_with("[blocked by the sandbox: an operation outside"));
         assert_eq!(find(&format!("out\n{m}")), Some(b.summary().as_str()));
-        assert!(detect("touch: x: Read-only file system", 1, Mechanism::Bubblewrap, &[]).is_some());
+        assert!(
+            detect(
+                "touch: x: Read-only file system",
+                1,
+                Mechanism::Bubblewrap,
+                &[]
+            )
+            .is_some()
+        );
         assert!(detect("x: Permission denied", 1, Mechanism::Landlock, &[]).is_some());
         assert!(detect("x: Permission denied", 1, Mechanism::Seatbelt, &[]).is_none());
     }
@@ -147,13 +159,25 @@ mod tests {
     #[test]
     fn success_and_ordinary_failures_are_not_blocks() {
         assert!(detect("Operation not permitted", 0, Mechanism::Seatbelt, &[]).is_none());
-        assert!(detect("error[E0308]: mismatched types", 101, Mechanism::Seatbelt, &[]).is_none());
+        assert!(
+            detect(
+                "error[E0308]: mismatched types",
+                101,
+                Mechanism::Seatbelt,
+                &[]
+            )
+            .is_none()
+        );
         assert_eq!(find("no marker here"), None);
     }
 
     #[test]
     fn refused_hosts_are_reported_even_when_the_command_succeeds() {
-        let hosts = vec!["evil.org".to_owned(), "evil.org".to_owned(), "x.org".to_owned()];
+        let hosts = vec![
+            "evil.org".to_owned(),
+            "evil.org".to_owned(),
+            "x.org".to_owned(),
+        ];
         let b = detect("ok", 0, Mechanism::Seatbelt, &hosts).unwrap();
         assert_eq!(b.hosts, ["evil.org", "x.org"]);
         assert!(b.summary().contains("refused evil.org, x.org"));

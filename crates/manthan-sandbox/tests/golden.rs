@@ -2,6 +2,7 @@
 //! the bubblewrap command line. Run with `MANTHAN_UPDATE_GOLDEN=1` to rewrite them after an
 //! intended change, then review the diff.
 
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use manthan_sandbox::bwrap::{self, BwrapNetwork, BwrapPlan};
@@ -40,14 +41,20 @@ fn name(i: usize, p: &SandboxPolicy) -> String {
 }
 
 fn check(file: &str, actual: &str) {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden").join(file);
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/golden")
+        .join(file);
     if std::env::var_os("MANTHAN_UPDATE_GOLDEN").is_some() {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, actual).unwrap();
         return;
     }
-    let expected = std::fs::read_to_string(&path)
-        .unwrap_or_else(|_| panic!("{} is missing; run with MANTHAN_UPDATE_GOLDEN=1", path.display()));
+    let expected = std::fs::read_to_string(&path).unwrap_or_else(|_| {
+        panic!(
+            "{} is missing; run with MANTHAN_UPDATE_GOLDEN=1",
+            path.display()
+        )
+    });
     pretty_assertions::assert_eq!(expected, actual, "{file} differs");
 }
 
@@ -64,7 +71,9 @@ fn seatbelt_profiles() {
                 Vec::new()
             },
             deny_read: p.deny_read.clone(),
-            temp: p.allow_temp.then(|| PathBuf::from("/private/tmp/manthan-temp")),
+            temp: p
+                .allow_temp
+                .then(|| PathBuf::from("/private/tmp/manthan-temp")),
             network: match &p.network {
                 NetworkAccess::Proxy { .. } => Network::Proxy(PORT),
                 NetworkAccess::Full => Network::Full,
@@ -75,7 +84,7 @@ fn seatbelt_profiles() {
         let mut text = profile.text.clone();
         text.push_str("\n;; parameters (-D)\n");
         for (k, v) in &profile.params {
-            text.push_str(&format!(";; {k}={v}\n"));
+            let _ = writeln!(text, ";; {k}={v}");
         }
         check(&format!("seatbelt-{}.sb", name(i, p)), &text);
     }

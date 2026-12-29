@@ -10,7 +10,10 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;
 
 fn list(allow: &[&str]) -> DomainAllowList {
-    DomainAllowList::new(&allow.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>(), &[])
+    DomainAllowList::new(
+        &allow.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>(),
+        &[],
+    )
 }
 
 /// An upstream that records each request (until the client half-closes or 64 KiB) and answers
@@ -21,7 +24,9 @@ async fn upstream(response: Vec<u8>) -> (u16, mpsc::UnboundedReceiver<Vec<u8>>) 
     let (tx, rx) = mpsc::unbounded_channel();
     tokio::spawn(async move {
         loop {
-            let Ok((mut s, _)) = l.accept().await else { return };
+            let Ok((mut s, _)) = l.accept().await else {
+                return;
+            };
             let tx = tx.clone();
             let response = response.clone();
             tokio::spawn(async move {
@@ -90,13 +95,21 @@ async fn plain_http_is_forwarded_with_a_clean_head() {
          X-Secret: 1\r\nAccept: */*\r\n\r\n"
     );
     let resp = send(h.port, req.as_bytes()).await;
-    assert!(resp.starts_with("HTTP/1.1 200 OK") && resp.ends_with("hello"), "{resp}");
+    assert!(
+        resp.starts_with("HTTP/1.1 200 OK") && resp.ends_with("hello"),
+        "{resp}"
+    );
     let got = String::from_utf8(seen.recv().await.unwrap()).unwrap();
     assert!(got.starts_with("GET /path?q=1 HTTP/1.1\r\n"), "{got}");
     assert!(got.contains(&format!("Host: 127.0.0.1:{up}\r\n")), "{got}");
     assert!(got.contains("Accept: */*\r\n"));
     assert!(got.contains("Connection: close\r\n"));
-    for gone in ["evil.example", "Proxy-Authorization", "Proxy-Connection", "X-Secret"] {
+    for gone in [
+        "evil.example",
+        "Proxy-Authorization",
+        "Proxy-Connection",
+        "X-Secret",
+    ] {
         assert!(!got.contains(gone), "{gone} was forwarded: {got}");
     }
     p.stop().await;
@@ -145,7 +158,11 @@ async fn localhost_written_in_the_list_is_allowed() {
     let p = proxy(16);
     // `localhost` written in the list is explicit; names that only resolve to loopback are not.
     let h = p.start(list(&["localhost"])).await.unwrap();
-    let resp = send(h.port, format!("CONNECT localhost:{port} HTTP/1.1\r\n\r\n").as_bytes()).await;
+    let resp = send(
+        h.port,
+        format!("CONNECT localhost:{port} HTTP/1.1\r\n\r\n").as_bytes(),
+    )
+    .await;
     assert!(resp.starts_with("HTTP/1.1 200"), "{resp}");
     p.stop().await;
 }
@@ -155,9 +172,8 @@ async fn bodies_are_limited() {
     let (up, _seen) = upstream(OK.to_vec()).await;
     let p = proxy(10);
     let h = p.start(list(&["127.0.0.1"])).await.unwrap();
-    let big = format!(
-        "POST http://127.0.0.1:{up}/ HTTP/1.1\r\nContent-Length: 11\r\n\r\n01234567890"
-    );
+    let big =
+        format!("POST http://127.0.0.1:{up}/ HTTP/1.1\r\nContent-Length: 11\r\n\r\n01234567890");
     let resp = send(h.port, big.as_bytes()).await;
     assert!(resp.starts_with("HTTP/1.1 413"), "{resp}");
     let chunked = format!(
@@ -169,9 +185,17 @@ async fn bodies_are_limited() {
     let both = format!(
         "POST http://127.0.0.1:{up}/ HTTP/1.1\r\nContent-Length: 1\r\nTransfer-Encoding: chunked\r\n\r\n"
     );
-    assert!(send(h.port, both.as_bytes()).await.starts_with("HTTP/1.1 400"));
+    assert!(
+        send(h.port, both.as_bytes())
+            .await
+            .starts_with("HTTP/1.1 400")
+    );
     let bad_len = format!("POST http://127.0.0.1:{up}/ HTTP/1.1\r\nContent-Length: x\r\n\r\n");
-    assert!(send(h.port, bad_len.as_bytes()).await.starts_with("HTTP/1.1 400"));
+    assert!(
+        send(h.port, bad_len.as_bytes())
+            .await
+            .starts_with("HTTP/1.1 400")
+    );
     p.stop().await;
 }
 
@@ -182,14 +206,21 @@ async fn small_bodies_pass_in_both_encodings() {
     let h = p.start(list(&["127.0.0.1"])).await.unwrap();
     let req = format!("POST http://127.0.0.1:{up}/ HTTP/1.1\r\nContent-Length: 4\r\n\r\nbody");
     assert!(send(h.port, req.as_bytes()).await.ends_with("hello"));
-    assert!(String::from_utf8(seen.recv().await.unwrap()).unwrap().ends_with("\r\n\r\nbody"));
+    assert!(
+        String::from_utf8(seen.recv().await.unwrap())
+            .unwrap()
+            .ends_with("\r\n\r\nbody")
+    );
     let req = format!(
         "POST http://127.0.0.1:{up}/ HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n\
          4;ext=1\r\nbody\r\n0\r\nX-Trailer: t\r\n\r\n"
     );
     assert!(send(h.port, req.as_bytes()).await.ends_with("hello"));
     let got = String::from_utf8(seen.recv().await.unwrap()).unwrap();
-    assert!(got.ends_with("4;ext=1\r\nbody\r\n0\r\nX-Trailer: t\r\n\r\n"), "{got}");
+    assert!(
+        got.ends_with("4;ext=1\r\nbody\r\n0\r\nX-Trailer: t\r\n\r\n"),
+        "{got}"
+    );
     p.stop().await;
 }
 
@@ -200,7 +231,11 @@ async fn large_responses_are_cut() {
     let (up, _seen) = upstream(big).await;
     let p = proxy(1000);
     let h = p.start(list(&["127.0.0.1"])).await.unwrap();
-    let resp = send(h.port, format!("GET http://127.0.0.1:{up}/ HTTP/1.1\r\n\r\n").as_bytes()).await;
+    let resp = send(
+        h.port,
+        format!("GET http://127.0.0.1:{up}/ HTTP/1.1\r\n\r\n").as_bytes(),
+    )
+    .await;
     assert!(resp.len() < 100_000, "{} bytes relayed", resp.len());
     p.stop().await;
 }
@@ -209,18 +244,45 @@ async fn large_responses_are_cut() {
 async fn malformed_and_non_proxy_requests_are_refused() {
     let p = proxy(100);
     let h = p.start(list(&["127.0.0.1"])).await.unwrap();
-    assert!(send(h.port, b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").await.starts_with("HTTP/1.1 400"));
-    assert!(send(h.port, b"GET https://127.0.0.1/ HTTP/1.1\r\n\r\n").await.starts_with("HTTP/1.1 400"));
-    assert!(send(h.port, b"NONSENSE\r\n\r\n").await.starts_with("HTTP/1.1 400"));
-    assert!(send(h.port, b"CONNECT nohost HTTP/1.1\r\n\r\n").await.starts_with("HTTP/1.1 400"));
-    let huge = format!("GET http://a/ HTTP/1.1\r\nX: {}\r\n\r\n", "a".repeat(70_000));
-    assert!(send(h.port, huge.as_bytes()).await.starts_with("HTTP/1.1 431"));
+    assert!(
+        send(h.port, b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+            .await
+            .starts_with("HTTP/1.1 400")
+    );
+    assert!(
+        send(h.port, b"GET https://127.0.0.1/ HTTP/1.1\r\n\r\n")
+            .await
+            .starts_with("HTTP/1.1 400")
+    );
+    assert!(
+        send(h.port, b"NONSENSE\r\n\r\n")
+            .await
+            .starts_with("HTTP/1.1 400")
+    );
+    assert!(
+        send(h.port, b"CONNECT nohost HTTP/1.1\r\n\r\n")
+            .await
+            .starts_with("HTTP/1.1 400")
+    );
+    let huge = format!(
+        "GET http://a/ HTTP/1.1\r\nX: {}\r\n\r\n",
+        "a".repeat(70_000)
+    );
+    assert!(
+        send(h.port, huge.as_bytes())
+            .await
+            .starts_with("HTTP/1.1 431")
+    );
     // Unreachable allowed host: 502.
     let closed = {
         let l = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
         l.local_addr().unwrap().port()
     };
-    let resp = send(h.port, format!("GET http://127.0.0.1:{closed}/ HTTP/1.1\r\n\r\n").as_bytes()).await;
+    let resp = send(
+        h.port,
+        format!("GET http://127.0.0.1:{closed}/ HTTP/1.1\r\n\r\n").as_bytes(),
+    )
+    .await;
     assert!(resp.starts_with("HTTP/1.1 502"), "{resp}");
     assert_eq!(p.refused(), Vec::<String>::new());
     p.stop().await;
@@ -232,13 +294,21 @@ async fn the_list_changes_without_a_restart_and_stop_closes() {
     let p = proxy(100);
     let h = p.start(list(&[])).await.unwrap();
     let req = format!("GET http://127.0.0.1:{up}/ HTTP/1.1\r\n\r\n");
-    assert!(send(h.port, req.as_bytes()).await.starts_with("HTTP/1.1 403"));
+    assert!(
+        send(h.port, req.as_bytes())
+            .await
+            .starts_with("HTTP/1.1 403")
+    );
     p.update(list(&["127.0.0.1"])).await.unwrap();
     assert!(send(h.port, req.as_bytes()).await.ends_with("hello"));
     // Starting again keeps the port (and takes the new list).
     let again = p.start(list(&[])).await.unwrap();
     assert_eq!(again.port, h.port);
-    assert!(send(h.port, req.as_bytes()).await.starts_with("HTTP/1.1 403"));
+    assert!(
+        send(h.port, req.as_bytes())
+            .await
+            .starts_with("HTTP/1.1 403")
+    );
     p.stop().await;
     assert!(TcpStream::connect(("127.0.0.1", h.port)).await.is_err());
     p.stop().await;
@@ -256,11 +326,16 @@ async fn the_unix_socket_serves_the_same_proxy() {
     let sock = h.unix_socket.clone().unwrap();
     {
         use std::os::unix::fs::PermissionsExt as _;
-        let mode = std::fs::metadata(dir.path().join("run")).unwrap().permissions().mode();
+        let mode = std::fs::metadata(dir.path().join("run"))
+            .unwrap()
+            .permissions()
+            .mode();
         assert_eq!(mode & 0o777, 0o700);
     }
     let mut s = tokio::net::UnixStream::connect(&sock).await.unwrap();
-    s.write_all(b"GET http://evil.example/ HTTP/1.1\r\n\r\n").await.unwrap();
+    s.write_all(b"GET http://evil.example/ HTTP/1.1\r\n\r\n")
+        .await
+        .unwrap();
     let mut out = String::new();
     s.read_to_string(&mut out).await.unwrap();
     assert!(out.starts_with("HTTP/1.1 403"), "{out}");

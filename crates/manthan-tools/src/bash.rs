@@ -860,7 +860,9 @@ impl Tool for BashTool {
                 }
                 let blocked = ctx.sandbox.as_ref().and_then(|sb| {
                     let refused = sb.refused();
-                    let new = refused.get(refused_before.min(refused.len())..).unwrap_or_default();
+                    let new = refused
+                        .get(refused_before.min(refused.len())..)
+                        .unwrap_or_default();
                     blocked::detect(&text, code, sb.mechanism(), new)
                 });
                 if let Some(b) = &blocked {

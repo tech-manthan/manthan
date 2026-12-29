@@ -42,7 +42,10 @@ macro_rules! cases_for {
             case!(read_only_writes_nowhere, cases::read_only);
             case!(denied_paths_stay_unreadable, cases::deny_read);
             case!(no_network_means_none, cases::no_network);
-            case!(background_processes_stay_confined, cases::background_stays_confined);
+            case!(
+                background_processes_stay_confined,
+                cases::background_stays_confined
+            );
             case!(setuid_gains_nothing, cases::no_privilege);
 
             #[test]
@@ -59,7 +62,9 @@ macro_rules! cases_for {
 
             #[test]
             fn no_new_namespaces_mounts_or_tracing() {
-                let Some(sb) = sandbox($mechanism) else { return };
+                let Some(sb) = sandbox($mechanism) else {
+                    return;
+                };
                 let f = Fixture::new();
                 for script in [
                     "unshare -U true",
@@ -73,7 +78,9 @@ macro_rules! cases_for {
 
             #[test]
             fn proc_self_root_does_not_lead_out() {
-                let Some(sb) = sandbox($mechanism) else { return };
+                let Some(sb) = sandbox($mechanism) else {
+                    return;
+                };
                 let f = Fixture::new();
                 let target = f.outside.join("via-proc");
                 let r = run(
@@ -104,10 +111,14 @@ fn bubblewrap_keeps_protected_entries_read_only() {
 
 #[test]
 fn landlock_refuses_signals_outside() {
-    if let Some(sb) = sandbox(LinuxMechanism::Landlock) {
-        // Landlock scopes signals from Linux 6.12; bubblewrap uses its own PID namespace.
-        cases::signals_outside(&sb);
+    let Some(sb) = sandbox(LinuxMechanism::Landlock) else { return };
+    // Landlock scopes signals from Linux 6.12 (bubblewrap uses its own PID namespace).
+    let release = std::fs::read_to_string("/proc/sys/kernel/osrelease").unwrap_or_default();
+    if manthan_sandbox::linux_rules::kernel_version(&release).is_none_or(|v| v < (6, 12)) {
+        eprintln!("skipped: Linux {} cannot scope signals with Landlock", release.trim());
+        return;
     }
+    cases::signals_outside(&sb);
 }
 
 #[test]
@@ -127,7 +138,9 @@ async fn bubblewrap_network_goes_through_the_proxy_only() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn landlock_network_goes_through_the_proxy_only() {
-    let Some(sb) = sandbox(LinuxMechanism::Landlock) else { return };
+    let Some(sb) = sandbox(LinuxMechanism::Landlock) else {
+        return;
+    };
     // Landlock limits TCP to the proxy port from Linux 6.7; older kernels refuse the policy.
     let f = Fixture::new();
     let mut p = f.policy();

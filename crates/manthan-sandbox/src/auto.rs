@@ -75,9 +75,9 @@ pub fn auto_mode_available(
                 .to_owned(),
         ),
         RunMode::Unconfined { warning } => Err(format!("auto mode needs the sandbox; {warning}")),
-        RunMode::AskFirst { reason } => {
-            Err(format!("auto mode needs the sandbox, which is not available: {reason}"))
-        }
+        RunMode::AskFirst { reason } => Err(format!(
+            "auto mode needs the sandbox, which is not available: {reason}"
+        )),
     }
 }
 
@@ -174,7 +174,10 @@ fn matches_pattern(words: &[String], pattern: &str) -> bool {
     }
     let first_matches = |w: &String, p: &str| w == p || program_name(w) == p;
     let head_ok = first_matches(&words[0], want[0])
-        && words[1..want.len()].iter().zip(&want[1..]).all(|(w, p)| w == p);
+        && words[1..want.len()]
+            .iter()
+            .zip(&want[1..])
+            .all(|(w, p)| w == p);
     head_ok && (open || words.len() == want.len())
 }
 
@@ -299,7 +302,9 @@ fn split_into(line: &str, out: &mut Vec<Vec<String>>, depth: usize) -> Result<()
                 }
             }
             // `>&`, `<&` and `&>` are redirections, not separators.
-            '&' if (i > 0 && matches!(chars[i - 1], '>' | '<')) || chars.get(i + 1) == Some(&'>') => {
+            '&' if (i > 0 && matches!(chars[i - 1], '>' | '<'))
+                || chars.get(i + 1) == Some(&'>') =>
+            {
                 word.push('&');
                 in_word = true;
                 i += 1;
@@ -440,9 +445,7 @@ fn is_assignment(word: &str) -> bool {
     match word.split_once('=') {
         Some((name, _)) => {
             !name.is_empty()
-                && name
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || c == '_')
+                && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
                 && !name.starts_with(|c: char| c.is_ascii_digit())
         }
         None => false,
@@ -493,9 +496,14 @@ fn subcommand<'a>(words: &'a [String], with_value: &[&str]) -> Option<(&'a str, 
 fn is_temp(path: &str) -> bool {
     let p = Path::new(path);
     let temp = std::env::temp_dir();
-    ["/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/"]
-        .iter()
-        .any(|t| path.starts_with(t))
+    [
+        "/tmp/",
+        "/private/tmp/",
+        "/var/folders/",
+        "/private/var/folders/",
+    ]
+    .iter()
+    .any(|t| path.starts_with(t))
         || (p.is_absolute() && crate::policy::is_within(p, &temp) && p != temp)
 }
 
@@ -503,14 +511,19 @@ fn is_temp(path: &str) -> bool {
 fn simple_reason(words: &[String]) -> Option<String> {
     let first = words.first()?;
     let name = program_name(first);
-    let ask = |what: &str| Some(format!("{what} always asks (outward-facing or destructive)"));
+    let ask = |what: &str| {
+        Some(format!(
+            "{what} always asks (outward-facing or destructive)"
+        ))
+    };
     match name {
         "sudo" | "su" | "doas" | "pkexec" => ask("running as another user"),
         "ssh" | "scp" | "sftp" | "mosh" | "telnet" | "ftp" | "shutdown" | "reboot" | "halt"
         | "poweroff" => ask(name),
-        "rsync" if words[1..]
-            .iter()
-            .any(|w| !w.starts_with('-') && w.split('/').next().is_some_and(|h| h.contains(':'))) =>
+        "rsync"
+            if words[1..].iter().any(|w| {
+                !w.starts_with('-') && w.split('/').next().is_some_and(|h| h.contains(':'))
+            }) =>
         {
             ask("rsync to another machine")
         }
@@ -518,14 +531,18 @@ fn simple_reason(words: &[String]) -> Option<String> {
         n if n.starts_with("mkfs") => ask(n),
         "dd" if words.iter().any(|w| w.starts_with("of=/dev/")) => ask("dd to a device"),
         "rm" => {
-            let recursive = has(words, "--recursive") || has_short(words, 'r') || has_short(words, 'R');
+            let recursive =
+                has(words, "--recursive") || has_short(words, 'r') || has_short(words, 'R');
             let targets: Vec<&String> = words[1..].iter().filter(|w| !w.starts_with('-')).collect();
             (recursive && targets.iter().any(|t| !is_temp(t))).then(|| {
                 "rm -r outside temp always asks (outward-facing or destructive)".to_owned()
             })
         }
         "git" => {
-            let (sub, rest) = subcommand(words, &["-C", "-c", "--git-dir", "--work-tree", "--namespace"])?;
+            let (sub, rest) = subcommand(
+                words,
+                &["-C", "-c", "--git-dir", "--work-tree", "--namespace"],
+            )?;
             match sub {
                 "push" => ask("git push"),
                 "reset" if has(rest, "--hard") => ask("git reset --hard"),
@@ -536,7 +553,10 @@ fn simple_reason(words: &[String]) -> Option<String> {
         }
         "gh" => {
             let (sub, rest) = subcommand(words, &["-R", "--repo"])?;
-            let action = rest.iter().find(|w| !w.starts_with('-')).map(String::as_str);
+            let action = rest
+                .iter()
+                .find(|w| !w.starts_with('-'))
+                .map(String::as_str);
             match (sub, action) {
                 ("pr", Some("create" | "merge" | "close" | "comment" | "review" | "edit"))
                 | ("issue", Some("create" | "close" | "comment" | "edit" | "delete"))
@@ -552,8 +572,11 @@ fn simple_reason(words: &[String]) -> Option<String> {
         }
         "npm" | "pnpm" | "yarn" | "bun" => {
             let (sub, _) = subcommand(words, &[])?;
-            matches!(sub, "publish" | "unpublish" | "deprecate" | "owner" | "dist-tag")
-                .then(|| format!("{name} {sub} always asks (outward-facing or destructive)"))
+            matches!(
+                sub,
+                "publish" | "unpublish" | "deprecate" | "owner" | "dist-tag"
+            )
+            .then(|| format!("{name} {sub} always asks (outward-facing or destructive)"))
         }
         "cargo" => {
             let (sub, _) = subcommand(words, &["--config", "-Z"])?;
@@ -567,34 +590,55 @@ fn simple_reason(words: &[String]) -> Option<String> {
         }
         "docker" | "podman" => {
             let (sub, _) = subcommand(words, &["-H", "--host", "--context", "--config"])?;
-            matches!(sub, "push" | "login").then(|| {
-                format!("{name} {sub} always asks (outward-facing or destructive)")
-            })
+            matches!(sub, "push" | "login")
+                .then(|| format!("{name} {sub} always asks (outward-facing or destructive)"))
         }
         "kubectl" | "oc" => {
             let (sub, _) = subcommand(words, &["-n", "--namespace", "--context", "--kubeconfig"])?;
             matches!(
                 sub,
-                "apply" | "delete" | "create" | "replace" | "patch" | "edit" | "scale" | "rollout"
-                    | "drain" | "cordon" | "taint" | "exec" | "run" | "set" | "label" | "annotate"
+                "apply"
+                    | "delete"
+                    | "create"
+                    | "replace"
+                    | "patch"
+                    | "edit"
+                    | "scale"
+                    | "rollout"
+                    | "drain"
+                    | "cordon"
+                    | "taint"
+                    | "exec"
+                    | "run"
+                    | "set"
+                    | "label"
+                    | "annotate"
             )
             .then(|| format!("{name} {sub} always asks (outward-facing or destructive)"))
         }
         "helm" => {
             let (sub, _) = subcommand(words, &["-n", "--namespace", "--kube-context"])?;
-            matches!(sub, "install" | "upgrade" | "uninstall" | "delete" | "rollback" | "push")
-                .then(|| format!("helm {sub} always asks (outward-facing or destructive)"))
+            matches!(
+                sub,
+                "install" | "upgrade" | "uninstall" | "delete" | "rollback" | "push"
+            )
+            .then(|| format!("helm {sub} always asks (outward-facing or destructive)"))
         }
         "terraform" | "tofu" | "pulumi" => {
             let (sub, _) = subcommand(words, &["-chdir", "--cwd", "-C"])?;
-            matches!(sub, "apply" | "destroy" | "import" | "up" | "taint" | "state")
-                .then(|| format!("{name} {sub} always asks (outward-facing or destructive)"))
+            matches!(
+                sub,
+                "apply" | "destroy" | "import" | "up" | "taint" | "state"
+            )
+            .then(|| format!("{name} {sub} always asks (outward-facing or destructive)"))
         }
         "aws" | "az" | "gcloud" | "doctl" | "heroku" | "vercel" | "netlify" | "fly" | "flyctl"
         | "wrangler" | "firebase" | "eb" | "serverless" | "sls" | "ansible-playbook" => {
             ask(&format!("{name} (cloud and deploy tools)"))
         }
-        "mvn" | "gradle" | "./gradlew" | "gradlew" if words.iter().any(|w| w == "deploy" || w == "publish") => {
+        "mvn" | "gradle" | "./gradlew" | "gradlew"
+            if words.iter().any(|w| w == "deploy" || w == "publish") =>
+        {
             ask(&format!("{name} deploy"))
         }
         "dotnet" if words.iter().any(|w| w == "push") => ask("dotnet nuget push"),
@@ -603,7 +647,8 @@ fn simple_reason(words: &[String]) -> Option<String> {
                 let method = if w == "-X" || w == "--request" {
                     words.get(i + 1).map(String::as_str)
                 } else {
-                    w.strip_prefix("-X").or_else(|| w.strip_prefix("--request="))
+                    w.strip_prefix("-X")
+                        .or_else(|| w.strip_prefix("--request="))
                 };
                 method.is_some_and(|m| {
                     matches!(
@@ -619,11 +664,14 @@ fn simple_reason(words: &[String]) -> Option<String> {
                     || w == "--upload-file"
                     || w == "--json"
             });
-            sends.then(|| "curl sending data always asks (outward-facing or destructive)".to_owned())
+            sends
+                .then(|| "curl sending data always asks (outward-facing or destructive)".to_owned())
         }
         "wget" => words
             .iter()
-            .any(|w| w.starts_with("--post") || w.starts_with("--method") || w.starts_with("--body"))
+            .any(|w| {
+                w.starts_with("--post") || w.starts_with("--method") || w.starts_with("--body")
+            })
             .then(|| "wget sending data always asks (outward-facing or destructive)".to_owned()),
         _ => None,
     }
@@ -644,11 +692,22 @@ mod tests {
     fn splitting_handles_quotes_operators_and_substitutions() {
         assert_eq!(
             split_commands("a 'b c' \"d\\\"e\" && f|g; h & i\nj").unwrap(),
-            words(&[&["a", "b c", "d\"e"], &["f"], &["g"], &["h"], &["i"], &["j"]])
+            words(&[
+                &["a", "b c", "d\"e"],
+                &["f"],
+                &["g"],
+                &["h"],
+                &["i"],
+                &["j"]
+            ])
         );
         assert_eq!(
             split_commands("echo $(git push) `rm -rf /x`").unwrap(),
-            words(&[&["git", "push"], &["rm", "-rf", "/x"], &["echo", "$(…)", "`…`"]])
+            words(&[
+                &["git", "push"],
+                &["rm", "-rf", "/x"],
+                &["echo", "$(…)", "`…`"]
+            ])
         );
         assert_eq!(
             split_commands("(cd x && make) 2>&1 | tee log # done").unwrap(),
@@ -666,9 +725,15 @@ mod tests {
             split_commands("echo \"$(curl -X POST x)\"").unwrap(),
             words(&[&["curl", "-X", "POST", "x"], &["echo", "$(…)"]])
         );
-        assert_eq!(split_commands("{ a; b; }").unwrap(), words(&[&["a"], &["b"]]));
+        assert_eq!(
+            split_commands("{ a; b; }").unwrap(),
+            words(&[&["a"], &["b"]])
+        );
         assert_eq!(split_commands("a\\\nb").unwrap(), words(&[&["ab"]]));
-        assert_eq!(split_commands("ls &>/dev/null").unwrap(), words(&[&["ls", "&>/dev/null"]]));
+        assert_eq!(
+            split_commands("ls &>/dev/null").unwrap(),
+            words(&[&["ls", "&>/dev/null"]])
+        );
         for bad in ["echo 'x", "echo \"x", "echo $(x", "echo `x", "(a"] {
             assert!(split_commands(bad).is_err(), "{bad}");
         }
@@ -677,7 +742,10 @@ mod tests {
     #[test]
     fn wrappers_are_stripped() {
         let w = |s: &str| split_commands(s).unwrap().remove(0);
-        assert_eq!(strip_wrappers(&w("A=1 B=2 env -i C=3 nohup git push")), w("git push"));
+        assert_eq!(
+            strip_wrappers(&w("A=1 B=2 env -i C=3 nohup git push")),
+            w("git push")
+        );
         assert_eq!(strip_wrappers(&w("timeout -s KILL 10 ssh h")), w("ssh h"));
         assert_eq!(strip_wrappers(&w("nice -n 5 rm -rf x")), w("rm -rf x"));
         assert_eq!(strip_wrappers(&w("xargs -0 rm -r")), w("rm -r"));
@@ -756,7 +824,11 @@ mod tests {
 
     #[test]
     fn excluded_commands() {
-        let p = vec!["docker:*".to_owned(), "npm run build".to_owned(), "make test:*".to_owned()];
+        let p = vec![
+            "docker:*".to_owned(),
+            "npm run build".to_owned(),
+            "make test:*".to_owned(),
+        ];
         assert!(is_excluded("docker compose up", &p));
         assert!(is_excluded("cd x && /usr/local/bin/docker ps", &p));
         assert!(is_excluded("npm run build", &p));
@@ -790,9 +862,18 @@ mod tests {
 
     #[test]
     fn run_modes() {
-        assert_eq!(run_mode(&config(false, true), Some(true), &available()), RunMode::Off);
-        assert_eq!(run_mode(&config(true, true), Some(false), &available()), RunMode::Off);
-        assert_eq!(run_mode(&config(true, true), None, &available()), RunMode::Sandboxed);
+        assert_eq!(
+            run_mode(&config(false, true), Some(true), &available()),
+            RunMode::Off
+        );
+        assert_eq!(
+            run_mode(&config(true, true), Some(false), &available()),
+            RunMode::Off
+        );
+        assert_eq!(
+            run_mode(&config(true, true), None, &available()),
+            RunMode::Sandboxed
+        );
         assert_eq!(
             run_mode(&config(true, true), None, &unavailable()),
             RunMode::AskFirst {
@@ -830,30 +911,51 @@ mod tests {
             run_mode: &sandboxed,
             excluded: &excluded,
         };
-        assert_eq!(bash_verdict(&call("cargo test", "/w/app/src"), &auto), BashVerdict::RunSandboxed);
-        assert!(matches!(bash_verdict(&call("git push", "/w/app"), &auto), BashVerdict::Ask(_)));
-        assert!(matches!(bash_verdict(&call("ls", "/w/other"), &auto), BashVerdict::Ask(r) if r.contains("outside the project")));
-        assert!(matches!(bash_verdict(&call("docker ps", "/w/app"), &auto), BashVerdict::Ask(r) if r.contains("excludedCommands")));
+        assert_eq!(
+            bash_verdict(&call("cargo test", "/w/app/src"), &auto),
+            BashVerdict::RunSandboxed
+        );
+        assert!(matches!(
+            bash_verdict(&call("git push", "/w/app"), &auto),
+            BashVerdict::Ask(_)
+        ));
+        assert!(
+            matches!(bash_verdict(&call("ls", "/w/other"), &auto), BashVerdict::Ask(r) if r.contains("outside the project"))
+        );
+        assert!(
+            matches!(bash_verdict(&call("docker ps", "/w/app"), &auto), BashVerdict::Ask(r) if r.contains("excludedCommands"))
+        );
         let neither = AutoAllow {
             auto_mode: false,
             ..auto
         };
-        assert_eq!(bash_verdict(&call("ls", "/w/app"), &neither), BashVerdict::NotApplicable);
+        assert_eq!(
+            bash_verdict(&call("ls", "/w/app"), &neither),
+            BashVerdict::NotApplicable
+        );
         let setting = AutoAllow {
             auto_allow_bash_if_sandboxed: true,
             ..neither
         };
-        assert_eq!(bash_verdict(&call("ls", "/w/app"), &setting), BashVerdict::RunSandboxed);
+        assert_eq!(
+            bash_verdict(&call("ls", "/w/app"), &setting),
+            BashVerdict::RunSandboxed
+        );
         for mode in [
             RunMode::Off,
             RunMode::AskFirst { reason: "r".into() },
-            RunMode::Unconfined { warning: "w".into() },
+            RunMode::Unconfined {
+                warning: "w".into(),
+            },
         ] {
             let a = AutoAllow {
                 run_mode: &mode,
                 ..auto
             };
-            assert!(matches!(bash_verdict(&call("ls", "/w/app"), &a), BashVerdict::Ask(_)));
+            assert!(matches!(
+                bash_verdict(&call("ls", "/w/app"), &a),
+                BashVerdict::Ask(_)
+            ));
         }
     }
 }

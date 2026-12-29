@@ -57,7 +57,10 @@ pub fn doctor_line(config: &SandboxConfig, status: &SandboxStatus) -> DoctorLine
     match (config.enabled, status) {
         (false, _) => DoctorLine {
             ok: true,
-            detail: format!("off ([sandbox] enabled = false); {}", mechanism_text(status)),
+            detail: format!(
+                "off ([sandbox] enabled = false); {}",
+                mechanism_text(status)
+            ),
             fix: None,
         },
         (true, SandboxStatus::Available { mechanism }) => DoctorLine {
@@ -112,11 +115,17 @@ impl SandboxReport {
                 SandboxMode::ReadOnly => "read-only",
                 SandboxMode::WorkspaceWrite => "workspace write",
             };
-            out.push(format!("Files        {mode}{}", if p.allow_temp { ", temp writable" } else { "" }));
+            out.push(format!(
+                "Files        {mode}{}",
+                if p.allow_temp { ", temp writable" } else { "" }
+            ));
             for r in &p.writable_roots {
                 out.push(format!("  writable   {}", r.display()));
             }
-            out.push(format!("  unreadable {} paths (keys, credentials, .env)", p.deny_read.len()));
+            out.push(format!(
+                "  unreadable {} paths (keys, credentials, .env)",
+                p.deny_read.len()
+            ));
             let net = match &p.network {
                 NetworkAccess::None => "none".to_owned(),
                 NetworkAccess::Full => "unrestricted".to_owned(),
@@ -131,7 +140,13 @@ impl SandboxReport {
             out.push(format!("Proxy        {}", h.url));
         }
         if !self.refused.is_empty() {
-            let shown: Vec<&str> = self.refused.iter().rev().take(10).map(String::as_str).collect();
+            let shown: Vec<&str> = self
+                .refused
+                .iter()
+                .rev()
+                .take(10)
+                .map(String::as_str)
+                .collect();
             out.push(format!("Refused      {}", shown.join(", ")));
         }
         out.push(format!(
@@ -208,7 +223,10 @@ mod tests {
         off.proxy = None;
         off.refused.clear();
         off.excluded.clear();
-        assert_eq!(off.lines()[0], "Sandbox      off ([sandbox] enabled = false in config.toml)");
+        assert_eq!(
+            off.lines()[0],
+            "Sandbox      off ([sandbox] enabled = false in config.toml)"
+        );
         assert_eq!(off.lines().len(), 3);
     }
 
