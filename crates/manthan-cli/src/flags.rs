@@ -71,6 +71,16 @@ impl FlagsCache {
         {
             config.context.compact_percent = percent;
         }
+        // The org's limit on subagents at once can only lower the local one.
+        if let Some(most) = self
+            .flags
+            .get(manthan_settings::org::SUBAGENTS_MAX_PARALLEL)
+            .and_then(serde_json::Value::as_u64)
+            .and_then(|n| u32::try_from(n).ok())
+            .filter(|n| *n >= 1)
+        {
+            config.subagents.max_parallel = config.subagents.max_parallel.min(most);
+        }
     }
 }
 

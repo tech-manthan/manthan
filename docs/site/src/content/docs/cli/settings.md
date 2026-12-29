@@ -135,10 +135,21 @@ max_output_bytes = 30000       # an MCP tool result beyond this is cut (the rest
 sampling = false               # servers may ask the session's model for a completion (asked each time)
 elicitation = true             # servers may ask you a question during a tool call
 prompts_as_commands = true     # server prompts become /mcp__server__prompt commands
+
+[subagents]
+enabled = false                # offer the task tool and agents from .manthan/agents
+max_parallel = 4               # most subagents running at once (an org flag can lower it)
+max_depth = 1                  # nesting; 1 = subagents cannot start subagents
+max_steps = 100                # most model calls of one subagent run
+worktrees = true               # allow isolation: "worktree" (git worktree per run)
+background_tasks = false       # background subagents, send_message, monitor, bash run_in_background
+max_background_tasks = 8       # most background tasks running at once per session
+scheduled_tasks = false        # the schedule tool: prompts sent later while the session is open
 ```
 
 [Hooks](../hooks/), [skills](../skills/), [custom commands](../custom-commands/),
-[plugins](../plugins/) and [MCP servers](../mcp/) each have their own page.
+[plugins](../plugins/), [subagents and background tasks](../subagents/) and
+[MCP servers](../mcp/) each have their own page.
 
 What each `[ui]` key does is on [Keyboard and shortcuts](../keyboard/#settings) and
 [Slash commands](../commands/#switching-commands-off). In the interface, `/config` shows every

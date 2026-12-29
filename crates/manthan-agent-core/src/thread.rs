@@ -41,6 +41,10 @@ pub(crate) struct Shared {
     pub sandbox: Option<Arc<crate::sandbox::SandboxSetup>>,
     /// The media pipeline (`None`: `[media]` is off).
     pub media: Option<Arc<crate::media::MediaService>>,
+    /// Agents for the subagent tool and this level of nesting (`CoreAgent::with_subagents`).
+    pub subagents: Arc<crate::subagent::Subagents>,
+    /// Background tasks of every thread.
+    pub tasks: Arc<crate::tasks::Tasks>,
 }
 
 /// Work a thread does in the background.
@@ -105,6 +109,8 @@ pub(crate) struct Inner {
     /// Notified when work ends and none follows (`Control::running` became `None`).
     pub idle: tokio::sync::Notify,
     pub mcp: crate::mcp::ThreadMcp,
+    /// The thread that started this one as a subagent.
+    pub parent: Option<ThreadId>,
 }
 
 pub(crate) fn error(code: AgentErrorCode, message: impl Into<String>) -> AgentError {
@@ -134,7 +140,7 @@ impl Inner {
     }
 
     /// Starts `work` in the background. The caller holds the control lock.
-    fn start(self: &Arc<Self>, control: &mut Control, work: Work) {
+    pub(crate) fn start(self: &Arc<Self>, control: &mut Control, work: Work) {
         let cancel = CancellationToken::new();
         control.running = Some(cancel.clone());
         control.works += 1;
@@ -217,6 +223,10 @@ impl Inner {
 
     /// Updates the session row; a failure is a warning (the transcript is the record).
     pub(crate) async fn patch_session(&self, patch: SessionPatch) {
+        // A subagent's thread has no session of its own.
+        if self.parent.is_some() {
+            return;
+        }
         if let Err(e) = self.deps().sessions.update(self.id, patch).await {
             self.warn(format!("could not update the session index: {e}"));
         }
@@ -280,6 +290,9 @@ impl ThreadHandle for CoreThread {
                         let _ = sender.send(decision);
                         Ok(())
                     }
+                    None if crate::subagent::approve(inner, approval_id, decision.clone()) => {
+                        Ok(())
+                    }
                     None => Err(error(
                         AgentErrorCode::Internal,
                         format!("no approval {approval_id} is waiting"),
@@ -330,6 +343,7 @@ impl ThreadHandle for CoreThread {
                 inner.start(&mut control, Work::Clear);
                 Ok(())
             }
+            Op::KillTask { task_id } => crate::tasks::kill(inner, &task_id),
             _ => Err(error(AgentErrorCode::Internal, "unsupported operation")),
         }
     }
@@ -362,6 +376,7 @@ impl ThreadHandle for CoreThread {
             idle.await;
         }
         let state = self.inner.state.lock().await;
+        self.inner.shared.tasks.close(self.inner.id);
         crate::hooks::session_end(&self.inner, "exit").await;
         crate::mcp::close(&self.inner).await;
         for resource in &self.inner.shared.resources {

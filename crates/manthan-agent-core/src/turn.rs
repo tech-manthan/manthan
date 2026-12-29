@@ -139,7 +139,9 @@ async fn end(
         inner.warn(format!("could not write the end of the turn: {e}"));
     }
     let items = &state.items[turn.first_item.min(state.items.len())..];
-    if let Err(e) = inner.deps().sessions.index(inner.id, items).await {
+    if inner.parent.is_some() {
+        // A subagent's turn is part of its parent's call, not searchable on its own.
+    } else if let Err(e) = inner.deps().sessions.index(inner.id, items).await {
         inner.warn(format!("could not index the turn for search: {e}"));
     }
     inner
@@ -536,7 +538,8 @@ async fn body(
                 inner.warn("the model hit its output limit; the answer may be cut off");
             }
             if inner.control().steers.is_empty() {
-                if let Some(reason) = crate::hooks::stop(inner, state, false).await {
+                if let Some(reason) = crate::hooks::stop(inner, state, inner.parent.is_some()).await
+                {
                     record_user(inner, state, turn, crate::hooks::stop_instruction(&reason))
                         .await?;
                     continue;

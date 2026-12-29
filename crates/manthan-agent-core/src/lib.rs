@@ -20,6 +20,8 @@ pub mod prompts;
 pub mod sandbox;
 pub mod setup;
 mod skills;
+pub mod subagent;
+mod tasks;
 #[cfg(any(test, feature = "test-util"))]
 pub mod testing;
 mod thread;
@@ -158,6 +160,8 @@ impl CoreAgent {
                 mcp: None,
                 sandbox: None,
                 media,
+                subagents: Arc::default(),
+                tasks: Arc::default(),
             }),
         }
     }
@@ -262,7 +266,9 @@ impl CoreAgent {
             ),
             idle: tokio::sync::Notify::new(),
             mcp: mcp::ThreadMcp::new(me.clone()),
+            parent: None,
         });
+        self.shared.tasks.register(&inner, None);
         for warning in warnings {
             inner.warn(warning);
         }

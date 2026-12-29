@@ -1,0 +1,30 @@
+Agents
+  subagents.enabled: on   max_parallel: 4   max_depth: 1   max_steps: 100
+
+    general              built in     General-purpose agent for multi-step work: research, co…
+                         tools: all tools; model: the session's model
+    explorer             built in     Fast read-only exploration: finds files and code and an…
+                         tools: reading tools only (plan mode); model: the session's model
+    reviewer             project      Reviews code for bugs.
+                         tools: read, grep; model: the session's model
+
+  Add agents as Markdown files in .manthan/agents/ (project) or ~/.manthan/agents/
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ ───────────────────────────────────────────────────────────────────────────────────────────────────
+ Ask Manthan to do something  (/ commands, @ files, ! shell, /help)
+ ───────────────────────────────────────────────────────────────────────────────────────────────────
+ default  (shift+tab) no model

@@ -1,0 +1,30 @@
+  · subagent explorer started (local/tiny)
+  · subagent explorer done: The parser is in src/parse.rs.
+  · shell task task_01kd7jw412e008000000000001 running: npm run dev
+  · shell task task_01kd7jw412e008000000000002 running: cargo build
+  · shell task task_01kd7jw412e008000000000002 failed, exit code 101: cargo build
+Background tasks
+  subagents.enabled: on   background_tasks: on   scheduled_tasks: off
+
+  Tasks (1 running of 2):
+    task_01kd7jw412e008000000000001  shell    running       npm run dev
+    task_01kd7jw412e008000000000002  shell    failed (101)  cargo build
+
+  /tasks kill <id> stops a running task
+
+
+
+
+
+
+
+
+
+
+
+
+
+ ───────────────────────────────────────────────────────────────────────────────────────────────────
+ Ask Manthan to do something  (/ commands, @ files, ! shell, /help)
+ ───────────────────────────────────────────────────────────────────────────────────────────────────
+ default  (shift+tab) no model

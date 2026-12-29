@@ -26,6 +26,20 @@ pub const MANAGED_HOOKS_FLAG: &str = "agent.hooks.managed_only";
 /// Org flag: the marketplaces that may be added (names or sources).
 pub const ALLOWED_MARKETPLACES_FLAG: &str = "agent.plugins.allowed_marketplaces";
 
+/// Agent files for subagents (only read when subagents are on).
+fn agents(
+    config: &AgentConfig,
+    places: &Places,
+    warnings: &mut Vec<String>,
+) -> Vec<manthan_extensibility::agents::AgentDefinition> {
+    if !config.subagents.enabled {
+        return Vec::new();
+    }
+    let found = manthan_extensibility::agents::discover(places);
+    warnings.extend(found.errors.iter().map(ToString::to_string));
+    found.items
+}
+
 /// What a session's extensions are.
 pub struct Extensions {
     /// The merged settings files.
@@ -38,6 +52,8 @@ pub struct Extensions {
     pub styles: Vec<OutputStyle>,
     /// The enabled plugins that loaded.
     pub plugins: Vec<PluginDir>,
+    /// Agents from `.manthan/agents/*.md` (project, user, plugins) for subagents.
+    pub agents: Vec<manthan_extensibility::agents::AgentDefinition>,
     /// MCP servers of the enabled plugins, for the MCP client.
     pub plugin_mcp: Vec<PluginMcp>,
     /// Problems found while loading (shown once, and by the panels).
@@ -213,6 +229,7 @@ pub fn load(
             style,
         },
         styles: found_styles.items,
+        agents: agents(config, &places, &mut warnings),
         plugins,
         plugin_mcp,
         warnings,
@@ -258,6 +275,7 @@ impl Extensions {
         agent
             .with_hooks(Arc::new(runner))
             .with_skills(self.skills.clone())
+            .with_subagents(&self.agents)
     }
 
     /// The custom commands for the menu: `/name` and what it says about itself.
