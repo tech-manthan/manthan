@@ -6,6 +6,7 @@
 
 pub mod app;
 pub mod clipboard;
+pub mod extensions;
 pub mod format;
 pub mod history;
 pub mod markdown;
@@ -420,6 +421,7 @@ pub async fn run_loop<B: Backend>(
             for w in &runtime.warnings {
                 app.blocks.push(app::Block::Warning(w.clone()));
             }
+            app.custom_commands = runtime.extensions.menu_commands(&runtime.config);
             let shell = app.settings.shell_mode.then(|| Shell {
                 tool: Arc::new(manthan_tools::bash::BashTool::new()),
                 id: ThreadId::new_v7(),
@@ -671,6 +673,60 @@ async fn set_mode(s: &mut Session, app: &mut App, mode: PermissionMode) {
     }
 }
 
+/// `/hooks`, `/skills`, `/plugin`, `/output-style`.
+async fn extensions_command(s: &Session, app: &mut App, cmd: Slash) {
+    match cmd {
+        Slash::Hooks => app.panel(
+            "Hooks",
+            extensions::hooks_panel(&s.runtime.extensions, &s.runtime.config),
+        ),
+        Slash::Skills => app.panel(
+            "Skills and commands",
+            extensions::skills_panel(&s.runtime.extensions, &s.runtime.config),
+        ),
+        Slash::Plugin(None) => app.panel(
+            "Plugins",
+            extensions::plugin_panel(&s.runtime.extensions, &s.runtime.config),
+        ),
+        Slash::Plugin(Some(args)) => plugin_command(s, app, &args).await,
+        Slash::OutputStyle(None) => {
+            app.panel(
+                "Output styles",
+                extensions::styles_panel(&s.runtime.extensions),
+            );
+        }
+        Slash::OutputStyle(Some(name)) => {
+            match extensions::choose_style(&s.runtime.extensions, &s.runtime.project.root, &name) {
+                Ok(name) => app.notice(format!(
+                    "output style {name} saved in .manthan/settings.local.json; it applies from the next session"
+                )),
+                Err(e) => app.error(e.to_string()),
+            }
+        }
+        _ => {}
+    }
+}
+
+async fn plugin_command(s: &Session, app: &mut App, args: &str) {
+    let action = match crate::plugins::parse_slash(args) {
+        Ok(action) => action,
+        Err(message) => return app.error(message),
+    };
+    let rt = &s.runtime;
+    let flags = crate::flags::FlagsCache::load(rt.home.root(), rt.config.server.url.as_ref());
+    let ctx = crate::plugins::PluginContext {
+        home: &rt.home,
+        config: &rt.config,
+        flags: &flags,
+        project: Some(&rt.project),
+        trusted: rt.extensions.trusted,
+    };
+    match crate::plugins::run(&ctx, action, &rt.project.cwd).await {
+        Ok(lines) => app.panel("Plugins", lines),
+        Err(e) => app.error(e.to_string()),
+    }
+}
+
 #[allow(clippy::too_many_lines)] // one arm per slash command
 async fn command(s: &mut Session, app: &mut App, cmd: Slash) {
     match cmd {
@@ -818,6 +874,9 @@ async fn command(s: &mut Session, app: &mut App, cmd: Slash) {
             Err(_) => app.error(format!("{text} is not a thread id (thr_…)")),
         },
         Slash::Status => status_panel(s, app),
+        cmd @ (Slash::Hooks | Slash::Skills | Slash::Plugin(_) | Slash::OutputStyle(_)) => {
+            extensions_command(s, app, cmd).await;
+        }
         Slash::Cost => cost_panel(s, app).await,
         Slash::Doctor => doctor_panel(s, app),
         Slash::Config(arg) => config_command(s, app, arg.as_deref()),

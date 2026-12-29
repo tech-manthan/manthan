@@ -238,3 +238,14 @@ pub trait HookRunner: Send + Sync + 'static {
     /// failed run in the outcome.
     async fn run(&self, input: HookInput) -> HookOutcome;
 }
+
+pub mod combine;
+pub mod exec;
+pub mod matcher;
+pub mod runner;
+
+pub use exec::{CommandWrapper, HookCommand};
+pub use runner::{
+    ConfiguredHook, HookEnvironment, HookOrigin, HookPolicy, HookSet, PluginHooks,
+    SettingsHookRunner, Skipped,
+};

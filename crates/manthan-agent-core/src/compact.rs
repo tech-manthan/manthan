@@ -174,6 +174,7 @@ pub(crate) async fn auto(
     tokens: TokenCount,
     cancel: &CancellationToken,
 ) -> Result<bool, AgentError> {
+    crate::hooks::pre_compact(inner, "auto", None).await;
     let keep = inner.deps().config.context.keep_recent_turns;
     match summarize(
         inner,
@@ -188,7 +189,10 @@ pub(crate) async fn auto(
     )
     .await?
     {
-        Outcome::Done => Ok(true),
+        Outcome::Done => {
+            crate::hooks::restart(state, "compact");
+            Ok(true)
+        }
         Outcome::Nothing => Ok(micro(state, keep)),
         Outcome::Interrupted => Ok(false),
         Outcome::Failed(e) => {

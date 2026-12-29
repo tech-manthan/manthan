@@ -79,6 +79,8 @@ pub struct Runtime {
     pub audit: Option<Arc<AuditLog>>,
     /// Problems worth showing (a provider that could not be built, ...).
     pub warnings: Vec<String>,
+    /// Hooks, skills, custom commands, output styles and plugins of this session.
+    pub extensions: Arc<crate::extensions::Extensions>,
     provider_errors: BTreeMap<String, String>,
 }
 
@@ -181,7 +183,13 @@ impl Runtime {
             home: home.clone(),
             config: Arc::clone(&config),
         };
-        let agent = CoreAgent::new(deps).with_thread_resources(tools.resources);
+        let extensions = crate::extensions::load(&home, &project, trust_project, &config, &flags);
+        warnings.extend(extensions.warnings.iter().cloned());
+        let agent = extensions.apply(
+            CoreAgent::new(deps).with_thread_resources(tools.resources),
+            &config,
+            &project,
+        );
         Ok(Self {
             agent,
             permissions,
@@ -195,6 +203,7 @@ impl Runtime {
             settings: Arc::new(settings),
             audit,
             warnings,
+            extensions: Arc::new(extensions),
             provider_errors,
         })
     }

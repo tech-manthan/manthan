@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{ExtensionError, Source};
+use crate::{ExtensionError, Loaded, Places, Source};
 
 /// Agent front matter.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -101,4 +101,58 @@ impl AgentDefinition {
             source,
         })
     }
+}
+
+impl AgentDefinition {
+    /// The name the subagent tool takes: `<plugin>:<name>` for plugin agents.
+    #[must_use]
+    pub fn qualified_name(&self) -> String {
+        match &self.source {
+            Source::Plugin { id } => {
+                let plugin = id.split('@').next().unwrap_or(id);
+                format!("{plugin}:{}", self.meta.name)
+            }
+            _ => self.meta.name.clone(),
+        }
+    }
+}
+
+/// Finds every agent file (`agents/*.md`): project, then user, then enabled plugins.
+#[must_use]
+pub fn discover(places: &Places) -> Loaded<AgentDefinition> {
+    let mut out = Loaded::default();
+    let mut dirs = places.own("agents");
+    for plugin in &places.plugins {
+        for dir in plugin.dirs("agents", &plugin.manifest.agents) {
+            dirs.push((
+                dir,
+                Source::Plugin {
+                    id: plugin.id.clone(),
+                },
+            ));
+        }
+    }
+    for (dir, source) in dirs {
+        for path in crate::sorted_entries(&dir, &mut out.errors) {
+            if path.extension().is_none_or(|e| e != "md") || !path.is_file() {
+                continue;
+            }
+            match crate::read_text(&path)
+                .and_then(|text| AgentDefinition::parse(&text, path.clone(), source.clone()))
+            {
+                Ok(agent) => {
+                    let name = agent.qualified_name();
+                    if !out
+                        .items
+                        .iter()
+                        .any(|a: &AgentDefinition| a.qualified_name() == name)
+                    {
+                        out.items.push(agent);
+                    }
+                }
+                Err(e) => out.errors.push(e),
+            }
+        }
+    }
+    out
 }

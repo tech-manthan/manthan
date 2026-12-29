@@ -26,11 +26,16 @@ use crate::setup::{ThreadResource, ToolCatalog};
 use crate::{AgentDeps, ThreadHandle};
 
 /// What every thread of one agent shares.
+#[derive(Clone)]
 pub(crate) struct Shared {
     pub deps: AgentDeps,
     pub catalog: ToolCatalog,
     pub tools_config: Arc<ToolsConfig>,
     pub resources: Vec<Arc<dyn ThreadResource>>,
+    /// Runs hooks (`CoreAgent::with_hooks`).
+    pub hooks: Option<Arc<dyn manthan_extensibility::hooks::HookRunner>>,
+    /// Skills, custom commands, output style (`CoreAgent::with_skills`).
+    pub skills: Arc<crate::skills::Skills>,
 }
 
 /// Work a thread does in the background.
@@ -59,6 +64,8 @@ pub(crate) struct Control {
     pub approvals: HashMap<ApprovalId, oneshot::Sender<ApprovalDecision>>,
     /// `shutdown` was called.
     pub closed: bool,
+    /// Work items started so far (tells an idle timer whether anything happened since).
+    pub works: u64,
 }
 
 /// The conversation, owned by the running work.
@@ -72,6 +79,7 @@ pub(crate) struct ThreadState {
     pub micro_through: Option<ItemId>,
     pub todos: Arc<Mutex<Vec<TodoItem>>>,
     pub caps: HashMap<ModelRef, ModelCapabilities>,
+    pub hooks: crate::hooks::ThreadHooks,
 }
 
 /// One thread.
@@ -119,6 +127,7 @@ impl Inner {
     fn start(self: &Arc<Self>, control: &mut Control, work: Work) {
         let cancel = CancellationToken::new();
         control.running = Some(cancel.clone());
+        control.works += 1;
         let inner = Arc::clone(self);
         tokio::spawn(async move {
             let mut state = inner.state.lock().await;
@@ -138,6 +147,9 @@ impl Inner {
         } else {
             control.running = None;
             self.idle.notify_waiters();
+            if !control.closed {
+                crate::hooks::watch_idle(self, control.works);
+            }
         }
     }
 
@@ -323,6 +335,7 @@ impl ThreadHandle for CoreThread {
             idle.await;
         }
         let state = self.inner.state.lock().await;
+        crate::hooks::session_end(&self.inner, "exit").await;
         for resource in &self.inner.shared.resources {
             resource.close_thread(&self.inner.id).await;
         }

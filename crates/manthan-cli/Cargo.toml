@@ -30,6 +30,8 @@ manthan-tools = { workspace = true }
 manthan-app-server = { workspace = true, default-features = false }
 manthan-protocol = { workspace = true }
 manthan-sandbox = { workspace = true }
+# Hooks, skills, custom commands, output styles and plugins.
+manthan-extensibility = { workspace = true }
 async-trait = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -55,6 +57,7 @@ manthan-agent-core = { workspace = true, features = ["test-util"] }
 manthan-providers = { workspace = true, features = ["test-util"] }
 manthan-permissions = { workspace = true, features = ["test-util"] }
 manthan-store = { workspace = true, features = ["test-util"] }
+manthan-extensibility = { workspace = true, features = ["test-util"] }
 pretty_assertions = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }

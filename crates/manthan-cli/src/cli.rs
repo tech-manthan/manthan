@@ -131,6 +131,12 @@ pub enum Command {
         #[arg(long, default_value = "stdio")]
         listen: String,
     },
+    /// Plugins and marketplaces: install, switch on and off, update, sign.
+    Plugin {
+        /// What to do.
+        #[command(subcommand)]
+        action: crate::plugins::PluginAction,
+    },
 }
 
 /// `manthan sessions ...`.

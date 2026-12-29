@@ -87,7 +87,30 @@ max_queued_events = 10000      # messages waiting for a slow client before it is
 [permissions]
 audit = true                   # append every permission decision to projects/<project>/audit.jsonl
 auto_mode = false              # auto mode may be chosen (it also needs the OS sandbox)
+
+[hooks]
+enabled = false                # run hooks from the settings files and plugins
+default_timeout_secs = 60      # a hook without its own timeout is stopped after this
+max_output_bytes = 1048576     # hook output beyond this is cut (an HTTP answer beyond it fails)
+http = true                    # false: HTTP hooks are skipped
+
+[skills]
+enabled = false                # list skills to the model and offer the skill tool
+max_listed = 50                # most skills in the list
+max_description_chars = 1024   # each description is cut to this
+
+[commands]
+enabled = false                # custom slash commands from .manthan/commands and plugins
+shell_expansion = true         # run !`cmd` lines of a command (through the permission rules)
+
+[plugins]
+enabled = false                # load enabled plugins; allow `manthan plugin` to install them
+require_signature = true       # only plugins signed by a trusted key
+trusted_keys = []              # base64 Ed25519 public keys
 ```
+
+[Hooks](../hooks/), [skills](../skills/), [custom commands](../custom-commands/) and
+[plugins](../plugins/) each have their own page.
 
 What each `[ui]` key does is on [Keyboard and shortcuts](../keyboard/#settings) and
 [Slash commands](../commands/#switching-commands-off). In the interface, `/config` shows every
@@ -167,6 +190,21 @@ The `sandbox` section (`enabled`, `autoAllowBashIfSandboxed`, `allowUnsandboxedC
 | `sandbox.excludedCommands` | command patterns (`docker:*`) that run outside the sandbox and so always ask in auto mode |
 
 Rule syntax: [Permissions and rules](../permissions/).
+
+Keys for hooks, plugins and output styles:
+
+| Key | What it is |
+|---|---|
+| `hooks` | [hooks](../hooks/) by event; hooks from every layer run |
+| `disableAllHooks` | `true`: no hook runs, plugins' included |
+| `allowManagedHooksOnly` | in the managed file: only its own hooks run |
+| `enabledPlugins` | `{"<plugin>@<marketplace>": true}`; `manthan plugin enable` writes it in `~/.manthan/settings.json` |
+| `extraKnownMarketplaces` | marketplaces by name, `{"acme": {"source": "git", "url": "…"}}` (also `"url"` and `"directory"` with `"path"`) |
+| `outputStyle` | the [output style](../output-styles/) by name |
+
+A managed settings file (`/Library/Application Support/Manthan/managed-settings.json` on macOS,
+`/etc/manthan/managed-settings.json` on Linux, or the path in `MANTHAN_CLI_MANAGED_SETTINGS`) is
+read first and is meant for an administrator.
 
 ## Environment variables
 
