@@ -42,6 +42,25 @@ bash_timeout_secs = 120
 bash_max_timeout_secs = 600
 max_output_bytes = 30000       # longer tool output is saved to a file, the model sees head and tail
 web_fetch_max_bytes = 5242880
+# More tools, each off until switched on (see More tools):
+notebook_edit = false          # notebook_edit: change one cell of a .ipynb notebook
+ask_user = false               # ask_user: the model may ask you a question and wait for the answer
+web_search = false             # web_search: needs web_search_url
+web_search_provider = "searxng"  # "searxng" (a self-hosted SearXNG) or "server" (the Manthan Server's search)
+web_search_url = ""            # SearXNG base URL (its JSON format must be on)
+web_search_max_results = 5     # results per search, 1 to 20
+web_search_safe = 1            # SafeSearch: 0 off, 1 moderate, 2 strict
+web_search_timeout_secs = 10
+lsp = false                    # lsp and lsp_rename: ask language servers about code
+lsp_timeout_secs = 30          # per request, and for a server's start
+browser = false                # browser: drive a running Chrome over the DevTools Protocol
+browser_cdp_url = ""           # e.g. http://127.0.0.1:9222 (Chrome started with --remote-debugging-port)
+browser_timeout_secs = 30
+browser_max_text_chars = 20000 # page text returned by read_text
+
+[tools.lsp_servers.rust]       # one table per language; the file extension picks the server
+command = ["rust-analyzer"]
+extensions = ["rs"]
 
 [sandbox]                      # the OS sandbox for commands, see Sandbox
 enabled = false                # use it at all; settings files cannot turn it on while this is false

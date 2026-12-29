@@ -7,17 +7,22 @@
 //!
 //! Contract: `docs/specs/agent-interfaces.md` § Tools.
 
+pub mod ask;
 pub mod bash;
+pub mod browser;
 pub mod code_runner;
 pub mod config;
 pub mod edit;
 pub mod glob;
 pub mod grep;
 mod input;
+pub mod lsp;
 pub mod media;
+pub mod notebook;
 pub mod output;
 pub mod paths;
 pub mod read;
+pub mod search_tool;
 pub mod sensitive;
 pub mod state;
 #[cfg(any(test, feature = "test-util"))]
@@ -65,6 +70,8 @@ pub struct ToolContext {
     /// Converts pictures, PDFs, Office files and other media for `read` and `web_fetch`
     /// (`None`: media input is off and binary files are refused).
     pub media: Option<Arc<dyn media::MediaHook>>,
+    /// Shows `ask_user` questions to the user (`None`: nobody can answer).
+    pub questions: Option<Arc<dyn ask::QuestionHook>>,
 }
 
 /// Failures that are not an answer for the model. Errors the model can act on (no such file,
@@ -140,18 +147,19 @@ pub trait Tool: Send + Sync + 'static {
     }
 }
 
-/// The built-in tools: `read`, `write`, `edit`, `glob`, `grep`, `bash`, `web_fetch`, `todo`.
-/// `read`, `write` and `edit` share one [`state::FileState`]. No tool needs settings when it
-/// is built: every call reads the [`ToolContext::config`] it is given, so `config` is unused
-/// today. `web_fetch` is left out only if its HTTP client cannot be built (the TLS backend
-/// failed to initialise).
+/// The built-in tools: `read`, `write`, `edit`, `glob`, `grep`, `bash`, `web_fetch`, `todo`,
+/// and the ones switched on in `config`: `notebook_edit`, `ask_user`, `web_search` (SearXNG;
+/// the server provider is added by the caller with [`search_tool::WebSearchTool::new`]), `lsp`
+/// and `browser`. `read`, `write`, `edit` and `notebook_edit` share one [`state::FileState`].
+/// `web_fetch` is left out only if its HTTP client cannot be built (the TLS backend failed to
+/// initialise).
+#[allow(clippy::needless_pass_by_value)] // the signature callers already use
 pub fn builtin(config: Arc<ToolsConfig>) -> Vec<Arc<dyn Tool>> {
-    drop(config);
     let files = Arc::new(state::FileState::default());
     let mut tools: Vec<Arc<dyn Tool>> = vec![
         Arc::new(read::ReadTool::new(Arc::clone(&files))),
         Arc::new(write::WriteTool::new(Arc::clone(&files))),
-        Arc::new(edit::EditTool::new(files)),
+        Arc::new(edit::EditTool::new(Arc::clone(&files))),
         Arc::new(glob::GlobTool),
         Arc::new(grep::GrepTool),
         Arc::new(bash::BashTool::new()),
@@ -160,5 +168,25 @@ pub fn builtin(config: Arc<ToolsConfig>) -> Vec<Arc<dyn Tool>> {
         tools.push(Arc::new(fetch));
     }
     tools.push(Arc::new(todo::TodoTool));
+    if config.lsp {
+        let sessions = Arc::new(lsp::LspSessions::default());
+        tools.push(Arc::new(lsp::LspTool::new(Arc::clone(&sessions))));
+        tools.push(Arc::new(lsp::LspRenameTool::new(
+            sessions,
+            Arc::clone(&files),
+        )));
+    }
+    if config.browser && !config.browser_cdp_url.trim().is_empty() {
+        tools.push(Arc::new(browser::BrowserTool::new()));
+    }
+    if config.notebook_edit {
+        tools.push(Arc::new(notebook::NotebookEditTool::new(files)));
+    }
+    if config.ask_user {
+        tools.push(Arc::new(ask::AskUserTool));
+    }
+    if let Some(search) = search_tool::WebSearchTool::from_config(&config) {
+        tools.push(Arc::new(search));
+    }
     tools
 }
