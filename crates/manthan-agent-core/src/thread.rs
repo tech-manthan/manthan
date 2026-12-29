@@ -47,6 +47,8 @@ pub(crate) struct Shared {
     pub subagents: Arc<crate::subagent::Subagents>,
     /// Background tasks of every thread.
     pub tasks: Arc<crate::tasks::Tasks>,
+    /// The client shows questions to the user (`CoreAgent::with_input_requests`).
+    pub input_requests: bool,
 }
 
 /// Work a thread does in the background.
@@ -73,8 +75,12 @@ pub(crate) struct Control {
     pub steers: VecDeque<UserInput>,
     /// Approvals waiting for `Op::Approve`.
     pub approvals: HashMap<ApprovalId, oneshot::Sender<ApprovalDecision>>,
-    /// Questions waiting for `Op::ProvideInput` (MCP elicitation).
+    /// Questions waiting for `Op::ProvideInput` (`ask_user`, MCP elicitation).
     pub inputs: HashMap<InputRequestId, oneshot::Sender<InputResponse>>,
+    /// Questions shown and not resolved yet (each gets one `input_resolved`).
+    pub open_inputs: std::collections::HashSet<InputRequestId>,
+    /// The running turn (questions are tied to it).
+    pub turn: Option<manthan_agent_protocol::TurnId>,
     /// `shutdown` was called.
     pub closed: bool,
     /// Work items started so far (tells an idle timer whether anything happened since).
@@ -115,6 +121,8 @@ pub(crate) struct Inner {
     /// Notified when work ends and none follows (`Control::running` became `None`).
     pub idle: tokio::sync::Notify,
     pub mcp: crate::mcp::ThreadMcp,
+    /// The `ask_user` hook.
+    pub questions: Arc<crate::questions::ThreadQuestions>,
     /// The thread that started this one as a subagent.
     pub parent: Option<ThreadId>,
 }
@@ -268,6 +276,33 @@ impl Inner {
         Ok(())
     }
 
+    /// `Op::Rewind` (`before: false`) and `Op::RewindBefore` (`before: true`). Refused while
+    /// work runs; holds the thread like work does, so messages sent meanwhile wait for it.
+    async fn rewind(
+        self: &Arc<Self>,
+        checkpoint_id: manthan_agent_protocol::CheckpointId,
+        scope: manthan_agent_protocol::RewindScope,
+        before: bool,
+    ) -> Result<(), AgentError> {
+        {
+            let mut control = self.control();
+            if control.running.is_some() {
+                return Err(error(
+                    AgentErrorCode::Internal,
+                    "a turn is running; rewind after it ends",
+                ));
+            }
+            control.running = Some(CancellationToken::new());
+            control.works += 1;
+        }
+        let result = {
+            let mut state = self.state.lock().await;
+            crate::checkpoint::rewind(self, &mut state, checkpoint_id, scope, before).await
+        };
+        self.finish();
+        result
+    }
+
     /// Updates the session row; a failure is a warning (the transcript is the record).
     pub(crate) async fn patch_session(&self, patch: SessionPatch) {
         // A subagent's thread has no session of its own.
@@ -395,26 +430,11 @@ impl ThreadHandle for CoreThread {
             Op::Rewind {
                 checkpoint_id,
                 scope,
-            } => {
-                {
-                    let mut control = inner.control();
-                    if control.running.is_some() {
-                        return Err(error(
-                            AgentErrorCode::Internal,
-                            "a turn is running; rewind after it ends",
-                        ));
-                    }
-                    // Holding the thread like work does: messages sent meanwhile wait for it.
-                    control.running = Some(CancellationToken::new());
-                    control.works += 1;
-                }
-                let result = {
-                    let mut state = inner.state.lock().await;
-                    crate::checkpoint::rewind(inner, &mut state, checkpoint_id, scope).await
-                };
-                inner.finish();
-                result
-            }
+            } => inner.rewind(checkpoint_id, scope, false).await,
+            Op::RewindBefore {
+                checkpoint_id,
+                scope,
+            } => inner.rewind(checkpoint_id, scope, true).await,
             Op::KillTask { task_id } => crate::tasks::kill(inner, &task_id),
             _ => Err(error(AgentErrorCode::Internal, "unsupported operation")),
         }

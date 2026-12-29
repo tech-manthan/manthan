@@ -89,6 +89,15 @@ pub enum Op {
         /// What to restore.
         scope: RewindScope,
     },
+    /// Restore files, the conversation or both to the state *before* the checkpoint's turn
+    /// (`Rewind` restores the state after it). On the oldest checkpoint this undoes the first
+    /// turn it covers, e.g. the session's first turn. Refused while a turn runs.
+    RewindBefore {
+        /// The checkpoint whose turn (and every later one) is undone.
+        checkpoint_id: CheckpointId,
+        /// What to restore.
+        scope: RewindScope,
+    },
     /// Answer a question from `Event::InputRequested`.
     ProvideInput {
         /// The question.

@@ -155,6 +155,7 @@ fn every_op_round_trips() {
             "compact",
             "clear",
             "rewind",
+            "rewind_before",
             "provide_input",
             "set_title",
             "kill_task",

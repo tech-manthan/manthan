@@ -12,8 +12,14 @@
 //! drops the conversation after C's last item from the model's context. Checkpoints after C are
 //! then gone: history stays linear. Changes made by shell commands are not tracked.
 //!
+//! Rewinding *before* C (`Op::RewindBefore`) does the same for C and every later checkpoint,
+//! so it also undoes C's own turn: on the oldest checkpoint, the session's first turn. C is
+//! then gone too.
+//!
 //! The transcript records each checkpoint and rewind (the source of truth on resume); the
-//! session index keeps a copy for clients that list checkpoints.
+//! session index keeps a copy for clients that list checkpoints. A rewind entry names its
+//! checkpoint and the last item the conversation keeps: the checkpoint's own last item for a
+//! rewind to it, anything else for a rewind before it, and [`no_item`] when nothing is kept.
 
 pub(crate) mod shadow;
 
@@ -107,15 +113,37 @@ pub(crate) fn replay(entries: &[TranscriptEntry]) -> Vec<CheckpointRecord> {
                 checkpoint: checkpoint.clone(),
                 commit: commit.clone(),
             }),
-            TranscriptEntry::Rewound { checkpoint_id, .. } => {
+            TranscriptEntry::Rewound {
+                checkpoint_id,
+                through_item,
+                ..
+            } => {
                 if let Some(p) = list.iter().position(|r| r.checkpoint.id == *checkpoint_id) {
-                    list.truncate(p + 1);
+                    // A rewind to the checkpoint keeps it; one before it does not.
+                    let to_it = list[p].checkpoint.through_item == *through_item;
+                    list.truncate(if to_it { p + 1 } else { p });
                 }
             }
             _ => {}
         }
     }
     list
+}
+
+/// The item id a rewind entry names when the conversation keeps no item (a rewind before the
+/// first turn): the UUIDv7 of time zero with no random bits, which no real item has.
+pub(crate) fn no_item() -> ItemId {
+    ItemId::from_uuid(uuid::Uuid::from_u128(
+        0x0000_0000_0000_7000_8000_0000_0000_0000,
+    ))
+}
+
+/// How many items of `items` a conversation rewind that keeps `through` leaves.
+pub(crate) fn kept_len(items: &[manthan_agent_protocol::Item], through: ItemId) -> Option<usize> {
+    if through == no_item() {
+        return Some(0);
+    }
+    items.iter().position(|i| i.id == through).map(|p| p + 1)
 }
 
 fn enabled(inner: &Inner) -> bool {
@@ -422,12 +450,14 @@ enum Restore {
     Delete,
 }
 
-/// `Op::Rewind`. The caller holds the thread (no work runs).
+/// `Op::Rewind` (to the state after the checkpoint's turn) and, with `before`,
+/// `Op::RewindBefore` (to the state before it). The caller holds the thread (no work runs).
 pub(crate) async fn rewind(
     inner: &Inner,
     state: &mut ThreadState,
     id: CheckpointId,
     scope: RewindScope,
+    before: bool,
 ) -> Result<(), AgentError> {
     let Some(index) = state
         .checkpoints
@@ -444,15 +474,40 @@ pub(crate) async fn rewind(
         ));
     };
     let target = state.checkpoints.list[index].checkpoint.clone();
-    let later: Vec<CheckpointRecord> = state.checkpoints.list[index + 1..].to_vec();
+    let kept = if before { index } else { index + 1 };
+    let later: Vec<CheckpointRecord> = state.checkpoints.list[kept..].to_vec();
     let files = matches!(scope, RewindScope::Files | RewindScope::Both);
     let conversation = matches!(scope, RewindScope::Conversation | RewindScope::Both);
-    if conversation && !state.items.iter().any(|i| i.id == target.through_item) {
-        return Err(error(
-            AgentErrorCode::Internal,
-            format!("the conversation of checkpoint {id} is not in this session"),
-        ));
-    }
+    // The last item the conversation keeps.
+    let through = if before {
+        state
+            .items
+            .iter()
+            .position(|i| i.turn_id == target.turn_id)
+            .map(|first| {
+                first
+                    .checked_sub(1)
+                    .map_or_else(no_item, |p| state.items[p].id)
+            })
+    } else {
+        state
+            .items
+            .iter()
+            .any(|i| i.id == target.through_item)
+            .then_some(target.through_item)
+    };
+    let through = match through {
+        Some(through) => through,
+        None if conversation => {
+            return Err(error(
+                AgentErrorCode::Internal,
+                format!("the conversation of checkpoint {id} is not in this session"),
+            ));
+        }
+        // Files only: the entry still has to tell a rewind before the checkpoint from one to it.
+        None if before => no_item(),
+        None => target.through_item,
+    };
     let mut restored = Vec::new();
     let mut warnings = Vec::new();
     if files {
@@ -460,13 +515,13 @@ pub(crate) async fn rewind(
         restored = apply(&inner.project_root, plan, &mut warnings).await;
     }
     if conversation {
-        truncate_conversation(inner, state, target.through_item);
+        truncate_conversation(inner, state, through);
     }
     let changed_later: BTreeSet<PathBuf> = later
         .iter()
         .flat_map(|r| r.checkpoint.files.clone())
         .collect();
-    state.checkpoints.list.truncate(index + 1);
+    state.checkpoints.list.truncate(kept);
     state.checkpoints.turn.clear();
     forget(inner, state, &later).await;
     state.checkpoints.note = note(scope, &restored, &changed_later);
@@ -478,7 +533,7 @@ pub(crate) async fn rewind(
             &[TranscriptEntry::Rewound {
                 checkpoint_id: id,
                 scope,
-                through_item: target.through_item,
+                through_item: through,
                 at: inner.deps().clock.now(),
             }],
         )
@@ -490,6 +545,7 @@ pub(crate) async fn rewind(
     inner.events.emit(Event::Rewound {
         checkpoint_id: id,
         scope,
+        before,
     });
     Ok(())
 }
@@ -686,13 +742,14 @@ async fn set_executable(_path: &Path, _executable: bool) -> std::io::Result<()> 
     Ok(())
 }
 
-/// Drops the items after `through` from the model's context, and what hangs on them: the
-/// plan list, `@path` attachments, the micro-compaction mark, loaded directory memory.
+/// Drops the items after `through` ([`no_item`]: all of them) from the model's context, and
+/// what hangs on them: the plan list, `@path` attachments, the micro-compaction mark, loaded
+/// directory memory.
 fn truncate_conversation(inner: &Inner, state: &mut ThreadState, through: ItemId) {
-    let Some(p) = state.items.iter().position(|i| i.id == through) else {
+    let Some(len) = kept_len(&state.items, through) else {
         return;
     };
-    state.items.truncate(p + 1);
+    state.items.truncate(len);
     let kept: BTreeSet<ItemId> = state.items.iter().map(|i| i.id).collect();
     state.mentions.retain(|id, _| kept.contains(id));
     if state.micro_through.is_some_and(|id| !kept.contains(&id)) {
@@ -815,6 +872,49 @@ mod tests {
         assert_eq!(replay(&entries), vec![a.clone(), c.clone()]);
         let kept = ThreadCheckpoints::new(vec![a, b, c.clone()], 1);
         assert_eq!(kept.list, vec![c]);
+    }
+
+    #[test]
+    fn the_empty_conversation_marker_round_trips_and_keeps_nothing() {
+        let id = no_item();
+        let text = serde_json::to_string(&id).unwrap();
+        assert_eq!(text, "\"item_0000000000e008000000000000\"");
+        assert_eq!(serde_json::from_str::<ItemId>(&text).unwrap(), id);
+        assert_ne!(ItemId::new_v7(), id);
+        assert_eq!(kept_len(&[], id), Some(0));
+        assert_eq!(kept_len(&[], ItemId::new_v7()), None);
+    }
+
+    #[test]
+    fn replay_tells_a_rewind_before_a_checkpoint_from_one_to_it() {
+        let record = || CheckpointRecord {
+            checkpoint: Checkpoint {
+                id: CheckpointId::new_v7(),
+                turn_id: manthan_agent_protocol::TurnId::new_v7(),
+                created_at: manthan_agent_protocol::UnixMillis(1),
+                through_item: ItemId::new_v7(),
+                files: Vec::new(),
+            },
+            commit: None,
+        };
+        let (a, b) = (record(), record());
+        let entry = |r: &CheckpointRecord| TranscriptEntry::Checkpoint {
+            checkpoint: r.checkpoint.clone(),
+            commit: None,
+        };
+        let rewound = |r: &CheckpointRecord, through: ItemId| TranscriptEntry::Rewound {
+            checkpoint_id: r.checkpoint.id,
+            scope: RewindScope::Both,
+            through_item: through,
+            at: manthan_agent_protocol::UnixMillis(2),
+        };
+        // Before `b`: `a` stays; before `a` (nothing kept): none stays.
+        let before_b = vec![entry(&a), entry(&b), rewound(&b, a.checkpoint.through_item)];
+        assert_eq!(replay(&before_b), vec![a.clone()]);
+        let before_a = vec![entry(&a), entry(&b), rewound(&a, no_item())];
+        assert_eq!(replay(&before_a), Vec::new());
+        let to_a = vec![entry(&a), entry(&b), rewound(&a, a.checkpoint.through_item)];
+        assert_eq!(replay(&to_a), vec![a]);
     }
 
     #[test]

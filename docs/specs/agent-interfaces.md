@@ -758,6 +758,7 @@ used, so `Cargo.lock` already has them.
 | `UserContent::Image {source}`, `ImageSource` (`path`, `base64 {media_type, data}`, `url`) | `item` | images in user messages |
 | events `hook_completed`, `checkpoint_created`, `rewound`, `input_requested`, `input_resolved`, `subagent_started`, `subagent_completed`, `task_updated`, `mcp_server_updated`, `title_changed` | `event` | as named |
 | ops `rewind {checkpoint_id, scope}`, `provide_input {request_id, response}`, `set_title {title}`, `kill_task {task_id}` | `op` | as named (`set_title` settles request 147) |
+| op `rewind_before {checkpoint_id, scope}`; `rewound` gains `before` (default `false`, left out when `false`) | `op`, `event` | rewind to the state before a checkpoint's turn (request 484) |
 
 Every kind has a sample in `crates/manthan-agent-protocol/tests/fixtures/` (`events.jsonl`,
 `ops.json`, new `user-content.json` and `sandbox-policies.json`); the round-trip test fails if a
@@ -768,6 +769,59 @@ a Phase 4 checklist item takes them.
 Who emits what: core (4.E/4.F) emits every new event and handles every new op; the CLI (4.K)
 and the app-server (4.H) display and send them; `hook_completed` comes from core's calls into
 the hook runner (4.D); `mcp_server_updated` from core's MCP manager (4.C code, called by core).
+
+### Checkpoints and rewind (requests 481, 484)
+
+With `[checkpoints] enabled`, core takes a checkpoint after every turn that left at least one
+item (`checkpoint_created`), also when the turn changed no file:
+
+- A checkpoint covers one turn: `through_item` is its turn's last item, `files` the project
+  files its file tools changed. Right before a file tool first writes a file in a turn, the
+  file's content as it was then (or "absent", or "skipped" with a reason, e.g. larger than
+  `max_file_bytes`) is stored in the project's shadow git repository under
+  `~/.manthan/projects/<key>/checkpoints/`; at the end of the turn those contents become one
+  commit. So a checkpoint stores the **before-images** of the files its turn touched. Shell
+  commands are not tracked. The project's own git repository is never touched.
+- `rewind {checkpoint_id: C, scope}` restores the state **after** C's turn: every file a later
+  checkpoint touched goes back to its content before the first later turn that touched it
+  (files those turns created are deleted); with the conversation in scope, the items after
+  C's `through_item` leave the model's context (the transcript keeps them).
+- `rewind_before {checkpoint_id: C, scope}` restores the state **before** C's turn: the same
+  over C and every later checkpoint, and the conversation keeps only the items before C's
+  turn. On the oldest checkpoint this undoes the session's first turn (the gap of request 484):
+  the files as they were when the session started (as far as file tools changed them) and an
+  empty conversation.
+- Afterwards the later checkpoints are gone (C too for `rewind_before`): history stays linear,
+  and a new turn takes a new checkpoint. `keep` drops the oldest checkpoints beyond that many;
+  a dropped checkpoint cannot be named any more (`config` error), but `rewind_before` on the
+  oldest kept one still restores the state before it.
+- Both are refused while a turn runs and hold the thread like work, so messages sent
+  meanwhile wait. Restoring reads every saved file first, so a failure restores nothing; a file
+  that cannot be written is a `warning`. The model is told with its next message which files
+  changed under it (or, for the conversation scope, which files keep changes it no longer
+  sees).
+- Transcript: each checkpoint is a `checkpoint` entry, each rewind a `rewound {checkpoint_id,
+  scope, through_item}` entry naming the last item the conversation keeps: C's own
+  `through_item` for `rewind`, any other item for `rewind_before`, and the reserved item id of
+  the zero UUIDv7 (`item_0000000000e008000000000000`) when nothing is kept. Resume replays these;
+  the session index (`SessionStore::checkpoints`, for the `/rewind` list) keeps a copy.
+
+### Questions to the user (requests 501, 502)
+
+`ask_user` (with `[tools] ask_user`) and MCP elicitation (`elicitation/create`, with `[mcp]
+elicitation`) take one path in core: an `input_requested` event (`InputSource::AskUser
+{call_id}` with `options`, or `McpElicitation {server}` with `schema`), the answer as
+`provide_input {request_id, response}` (an unknown or already answered id is an error, like
+`approve`), and exactly one `input_resolved` for each question: on the answer, and when the
+turn is interrupted or the thread shut down (the asker then gets `cancel`; `input_resolved`
+comes before `turn_completed`).
+
+Questions only go out when the client says it shows them: `CoreAgent::with_input_requests()`
+(the terminal UI with its question prompt, the app-server). Without it `ask_user` tells the
+model that nobody can answer, and an MCP server's question is declined at once with a
+`warning`, so a turn never waits on a question nobody sees (`manthan exec`). Subagents never
+ask: their `ask_user` gets the same "nobody can answer" and their servers' questions are
+declined.
 
 ### Dependencies (agent v1)
 

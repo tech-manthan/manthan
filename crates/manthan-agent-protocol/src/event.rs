@@ -146,6 +146,10 @@ pub enum Event {
         checkpoint_id: CheckpointId,
         /// What was restored.
         scope: RewindScope,
+        /// `true`: restored to the state before the checkpoint's turn (`Op::RewindBefore`),
+        /// so the checkpoint itself is gone too.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        before: bool,
     },
     /// The agent waits for an answer to a question (`ask_user`, MCP elicitation); answer with
     /// `Op::ProvideInput`.

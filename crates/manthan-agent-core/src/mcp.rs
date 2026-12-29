@@ -25,9 +25,8 @@ use base64::Engine as _;
 use futures::StreamExt as _;
 use manthan_agent_protocol::{
     ApprovalDecision, ApprovalDetail, ApprovalId, ApprovalPrompt, ApprovalRequest, Event,
-    ImagePart, ImageSource, InputRequest, InputRequestId, InputResponse, InputSource,
-    McpServerState, McpServerStatus, PermissionTarget, ToolCallId, ToolKind, ToolOutput, ToolSpec,
-    TurnId, UserContent, UserInput,
+    ImagePart, ImageSource, InputResponse, InputSource, McpServerState, McpServerStatus,
+    PermissionTarget, ToolCallId, ToolKind, ToolOutput, ToolSpec, TurnId, UserContent, UserInput,
 };
 use manthan_mcp::{
     ClientHandlers, McpCallResult, McpClient, McpConnector, McpContent, McpError, McpNotification,
@@ -597,16 +596,20 @@ impl ClientHandlers for Handlers {
         let Some(turn_id) = *lock(&self.live.turn) else {
             return InputResponse::Decline;
         };
-        let id = InputRequestId::new_v7();
-        let (tx, rx) = tokio::sync::oneshot::channel();
-        let cancel = {
-            let mut control = inner.control();
-            control.inputs.insert(id, tx);
-            control.running.clone()
+        if !crate::questions::answerable(&inner) {
+            inner.warn(format!(
+                "MCP server {server} asked a question, but this session cannot show questions; \
+                 it was declined"
+            ));
+            return InputResponse::Decline;
+        }
+        // No running work: nothing could withdraw the question, so it is not asked.
+        let Some(cancel) = inner.control().running.clone() else {
+            return InputResponse::Decline;
         };
-        inner.events.emit(Event::InputRequested {
-            request: InputRequest {
-                id,
+        crate::questions::ask(
+            &inner,
+            crate::questions::Ask {
                 turn_id,
                 source: InputSource::McpElicitation {
                     server: server.to_owned(),
@@ -615,17 +618,9 @@ impl ClientHandlers for Handlers {
                 options: Vec::new(),
                 schema: Some(schema),
             },
-        });
-        let answer = match cancel {
-            Some(cancel) => tokio::select! {
-                r = rx => r.unwrap_or(InputResponse::Cancel),
-                () = cancel.cancelled() => InputResponse::Cancel,
-            },
-            None => rx.await.unwrap_or(InputResponse::Cancel),
-        };
-        inner.control().inputs.remove(&id);
-        inner.events.emit(Event::InputResolved { request_id: id });
-        answer
+            &cancel,
+        )
+        .await
     }
 
     async fn sample(&self, request: SamplingRequest) -> Result<String, String> {

@@ -429,7 +429,7 @@ async fn rewinding_files_restores_text_binary_new_and_deleted_files_and_leaves_g
 
     let (events, result) = rewind(&run, first[0].id, RewindScope::Files).await;
     result.unwrap();
-    assert!(events.iter().any(|e| matches!(&e.event, Event::Rewound { checkpoint_id, scope: RewindScope::Files } if *checkpoint_id == first[0].id)));
+    assert!(events.iter().any(|e| matches!(&e.event, Event::Rewound { checkpoint_id, scope: RewindScope::Files, .. } if *checkpoint_id == first[0].id)));
     let warnings = warnings_of(&events);
     assert!(
         warnings
@@ -923,5 +923,193 @@ async fn a_long_session_keeps_pinned_facts_and_todos_through_repeated_compaction
     assert!(last.contains("Port the parser") && last.contains("Write test 11"));
     // The model's own summary text is kept too, once.
     assert_eq!(last.matches("## Goal\nUnclear.").count(), 1);
+    finish(run).await;
+}
+
+/// Submits `Op::RewindBefore`; the events it emitted and its result.
+async fn rewind_before(
+    thread: &Arc<dyn ThreadHandle>,
+    id: manthan_agent_protocol::CheckpointId,
+    scope: RewindScope,
+) -> (
+    Vec<EventEnvelope>,
+    Result<(), manthan_agent_protocol::AgentError>,
+) {
+    let mut events = thread.subscribe();
+    let result = thread
+        .submit(Op::RewindBefore {
+            checkpoint_id: id,
+            scope,
+        })
+        .await;
+    let mut seen = Vec::new();
+    if result.is_ok() {
+        seen = until(&mut events, |e| matches!(e, Event::Rewound { .. })).await;
+    }
+    (seen, result)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rewinding_before_the_first_turn_restores_the_start_and_survives_resume() {
+    let f = fixture();
+    std::fs::write(f.repo.join("notes.md"), "v1\n").unwrap();
+    let run = start(
+        &f,
+        checkpoint_config(),
+        vec![
+            calls(&[
+                (
+                    "c1",
+                    "write",
+                    json!({"path": "notes.md", "content": "v2\n"}),
+                ),
+                (
+                    "c2",
+                    "write",
+                    json!({"path": "src/new.txt", "content": "new\n"}),
+                ),
+            ]),
+            text("First answer."),
+            calls(&[(
+                "c3",
+                "write",
+                json!({"path": "notes.md", "content": "v3\n"}),
+            )]),
+            text("Second answer."),
+            text("After the rewind."),
+        ],
+    )
+    .await;
+    let a = checkpoints_of(&turn(&run, "first question").await);
+    let b = checkpoints_of(&turn(&run, "second question").await);
+    assert_eq!((a.len(), b.len()), (1, 1));
+    assert_eq!(read(&run.repo, "notes.md").unwrap(), b"v3\n");
+
+    let (events, result) = rewind_before(&run.thread, a[0].id, RewindScope::Both).await;
+    result.unwrap();
+    assert!(events.iter().any(|e| matches!(
+        &e.event,
+        Event::Rewound { checkpoint_id, scope: RewindScope::Both, before: true } if *checkpoint_id == a[0].id
+    )));
+    // The files as they were before the first turn.
+    assert_eq!(read(&run.repo, "notes.md").unwrap(), b"v1\n");
+    assert!(!run.repo.join("src/new.txt").exists());
+    // Every checkpoint is gone, the first one too.
+    assert!(
+        run.sessions
+            .checkpoints(run.thread.id())
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    for id in [a[0].id, b[0].id] {
+        let (_, again) = rewind_before(&run.thread, id, RewindScope::Files).await;
+        assert_eq!(again.unwrap_err().code, AgentErrorCode::Config);
+        let (_, to) = rewind(&run, id, RewindScope::Files).await;
+        assert_eq!(to.unwrap_err().code, AgentErrorCode::Config);
+    }
+
+    // The conversation starts over: the model sees neither earlier question.
+    let events = turn(&run, "third question").await;
+    assert_eq!(status(&events), TurnStatus::Completed);
+    let after = checkpoints_of(&events);
+    let text_seen = seen(&run.provider.requests().pop().unwrap());
+    assert!(text_seen.contains("third question"), "{text_seen}");
+    assert!(
+        !text_seen.contains("first question") && !text_seen.contains("second question"),
+        "{text_seen}"
+    );
+
+    // The transcript keeps everything; what the agent remembers matches after a resume.
+    let entries = run.transcripts.load(run.thread.id()).await.unwrap();
+    assert!(entries.iter().any(|e| matches!(
+        e,
+        TranscriptEntry::Rewound { checkpoint_id, scope: RewindScope::Both, .. } if *checkpoint_id == a[0].id
+    )));
+    let id = run.thread.id();
+    run.thread.shutdown().await.unwrap();
+    run.provider.push(text("Resumed."));
+    let resumed = run.agent.resume_thread(id, options(&f.repo)).await.unwrap();
+    let mut events = resumed.subscribe();
+    resumed
+        .submit(Op::StartTurn {
+            input: input("fourth"),
+        })
+        .await
+        .unwrap();
+    let events = until_done(&mut events).await;
+    assert_eq!(status(&events), TurnStatus::Completed);
+    let seen_after = seen(&run.provider.requests().pop().unwrap());
+    assert!(seen_after.contains("third question") && seen_after.contains("fourth"));
+    assert!(!seen_after.contains("first question") && !seen_after.contains("second question"));
+    // On resume only the checkpoints after the rewind are left: the first ones stay gone.
+    let (_, gone) = rewind_on(&resumed, a[0].id, RewindScope::Files).await;
+    assert_eq!(gone.unwrap_err().code, AgentErrorCode::Config);
+    let (_, ok) = rewind_on(&resumed, after[0].id, RewindScope::Files).await;
+    ok.unwrap();
+    resumed.shutdown().await.unwrap();
+    run.sessions.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rewinding_before_a_later_checkpoint_keeps_the_earlier_turns() {
+    let f = fixture();
+    let run = start(
+        &f,
+        checkpoint_config(),
+        vec![
+            calls(&[("c1", "write", json!({"path": "a.txt", "content": "a1\n"}))]),
+            text("First answer."),
+            calls(&[("c2", "write", json!({"path": "a.txt", "content": "a2\n"}))]),
+            text("Second answer."),
+            text("Third answer."),
+        ],
+    )
+    .await;
+    let a = checkpoints_of(&turn(&run, "first question").await);
+    let b = checkpoints_of(&turn(&run, "second question").await);
+    // Files only: the second turn is undone, the conversation goes on.
+    let (events, result) = rewind_before(&run.thread, b[0].id, RewindScope::Files).await;
+    result.unwrap();
+    assert!(events.iter().any(|e| matches!(
+        &e.event,
+        Event::Rewound {
+            scope: RewindScope::Files,
+            before: true,
+            ..
+        }
+    )));
+    assert_eq!(read(&run.repo, "a.txt").unwrap(), b"a1\n");
+    let indexed = run.sessions.checkpoints(run.thread.id()).await.unwrap();
+    assert_eq!(
+        indexed.iter().map(|r| r.checkpoint.id).collect::<Vec<_>>(),
+        [a[0].id]
+    );
+    turn(&run, "third question").await;
+    let text_seen = seen(&run.provider.requests().pop().unwrap());
+    assert!(text_seen.contains("first question") && text_seen.contains("second question"));
+    assert!(text_seen.contains("rewound these files") && text_seen.contains("- a.txt"));
+
+    // The conversation scope before the first checkpoint, with the files left alone.
+    let (_, result) = rewind_before(&run.thread, a[0].id, RewindScope::Conversation).await;
+    result.unwrap();
+    assert_eq!(read(&run.repo, "a.txt").unwrap(), b"a1\n");
+    finish(run).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rewind_before_is_refused_for_unknown_checkpoints_and_when_off() {
+    let f = fixture();
+    let run = start(&f, test_config(), vec![text("ok")]).await;
+    turn(&run, "hello").await;
+    let (_, result) = rewind_before(
+        &run.thread,
+        manthan_agent_protocol::CheckpointId::new_v7(),
+        RewindScope::Both,
+    )
+    .await;
+    let err = result.unwrap_err();
+    assert_eq!(err.code, AgentErrorCode::Config);
+    assert!(err.message.contains("no checkpoint"), "{}", err.message);
     finish(run).await;
 }

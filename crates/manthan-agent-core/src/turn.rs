@@ -65,6 +65,7 @@ pub(crate) async fn run(
         turn_id: turn.id,
         model: model.clone(),
     });
+    inner.control().turn = Some(turn.id);
     state.turns += 1;
     let started = inner
         .deps()
@@ -101,6 +102,8 @@ pub(crate) async fn run(
     };
     crate::skills::turn_ended(inner);
     crate::mcp::turn_ended(inner);
+    inner.control().turn = None;
+    crate::questions::withdraw(inner);
     let (status, err) = match result {
         Ok(status) => (status, None),
         Err(e) => {
@@ -972,7 +975,7 @@ pub(crate) fn context_for(
             .media
             .as_ref()
             .map(crate::media::MediaService::hook),
-        questions: None,
+        questions: crate::questions::hook(inner),
     }
 }
 
