@@ -305,6 +305,7 @@ impl ThreadHandle for CoreThread {
         self.inner.id
     }
 
+    #[allow(clippy::too_many_lines)] // one arm per operation
     async fn submit(&self, op: Op) -> Result<(), AgentError> {
         let inner = &self.inner;
         if inner.control().closed {
