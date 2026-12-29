@@ -316,6 +316,7 @@ impl Tool for WebFetchTool {
                     },
                     is_error: false,
                     truncation: None,
+                    images: Vec::new(),
                 });
             }
             let content_type = resp

@@ -502,6 +502,7 @@ mod tests {
                     content: String::new(),
                     is_error: false,
                     truncation: None,
+                    images: Vec::new(),
                 },
                 duration_ms: 0,
             }),

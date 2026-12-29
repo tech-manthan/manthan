@@ -527,6 +527,16 @@ export type HookRunStatus = "succeeded" | "blocked" | "failed" | "timed_out";
 /** Every value of HookRunStatus this version knows. */
 export const HOOK_RUN_STATUS_VALUES = ["succeeded", "blocked", "failed", "timed_out"] as const;
 
+/** An image ready to send to a model: already resized to the media limits. */
+export interface ImagePart {
+  /** Standard base64 with padding. */
+  data: string;
+  /** What it shows, for people and for text-only models ("page 3", "frame at 00:42"). */
+  label: string;
+  /** `image/png` or `image/jpeg` (also `image/gif`, `image/webp` from other sources). */
+  media_type: string;
+}
+
 /** A file, resolved against the thread's `cwd` (read after a `read` permission check). */
 export interface ImageSourcePath {
   type: "path";
@@ -1320,6 +1330,12 @@ export const TOOL_KIND_VALUES = ["read", "edit", "execute", "network", "internal
 export interface ToolOutput {
   /** Text for the model (already truncated: head + tail + "N lines omitted …"). */
   content: string;
+  /**
+   * Images for the model, in order after `content` (a `read` of a picture or a PDF page,
+   * an MCP image result). `content` names each one as `[Image: <label>]`. A model without
+   * vision gets a text description or a note instead.
+   */
+  images?: ImagePart[];
   /** `true` when the tool failed; `content` then says why, in words the model can act on. */
   is_error?: boolean;
   /** Set when `content` is a truncated view of a larger output. */

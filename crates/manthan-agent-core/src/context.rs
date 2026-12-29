@@ -367,6 +367,7 @@ mod tests {
                     content: text.to_owned(),
                     is_error: false,
                     truncation: None,
+                    images: Vec::new(),
                 },
                 duration_ms: 1,
             }),

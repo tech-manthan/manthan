@@ -857,6 +857,7 @@ fn model_error(text: impl Into<String>) -> ToolOutput {
         content: text.into(),
         is_error: true,
         truncation: None,
+        images: Vec::new(),
     }
 }
 
@@ -1048,6 +1049,7 @@ async fn execute(
                     content: String::new(),
                     is_error: false,
                     truncation: None,
+                    images: Vec::new(),
                 },
                 duration_ms: 0,
             }),

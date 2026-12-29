@@ -163,6 +163,23 @@ pub struct ToolOutput {
     /// Set when `content` is a truncated view of a larger output.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub truncation: Option<Truncation>,
+    /// Images for the model, in order after `content` (a `read` of a picture or a PDF page,
+    /// an MCP image result). `content` names each one as `[Image: <label>]`. A model without
+    /// vision gets a text description or a note instead.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<ImagePart>,
+}
+
+/// An image ready to send to a model: already resized to the media limits.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ImagePart {
+    /// `image/png` or `image/jpeg` (also `image/gif`, `image/webp` from other sources).
+    pub media_type: String,
+    /// Standard base64 with padding.
+    pub data: String,
+    /// What it shows, for people and for text-only models ("page 3", "frame at 00:42").
+    pub label: String,
 }
 
 /// Where the full output of a truncated result lives.

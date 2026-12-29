@@ -31,6 +31,7 @@ impl FakeTool {
                 content: content.to_owned(),
                 is_error: false,
                 truncation: None,
+                images: Vec::new(),
             },
             calls: Mutex::default(),
         }

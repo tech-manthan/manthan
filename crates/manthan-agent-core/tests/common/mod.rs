@@ -258,6 +258,7 @@ impl Tool for SlowTool {
             content: format!("done {tag}"),
             is_error: false,
             truncation: None,
+            images: Vec::new(),
         })
     }
 }

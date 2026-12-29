@@ -612,6 +612,17 @@ enum class HookRunStatus {
     @SerialName("timed_out") TIMED_OUT,
 }
 
+/** An image ready to send to a model: already resized to the media limits. */
+@Serializable
+data class ImagePart(
+    /** Standard base64 with padding. */
+    @SerialName("data") val data: String,
+    /** What it shows, for people and for text-only models ("page 3", "frame at 00:42"). */
+    @SerialName("label") val label: String,
+    /** `image/png` or `image/jpeg` (also `image/gif`, `image/webp` from other sources). */
+    @SerialName("media_type") val mediaType: String,
+)
+
 /**
  * Where an image comes from.
  *
@@ -1576,6 +1587,12 @@ enum class ToolKind {
 data class ToolOutput(
     /** Text for the model (already truncated: head + tail + "N lines omitted …"). */
     @SerialName("content") val content: String,
+    /**
+     * Images for the model, in order after `content` (a `read` of a picture or a PDF page,
+     * an MCP image result). `content` names each one as `[Image: <label>]`. A model without
+     * vision gets a text description or a note instead.
+     */
+    @SerialName("images") val images: List<ImagePart> = emptyList(),
     /** `true` when the tool failed; `content` then says why, in words the model can act on. */
     @SerialName("is_error") val isError: Boolean = false,
     /** Set when `content` is a truncated view of a larger output. */
