@@ -106,6 +106,7 @@ pub fn context(root: PathBuf) -> ToolContext {
         config: Arc::new(ToolsConfig::default()),
         sandbox: None,
         media: None,
+        questions: None,
     }
 }
 

@@ -961,6 +961,7 @@ pub(crate) fn context_for(
             .media
             .as_ref()
             .map(crate::media::MediaService::hook),
+        questions: None,
     }
 }
 

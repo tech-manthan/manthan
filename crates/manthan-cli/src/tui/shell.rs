@@ -77,6 +77,7 @@ impl Shell {
             config: Arc::clone(&self.config),
             sandbox: None,
             media: None,
+            questions: None,
         }
     }
 
