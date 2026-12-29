@@ -168,6 +168,14 @@ impl Runtime {
             &mut warnings,
         )?;
 
+        // The settings files' `checkpoints` and `autoMemory` switches win over config.toml.
+        if let Some(on) = &settings.checkpoints {
+            config.checkpoints.enabled = on.value;
+        }
+        if let Some(on) = &settings.auto_memory {
+            config.memory.auto_memory = on.value;
+        }
+        let org_memory = settings.org_flags.memory_org_memory.clone();
         let stores = open_stores(&home, &config).await?;
         let tools = builtin_tools(&config);
         let config = Arc::new(config);
@@ -185,11 +193,12 @@ impl Runtime {
         };
         let extensions = crate::extensions::load(&home, &project, trust_project, &config, &flags);
         warnings.extend(extensions.warnings.iter().cloned());
-        let agent = extensions.apply(
-            CoreAgent::new(deps).with_thread_resources(tools.resources),
-            &config,
-            &project,
-        );
+        let mut core = CoreAgent::new(deps).with_thread_resources(tools.resources);
+        // Org memory from the server flag; the agent uses it when `[memory] org_memory` is on.
+        if let Some(text) = org_memory {
+            core = core.with_org_memory(text);
+        }
+        let agent = extensions.apply(core, &config, &project);
         Ok(Self {
             agent,
             permissions,

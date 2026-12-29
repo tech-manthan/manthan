@@ -228,6 +228,7 @@ is left out of the menu and `/help`, and typing it says which setting turned it 
 | `review_command` | `/review` |
 | `memory_command` | `/memory` |
 | `rename_command` | `/rename` |
+| `rewind_command` | `/rewind` |
 | `login_command` | `/login`, `/logout` |
 
 For example `manthan --set ui.login_command=false`, or in `config.toml`:

@@ -194,6 +194,8 @@ pub enum Slash {
     Memory,
     /// `/rename <title>`.
     Rename(Option<String>),
+    /// `/rewind [<n> [files|conversation|both]]`: list checkpoints or rewind to one.
+    Rewind(Option<String>),
     /// `/login [server-url]`.
     Login(Option<String>),
     /// `/logout`.
@@ -291,7 +293,7 @@ const fn alias(mut info: CommandInfo, aliases: &'static [&'static str]) -> Comma
 }
 
 /// Planned commands, named once at the end of `/help` (they are not listed until they work).
-pub const PLANNED: &str = "More (MCP, agents, rewind, vim mode) is planned.";
+pub const PLANNED: &str = "More (MCP, agents, vim mode) is planned.";
 
 /// The commands `/help` and the suggestions menu list.
 pub const COMMANDS: &[CommandInfo] = &[
@@ -333,6 +335,12 @@ pub const COMMANDS: &[CommandInfo] = &[
         "list this project's sessions or resume one",
     ),
     cmd(Group::Session, "/rename", "<title>", "name this session"),
+    cmd(
+        Group::Session,
+        "/rewind",
+        "[<n> [files|conversation|both]]",
+        "list checkpoints, or go back to one",
+    ),
     cmd(
         Group::Session,
         "/export",
@@ -534,6 +542,7 @@ impl Slash {
             "/review" => Self::Review(arg),
             "/memory" => Self::Memory,
             "/rename" => Self::Rename(arg),
+            "/rewind" => Self::Rewind(arg),
             "/login" => Self::Login(arg),
             "/logout" => Self::Logout,
             "/version" => Self::Version,
@@ -572,6 +581,7 @@ impl Slash {
             Self::Review(_) => "/review",
             Self::Memory => "/memory",
             Self::Rename(_) => "/rename",
+            Self::Rewind(_) => "/rewind",
             Self::Login(_) => "/login",
             Self::Logout => "/logout",
             Self::Version => "/version",
@@ -602,6 +612,7 @@ pub fn command_switch(settings: &UiConfig, name: &str) -> Option<(bool, &'static
         "/review" => (settings.review_command, "review_command"),
         "/memory" => (settings.memory_command, "memory_command"),
         "/rename" => (settings.rename_command, "rename_command"),
+        "/rewind" => (settings.rewind_command, "rewind_command"),
         "/login" | "/logout" => (settings.login_command, "login_command"),
         _ => return None,
     })
@@ -1044,6 +1055,16 @@ impl App {
             }
             Event::Warning { message } => {
                 self.blocks.push(Block::Warning(message.clone()));
+            }
+            Event::Rewound { scope, .. } => self.notice(super::rewind::done(*scope)),
+            Event::TitleChanged { title } => {
+                if let Some(id) = self.thread {
+                    for item in &mut self.sessions {
+                        if item.value == id.to_string() {
+                            item.detail.clone_from(title);
+                        }
+                    }
+                }
             }
             Event::ThinkingChanged { level } => {
                 self.notice(format!("thinking: {}", thinking_name(*level)));

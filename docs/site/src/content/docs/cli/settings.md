@@ -75,6 +75,7 @@ diff_command = true            # /diff
 review_command = true          # /review
 memory_command = true          # /memory
 rename_command = true          # /rename
+rewind_command = true          # /rewind
 login_command = true           # /login, /logout
 
 [app_server]

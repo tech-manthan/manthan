@@ -382,6 +382,8 @@ pub struct UiConfig {
     pub memory_command: bool,
     /// The `/rename` command (names the session).
     pub rename_command: bool,
+    /// The `/rewind` command (lists checkpoints, rewinds to one).
+    pub rewind_command: bool,
     /// The `/login` and `/logout` commands.
     pub login_command: bool,
 }
@@ -413,6 +415,7 @@ impl Default for UiConfig {
             review_command: true,
             memory_command: true,
             rename_command: true,
+            rewind_command: true,
             login_command: true,
         }
     }
