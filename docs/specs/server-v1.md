@@ -317,7 +317,8 @@ left gets 404), and the org's owners and admins may read, list and export it, ea
   long (`delete_older_than`).
 - **Tools**: `web_search` (through `WebSearchProvider`; the default provider is a self-hosted
   SearXNG at config `web_search.searxng.base_url`, nothing searches while `web_search.provider =
-  off`), `fetch_page` (public pages only, robots.txt respected, no private, loopback or link-local
+  off`; the coding agent reaches the same provider through `POST /v1/agent/web_search`, api.md
+  § Agent web search), `fetch_page` (public pages only, robots.txt respected, no private, loopback or link-local
   addresses after DNS resolution, size and time limits), `run_code` (a sandbox outside the server
   process), MCP connectors registered by an admin.
 - **`run_code`** (flag `chat.tools.run_code.enabled`, config `[chat.run_code]`): Python or

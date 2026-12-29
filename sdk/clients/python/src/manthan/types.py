@@ -105,6 +105,42 @@ class AdminStats(TypedDict):
     version: str
 
 
+class _AgentWebSearchRequestRequired(TypedDict):
+    #: What to look for (1–400 characters after trimming).
+    q: str
+
+
+class AgentWebSearchRequest(_AgentWebSearchRequestRequired, total=False):
+    """The body: one search, as the agent's `web_search` tool sends it."""
+    #: Language tag such as `en`; none = the provider's default.
+    language: Optional[str]
+    #: Results wanted, 1–20; at most `web_search.max_results` are given. Default: that maximum.
+    limit: Optional[int]
+    #: SafeSearch 0 (off) to 2 (strict). The server never searches less strictly than
+    safe: Optional[int]
+
+
+class _AgentWebSearchResultRequired(TypedDict):
+    #: Short text from the page.
+    snippet: str
+    #: Page title.
+    title: str
+    #: `http` or `https` URL of the page.
+    url: str
+
+
+class AgentWebSearchResult(_AgentWebSearchResultRequired, total=False):
+    """One result."""
+    #: Publication date if the provider knows it, ISO 8601.
+    published: Optional[str]
+
+
+class AgentWebSearchResults(TypedDict):
+    """The answer: `{'results': [...]}`, best first."""
+    #: At most the smaller of `limit` and `web_search.max_results`.
+    results: List["AgentWebSearchResult"]
+
+
 class _ApiKeyRequired(TypedDict):
     #: Unix seconds.
     created_at: int

@@ -117,6 +117,12 @@ pub const ENDPOINTS: &[(&str, &str, Auth, &str)] = &[
         Auth::KeyOrJwt,
         "The coding agent's org settings",
     ),
+    (
+        "POST",
+        "/v1/agent/web_search",
+        Auth::KeyOrJwt,
+        "Web search for the coding agent",
+    ),
     ("GET", "/v1/me", Auth::KeyOrJwt, "The caller"),
     ("GET", "/v1/me/api-keys", Auth::Jwt, "Own API keys"),
     ("POST", "/v1/me/api-keys", Auth::Jwt, "Create an API key"),
@@ -1183,6 +1189,9 @@ fn bodies(verb: &str, path: &str, s: &mut Schemas) -> Bodies {
                 .additional_properties(Some(ObjectBuilder::new()))
                 .into(),
         ),
+        ("POST", "/v1/agent/web_search") => b
+            .request(s.of::<crate::agent_search::WebSearchRequest>())
+            .json("200", s.of::<crate::agent_search::WebSearchResults>()),
         ("GET", "/v1/me") => b.json("200", s.of::<User>()),
         ("GET", "/v1/me/preferences") => b.json("200", s.of::<Preferences>()),
         ("PATCH", "/v1/me/preferences") => b

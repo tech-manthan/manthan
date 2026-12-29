@@ -819,13 +819,21 @@ fn edit_rules_cover_renames_and_read_rules_cover_the_language_server() {
 
     let denied = engine(r#"{"permissions": {"deny": ["Edit"]}}"#);
     assert_eq!(kind(&denied.check(&rename)), "deny");
-    assert_eq!(kind(&denied.check(&lookup)), "allow", "Edit does not cover lsp");
+    assert_eq!(
+        kind(&denied.check(&lookup)),
+        "allow",
+        "Edit does not cover lsp"
+    );
 
     let asked = engine(r#"{"permissions": {"ask": ["Read"]}}"#);
     assert_eq!(kind(&asked.check(&lookup)), "ask");
     let no_reads = engine(r#"{"permissions": {"deny": ["Read"]}}"#);
     assert_eq!(kind(&no_reads.check(&lookup)), "deny");
-    assert_eq!(kind(&no_reads.check(&rename)), "ask", "Read does not cover lsp_rename");
+    assert_eq!(
+        kind(&no_reads.check(&rename)),
+        "ask",
+        "Read does not cover lsp_rename"
+    );
 
     // The tools' own names still work, and say no more than their own tool.
     let own = engine(r#"{"permissions": {"deny": ["LspRename"], "ask": ["Lsp"]}}"#);

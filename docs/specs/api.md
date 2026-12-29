@@ -259,6 +259,7 @@ The gateway calls the sidecar's `/health`, `/props`, `/slots`, `/metrics`, `/tok
 | 213 | POST | `/v1/me/export` | jwt | download own data as one JSON file (§ Own data); 5 per hour per person; audited `user.export`; flag `features.account_export` |
 | 214 | POST | `/v1/me/delete` | jwt | delete and erase own account (§ Own data): `{"confirm": "<the account's email>", "current_password"}`; needs a recent sign-in; 409 `last_owner`; 422 `invalid_state_change` for the last admin; 204; audited `user.delete` and `user.anonymise`; flag `features.account_delete` |
 | 215 | GET | `/v1/agent/policy` | key[flags:read]\|jwt | the coding agent's org settings: the flag `agent.policy` for the caller, a settings file as JSON (§ Agent policy) |
+| 216 | POST | `/v1/agent/web_search` | key[inference]\|jwt | the coding agent's web search through the server's provider; 404 while `web_search.provider` is `off` or `chat.tools.web_search.enabled` is off for the caller (§ Agent web search) |
 
 Still not planned: session listing, the Batch API.
 
@@ -496,6 +497,35 @@ one. Supports `If-None-Match` (the ETag hashes the body).
 }
 ```
 Errors: 401, 403 `insufficient_scope`.
+
+## Agent web search
+
+### `POST /v1/agent/web_search`
+One web search for the coding agent's `web_search` tool (config `web_search_provider =
+"server"`), through the provider of `web_search.provider` (SearXNG at config
+`web_search.searxng.base_url`). Answers 404 `not_found`, whatever the body, while
+`web_search.provider` is `off`, while `chat.tools.web_search.enabled` is off for the caller, or
+while no provider is configured; the agent shows that as "not enabled".
+```json
+{ "q": "tokio select cancel safety", "limit": 5, "language": "en", "safe": 1 }
+```
+`q` is required (1–400 characters after trimming). `limit` (1–20) is capped by
+`web_search.max_results` and defaults to it; `safe` (0–2) is raised to `web_search.safe_search`
+and defaults to it; `language` is a tag of letters, digits and `-` (at most 35). Answer, best
+first, `http` and `https` pages only:
+```json
+{ "results": [ { "title": "…", "url": "https://…", "snippet": "…", "published": null } ] }
+```
+Each search takes one request from the plan's requests per minute (its own one-minute window,
+per person, beside the model routes' bucket) and is refused while a monthly token quota or the
+organisation's budget is used up ([server-v1.md](server-v1.md) § Organisations and tenancy). The query text is never logged.
+
+Errors: 401; 403 `insufficient_scope` (keys need `inference`), `email_not_verified`; 400
+`invalid_body` (`param` `q`, `limit`, `safe` or `language`); 429 `rate_limit_exceeded` (the
+plan's limit, or `param` `web_search` when the provider itself limits; `Retry-After` from the
+provider when it sent one), `tokens_per_day_exceeded` (`param` `tokens_per_month` or the
+budget); 502 `upstream_error` (the provider failed or answered no JSON); 504 `backend_timeout`
+(longer than `web_search.searxng.timeout`); 503 `shutting_down`.
 
 ---
 

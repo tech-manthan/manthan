@@ -2,6 +2,7 @@
 
 mod admin;
 mod agent_policy;
+mod agent_search;
 mod auth;
 mod catalog;
 mod chat;

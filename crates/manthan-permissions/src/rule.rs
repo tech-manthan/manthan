@@ -113,9 +113,7 @@ impl ToolSel {
             Self::Bash => t == "bash",
             // The language server only reads; a rename changes files like an edit does.
             Self::Read => t == "read" || t == "lsp",
-            Self::Edit => {
-                t == "edit" || t == "write" || t == "notebookedit" || t == "lsprename"
-            }
+            Self::Edit => t == "edit" || t == "write" || t == "notebookedit" || t == "lsprename",
             Self::Write => t == "write",
             Self::Glob => t == "glob",
             Self::Grep => t == "grep",
