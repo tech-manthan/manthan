@@ -277,6 +277,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)] // Unix absolute paths
     fn default_policy_writes_the_project_and_has_no_network() {
         let p = build_policy(&inputs(Path::new("/work/app")));
         assert_eq!(p.mode, SandboxMode::WorkspaceWrite);
@@ -296,6 +297,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)] // Unix absolute paths
     fn plan_mode_is_read_only_with_no_roots() {
         let mut i = inputs(Path::new("/work/app"));
         i.read_only = true;

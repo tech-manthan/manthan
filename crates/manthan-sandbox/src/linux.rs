@@ -92,7 +92,7 @@ fn probe() -> Probe {
     let fs = Ruleset::default()
         .set_compatibility(CompatLevel::HardRequirement)
         .handle_access(AccessFs::from_all(ABI::V1))
-        .and_then(|r| r.create());
+        .and_then(Ruleset::create);
     if let Err(e) = fs {
         return unavailable(format!(
             "Landlock is not enabled in this kernel ({e}); add `landlock` to the `lsm=` boot \
@@ -102,7 +102,7 @@ fn probe() -> Probe {
     let tcp_rules = Ruleset::default()
         .set_compatibility(CompatLevel::HardRequirement)
         .handle_access(AccessNet::from_all(ABI::V4))
-        .and_then(|r| r.create())
+        .and_then(Ruleset::create)
         .is_ok();
     Probe {
         status: SandboxStatus::Available {

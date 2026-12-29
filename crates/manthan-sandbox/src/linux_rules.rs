@@ -285,7 +285,8 @@ pub fn kernel_version(release: &str) -> Option<(u32, u32)> {
 /// Landlock's first version came with Linux 5.13.
 pub const LANDLOCK_MIN_KERNEL: (u32, u32) = (5, 13);
 
-#[cfg(test)]
+// Linux rules use Unix paths; they never run on Windows.
+#[cfg(all(test, unix))]
 mod tests {
     #[test]
     fn kernel_versions() {
