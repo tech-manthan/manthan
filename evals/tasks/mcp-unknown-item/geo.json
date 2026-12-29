@@ -1,0 +1,29 @@
+{
+  "name": "geo",
+  "tools": [
+    {
+      "name": "timezone_of",
+      "description": "IANA time zone of a city.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "city": {
+            "type": "string",
+            "description": "City name"
+          }
+        },
+        "required": [
+          "city"
+        ]
+      },
+      "key": "city",
+      "answers": {
+        "Lisbon": "Europe/Lisbon",
+        "Osaka": "Asia/Tokyo",
+        "Atlantis": "ERROR: city not found: Atlantis",
+        "Quito": "America/Guayaquil",
+        "*": "ERROR: city not found"
+      }
+    }
+  ]
+}

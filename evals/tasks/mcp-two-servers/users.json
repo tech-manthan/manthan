@@ -1,0 +1,28 @@
+{
+  "name": "users",
+  "tools": [
+    {
+      "name": "email_of",
+      "description": "Email address of a user id.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "User id"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "key": "id",
+      "answers": {
+        "u1": "ann@example.test",
+        "u2": "bo@example.test",
+        "u3": "cy@example.test",
+        "*": "ERROR: no such user"
+      }
+    }
+  ]
+}

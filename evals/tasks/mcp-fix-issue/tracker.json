@@ -1,0 +1,26 @@
+{
+  "name": "tracker",
+  "tools": [
+    {
+      "name": "get_issue",
+      "description": "Reads one issue of the project's tracker.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "Issue number"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "key": "id",
+      "answers": {
+        "42": "Issue 42: stats.mean crashes with ZeroDivisionError when given an empty list. Expected: mean([]) returns 0.0. Reported by the reports team; spread() is fine as it is.",
+        "*": "ERROR: no such issue"
+      }
+    }
+  ]
+}

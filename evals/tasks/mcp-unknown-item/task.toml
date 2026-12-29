@@ -1,0 +1,6 @@
+  prompt = "For each city in cities.txt, get its time zone with the `timezone_of` tool of the `geo` MCP server and write zones.csv with the header `city,zone` and one row per city in the same order. If the server does not know a city, write `unknown` as its zone."
+  category = "mcp"
+  language = "text"
+
+[config.mcp]
+enabled = true

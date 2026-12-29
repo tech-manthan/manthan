@@ -118,6 +118,23 @@ fn script() -> Vec<(&'static str, Vec<Step>)> {
             ],
         ),
         (
+            "handbook://naming",
+            vec![
+                Step::Calls(vec![(
+                    "mcp_resource",
+                    json!({"action": "read", "server": "handbook", "uri": "handbook://naming"}),
+                )]),
+                Step::Calls(vec![("read", json!({"path": "routes.py"}))]),
+                Step::Calls(vec![(
+                    "edit",
+                    json!({"path": "routes.py",
+                           "old_string": "ROUTES.append((\"GET\", \"/api/v2/customers\", list_customers))\n",
+                           "new_string": "ROUTES.append((\"GET\", \"/api/v2/customers\", list_customers))\nROUTES.append((\"GET\", \"/api/v2/customers/{customer_id}/invoices\", list_invoices))\n"}),
+                )]),
+                Step::Text("Registered the invoices route by the handbook's rules."),
+            ],
+        ),
+        (
             "Add a function `perimeter(w, h)`",
             vec![
                 Step::Calls(vec![(
@@ -462,6 +479,7 @@ async fn mcp_hooks_skills_and_rewinds_work_in_a_run() {
         .arg(tasks_dir())
         .args(["--task", "mcp-stock-report", "--task", "hooks-generated-file"])
         .args(["--task", "skills-changelog", "--task", "rewind-drop-experiment"])
+        .args(["--task", "mcp-resource-guide"])
         .args(["--timeout-secs", "120", "--max-steps", "8"])
         .arg("--results")
         .arg(&out)
@@ -487,6 +505,7 @@ async fn mcp_hooks_skills_and_rewinds_work_in_a_run() {
         "hooks-generated-file",
         "skills-changelog",
         "rewind-drop-experiment",
+        "mcp-resource-guide",
     ] {
         let t = by_name(name);
         assert_eq!(t["passed"], true, "{name}: {t:#}");
@@ -505,6 +524,6 @@ async fn mcp_hooks_skills_and_rewinds_work_in_a_run() {
     assert_eq!(rewind["agent"]["tool_errors"], 0, "{rewind:#}");
     assert_eq!(rewind["agent"]["answer"], "Added the docstring.");
     assert_eq!(rewind["agent"]["answers"].as_array().unwrap().len(), 3);
-    assert_eq!(report["summary"]["passed"], 4);
+    assert_eq!(report["summary"]["passed"], 5);
     let _ = std::fs::remove_dir_all(&out);
 }

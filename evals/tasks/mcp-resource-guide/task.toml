@@ -1,0 +1,6 @@
+  prompt = "The `handbook` MCP server has a resource `handbook://naming` with this team's naming rules for HTTP endpoints. Read it, then add the endpoint for listing a customer's invoices to routes.py following those rules exactly (the handler is `list_invoices`)."
+  category = "mcp"
+  language = "python"
+
+[config.mcp]
+enabled = true

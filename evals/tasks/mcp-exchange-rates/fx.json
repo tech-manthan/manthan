@@ -1,0 +1,26 @@
+{
+  "name": "fx",
+  "tools": [
+    {
+      "name": "rate",
+      "description": "Today's exchange rate for a currency pair like EUR/USD.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "pair": {
+            "type": "string",
+            "description": "Pair, e.g. EUR/USD"
+          }
+        },
+        "required": [
+          "pair"
+        ]
+      },
+      "key": "pair",
+      "answers": {
+        "EUR/USD": "1 EUR = 1.1734 USD (2026-12-30)",
+        "*": "ERROR: unknown pair; use the form EUR/USD"
+      }
+    }
+  ]
+}
