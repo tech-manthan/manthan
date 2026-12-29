@@ -212,7 +212,29 @@ async fn dispatch(cli: Cli, started: Instant) -> Result<i32, CliError> {
         }
         Some(Command::Sessions { action }) => run_sessions(ctx, action).await,
         Some(Command::Config { action }) => run_config(&ctx, action),
+        Some(Command::Plugin { action }) => run_plugin(&ctx, action).await,
     }
+}
+
+async fn run_plugin(ctx: &Context, action: crate::plugins::PluginAction) -> Result<i32, CliError> {
+    let cwd = std::env::current_dir().map_err(CliError::io("."))?;
+    let project = Project::detect(&cwd).ok();
+    let flags = crate::flags::FlagsCache::load(ctx.home.root(), ctx.config.server.url.as_ref());
+    let trusted = match &project {
+        Some(p) => ctx.global.trust_project || trust::state(ctx.home.root(), &p.root)?.trusted(),
+        None => false,
+    };
+    let plugin_ctx = crate::plugins::PluginContext {
+        home: &ctx.home,
+        config: &ctx.config,
+        flags: &flags,
+        project: project.as_ref(),
+        trusted,
+    };
+    for line in crate::plugins::run(&plugin_ctx, action, &cwd).await? {
+        println!("{line}");
+    }
+    Ok(0)
 }
 
 fn parse_thread(text: &str) -> Result<ThreadId, CliError> {

@@ -206,6 +206,14 @@ pub enum Slash {
     TerminalSetup,
     /// `/bug`.
     Bug,
+    /// `/hooks`: configured hooks, where each comes from, which are skipped.
+    Hooks,
+    /// `/skills`: skills and custom commands.
+    Skills,
+    /// `/plugin [action]`: plugins and marketplaces.
+    Plugin(Option<String>),
+    /// `/output-style [name]`: list output styles or choose one.
+    OutputStyle(Option<String>),
     /// `/quit`, `/exit`.
     Quit,
 }
@@ -283,7 +291,7 @@ const fn alias(mut info: CommandInfo, aliases: &'static [&'static str]) -> Comma
 }
 
 /// Planned commands, named once at the end of `/help` (they are not listed until they work).
-pub const PLANNED: &str = "More (MCP, hooks, agents, plugins, rewind, vim mode) is planned.";
+pub const PLANNED: &str = "More (MCP, agents, rewind, vim mode) is planned.";
 
 /// The commands `/help` and the suggestions menu list.
 pub const COMMANDS: &[CommandInfo] = &[
@@ -403,6 +411,25 @@ pub const COMMANDS: &[CommandInfo] = &[
         "[branch|commit|range]",
         "have the agent review changes (default: uncommitted)",
     ),
+    cmd(
+        Group::Project,
+        "/hooks",
+        "",
+        "configured hooks, where each comes from, and which are skipped",
+    ),
+    cmd(Group::Project, "/skills", "", "skills and custom commands"),
+    cmd(
+        Group::Project,
+        "/plugin",
+        "[list|install|enable|disable|update|uninstall|marketplace]",
+        "plugins and marketplaces",
+    ),
+    cmd(
+        Group::ModelMode,
+        "/output-style",
+        "[name]",
+        "list output styles or choose one (from the next session)",
+    ),
     // Account
     cmd(
         Group::Account,
@@ -506,6 +533,10 @@ impl Slash {
             "/release-notes" => Self::ReleaseNotes,
             "/terminal-setup" => Self::TerminalSetup,
             "/bug" => Self::Bug,
+            "/hooks" => Self::Hooks,
+            "/skills" => Self::Skills,
+            "/plugin" | "/plugins" => Self::Plugin(arg),
+            "/output-style" => Self::OutputStyle(arg),
             "/quit" | "/exit" => Self::Quit,
             other => return Err(format!("unknown command {other}; /help lists them")),
         })
@@ -540,6 +571,10 @@ impl Slash {
             Self::ReleaseNotes => "/release-notes",
             Self::TerminalSetup => "/terminal-setup",
             Self::Bug => "/bug",
+            Self::Hooks => "/hooks",
+            Self::Skills => "/skills",
+            Self::Plugin(_) => "/plugin",
+            Self::OutputStyle(_) => "/output-style",
             Self::Quit => "/quit",
         }
     }
@@ -671,6 +706,8 @@ pub struct App {
     pub render_cache: std::cell::RefCell<super::render::TranscriptCache>,
     /// Frames drawn so far (the loop draws only when something changed).
     pub frames: u64,
+    /// Custom slash commands: `/name`, what the menu says, whether it takes arguments.
+    pub custom_commands: Vec<(String, String, bool)>,
 }
 
 /// Ctrl+R reverse search through the history.
@@ -793,6 +830,7 @@ impl App {
             edit_file: None,
             render_cache: std::cell::RefCell::default(),
             frames: 0,
+            custom_commands: Vec::new(),
         }
     }
 
@@ -1329,14 +1367,16 @@ impl App {
                 let takes_arg = COMMANDS
                     .iter()
                     .find(|c| c.name == item.value || c.aliases.contains(&item.value.as_str()))
-                    .is_some_and(|c| !c.args.is_empty());
+                    .is_some_and(|c| !c.args.is_empty())
+                    || self.custom_takes_arguments(&item.value);
                 // Only these wait for their argument on Enter; the others run as they are
                 // (Tab still lists their arguments).
                 let has_choices = matches!(
                     item.value.as_str(),
                     "/mode" | "/model" | "/thinking" | "/resume"
                 ) && !self.argument_items(&item.value).is_empty();
-                if enter && !(takes_arg && has_choices) {
+                if enter && !(takes_arg && has_choices) && !self.custom_takes_arguments(&item.value)
+                {
                     self.set_input(item.value);
                     return self.submit();
                 }
@@ -1463,6 +1503,7 @@ impl App {
                                 Suggestion::new(c.name, detail)
                             })
                             .collect::<Vec<_>>();
+                        items.extend(self.custom_suggestions());
                         // Aliases (`/usage`) are matched only once something is typed, so the
                         // full list shows each command once.
                         if before.len() > 1 {
@@ -1834,6 +1875,7 @@ impl App {
                     Vec::new()
                 }
                 Ok(cmd) => vec![Action::Command(cmd)],
+                Err(_) if self.is_custom_command(&text) => vec![Action::Send(text)],
                 Err(message) => {
                     self.error(message);
                     Vec::new()

@@ -69,11 +69,14 @@ pub struct Runtime {
     pub bypass_allowed: bool,
     /// Problems worth showing (a provider that could not be built, ...).
     pub warnings: Vec<String>,
+    /// Hooks, skills, custom commands, output styles and plugins of this session.
+    pub extensions: Arc<crate::extensions::Extensions>,
     provider_errors: BTreeMap<String, String>,
 }
 
 impl Runtime {
     /// Builds everything.
+    #[allow(clippy::too_many_lines)] // one step after the other
     pub async fn build(spec: RuntimeSpec) -> Result<Self, CliError> {
         let RuntimeSpec {
             home,
@@ -162,7 +165,13 @@ impl Runtime {
             home: home.clone(),
             config: Arc::clone(&config),
         };
-        let agent = CoreAgent::new(deps).with_thread_resources(tools.resources);
+        let extensions = crate::extensions::load(&home, &project, trust_project, &config, &flags);
+        warnings.extend(extensions.warnings.iter().cloned());
+        let agent = extensions.apply(
+            CoreAgent::new(deps).with_thread_resources(tools.resources),
+            &config,
+            &project,
+        );
         Ok(Self {
             agent,
             permissions,
@@ -175,6 +184,7 @@ impl Runtime {
             home,
             bypass_allowed,
             warnings,
+            extensions: Arc::new(extensions),
             provider_errors,
         })
     }
