@@ -144,11 +144,11 @@ Items already built before this phase are ticked with their evidence.
 - Config: `[hooks] [skills] [commands] [plugins]` (exist); flags `agent.hooks.managed_only`, `agent.plugins.allowed_marketplaces`.
 
 ### 4.E Subagents and background tasks (`agent-core/src/subagent/`, `tasks.rs`)
-- [ ] Agent files `.manthan/agents/*.md` (parser exists in `manthan-extensibility::agents`), built-in `general` and `explorer` agents.
-- [ ] `task` tool: child thread with its own context, the parent's engine and mode (never wider), `max_depth`, `max_steps`; summary returned; `subagent_started/completed` events.
-- [ ] Parallel runs (`max_parallel`), background runs as `BackgroundTask`, worktree isolation (`git worktree`), agent-to-agent messages (`send_message` to a running background subagent).
-- [ ] Background shell tasks (`bash` with `run_in_background`), the monitor tool, `Op::KillTask`, `/tasks`.
-- [ ] Scheduled/recurring tasks while the session is open (`scheduled_tasks`).
+- [x] Agent files `.manthan/agents/*.md` (parser exists in `manthan-extensibility::agents`), built-in `general` and `explorer` agents.
+- [x] `task` tool: child thread with its own context, the parent's engine and mode (never wider), `max_depth`, `max_steps`; summary returned; `subagent_started/completed` events.
+- [x] Parallel runs (`max_parallel`), background runs as `BackgroundTask`, worktree isolation (`git worktree`), agent-to-agent messages (`send_message` to a running background subagent).
+- [x] Background shell tasks (`bash` with `run_in_background`), the monitor tool, `Op::KillTask`, `/tasks`.
+- [x] Scheduled/recurring tasks while the session is open (`scheduled_tasks`).
 - Config: `[subagents]` (exists); flag `agent.subagents.max_parallel`.
 
 ### 4.F Context, memory, checkpoints (`agent-core`, `crates/manthan-store`; request 367)
@@ -162,10 +162,10 @@ Items already built before this phase are ticked with their evidence.
 - Config: `[checkpoints] [memory]` (exist).
 
 ### 4.G Media (`crates/manthan-media`; request 368)
-- [ ] Converters: images (resize to limits), PDF (pdfium text + page images, ranges), docx/pptx (zip + quick-xml), xlsx/xls/ods/csv (calamine), notebooks (`.ipynb` cells + outputs), audio (whisper.cpp or the server's transcription), video (ffmpeg keyframes + transcript), URL → markdown (existing `web_fetch`).
-- [ ] `read`, `@` mentions, pasted images (`UserContent::Image`), MCP image results go through it; `omitted` hints.
-- [ ] Providers image block (request 368) and the vision fallback (`vision_fallback`, flag `agent.media.vision_model`).
-- [ ] Tests with small committed sample files of each kind (no copyrighted content).
+- [x] Converters: images (resize to limits), PDF (pdfium text + page images, ranges), docx/pptx (zip + quick-xml), xlsx/xls/ods/csv (calamine), notebooks (`.ipynb` cells + outputs), audio (whisper.cpp or the server's transcription), video (ffmpeg keyframes + transcript), URL → markdown (existing `web_fetch`).
+- [x] `read`, `@` mentions, pasted images (`UserContent::Image`), MCP image results go through it; `omitted` hints.
+- [x] Providers image block (request 368) and the vision fallback (`vision_fallback`, flag `agent.media.vision_model`).
+- [x] Tests with small committed sample files of each kind (no copyrighted content).
 - Config: `[media]` (exists).
 
 ### 4.H App-server and SDKs (`crates/manthan-app-server`, `sdk/agent/`; requests 362, 371)
@@ -232,9 +232,9 @@ Answered by the user on 2026-12-29 ("yes do all these and make proper documentat
 | 4.B permissions + settings | `ws/p4-b-permissions` | Merged 2026-12-29 | auto mode, settings layers, audit log, policy route |
 | 4.C MCP | `ws/p4-c-mcp` | Building (wave 2) | also the sandbox, hook and permission glue (requests 379, 384, 387, 395) |
 | 4.D extensibility | `ws/p4-d-extensibility` | Merged 2026-12-29 | hooks, skills, commands, styles, plugins |
-| 4.E subagents | `ws/p4-e-subagents` | Building (wave 2) | |
+| 4.E subagents | `ws/p4-e-subagents` | Merged 2026-12-29 | task tool, parallel and background runs, worktrees, schedule, `/tasks` |
 | 4.F context + memory | `ws/p4-f-context` | Building (wave 2) | |
-| 4.G media | `ws/p4-g-media` | Building (wave 2) | |
+| 4.G media | `ws/p4-g-media` | Merged 2026-12-29 | images, PDF, office files, sheets, audio; vision fallback |
 | 4.H app-server + SDKs | `ws/p4-h-app-server` | Merged 2026-12-29 | TypeScript and Python SDKs; Kotlin types not compiled |
 | 4.I tools | — | Waiting (wave 3) | |
 | 4.J evals | — | Waiting (wave 4) | |
