@@ -93,3 +93,40 @@ Rules from the file cannot be edited in the console.
 | `models.ollama.import_enabled` | `false` | Ollama import |
 
 Clients can read the flags marked client-visible at `GET /v1/flags`.
+
+## Policy for the coding agent
+
+The `agent.*` flags set policy for everyone's `manthan` agent. The agent reads them from
+`GET /v1/flags` at sign-in and every `server.flags_refresh_secs`, and they only tighten what
+people's own settings allow (the vision model and the org memory supply defaults). Choose them
+per plan, role or person with rules.
+
+| Flag | Default | Use |
+|---|---|---|
+| `agent.default_permission_mode` | `unset` | the mode sessions start in (`--mode` still wins); `unset`: people's settings decide |
+| `agent.bypass_mode_allowed` | `true` | `false`: bypass mode is refused |
+| `agent.auto_mode_allowed` | `true` | `false`: auto mode is refused |
+| `agent.compaction.threshold` | `0` | percent of the context at which sessions compact; `0`: people's own setting |
+| `agent.sandbox.required` | `false` | refuse shell commands without the OS sandbox |
+| `agent.sandbox.network_allowlist` | `[]` | hosts sandboxed commands may reach |
+| `agent.mcp.allowed_servers` | `[]` | MCP server names people may add; empty: no limit |
+| `agent.mcp.denied_servers` | `[]` | MCP server names never started |
+| `agent.hooks.managed_only` | `false` | only managed and server-policy hooks run |
+| `agent.plugins.allowed_marketplaces` | `[]` | plugin marketplaces allowed; empty: no limit |
+| `agent.subagents.max_parallel` | `4` | most subagents at once per session |
+| `agent.media.vision_model` | `""` | default model that describes images |
+| `agent.memory.org_memory` | `""` | text added to every session's memory |
+| `agent.policy` | `{}` | a whole settings file for the agent (see below) |
+
+`agent.policy` holds a settings file as JSON (at most 64 KiB), the same format as
+`~/.manthan/settings.json`: deny and ask rules, sandbox settings, hooks, MCP server lists,
+`allowManagedPermissionRulesOnly` and `allowManagedHooksOnly`. It is not in `GET /v1/flags`;
+each signed-in agent fetches it from `GET /v1/agent/policy` and puts it above people's own files.
+An agent refuses a policy that is not a valid settings file and keeps the last good one, so try a
+new policy on yourself first with a `users` rule:
+
+```sh
+manthan-server flags set agent.policy '{"permissions": {"deny": ["Bash(curl:*)"]}}'
+```
+
+Details: [Permissions and rules](../../cli/permissions/#policy-from-the-server).

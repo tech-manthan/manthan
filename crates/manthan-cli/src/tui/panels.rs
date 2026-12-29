@@ -390,6 +390,16 @@ pub async fn doctor(input: DoctorInput) -> Vec<Check> {
             },
         },
     });
+    if let Ok(config) = crate::config::load(&input.config_path, input.env.clone()) {
+        let sandbox = manthan_sandbox::detect(&config.sandbox);
+        let line = manthan_sandbox::status::doctor_line(&config.sandbox, &sandbox.status());
+        checks.push(Check {
+            name: "sandbox",
+            ok: line.ok,
+            detail: line.detail,
+            fix: line.fix,
+        });
+    }
     checks.push(
         match std::process::Command::new("git").arg("--version").output() {
             Ok(out) if out.status.success() => Check::pass(

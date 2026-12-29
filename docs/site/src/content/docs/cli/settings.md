@@ -43,13 +43,20 @@ bash_max_timeout_secs = 600
 max_output_bytes = 30000       # longer tool output is saved to a file, the model sees head and tail
 web_fetch_max_bytes = 5242880
 
+[sandbox]                      # the OS sandbox for commands, see Sandbox
+enabled = false                # use it at all; settings files cannot turn it on while this is false
+fail_closed = true             # sandbox unavailable: ask before running unconfined (false: run, with a warning)
+linux_mechanism = "auto"       # "auto", "bubblewrap" or "landlock"
+egress_proxy = true            # the local proxy for allowed hosts (false: no network in the sandbox)
+proxy_max_body_bytes = 67108864  # largest plain-HTTP body the proxy relays
+
 [ui]
 show_reasoning = false         # true: keep the model's thinking open after it finishes (Ctrl+O toggles)
 color = true                   # NO_COLOR also turns colour off
 suggestions = true             # the / menu and its argument lists
 file_suggestions = true        # @ suggests files
 file_index_limit = 20000       # most files indexed for @
-mode_cycle = true              # Shift+Tab cycles default, accept-edits, plan
+mode_cycle = true              # Shift+Tab cycles default, accept-edits, plan (and auto when allowed)
 save_history = true            # input history per project, never lines that look like secrets
 history_size = 1000
 multiline = true               # Shift+Enter and \ Enter add a line
@@ -76,7 +83,34 @@ websocket = false              # allow --listen ws://127.0.0.1:<port>
 local_socket = true            # allow --listen unix:<path>
 max_threads_per_connection = 16
 max_queued_events = 10000      # messages waiting for a slow client before it is cut off
+
+[permissions]
+audit = true                   # append every permission decision to projects/<project>/audit.jsonl
+auto_mode = false              # auto mode may be chosen (it also needs the OS sandbox)
+
+[hooks]
+enabled = false                # run hooks from the settings files and plugins
+default_timeout_secs = 60      # a hook without its own timeout is stopped after this
+max_output_bytes = 1048576     # hook output beyond this is cut (an HTTP answer beyond it fails)
+http = true                    # false: HTTP hooks are skipped
+
+[skills]
+enabled = false                # list skills to the model and offer the skill tool
+max_listed = 50                # most skills in the list
+max_description_chars = 1024   # each description is cut to this
+
+[commands]
+enabled = false                # custom slash commands from .manthan/commands and plugins
+shell_expansion = true         # run !`cmd` lines of a command (through the permission rules)
+
+[plugins]
+enabled = false                # load enabled plugins; allow `manthan plugin` to install them
+require_signature = true       # only plugins signed by a trusted key
+trusted_keys = []              # base64 Ed25519 public keys
 ```
+
+[Hooks](../hooks/), [skills](../skills/), [custom commands](../custom-commands/) and
+[plugins](../plugins/) each have their own page.
 
 What each `[ui]` key does is on [Keyboard and shortcuts](../keyboard/#settings) and
 [Slash commands](../commands/#switching-commands-off). In the interface, `/config` shows every
@@ -100,16 +134,33 @@ only.
 
 ## settings.json: permissions per user and project
 
-Three layers, merged in this order:
+Settings come from these layers, highest first:
 
-| File | Scope | Commit it? |
+| Layer | Where | Who writes it |
 |---|---|---|
+| managed settings | `/Library/Application Support/Manthan/managed-settings.json` (macOS), `/etc/manthan/managed-settings.json` (Linux), `%ProgramData%\Manthan\managed-settings.json` (Windows) | the machine's administrator |
+| server policy | the server's `agent.*` flags and `GET /v1/agent/policy`, cached in `~/.manthan/flags.json` and `policy.json` | your organisation |
+| command line | `--settings <file or JSON>`, `--allow`, `--ask`, `--deny`, `--mode` | you, this run |
+| `<project>/.manthan/settings.local.json` | you, this project | not committed (keep it git-ignored) |
+| `<project>/.manthan/settings.json` | the project, shared | committed |
 | `~/.manthan/settings.json` | you, every project | — |
-| `<project>/.manthan/settings.json` | the project, shared | yes |
-| `<project>/.manthan/settings.local.json` | you, this project | no (keep it git-ignored) |
+| plugins | enabled plugins' hooks | plugin authors |
 
-Single values: the later layer wins. Rule lists: merged from all layers, then this session's
-approvals, then `--allow` / `--deny`. Unknown keys are errors.
+Single values: the highest layer that sets one wins (`--mode` always wins for the starting
+mode). Rule lists, hooks and domain lists: merged from all layers, each entry keeping its source.
+Unknown keys are errors, in every layer.
+
+- **Trust.** In a folder you have not trusted, its two `.manthan` files may only tighten: deny
+  and ask rules, `defaultMode` `plan` or `default`, turning the sandbox on, denied domains and
+  refused MCP servers. Everything else they set is ignored, and `/permissions` lists it.
+- **Policy-only keys.** `allowManagedPermissionRulesOnly`, `allowManagedHooksOnly`,
+  `allowedMcpServers` and `deniedMcpServers` count only in managed settings and the server policy;
+  `disableBypassMode` also in your user file. With `allowManagedPermissionRulesOnly` only managed
+  and server rules apply; with `allowManagedHooksOnly` only their hooks run.
+- **Plugins** may only add hooks.
+- `--settings` takes a path (relative to the current folder) or a JSON object:
+  `manthan --settings '{"permissions": {"deny": ["WebFetch"]}}'`.
+  `MANTHAN_CLI_MANAGED_SETTINGS=<path>` reads the managed file from another place.
 
 ```json
 {
@@ -125,8 +176,35 @@ approvals, then `--allow` / `--deny`. Unknown keys are errors.
 }
 ```
 
-`defaultMode` is one of `plan`, `default`, `accept-edits`, `bypass` ([Modes](../modes/)).
+The `sandbox` section (`enabled`, `autoAllowBashIfSandboxed`, `allowUnsandboxedCommands`,
+`excludedCommands`, `writableRoots`, `network.allowedDomains`, `network.deniedDomains`,
+`network.allowLocalBinding`) is described on [Sandbox](../sandbox/#turning-it-on).
+
+`defaultMode` is one of `plan`, `default`, `accept-edits`, `auto`, `bypass` ([Modes](../modes/)).
+
+| Key | Effect |
+|---|---|
+| `[permissions] audit` | `true` (default): every permission decision goes to the [audit log](../permissions/#audit-log) |
+| `[permissions] auto_mode` | `false` (default): [auto mode](../modes/#auto-mode) cannot be chosen |
+| `sandbox.autoAllowBashIfSandboxed` | shell commands run without asking in `default` and `accept-edits` while the sandbox is available |
+| `sandbox.excludedCommands` | command patterns (`docker:*`) that run outside the sandbox and so always ask in auto mode |
+
 Rule syntax: [Permissions and rules](../permissions/).
+
+Keys for hooks, plugins and output styles:
+
+| Key | What it is |
+|---|---|
+| `hooks` | [hooks](../hooks/) by event; hooks from every layer run |
+| `disableAllHooks` | `true`: no hook runs, plugins' included |
+| `allowManagedHooksOnly` | in the managed file: only its own hooks run |
+| `enabledPlugins` | `{"<plugin>@<marketplace>": true}`; `manthan plugin enable` writes it in `~/.manthan/settings.json` |
+| `extraKnownMarketplaces` | marketplaces by name, `{"acme": {"source": "git", "url": "…"}}` (also `"url"` and `"directory"` with `"path"`) |
+| `outputStyle` | the [output style](../output-styles/) by name |
+
+A managed settings file (`/Library/Application Support/Manthan/managed-settings.json` on macOS,
+`/etc/manthan/managed-settings.json` on Linux, or the path in `MANTHAN_CLI_MANAGED_SETTINGS`) is
+read first and is meant for an administrator.
 
 ## Environment variables
 
@@ -134,6 +212,7 @@ Rule syntax: [Permissions and rules](../permissions/).
 |---|---|
 | `MANTHAN_CLI_HOME` | the CLI's folder (default `~/.manthan`) |
 | `MANTHAN_CLI_ALLOW_BYPASS=1` | permits `bypass` mode |
+| `MANTHAN_CLI_MANAGED_SETTINGS` | the managed settings file to read instead of the one for this OS |
 | `MANTHAN_CLI_*` | any `config.toml` key, `__` between levels: `MANTHAN_CLI_MODEL`, `MANTHAN_CLI_UI__SUGGESTIONS=false` |
 | the names in `api_key_env` | provider API keys |
 | `NO_COLOR` | no colour |

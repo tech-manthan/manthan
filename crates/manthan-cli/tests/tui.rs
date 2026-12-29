@@ -441,6 +441,7 @@ impl Rig {
             config,
             project: Project::detect(&self.repo.0).unwrap(),
             cli_rules,
+            settings: None,
             model: None,
             allow_bypass: false,
             trust_project: false,

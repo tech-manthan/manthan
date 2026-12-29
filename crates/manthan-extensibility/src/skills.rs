@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{ExtensionError, Source};
+use crate::{ExtensionError, Loaded, Places, Source};
 
 /// `SKILL.md` front matter.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -68,6 +68,18 @@ impl Skill {
         Ok(Self { meta, dir, source })
     }
 
+    /// The body of `SKILL.md` (instructions), read now.
+    pub fn load_body(&self) -> Result<String, ExtensionError> {
+        let path = self.dir.join("SKILL.md");
+        let text = crate::read_text(&path)?;
+        let (_, body) =
+            crate::frontmatter::split(&text).map_err(|message| ExtensionError::Invalid {
+                path: path.clone(),
+                message,
+            })?;
+        Ok(body.trim().to_owned())
+    }
+
     /// The listed name: `<plugin>:<name>` for plugin skills.
     #[must_use]
     pub fn qualified_name(&self) -> String {
@@ -87,4 +99,80 @@ fn valid_name(name: &str) -> bool {
         && name
             .chars()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+/// Finds every skill: project, then user (a user skill with a project skill's name is
+/// hidden), then enabled plugins (as `<plugin>:<name>`).
+#[must_use]
+pub fn discover(places: &Places) -> Loaded<Skill> {
+    let mut out = Loaded::default();
+    let mut dirs = places.own("skills");
+    for plugin in &places.plugins {
+        for dir in plugin.dirs("skills", &plugin.manifest.skills) {
+            dirs.push((
+                dir,
+                Source::Plugin {
+                    id: plugin.id.clone(),
+                },
+            ));
+        }
+    }
+    for (root, source) in dirs {
+        for dir in crate::sorted_entries(&root, &mut out.errors) {
+            let file = dir.join("SKILL.md");
+            if !file.is_file() {
+                continue;
+            }
+            let skill = crate::read_text(&file)
+                .and_then(|text| Skill::parse(&text, dir.clone(), source.clone()));
+            match skill {
+                Ok(skill) => {
+                    let name = skill.qualified_name();
+                    if !out.items.iter().any(|s: &Skill| s.qualified_name() == name) {
+                        out.items.push(skill);
+                    }
+                }
+                Err(e) => out.errors.push(e),
+            }
+        }
+    }
+    out
+}
+
+/// The skills section of the system prompt: at most `max_listed` lines `- <name>: <description>`
+/// with descriptions cut to `max_description_chars`. Empty when there are none.
+#[must_use]
+pub fn listing(skills: &[Skill], max_listed: u32, max_description_chars: u32) -> String {
+    use std::fmt::Write as _;
+    if skills.is_empty() {
+        return String::new();
+    }
+    let max_listed = usize::try_from(max_listed).unwrap_or(usize::MAX);
+    let max_chars = usize::try_from(max_description_chars).unwrap_or(usize::MAX);
+    let mut out = String::from(
+        "# Skills\n\nSkills are folders of instructions and scripts for particular tasks. When a \
+         task matches a skill's description, call the `skill` tool with its name first; it \
+         returns the instructions and the folder they refer to.\n",
+    );
+    for skill in skills.iter().take(max_listed) {
+        let description: String = skill
+            .meta
+            .description
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        let mut cut: String = description.chars().take(max_chars).collect();
+        if description.chars().count() > max_chars {
+            cut.push('…');
+        }
+        let _ = write!(out, "\n- {}: {cut}", skill.qualified_name());
+    }
+    if skills.len() > max_listed {
+        let _ = write!(
+            out,
+            "\n\n({} more skills are not listed; the `skill` tool finds them by name.)",
+            skills.len() - max_listed
+        );
+    }
+    out
 }

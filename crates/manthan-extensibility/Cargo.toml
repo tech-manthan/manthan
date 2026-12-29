@@ -25,6 +25,13 @@ reqwest = { workspace = true }
 yaml_serde = { workspace = true }
 sha2 = { workspace = true }
 ed25519-dalek = { workspace = true }
+manthan-tools = { workspace = true }
+futures = { workspace = true }
+url = { workspace = true }
+base64 = { workspace = true }
+rand = { workspace = true }
+# Hook matchers are regular expressions (already in the tree through globset and grep-regex).
+regex = "1.13"
 
 [dev-dependencies]
 manthan-extensibility = { workspace = true, features = ["test-util"] }

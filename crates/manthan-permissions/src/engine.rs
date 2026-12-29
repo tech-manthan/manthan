@@ -1,8 +1,12 @@
 //! The rule engine: [`RuleEngine`], [`load`], [`CliRules`], [`OrgPolicy`].
 
 use std::cell::Cell;
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
+
+use manthan_settings::{EffectiveSettings, Layers, MergeOptions, SettingsSource};
 
 use manthan_agent_protocol::{
     ApprovalDecision, PathAccess, PermissionMode, PermissionTarget, ToolKind,
@@ -15,8 +19,8 @@ use crate::rule::{self, CompileCtx, CompiledRule, Match, Spec, ToolSel};
 use crate::settings::{SettingsFile, SettingsLayer};
 use crate::shell::{self, CwdSet, ShellEnv, Word};
 use crate::{
-    AskPrompt, DenyReason, PermissionDecision, PermissionEngine, PermissionError,
-    PermissionRequest, Rule, RuleEffect, RuleSource,
+    AskPrompt, CheckContext, DenyReason, HookPermission, HookVerdict, PermissionDecision,
+    PermissionEngine, PermissionError, PermissionRequest, Rule, RuleEffect, RuleSource,
 };
 
 /// Where "always allow in this project" writes its rule. ARCHITECTURE-PLAN §11.2 and the
@@ -128,11 +132,7 @@ pub fn settings_path(layer: SettingsLayer, manthan_home: &Path, project_root: &P
 }
 
 fn layer_source(layer: SettingsLayer) -> RuleSource {
-    match layer {
-        SettingsLayer::User => RuleSource::User,
-        SettingsLayer::Project => RuleSource::Project,
-        SettingsLayer::Local => RuleSource::Local,
-    }
+    RuleSource::from(layer.source())
 }
 
 fn source_layer(source: RuleSource) -> Option<SettingsLayer> {
@@ -145,64 +145,27 @@ fn source_layer(source: RuleSource) -> Option<SettingsLayer> {
 }
 
 fn source_label(source: RuleSource) -> &'static str {
-    match source {
-        RuleSource::Builtin => "the built-in sensitive-path rules",
-        RuleSource::Org => "server policy",
-        RuleSource::User => "~/.manthan/settings.json",
-        RuleSource::Project => ".manthan/settings.json",
-        RuleSource::Local => ".manthan/settings.local.json",
-        RuleSource::CliFlag => "a command-line flag",
-        RuleSource::Session => "this session",
-    }
+    source.label()
 }
 
 /// Reads a settings file; a missing file is empty.
 pub fn read_settings(path: &Path) -> Result<SettingsFile, PermissionError> {
-    match std::fs::read_to_string(path) {
-        Ok(text) => serde_json::from_str(&text).map_err(|e| PermissionError::Settings {
-            path: path.to_path_buf(),
-            message: e.to_string(),
-        }),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(SettingsFile::default()),
-        Err(source) => Err(PermissionError::Io {
-            path: path.to_path_buf(),
-            source,
-        }),
-    }
+    manthan_settings::read_settings_file(path)
+        .map(Option::unwrap_or_default)
+        .map_err(PermissionError::from)
 }
 
-fn write_settings(path: &Path, file: &SettingsFile) -> Result<(), PermissionError> {
-    let io = |source| PermissionError::Io {
-        path: path.to_path_buf(),
-        source,
-    };
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(io)?;
-    }
-    let mut text = serde_json::to_string_pretty(file).map_err(|e| PermissionError::Settings {
-        path: path.to_path_buf(),
-        message: e.to_string(),
-    })?;
-    text.push('\n');
-    // A fresh name, created exclusively (never through a link a repository planted) and
-    // owner-only, then renamed over the file.
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.subsec_nanos());
-    let tmp = path.with_extension(format!("json.tmp-{}-{nanos}", std::process::id()));
-    let mut open = std::fs::OpenOptions::new();
-    open.write(true).create_new(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut open, 0o600);
-    let written = open.open(&tmp).and_then(|mut f| {
-        std::io::Write::write_all(&mut f, text.as_bytes())?;
-        f.sync_all()
-    });
-    if let Err(e) = written.and_then(|()| std::fs::rename(&tmp, path)) {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(io(e));
-    }
-    Ok(())
+/// What the engine needs besides the merged settings: the start mode chosen on the command
+/// line, and whether auto mode and the sandbox can be used.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct EnginePolicy {
+    /// `--mode`: the mode to start in, over the settings' `defaultMode`.
+    pub start_mode: Option<PermissionMode>,
+    /// `[permissions] auto_mode` in `config.toml`. Off: `auto` cannot be chosen.
+    pub auto_mode_enabled: bool,
+    /// The OS sandbox is switched on (`[sandbox] enabled` and `sandbox.enabled`) and available
+    /// on this machine. Can change later with [`RuleEngine::set_sandbox_available`].
+    pub sandbox_available: bool,
 }
 
 /// The permission engine (ARCHITECTURE-PLAN §11).
@@ -211,13 +174,43 @@ pub struct RuleEngine {
     roots: Vec<PathBuf>,
     /// Project root and additional directories, every form.
     inside: Vec<PathBuf>,
-    policy: OrgPolicy,
+    /// The per-user temporary directories (writable in the sandbox), every form.
+    temp: Vec<PathBuf>,
+    /// `bypass` is refused by a settings layer (`disableBypassMode`, the server flag).
+    bypass_disabled: Option<RuleSource>,
+    /// Only policy rules apply and approvals last for one call (`allowManagedPermissionRulesOnly`).
+    rules_locked: bool,
+    /// `[permissions] auto_mode` and the server flag `agent.auto_mode_allowed`.
+    auto_allowed: bool,
+    /// Why `auto` is not allowed, for the error.
+    auto_blocked_by: Option<&'static str>,
+    /// `sandbox.autoAllowBashIfSandboxed`.
+    auto_allow_bash: bool,
+    /// `sandbox.excludedCommands`: commands that run outside the sandbox.
+    excluded: Vec<rule::CommandPattern>,
+    sandbox_available: AtomicBool,
+    notes: Vec<String>,
     state: Mutex<State>,
 }
 
 struct State {
     mode: PermissionMode,
     rules: Vec<CompiledRule>,
+    /// MCP tools the user approved once this session (asked once per tool per session).
+    mcp_seen: BTreeSet<String>,
+}
+
+/// Why a verdict asks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AskKind {
+    /// An ask rule matched: neither a bare allow rule nor a hook's `allow` turns it into an
+    /// allow.
+    Rule,
+    /// A deny rule could not be checked (the command or URL could not be read, a program or a
+    /// path is only known when it runs): like `Rule`.
+    Safety,
+    /// The mode's default: a bare allow rule or a hook's `allow` skips it.
+    Mode,
 }
 
 /// One sub-command's verdict.
@@ -226,16 +219,29 @@ enum Verdict {
     Ask {
         reason: String,
         suggestion: Option<String>,
-        /// An ask rule matched (a bare allow rule does not turn it into an allow).
-        by_rule: bool,
+        /// Why it asks.
+        kind: AskKind,
     },
     Deny(DenyReason),
 }
 
+/// An org policy as a settings layer (deny and ask rules, the default mode, bypass).
+fn policy_layer(policy: &OrgPolicy) -> SettingsFile {
+    let mut f = SettingsFile::default();
+    f.permissions.deny.clone_from(&policy.deny);
+    f.permissions.ask.clone_from(&policy.ask);
+    f.permissions.default_mode = policy.default_mode;
+    if policy.bypass_mode_allowed == Some(false) {
+        f.permissions.disable_bypass_mode = Some(true);
+    }
+    f
+}
+
 impl RuleEngine {
-    /// Builds the engine: reads the three settings files, compiles every rule (an invalid
-    /// rule is an error), and picks the start mode (command line, then local, project, user
-    /// settings, then org default, then `default`).
+    /// Builds the engine from the user, project and local settings files, command-line rules
+    /// and org policy (the older entry point; the managed file is not read, so tests never
+    /// see the machine's). Every rule is compiled (an invalid rule is an error); the start mode
+    /// is `--mode`, else the settings' `defaultMode`, else `default`.
     #[allow(clippy::needless_pass_by_value)] // owned, like the contract's `load`
     pub fn load(
         opts: LoadOptions,
@@ -243,43 +249,126 @@ impl RuleEngine {
         policy: OrgPolicy,
     ) -> Result<Self, PermissionError> {
         let root = paths::normalize(&opts.project_root);
-        let roots = paths::forms(&root, opts.inspect_fs);
-        let home = opts.user_home.clone();
-        let mut files = Vec::new();
+        let mut layers = Layers::new();
         for layer in [
             SettingsLayer::User,
             SettingsLayer::Project,
             SettingsLayer::Local,
         ] {
             let path = settings_path(layer, &opts.manthan_home, &root);
-            files.push((layer, read_settings(&path)?));
-        }
-        let trusted =
-            |layer: SettingsLayer| layer == SettingsLayer::User || opts.trust_project_settings;
-        let mut inside = roots.clone();
-        for (layer, f) in &files {
-            if !trusted(*layer) {
-                continue;
+            if let Some(file) = manthan_settings::read_settings_file(&path)? {
+                layers.push(layer.source(), file);
             }
-            for d in &f.permissions.additional_directories {
-                let s = d.to_string_lossy();
-                if let Some(p) = paths::resolve(&root, &s, home.as_deref()) {
-                    for form in paths::forms(&p, opts.inspect_fs) {
-                        if !inside.contains(&form) {
-                            inside.push(form);
-                        }
+        }
+        let org = policy_layer(&policy);
+        if !org.is_empty() {
+            layers.push(SettingsSource::Org, org);
+        }
+        let mut cli_file = SettingsFile::default();
+        cli_file.permissions.allow.clone_from(&cli.allow);
+        cli_file.permissions.ask.clone_from(&cli.ask);
+        cli_file.permissions.deny.clone_from(&cli.deny);
+        if !cli_file.is_empty() {
+            layers.push(SettingsSource::CliFlag, cli_file);
+        }
+        let settings = layers.merge_with(MergeOptions {
+            project_trusted: opts.trust_project_settings,
+        });
+        Self::from_settings(
+            opts,
+            &settings,
+            EnginePolicy {
+                start_mode: cli.mode,
+                ..EnginePolicy::default()
+            },
+        )
+    }
+
+    /// Builds the engine from merged settings ([`manthan_settings::Layers::merge_with`], trust
+    /// already applied). Every rule is compiled; an invalid rule is an error naming its file.
+    /// The start mode is `policy.start_mode`, else the settings' `defaultMode`, else `default`.
+    /// `bypass` there fails with [`PermissionError::ModeNotAllowed`]; `auto` that is not
+    /// allowed falls back to `default` with a note ([`RuleEngine::notes`]).
+    #[allow(clippy::too_many_lines, clippy::needless_pass_by_value)] // one step after another
+    pub fn from_settings(
+        opts: LoadOptions,
+        settings: &EffectiveSettings,
+        policy: EnginePolicy,
+    ) -> Result<Self, PermissionError> {
+        let root = paths::normalize(&opts.project_root);
+        let roots = paths::forms(&root, opts.inspect_fs);
+        let home = opts.user_home.clone();
+        let mut inside = roots.clone();
+        for d in &settings.additional_directories {
+            let s = d.value.to_string_lossy();
+            if let Some(p) = paths::resolve(&root, &s, home.as_deref()) {
+                for form in paths::forms(&p, opts.inspect_fs) {
+                    if !inside.contains(&form) {
+                        inside.push(form);
                     }
                 }
             }
         }
+        let mut temp = Vec::new();
+        for dir in [std::env::temp_dir(), PathBuf::from("/tmp")] {
+            for form in paths::forms(&paths::normalize(&dir), opts.inspect_fs) {
+                if !temp.contains(&form) {
+                    temp.push(form);
+                }
+            }
+        }
+        let sandbox = settings.effective_sandbox();
+        let mut excluded = Vec::new();
+        for e in &sandbox.excluded_commands {
+            let spec = e.value.trim();
+            if spec == "*" {
+                return Err(PermissionError::InvalidRule {
+                    pattern: e.value.clone(),
+                    message: format!(
+                        "in sandbox.excludedCommands of {}: name the commands that run outside \
+                         the sandbox",
+                        e.source.label()
+                    ),
+                });
+            }
+            excluded.push(rule::CommandPattern::parse(spec).map_err(|message| {
+                PermissionError::InvalidRule {
+                    pattern: e.value.clone(),
+                    message: format!(
+                        "in sandbox.excludedCommands of {}: {message}",
+                        e.source.label()
+                    ),
+                }
+            })?);
+        }
+        let org_auto = settings.org_flags.auto_mode_allowed != Some(false);
+        let auto_blocked_by = if !policy.auto_mode_enabled {
+            Some("auto mode is off in config.toml ([permissions] auto_mode)")
+        } else if !org_auto {
+            Some("the server policy does not allow auto mode (agent.auto_mode_allowed)")
+        } else {
+            None
+        };
         let mut engine = Self {
+            bypass_disabled: settings.bypass_disabled_by().map(RuleSource::from),
+            rules_locked: settings.rules_locked,
+            auto_allowed: auto_blocked_by.is_none(),
+            auto_blocked_by,
+            auto_allow_bash: sandbox
+                .auto_allow_bash_if_sandboxed
+                .as_ref()
+                .is_some_and(|s| s.value),
+            excluded,
+            sandbox_available: AtomicBool::new(policy.sandbox_available),
+            notes: Vec::new(),
             opts,
             roots,
             inside,
-            policy: policy.clone(),
+            temp,
             state: Mutex::new(State {
                 mode: PermissionMode::Default,
                 rules: Vec::new(),
+                mcp_seen: BTreeSet::new(),
             }),
         };
         let mut rules = Vec::new();
@@ -292,54 +381,84 @@ impl RuleEngine {
             rules.push(engine.compile(rule)?);
             Ok(())
         };
-        for p in &policy.deny {
-            add(p, RuleEffect::Deny, RuleSource::Org)?;
-        }
-        for p in &policy.ask {
-            add(p, RuleEffect::Ask, RuleSource::Org)?;
+        for (list, effect) in [
+            (&settings.deny, RuleEffect::Deny),
+            (&settings.ask, RuleEffect::Ask),
+        ] {
+            for r in list
+                .iter()
+                .filter(|r| manthan_settings::is_policy(r.source))
+            {
+                add(&r.value, effect, RuleSource::from(r.source))?;
+            }
         }
         for p in crate::sensitive::patterns(home.as_deref(), &engine.opts.manthan_home) {
             add(&p, RuleEffect::Deny, RuleSource::Builtin)?;
         }
-        let mut mode = policy.default_mode;
-        for (layer, f) in &files {
-            let source = layer_source(*layer);
-            for p in &f.permissions.deny {
-                add(p, RuleEffect::Deny, source)?;
-            }
-            for p in &f.permissions.ask {
-                add(p, RuleEffect::Ask, source)?;
-            }
-            let trusted = *layer == SettingsLayer::User || engine.opts.trust_project_settings;
-            if trusted {
-                for p in &f.permissions.allow {
-                    add(p, RuleEffect::Allow, source)?;
+        for (list, effect) in [
+            (&settings.deny, RuleEffect::Deny),
+            (&settings.ask, RuleEffect::Ask),
+            (&settings.allow, RuleEffect::Allow),
+        ] {
+            for r in list {
+                if effect != RuleEffect::Allow && manthan_settings::is_policy(r.source) {
+                    continue;
                 }
+                add(&r.value, effect, RuleSource::from(r.source)).map_err(|e| match e {
+                    PermissionError::InvalidRule { pattern, message } => {
+                        PermissionError::InvalidRule {
+                            pattern,
+                            message: format!("{message} (in {})", r.source.label()),
+                        }
+                    }
+                    other => other,
+                })?;
             }
-            if let Some(m) = f.permissions.default_mode
-                && (trusted || matches!(m, PermissionMode::Plan | PermissionMode::Default))
-            {
-                mode = Some(m);
-            }
         }
-        for p in &cli.deny {
-            add(p, RuleEffect::Deny, RuleSource::CliFlag)?;
-        }
-        for p in &cli.ask {
-            add(p, RuleEffect::Ask, RuleSource::CliFlag)?;
-        }
-        for p in &cli.allow {
-            add(p, RuleEffect::Allow, RuleSource::CliFlag)?;
-        }
-        if cli.mode.is_some() {
-            mode = cli.mode;
-        }
-        let mode = mode.unwrap_or_default();
+        let mode = policy
+            .start_mode
+            .or(settings.default_mode.as_ref().map(|m| m.value))
+            .unwrap_or_default();
+        let mode = if mode == PermissionMode::Auto && !engine.auto_ok() {
+            engine.notes.push(format!(
+                "starting in default mode: {}",
+                engine.auto_refusal()
+            ));
+            PermissionMode::Default
+        } else {
+            mode
+        };
         if mode == PermissionMode::Bypass && !engine.bypass_allowed() {
             return Err(PermissionError::ModeNotAllowed(mode));
         }
-        engine.state = Mutex::new(State { mode, rules });
+        engine.state = Mutex::new(State {
+            mode,
+            rules,
+            mcp_seen: BTreeSet::new(),
+        });
         Ok(engine)
+    }
+
+    /// Things worth telling the user about how the engine started (auto mode not available,
+    /// ...).
+    #[must_use]
+    pub fn notes(&self) -> &[String] {
+        &self.notes
+    }
+
+    fn sandbox_ok(&self) -> bool {
+        self.sandbox_available.load(Ordering::SeqCst)
+    }
+
+    fn auto_ok(&self) -> bool {
+        self.auto_allowed && self.sandbox_ok()
+    }
+
+    fn auto_refusal(&self) -> String {
+        match self.auto_blocked_by {
+            Some(why) => why.to_owned(),
+            None => "auto mode needs the OS sandbox, which is off or not available here".to_owned(),
+        }
     }
 
     fn compile(&self, rule: Rule) -> Result<CompiledRule, PermissionError> {
@@ -354,7 +473,7 @@ impl RuleEngine {
     }
 
     fn bypass_allowed(&self) -> bool {
-        self.opts.allow_bypass && self.policy.bypass_mode_allowed != Some(false)
+        self.opts.allow_bypass && self.bypass_disabled.is_none()
     }
 
     fn state(&self) -> std::sync::MutexGuard<'_, State> {
@@ -516,11 +635,13 @@ impl RuleEngine {
 
     fn domain_hit<'r>(
         rules: &'r [CompiledRule],
+        tool: &str,
         host: &str,
         effect: RuleEffect,
     ) -> Option<&'r CompiledRule> {
         rules.iter().find(|r| {
             r.rule.effect == effect
+                && r.tool.covers_url_tool(tool)
                 && match &r.spec {
                     // Deny and ask rules also cover subdomains; allow rules only when
                     // written `*.host`.
@@ -556,7 +677,7 @@ impl RuleEngine {
                 source_label(rule.rule.source)
             ),
             suggestion,
-            by_rule: true,
+            kind: AskKind::Rule,
         }
     }
 
@@ -595,20 +716,21 @@ impl RuleEngine {
                 continue;
             }
             let inside = self.is_inside(&forms);
-            if mode == PermissionMode::AcceptEdits && write && inside && self.is_protected(&forms) {
+            let edits_run = matches!(mode, PermissionMode::AcceptEdits | PermissionMode::Auto);
+            if edits_run && write && inside && self.is_protected(&forms) {
                 out.push(Verdict::Ask {
                     reason: format!(
                         "{} changes {shown}, which can change settings or run code later",
                         req.tool
                     ),
                     suggestion,
-                    by_rule: false,
+                    kind: AskKind::Mode,
                 });
                 continue;
             }
             out.push(match (mode, write, inside) {
                 (_, false, true)
-                | (PermissionMode::AcceptEdits, true, true)
+                | (PermissionMode::AcceptEdits | PermissionMode::Auto, true, true)
                 | (PermissionMode::Bypass, _, _) => Verdict::Allow(None),
                 (PermissionMode::Plan, true, _) => Verdict::Deny(DenyReason {
                     message: format!("Plan mode is read-only: {} would change {shown}", req.tool),
@@ -617,7 +739,7 @@ impl RuleEngine {
                 (_, false, false) => Verdict::Ask {
                     reason: format!("{shown} is outside the project"),
                     suggestion,
-                    by_rule: false,
+                    kind: AskKind::Mode,
                 },
                 (_, true, inside) => Verdict::Ask {
                     reason: if inside {
@@ -626,14 +748,14 @@ impl RuleEngine {
                         format!("{} changes {shown}, outside the project", req.tool)
                     },
                     suggestion,
-                    by_rule: false,
+                    kind: AskKind::Mode,
                 },
             });
         }
         out
     }
 
-    fn check_url(rules: &[CompiledRule], mode: PermissionMode, url: &str) -> Verdict {
+    fn check_url(rules: &[CompiledRule], mode: PermissionMode, tool: &str, url: &str) -> Verdict {
         let parsed = url::Url::parse(url);
         let host = match &parsed {
             Ok(u) if matches!(u.scheme(), "http" | "https") => u
@@ -650,18 +772,18 @@ impl RuleEngine {
                 _ => Verdict::Ask {
                     reason: format!("{url} is not an http(s) URL with a host"),
                     suggestion: None,
-                    by_rule: false,
+                    kind: AskKind::Safety,
                 },
             };
         };
-        if let Some(r) = Self::domain_hit(rules, &host, RuleEffect::Deny) {
+        if let Some(r) = Self::domain_hit(rules, tool, &host, RuleEffect::Deny) {
             return Self::deny(r, url);
         }
-        let suggestion = Some(format!("WebFetch(domain:{host})"));
-        if let Some(r) = Self::domain_hit(rules, &host, RuleEffect::Ask) {
+        let suggestion = Some(format!("{}(domain:{host})", rule::url_rule_name(tool)));
+        if let Some(r) = Self::domain_hit(rules, tool, &host, RuleEffect::Ask) {
             return Self::ask_rule(r, url, suggestion);
         }
-        if let Some(r) = Self::domain_hit(rules, &host, RuleEffect::Allow) {
+        if let Some(r) = Self::domain_hit(rules, tool, &host, RuleEffect::Allow) {
             return Verdict::Allow(Some(r.rule.clone()));
         }
         match mode {
@@ -673,7 +795,7 @@ impl RuleEngine {
             _ => Verdict::Ask {
                 reason: format!("fetches {host}"),
                 suggestion,
-                by_rule: false,
+                kind: AskKind::Mode,
             },
         }
     }
@@ -706,7 +828,7 @@ impl RuleEngine {
                 _ => Verdict::Ask {
                     reason: format!("the command could not be fully understood ({e})"),
                     suggestion: None,
-                    by_rule: false,
+                    kind: AskKind::Safety,
                 },
             });
         }
@@ -748,7 +870,7 @@ impl RuleEngine {
             }
         }
         for u in &sc.urls {
-            if let Verdict::Deny(d) = Self::check_url(rules, PermissionMode::Bypass, u) {
+            if let Verdict::Deny(d) = Self::check_url(rules, PermissionMode::Bypass, "bash", u) {
                 return Verdict::Deny(d);
             }
         }
@@ -759,7 +881,7 @@ impl RuleEngine {
                     sc.text, r.rule.pattern
                 ),
                 suggestion: None,
-                by_rule: false,
+                kind: AskKind::Safety,
             };
         }
         let suggestion = suggest(sc);
@@ -786,6 +908,7 @@ impl RuleEngine {
                         .is_some_and(|h| {
                             Self::domain_hit(
                                 std::slice::from_ref(r),
+                                "bash",
                                 h.trim_end_matches('.'),
                                 RuleEffect::Ask,
                             )
@@ -825,7 +948,7 @@ impl RuleEngine {
         let ask = |reason: String| Verdict::Ask {
             reason,
             suggestion: suggestion.clone(),
-            by_rule: false,
+            kind: AskKind::Mode,
         };
         if let Some(why) = &sc.opaque {
             return match mode {
@@ -836,7 +959,11 @@ impl RuleEngine {
                     ),
                     rule: None,
                 }),
-                _ => ask(format!("`{}`: {why}", sc.text)),
+                _ => Verdict::Ask {
+                    reason: format!("`{}`: {why}", sc.text),
+                    suggestion: suggestion.clone(),
+                    kind: AskKind::Safety,
+                },
             };
         }
         let cd_outside = self.cd_outside(sc);
@@ -854,7 +981,7 @@ impl RuleEngine {
                 "`{}` uses paths that are only known when it runs",
                 sc.text
             ))
-        } else if let Some(d) = cd_outside {
+        } else if let Some(d) = &cd_outside {
             Some(format!("`{}` changes to {d}, outside the project", sc.text))
         } else {
             paths
@@ -865,11 +992,18 @@ impl RuleEngine {
         let Some(problem) = problem else {
             return Verdict::Allow(None);
         };
+        if self.sandboxed_without_asking(mode) {
+            return self.sandboxed(sc, &paths, cd_outside.as_deref(), suggestion.as_ref());
+        }
         match mode {
             // Bypass still keeps sensitive paths safe: a file it cannot name now is asked.
-            PermissionMode::Bypass if !paths.unverifiable.is_empty() => ask(format!(
-                "{problem}; sensitive-path rules cannot be checked, so even bypass mode asks"
-            )),
+            PermissionMode::Bypass if !paths.unverifiable.is_empty() => Verdict::Ask {
+                reason: format!(
+                    "{problem}; sensitive-path rules cannot be checked, so even bypass mode asks"
+                ),
+                suggestion: suggestion.clone(),
+                kind: AskKind::Safety,
+            },
             PermissionMode::Bypass => Verdict::Allow(None),
             PermissionMode::Plan
                 if !sc.read_only || sc.risky.is_some() || sc.env_risky.is_some() =>
@@ -881,6 +1015,132 @@ impl RuleEngine {
             }
             _ => ask(problem),
         }
+    }
+
+    /// Commands run in the OS sandbox without asking: auto mode, or
+    /// `sandbox.autoAllowBashIfSandboxed` in `default` and `accept-edits`, while the sandbox is
+    /// available.
+    fn sandboxed_without_asking(&self, mode: PermissionMode) -> bool {
+        match mode {
+            PermissionMode::Auto => self.auto_ok(),
+            PermissionMode::Default | PermissionMode::AcceptEdits => {
+                self.auto_allow_bash && self.sandbox_ok()
+            }
+            PermissionMode::Plan | PermissionMode::Bypass => false,
+        }
+    }
+
+    /// The mode default for a command that would ask, when it runs in the sandbox without
+    /// asking: it still asks when it is on the always-ask list, runs outside the sandbox
+    /// (`sandbox.excludedCommands`), reaches outside the project (or a temporary directory for
+    /// writes), or uses paths only known when it runs.
+    fn sandboxed(
+        &self,
+        sc: &SubCommand,
+        paths: &SubPaths,
+        cd_outside: Option<&str>,
+        suggestion: Option<&String>,
+    ) -> Verdict {
+        let ask = |reason: String| Verdict::Ask {
+            reason,
+            suggestion: suggestion.cloned(),
+            kind: AskKind::Mode,
+        };
+        for form in &sc.deny_forms {
+            if let Some(why) = crate::auto::always_ask(form) {
+                return ask(format!("`{}`: {why}", sc.text));
+            }
+        }
+        if let Some(why) = &sc.env_risky {
+            return ask(format!("`{}` {why}", sc.text));
+        }
+        if self
+            .excluded
+            .iter()
+            .any(|p| sc.deny_forms.iter().any(|f| p.denies(f) != Match::No))
+        {
+            return ask(format!(
+                "`{}` runs outside the sandbox (sandbox.excludedCommands)",
+                sc.text
+            ));
+        }
+        if !paths.unverifiable.is_empty() {
+            return ask(format!(
+                "`{}` uses paths that are only known when it runs",
+                sc.text
+            ));
+        }
+        if let Some(d) = cd_outside {
+            return ask(format!("`{}` changes to {d}, outside the project", sc.text));
+        }
+        if let Some(p) = &paths.outside {
+            return ask(format!("`{}` reads {p}, outside the project", sc.text));
+        }
+        let writable = |forms: &[PathBuf]| {
+            (self.is_inside(forms) && !self.is_protected(forms)) || self.is_temp(forms)
+        };
+        if let Some((forms, _)) = paths
+            .concrete
+            .iter()
+            .find(|(forms, write)| *write && !writable(forms))
+        {
+            let shown = forms
+                .first()
+                .map(|f| f.display().to_string())
+                .unwrap_or_default();
+            return ask(format!("`{}` writes {shown}, outside the project", sc.text));
+        }
+        if !self.redirects_writable(sc) {
+            return ask(format!(
+                "`{}` writes to a file outside the project",
+                sc.text
+            ));
+        }
+        if let Some(targets) = crate::auto::recursive_rm_targets(&sc.allow_form) {
+            let all_temp = !sc.cwd.unknown
+                && !targets.is_empty()
+                && targets.iter().all(|t| {
+                    t.lit().is_some_and(|t| {
+                        sc.cwd.dirs.iter().all(|d| {
+                            paths::resolve(d, t, self.opts.user_home.as_deref()).is_some_and(|p| {
+                                let forms = paths::forms(&p, self.opts.inspect_fs);
+                                self.is_temp(&forms) && !self.is_inside(&forms)
+                            })
+                        })
+                    })
+                });
+            if !all_temp {
+                return ask(format!(
+                    "`{}` deletes a directory tree, so auto mode asks",
+                    sc.text
+                ));
+            }
+        }
+        Verdict::Allow(None)
+    }
+
+    fn is_temp(&self, forms: &[PathBuf]) -> bool {
+        forms
+            .iter()
+            .all(|f| self.temp.iter().any(|t| paths::is_within(f, t) && f != t))
+    }
+
+    fn redirects_writable(&self, sc: &SubCommand) -> bool {
+        let home = self.opts.user_home.as_deref();
+        sc.redirect_writes.iter().all(|w| {
+            let Some(t) = w.lit() else { return false };
+            if t == "/dev/null" {
+                return true;
+            }
+            !sc.cwd.unknown
+                && sc.cwd.dirs.iter().all(|d| {
+                    paths::resolve(d, t, home).is_some_and(|p| {
+                        let forms = paths::forms(&p, self.opts.inspect_fs);
+                        (self.is_inside(&forms) && !self.is_protected(&forms))
+                            || self.is_temp(&forms)
+                    })
+                })
+        })
     }
 
     fn redirects_inside(&self, sc: &SubCommand) -> bool {
@@ -1154,16 +1414,19 @@ fn suggest(sc: &SubCommand) -> Option<String> {
     Some(format!("Bash({}:*)", quoted[0]))
 }
 
-impl PermissionEngine for RuleEngine {
-    fn check(&self, request: &PermissionRequest) -> PermissionDecision {
-        let st = self.state();
+impl RuleEngine {
+    /// Every verdict of one call, before a hook's answer and the combination.
+    fn verdicts(&self, st: &State, request: &PermissionRequest) -> Vec<Verdict> {
         let rules = st.rules.as_slice();
         let mode = st.mode;
         let tool = request.tool.as_str();
         if let Some(r) = Self::bare(rules, tool, RuleEffect::Deny) {
-            return combine(vec![Self::deny(r, tool)]);
+            return vec![Self::deny(r, tool)];
         }
-        let verdicts = match &request.target {
+        if rule::is_mcp_tool(tool) {
+            return self.check_mcp(st, request);
+        }
+        match &request.target {
             PermissionTarget::Paths { paths, access } => {
                 if let Some(r) = Self::bare(rules, tool, RuleEffect::Ask) {
                     // Deny rules on the paths still win.
@@ -1177,7 +1440,13 @@ impl PermissionEngine for RuleEngine {
                     let mut v = self.check_paths(rules, mode, request, paths, *access);
                     if let Some(r) = Self::bare(rules, tool, RuleEffect::Allow) {
                         for x in &mut v {
-                            if matches!(x, Verdict::Ask { by_rule: false, .. }) {
+                            if matches!(
+                                x,
+                                Verdict::Ask {
+                                    kind: AskKind::Mode,
+                                    ..
+                                }
+                            ) {
                                 *x = Verdict::Allow(Some(r.rule.clone()));
                             }
                         }
@@ -1197,7 +1466,7 @@ impl PermissionEngine for RuleEngine {
                 self.check_command(rules, mode, command, &cwd)
             }
             PermissionTarget::Url { url } => {
-                let v = Self::check_url(rules, mode, url);
+                let v = Self::check_url(rules, mode, tool, url);
                 match (
                     &v,
                     Self::bare(rules, tool, RuleEffect::Ask),
@@ -1205,15 +1474,155 @@ impl PermissionEngine for RuleEngine {
                 ) {
                     (Verdict::Deny(_), _, _) => vec![v],
                     (_, Some(r), _) => vec![Self::ask_rule(r, url, None)],
-                    (Verdict::Ask { by_rule: false, .. }, None, Some(r)) => {
+                    (
+                        Verdict::Ask {
+                            kind: AskKind::Mode,
+                            ..
+                        },
+                        None,
+                        Some(r),
+                    ) => {
                         vec![Verdict::Allow(Some(r.rule.clone()))]
                     }
                     _ => vec![v],
                 }
             }
             PermissionTarget::None => vec![self.by_kind(rules, mode, request)],
+        }
+    }
+
+    /// An MCP tool (`mcp__<server>__<tool>`): deny and ask rules on the tool or its server, deny
+    /// rules on its target, then allow rules; by default it asks once per tool per session.
+    /// Plan mode runs only tools whose server marked them read-only **and** that an allow rule
+    /// names; the read-only hint alone never allows.
+    fn check_mcp(&self, st: &State, request: &PermissionRequest) -> Vec<Verdict> {
+        let rules = st.rules.as_slice();
+        let tool = request.tool.as_str();
+        let mut out = match &request.target {
+            PermissionTarget::Paths { paths, access } => {
+                self.check_paths(rules, PermissionMode::Bypass, request, paths, *access)
+            }
+            PermissionTarget::Url { url } => {
+                vec![Self::check_url(rules, PermissionMode::Bypass, tool, url)]
+            }
+            _ => Vec::new(),
         };
-        combine(verdicts)
+        out.retain(|v| matches!(v, Verdict::Deny(_)));
+        if !out.is_empty() {
+            return out;
+        }
+        if let Some(r) = Self::bare(rules, tool, RuleEffect::Ask) {
+            return vec![Self::ask_rule(r, tool, None)];
+        }
+        let allow = Self::bare(rules, tool, RuleEffect::Allow);
+        let read_only = request.kind == ToolKind::Read;
+        vec![match (st.mode, allow) {
+            (PermissionMode::Plan, Some(r)) if read_only => Verdict::Allow(Some(r.rule.clone())),
+            (PermissionMode::Plan, _) => Verdict::Deny(DenyReason {
+                message: format!(
+                    "Plan mode runs only MCP tools its server marks read-only and an allow rule \
+                     names: {tool} is not run"
+                ),
+                rule: None,
+            }),
+            (_, Some(r)) => Verdict::Allow(Some(r.rule.clone())),
+            (PermissionMode::Bypass, None) => Verdict::Allow(None),
+            (_, None) if st.mcp_seen.contains(tool) => Verdict::Allow(None),
+            (_, None) => Verdict::Ask {
+                reason: format!("{tool} is an MCP tool not approved in this session"),
+                suggestion: Some(tool.to_owned()),
+                kind: AskKind::Mode,
+            },
+        }]
+    }
+
+    /// The decision with a `PreToolUse` hook's answer placed in the check order: a hook `deny`
+    /// denies; a hook `ask` asks unless something denies; a hook `allow` skips what the mode
+    /// would ask, never a deny or ask rule, a check that could not be made, or a mode that
+    /// refuses (plan mode stays read-only).
+    fn decide(
+        &self,
+        request: &PermissionRequest,
+        hook: Option<&HookVerdict>,
+    ) -> PermissionDecision {
+        if let Some(h) = hook
+            && h.permission == HookPermission::Deny
+        {
+            return PermissionDecision::Deny(hook_deny(h));
+        }
+        let st = self.state();
+        let mut verdicts = self.verdicts(&st, request);
+        drop(st);
+        let mut decision = match hook {
+            Some(h) if h.permission == HookPermission::Allow => {
+                for v in &mut verdicts {
+                    if matches!(
+                        v,
+                        Verdict::Ask {
+                            kind: AskKind::Mode,
+                            ..
+                        }
+                    ) {
+                        *v = Verdict::Allow(None);
+                    }
+                }
+                combine(verdicts)
+            }
+            Some(h) => match combine(verdicts) {
+                PermissionDecision::Deny(d) => PermissionDecision::Deny(d),
+                PermissionDecision::Ask(mut ask) => {
+                    ask.reason = format!("{}; {}", hook_ask(h), ask.reason);
+                    PermissionDecision::Ask(ask)
+                }
+                PermissionDecision::Allow { .. } => PermissionDecision::Ask(AskPrompt {
+                    reason: hook_ask(h),
+                    suggested_rules: Vec::new(),
+                }),
+            },
+            None => combine(verdicts),
+        };
+        if self.rules_locked
+            && let PermissionDecision::Ask(ask) = &mut decision
+        {
+            // Approvals cannot become rules while the managed settings lock them.
+            ask.suggested_rules.clear();
+        }
+        decision
+    }
+}
+
+fn hook_names(h: &HookVerdict) -> String {
+    if h.hooks.is_empty() {
+        "a PreToolUse hook".to_owned()
+    } else {
+        format!("the PreToolUse hook {}", h.hooks.join(", "))
+    }
+}
+
+fn hook_deny(h: &HookVerdict) -> DenyReason {
+    DenyReason {
+        message: match &h.reason {
+            Some(r) => format!("Denied by {}: {r}", hook_names(h)),
+            None => format!("Denied by {}", hook_names(h)),
+        },
+        rule: None,
+    }
+}
+
+fn hook_ask(h: &HookVerdict) -> String {
+    match &h.reason {
+        Some(r) => format!("{} asks: {r}", hook_names(h)),
+        None => format!("{} asks for approval", hook_names(h)),
+    }
+}
+
+impl PermissionEngine for RuleEngine {
+    fn check(&self, request: &PermissionRequest) -> PermissionDecision {
+        self.decide(request, None)
+    }
+
+    fn check_with(&self, request: &PermissionRequest, ctx: &CheckContext) -> PermissionDecision {
+        self.decide(request, ctx.hook.as_ref())
     }
 
     fn record(
@@ -1221,7 +1630,14 @@ impl PermissionEngine for RuleEngine {
         request: &PermissionRequest,
         decision: &ApprovalDecision,
     ) -> Result<(), PermissionError> {
-        let _ = request;
+        let approved = !matches!(decision, ApprovalDecision::Deny { .. });
+        if approved && rule::is_mcp_tool(&request.tool) {
+            self.state().mcp_seen.insert(request.tool.clone());
+        }
+        if self.rules_locked {
+            // Every approval lasts for this one call.
+            return Ok(());
+        }
         match decision {
             ApprovalDecision::AllowSession { rule } => {
                 let compiled = self.compile(Rule {
@@ -1244,11 +1660,13 @@ impl PermissionEngine for RuleEngine {
                 })?;
                 let mut st = self.state();
                 let path = self.settings_path(ALWAYS_ALLOW_LAYER);
-                let mut file = read_settings(&path)?;
-                if !file.permissions.allow.contains(rule) {
+                manthan_settings::update_settings_file(&path, |file| {
+                    if file.permissions.allow.contains(rule) {
+                        return false;
+                    }
                     file.permissions.allow.push(rule.clone());
-                    write_settings(&path, &file)?;
-                }
+                    true
+                })?;
                 if !st.rules.iter().any(|r| r.rule == compiled.rule) {
                     st.rules.push(compiled);
                 }
@@ -1265,11 +1683,46 @@ impl PermissionEngine for RuleEngine {
     }
 
     fn set_mode(&self, mode: PermissionMode) -> Result<(), PermissionError> {
-        if mode == PermissionMode::Bypass && !self.bypass_allowed() {
+        let refused = match mode {
+            PermissionMode::Bypass => !self.bypass_allowed(),
+            PermissionMode::Auto => !self.auto_ok(),
+            _ => false,
+        };
+        if refused {
             return Err(PermissionError::ModeNotAllowed(mode));
         }
         self.state().mode = mode;
         Ok(())
+    }
+
+    fn available_modes(&self) -> Vec<PermissionMode> {
+        PermissionMode::ALL
+            .into_iter()
+            .filter(|m| match m {
+                PermissionMode::Bypass => self.bypass_allowed(),
+                PermissionMode::Auto => self.auto_ok(),
+                _ => true,
+            })
+            .collect()
+    }
+
+    fn mode_refusal(&self, mode: PermissionMode) -> Option<String> {
+        match mode {
+            PermissionMode::Bypass if !self.bypass_allowed() => Some(match self.bypass_disabled {
+                Some(source) => format!("bypass mode is disabled by {}", source.label()),
+                None => format!("bypass mode needs {ALLOW_BYPASS_ENV}=1"),
+            }),
+            PermissionMode::Auto if !self.auto_ok() => Some(self.auto_refusal()),
+            _ => None,
+        }
+    }
+
+    fn rules_locked(&self) -> bool {
+        self.rules_locked
+    }
+
+    fn set_sandbox_available(&self, available: bool) {
+        self.sandbox_available.store(available, Ordering::SeqCst);
     }
 
     fn rules(&self) -> Vec<Rule> {
@@ -1287,26 +1740,31 @@ impl PermissionEngine for RuleEngine {
     }
 
     fn remove_rule(&self, rule: &Rule) -> Result<(), PermissionError> {
-        if matches!(rule.source, RuleSource::Builtin | RuleSource::Org) {
+        if !rule.source.removable() {
             return Err(PermissionError::InvalidRule {
                 pattern: rule.pattern.clone(),
                 message: format!("rules from {} cannot be removed", source_label(rule.source)),
             });
         }
         let mut st = self.state();
+        if !st.rules.iter().any(|r| r.rule == *rule) {
+            return Err(PermissionError::InvalidRule {
+                pattern: rule.pattern.clone(),
+                message: "no such rule is active".to_owned(),
+            });
+        }
         if let Some(layer) = source_layer(rule.source) {
             let path = self.settings_path(layer);
-            let mut file = read_settings(&path)?;
-            let list = match rule.effect {
-                RuleEffect::Allow => &mut file.permissions.allow,
-                RuleEffect::Ask => &mut file.permissions.ask,
-                RuleEffect::Deny => &mut file.permissions.deny,
-            };
-            let before = list.len();
-            list.retain(|p| *p != rule.pattern);
-            if list.len() != before {
-                write_settings(&path, &file)?;
-            }
+            manthan_settings::update_settings_file(&path, |file| {
+                let list = match rule.effect {
+                    RuleEffect::Allow => &mut file.permissions.allow,
+                    RuleEffect::Ask => &mut file.permissions.ask,
+                    RuleEffect::Deny => &mut file.permissions.deny,
+                };
+                let before = list.len();
+                list.retain(|p| *p != rule.pattern);
+                list.len() != before
+            })?;
         }
         st.rules.retain(|r| r.rule != *rule);
         Ok(())
@@ -1340,7 +1798,7 @@ impl RuleEngine {
             _ => Verdict::Ask {
                 reason: format!("{tool} needs approval"),
                 suggestion: Some(tool.to_owned()),
-                by_rule: false,
+                kind: AskKind::Mode,
             },
         }
     }

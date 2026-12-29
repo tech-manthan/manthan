@@ -49,10 +49,8 @@ PathAccess = Literal["read", "write"]
 PATH_ACCESS_VALUES: tuple[str, ...] = ("read", "write",)
 
 # How much the agent may do without asking. The user switches with Shift+Tab or `/mode`.
-#
-# `auto` needs the OS sandbox and is not available yet.
-PermissionMode = Literal["plan", "default", "accept-edits", "bypass"]
-PERMISSION_MODE_VALUES: tuple[str, ...] = ("plan", "default", "accept-edits", "bypass",)
+PermissionMode = Literal["plan", "default", "accept-edits", "bypass", "auto"]
+PERMISSION_MODE_VALUES: tuple[str, ...] = ("plan", "default", "accept-edits", "bypass", "auto",)
 
 # A request id: a number or a string, echoed in the response.
 RequestId = int | str

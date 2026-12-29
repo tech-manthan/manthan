@@ -9,7 +9,9 @@
 
 pub mod file;
 pub mod hooks;
+pub mod load;
 pub mod merge;
+pub mod org;
 pub mod paths;
 pub mod sandbox;
 #[cfg(any(test, feature = "test-util"))]
@@ -20,10 +22,16 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 pub use file::{
-    MarketplaceSource, PermissionsSection, SettingsFile, StatusLineSettings, read_settings_file,
+    MarketplaceSource, PermissionsSection, SettingsFile, StatusLineSettings, parse_settings,
+    read_settings_file, update_settings_file, write_settings_file,
 };
 pub use hooks::{HookHandler, HookMatcher, HooksSettings};
-pub use merge::{EffectiveSettings, Layers, Sourced};
+pub use load::{CliSettings, LoadSpec, PluginSettings, load_layers};
+pub use merge::{
+    EffectiveSandbox, EffectiveSettings, Ignored, IgnoredReason, Layers, MergeOptions, Sourced,
+    is_policy,
+};
+pub use org::{OrgFlags, org_layer};
 pub use paths::{SettingsPaths, managed_settings_path};
 pub use sandbox::{SandboxNetworkSettings, SandboxSettings};
 
@@ -34,7 +42,8 @@ pub enum SettingsSource {
     /// The managed settings file an administrator installed on this machine
     /// ([`managed_settings_path`]).
     Managed,
-    /// The org policy pulled from Manthan Server (`/admin/policy` and client-visible flags).
+    /// The org policy pulled from Manthan Server (`GET /v1/agent/policy` and the client-visible
+    /// `agent.*` flags).
     Org,
     /// Command-line options (`--allow`, `--deny`, `--settings`, `--model`, ...).
     CliFlag,
@@ -65,6 +74,20 @@ impl SettingsSource {
     #[must_use]
     pub const fn is_project(self) -> bool {
         matches!(self, Self::Local | Self::Project)
+    }
+
+    /// Where this layer lives, for messages and `/permissions`.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Managed => "managed settings",
+            Self::Org => "server policy",
+            Self::CliFlag => "the command line",
+            Self::Local => ".manthan/settings.local.json",
+            Self::Project => ".manthan/settings.json",
+            Self::User => "~/.manthan/settings.json",
+            Self::Plugin => "a plugin",
+        }
     }
 }
 

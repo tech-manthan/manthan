@@ -1,0 +1,30 @@
+Output styles
+    default              built in             the agent's usual answers
+  * concise              built in             short answers, results first
+    explanatory          built in             explains choices and trade-offs while working
+
+  Choose one with /output-style <name> (it applies from the next session).
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ ───────────────────────────────────────────────────────────────────────────────────────────────────
+ Ask Manthan to do something  (/ commands, @ files, ! shell, /help)
+ ───────────────────────────────────────────────────────────────────────────────────────────────────
+ default  (shift+tab) no model

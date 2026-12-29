@@ -113,6 +113,7 @@ export const OPERATIONS = {
   get_scim_v2_Users: { method: "GET", path: "/scim/v2/Users", auth: "scim token", summary: "SCIM users of the org", request: null, response: "ScimListResponse", stream: null, available: true, flags: [] },
   get_scim_v2_Users__scim_id_: { method: "GET", path: "/scim/v2/Users/{scim_id}", auth: "scim token", summary: "One SCIM user", request: null, response: "ScimUser", stream: null, available: true, flags: [] },
   get_ui_base_path___path_: { method: "GET", path: "/ui/{path}", auth: "none", summary: "Embedded admin UI", request: null, response: null, stream: null, available: true, flags: [] },
+  get_v1_agent_policy: { method: "GET", path: "/v1/agent/policy", auth: "key|jwt", summary: "The coding agent's org settings", request: null, response: null, stream: null, available: true, flags: [] },
   get_v1_conversations: { method: "GET", path: "/v1/conversations", auth: "jwt", summary: "Own conversations", request: null, response: "Page<Conversation>", stream: null, available: true, flags: [] },
   get_v1_conversations__conversation_id_: { method: "GET", path: "/v1/conversations/{conversation_id}", auth: "jwt", summary: "A conversation and its messages", request: null, response: "ConversationDetail", stream: null, available: true, flags: [] },
   get_v1_conversations__conversation_id__artifacts: { method: "GET", path: "/v1/conversations/{conversation_id}/artifacts", auth: "jwt", summary: "Artifacts of a conversation", request: null, response: "Page<Artifact>", stream: null, available: true, flags: [] },

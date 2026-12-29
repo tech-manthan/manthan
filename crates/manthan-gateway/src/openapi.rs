@@ -111,6 +111,12 @@ pub const ENDPOINTS: &[(&str, &str, Auth, &str)] = &[
     ("GET", "/v1/models", Auth::KeyOrJwt, "List models"),
     ("GET", "/v1/models/{model}", Auth::KeyOrJwt, "One model"),
     ("GET", "/v1/flags", Auth::KeyOrJwt, "Client-visible flags"),
+    (
+        "GET",
+        "/v1/agent/policy",
+        Auth::KeyOrJwt,
+        "The coding agent's org settings",
+    ),
     ("GET", "/v1/me", Auth::KeyOrJwt, "The caller"),
     ("GET", "/v1/me/api-keys", Auth::Jwt, "Own API keys"),
     ("POST", "/v1/me/api-keys", Auth::Jwt, "Create an API key"),
@@ -1169,6 +1175,14 @@ fn bodies(verb: &str, path: &str, s: &mut Schemas) -> Bodies {
         ("GET", "/v1/models") => b.json("200", s.of::<ModelList>()),
         ("GET", "/v1/models/{model}") => b.json("200", s.of::<Model>()),
         ("GET", "/v1/flags") => b.json("200", s.of::<ClientFlags>()),
+        // A settings file as JSON (docs/specs/agent-settings.md), an open object here.
+        ("GET", "/v1/agent/policy") => b.json(
+            "200",
+            ObjectBuilder::new()
+                .schema_type(Type::Object)
+                .additional_properties(Some(ObjectBuilder::new()))
+                .into(),
+        ),
         ("GET", "/v1/me") => b.json("200", s.of::<User>()),
         ("GET", "/v1/me/preferences") => b.json("200", s.of::<Preferences>()),
         ("PATCH", "/v1/me/preferences") => b

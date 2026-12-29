@@ -96,6 +96,7 @@ pub const OPERATIONS: &[Operation] = &[
     Operation { id: "get_scim_v2_Users", method: "GET", path: "/scim/v2/Users", auth: "scim token", summary: "SCIM users of the org", available: true, flags: &[] },
     Operation { id: "get_scim_v2_Users__scim_id_", method: "GET", path: "/scim/v2/Users/{scim_id}", auth: "scim token", summary: "One SCIM user", available: true, flags: &[] },
     Operation { id: "get_ui_base_path___path_", method: "GET", path: "/ui/{path}", auth: "none", summary: "Embedded admin UI", available: true, flags: &[] },
+    Operation { id: "get_v1_agent_policy", method: "GET", path: "/v1/agent/policy", auth: "key|jwt", summary: "The coding agent's org settings", available: true, flags: &[] },
     Operation { id: "get_v1_conversations", method: "GET", path: "/v1/conversations", auth: "jwt", summary: "Own conversations", available: true, flags: &[] },
     Operation { id: "get_v1_conversations__conversation_id_", method: "GET", path: "/v1/conversations/{conversation_id}", auth: "jwt", summary: "A conversation and its messages", available: true, flags: &[] },
     Operation { id: "get_v1_conversations__conversation_id__artifacts", method: "GET", path: "/v1/conversations/{conversation_id}/artifacts", auth: "jwt", summary: "Artifacts of a conversation", available: true, flags: &[] },

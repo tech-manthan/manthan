@@ -59,6 +59,7 @@ fn options(server: &MockServer, home: &TempDir, model: Option<&str>) -> LoginOpt
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)] // one login, every effect checked
 async fn device_flow_stores_tokens_flags_and_model() {
     let server = MockServer::start(vec![
         device_code(),
@@ -70,6 +71,7 @@ async fn device_flow_stores_tokens_flags_and_model() {
             &json!({"object": "flags", "etag": "\"f-1\"", "flags": {
                 "agent.default_permission_mode": "plan", "features.vision": true}}),
         ),
+        Reply::json(200, &json!({"permissions": {"deny": ["WebFetch"]}})),
         Reply::json(
             200,
             &json!({"object": "list", "data": [{"id": "tiny", "object": "model"},
@@ -110,6 +112,7 @@ async fn device_flow_stores_tokens_flags_and_model() {
             "/auth/device/token",
             "/auth/device/token",
             "/v1/flags",
+            "/v1/agent/policy",
             "/v1/models"
         ]
     );
@@ -137,9 +140,13 @@ async fn device_flow_stores_tokens_flags_and_model() {
     let cache = FlagsCache::load(&home.0, Some(&url));
     assert_eq!(cache.etag.as_deref(), Some("\"f-1\""));
     assert_eq!(
-        cache.policy().default_mode,
+        cache.org_flags().0.default_permission_mode,
         Some(manthan_agent_protocol::PermissionMode::Plan)
     );
+    assert_eq!(requests[5].headers["authorization"], "Bearer access-1");
+    let policy = manthan_cli::policy::PolicyCache::load(&home.0, Some(&url)).unwrap();
+    let policy = policy.settings(&home.0).unwrap().unwrap();
+    assert_eq!(policy.permissions.deny, ["WebFetch"]);
 
     let config = manthan_cli::config::load(&home.0.join("config.toml"), Vec::new()).unwrap();
     assert_eq!(config.server.url, Some(url.clone()));

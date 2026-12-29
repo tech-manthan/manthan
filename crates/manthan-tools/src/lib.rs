@@ -59,6 +59,9 @@ pub struct ToolContext {
     pub todos: Arc<Mutex<Vec<TodoItem>>>,
     /// Tool settings from config.
     pub config: Arc<ToolsConfig>,
+    /// The OS sandbox `bash` starts its shell in; `None` runs it unconfined (the sandbox is off,
+    /// or the user approved running this command outside it).
+    pub sandbox: Option<Arc<manthan_sandbox::CommandSandbox>>,
     /// Converts pictures, PDFs, Office files and other media for `read` and `web_fetch`
     /// (`None`: media input is off and binary files are refused).
     pub media: Option<Arc<dyn media::MediaHook>>,

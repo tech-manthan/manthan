@@ -2244,7 +2244,7 @@
       "type": "object"
     },
     "PermissionMode": {
-      "description": "How much the agent may do without asking. The user switches with Shift+Tab or `/mode`.\n\n`auto` needs the OS sandbox and is not available yet.",
+      "description": "How much the agent may do without asking. The user switches with Shift+Tab or `/mode`.",
       "oneOf": [
         {
           "const": "plan",
@@ -2264,6 +2264,11 @@
         {
           "const": "bypass",
           "description": "Never ask. Refused unless `MANTHAN_CLI_ALLOW_BYPASS=1` and the server flag\n`agent.bypass_mode_allowed` permit it.",
+          "type": "string"
+        },
+        {
+          "const": "auto",
+          "description": "Reads, edits inside the writable roots and `bash` run without asking **inside the OS\nsandbox**; deny and ask rules, the built-in \"always ask\" list (outward-facing or\ndestructive commands), anything outside the project and MCP tools without an allow rule\nstill ask. Only selectable while the sandbox is available, `[permissions] auto_mode` is on\nand the server flag `agent.auto_mode_allowed` is not false.",
           "type": "string"
         }
       ]

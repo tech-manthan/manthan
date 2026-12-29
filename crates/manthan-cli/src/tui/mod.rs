@@ -6,10 +6,12 @@
 
 pub mod app;
 pub mod clipboard;
+pub mod extensions;
 pub mod format;
 pub mod history;
 pub mod markdown;
 pub mod panels;
+pub mod permissions;
 pub mod render;
 pub mod shell;
 pub mod suggest;
@@ -28,7 +30,7 @@ use manthan_agent_protocol::{
     ApprovalDecision, EventEnvelope, Op, PermissionMode, ThinkingLevel, ThreadId, UnixMillis,
     UserContent, UserInput,
 };
-use manthan_permissions::{ApprovalUi, CliRules, PermissionRequest, RuleEffect, RuleSource};
+use manthan_permissions::{ApprovalUi, CliRules, PermissionRequest};
 use manthan_providers::ModelProvider;
 use manthan_store::{ManthanHome, ProjectKey, TranscriptStore};
 use ratatui::Terminal;
@@ -65,6 +67,8 @@ pub struct TuiOptions {
     pub project: Project,
     /// `--allow`, `--deny`, `--mode`.
     pub cli_rules: CliRules,
+    /// `--settings`.
+    pub settings: Option<String>,
     /// `--model`.
     pub model: Option<manthan_agent_protocol::ModelRef>,
     /// `MANTHAN_CLI_ALLOW_BYPASS=1`.
@@ -399,6 +403,7 @@ pub async fn run_loop<B: Backend>(
         config: options.config,
         project: options.project,
         cli_rules: options.cli_rules,
+        settings: options.settings,
         model: options.model,
         trust_project: trusted,
         allow_bypass: options.allow_bypass,
@@ -416,6 +421,7 @@ pub async fn run_loop<B: Backend>(
             for w in &runtime.warnings {
                 app.blocks.push(app::Block::Warning(w.clone()));
             }
+            app.custom_commands = runtime.extensions.menu_commands(&runtime.config);
             let shell = app.settings.shell_mode.then(|| Shell {
                 tool: Arc::new(manthan_tools::bash::BashTool::new()),
                 id: ThreadId::new_v7(),
@@ -651,6 +657,9 @@ async fn perform(s: &mut Session, app: &mut App, action: Action) {
 }
 
 async fn set_mode(s: &mut Session, app: &mut App, mode: PermissionMode) {
+    if let Some(why) = s.runtime.permissions.mode_refusal(mode) {
+        return app.error(format!("cannot switch to {mode}: {why}"));
+    }
     match &s.thread {
         Some(thread) => {
             if let Err(e) = thread.submit(Op::SetMode { mode }).await {
@@ -661,6 +670,60 @@ async fn set_mode(s: &mut Session, app: &mut App, mode: PermissionMode) {
             Ok(()) => app.mode = mode,
             Err(e) => app.error(e.to_string()),
         },
+    }
+}
+
+/// `/hooks`, `/skills`, `/plugin`, `/output-style`.
+async fn extensions_command(s: &Session, app: &mut App, cmd: Slash) {
+    match cmd {
+        Slash::Hooks => app.panel(
+            "Hooks",
+            extensions::hooks_panel(&s.runtime.extensions, &s.runtime.config),
+        ),
+        Slash::Skills => app.panel(
+            "Skills and commands",
+            extensions::skills_panel(&s.runtime.extensions, &s.runtime.config),
+        ),
+        Slash::Plugin(None) => app.panel(
+            "Plugins",
+            extensions::plugin_panel(&s.runtime.extensions, &s.runtime.config),
+        ),
+        Slash::Plugin(Some(args)) => plugin_command(s, app, &args).await,
+        Slash::OutputStyle(None) => {
+            app.panel(
+                "Output styles",
+                extensions::styles_panel(&s.runtime.extensions),
+            );
+        }
+        Slash::OutputStyle(Some(name)) => {
+            match extensions::choose_style(&s.runtime.extensions, &s.runtime.project.root, &name) {
+                Ok(name) => app.notice(format!(
+                    "output style {name} saved in .manthan/settings.local.json; it applies from the next session"
+                )),
+                Err(e) => app.error(e.to_string()),
+            }
+        }
+        _ => {}
+    }
+}
+
+async fn plugin_command(s: &Session, app: &mut App, args: &str) {
+    let action = match crate::plugins::parse_slash(args) {
+        Ok(action) => action,
+        Err(message) => return app.error(message),
+    };
+    let rt = &s.runtime;
+    let flags = crate::flags::FlagsCache::load(rt.home.root(), rt.config.server.url.as_ref());
+    let ctx = crate::plugins::PluginContext {
+        home: &rt.home,
+        config: &rt.config,
+        flags: &flags,
+        project: Some(&rt.project),
+        trusted: rt.extensions.trusted,
+    };
+    match crate::plugins::run(&ctx, action, &rt.project.cwd).await {
+        Ok(lines) => app.panel("Plugins", lines),
+        Err(e) => app.error(e.to_string()),
     }
 }
 
@@ -688,15 +751,21 @@ async fn command(s: &mut Session, app: &mut App, cmd: Slash) {
                     }
                 })
                 .collect();
+            let mut modes = modes;
+            for m in [PermissionMode::Auto, PermissionMode::Bypass] {
+                if let Some(why) = s.runtime.permissions.mode_refusal(m) {
+                    modes.push(format!("{m}: not available ({why})"));
+                }
+            }
             app.panel(
-                "Modes (Shift+Tab cycles default, accept-edits, plan; bypass needs MANTHAN_CLI_ALLOW_BYPASS=1 and /mode bypass)",
+                "Modes (Shift+Tab cycles default, accept-edits, plan and auto when allowed; bypass only with /mode bypass)",
                 modes,
             );
         }
         Slash::Mode(Some(name)) => match parse_mode(&name) {
             Some(mode) => set_mode(s, app, mode).await,
             None => app.error(format!(
-                "unknown mode {name}; use plan, default, accept-edits or bypass"
+                "unknown mode {name}; use default, accept-edits, plan, auto or bypass"
             )),
         },
         Slash::Thinking(None) => app.notice(format!(
@@ -761,35 +830,19 @@ async fn command(s: &mut Session, app: &mut App, cmd: Slash) {
             .await;
         }
         Slash::Context => context_panel(s, app).await,
-        Slash::Permissions => {
-            let mut lines: Vec<String> = s
-                .runtime
-                .permissions
-                .rules()
-                .iter()
-                .map(|r| {
-                    let effect = match r.effect {
-                        RuleEffect::Allow => "allow",
-                        RuleEffect::Ask => "ask",
-                        RuleEffect::Deny => "deny",
-                    };
-                    let source = match r.source {
-                        RuleSource::Builtin => "built in",
-                        RuleSource::Org => "server policy",
-                        RuleSource::User => "~/.manthan/settings.json",
-                        RuleSource::Project => ".manthan/settings.json",
-                        RuleSource::Local => ".manthan/settings.local.json",
-                        RuleSource::CliFlag => "command line",
-                        RuleSource::Session => "this session",
-                    };
-                    format!("{effect:<5}  {:<40}  {source}", r.pattern)
-                })
-                .collect();
-            if lines.is_empty() {
-                lines.push("no rules".into());
+        Slash::Permissions(arg) => {
+            let rt = &s.runtime;
+            let audit = rt.audit.as_ref().map(|l| l.path());
+            match arg.as_deref() {
+                None => app.panel(
+                    "Permissions",
+                    permissions::lines(&*rt.permissions, &rt.settings, audit),
+                ),
+                Some(arg) => match permissions::remove(&*rt.permissions, arg) {
+                    Ok(done) => app.notice(done),
+                    Err(e) => app.error(e),
+                },
             }
-            lines.insert(0, format!("mode: {:?}", app.mode).to_lowercase());
-            app.panel("Permissions", lines);
         }
         Slash::Resume(None) => {
             let key = ProjectKey::for_root(&s.runtime.project.root);
@@ -821,6 +874,9 @@ async fn command(s: &mut Session, app: &mut App, cmd: Slash) {
             Err(_) => app.error(format!("{text} is not a thread id (thr_…)")),
         },
         Slash::Status => status_panel(s, app),
+        cmd @ (Slash::Hooks | Slash::Skills | Slash::Plugin(_) | Slash::OutputStyle(_)) => {
+            extensions_command(s, app, cmd).await;
+        }
         Slash::Cost => cost_panel(s, app).await,
         Slash::Doctor => doctor_panel(s, app),
         Slash::Config(arg) => config_command(s, app, arg.as_deref()),

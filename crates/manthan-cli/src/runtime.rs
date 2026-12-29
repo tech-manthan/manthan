@@ -1,6 +1,8 @@
 //! Builds the agent from config: providers (with the device-login token or API keys), the
-//! built-in tools, the permission engine (settings layers, CLI rules, org policy from the
-//! cached server flags, project trust), and the stores under the Manthan home.
+//! built-in tools, the permission engine (every settings layer: the managed file, the org
+//! policy from the cached server flags and policy, `--settings` and the CLI rules, the local,
+//! project and user files, with project trust), the audit log, and the stores under the
+//! Manthan home.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -10,17 +12,21 @@ use manthan_agent_core::{
 };
 use manthan_agent_protocol::{ModelRef, PermissionMode, SystemClock};
 use manthan_permissions::{
-    ApprovalUi, CliRules, LoadOptions, PermissionEngine, RuleEngine, SettingsLayer, read_settings,
-    settings_path,
+    ApprovalUi, AuditLog, Audited, CliRules, EnginePolicy, LoadOptions, PermissionEngine,
+    RuleEngine,
 };
 use manthan_providers::{Credentials, ModelProvider, ProviderKind};
-use manthan_store::{JsonlTranscriptStore, ManthanHome, SqliteSessionStore};
+use manthan_settings::{
+    CliSettings, EffectiveSettings, LoadSpec, MergeOptions, SettingsPaths, load_layers,
+};
+use manthan_store::{JsonlTranscriptStore, ManthanHome, ProjectKey, SqliteSessionStore};
 
 use crate::CliError;
 use crate::approval::LocalAlways;
 use crate::config::{model_label, normalize_model, parse_model_ref, server_of};
 use crate::credentials::StoredLogin;
 use crate::flags::FlagsCache;
+use crate::policy::PolicyCache;
 use crate::project::Project;
 
 /// What to build.
@@ -33,6 +39,8 @@ pub struct RuntimeSpec {
     pub project: Project,
     /// `--allow`, `--ask`, `--deny`, `--mode`.
     pub cli_rules: CliRules,
+    /// `--settings`: a settings file path or a JSON object.
+    pub settings: Option<String>,
     /// `--model`.
     pub model: Option<ModelRef>,
     /// Honour what the project's settings files loosen.
@@ -65,21 +73,27 @@ pub struct Runtime {
     pub project: Project,
     /// The Manthan home.
     pub home: ManthanHome,
-    /// `bypass` may be selected.
-    pub bypass_allowed: bool,
+    /// The merged settings of every layer (for `/permissions` and the parts that read them).
+    pub settings: Arc<EffectiveSettings>,
+    /// The audit log, when `[permissions] audit` is on.
+    pub audit: Option<Arc<AuditLog>>,
     /// Problems worth showing (a provider that could not be built, ...).
     pub warnings: Vec<String>,
+    /// Hooks, skills, custom commands, output styles and plugins of this session.
+    pub extensions: Arc<crate::extensions::Extensions>,
     provider_errors: BTreeMap<String, String>,
 }
 
 impl Runtime {
     /// Builds everything.
+    #[allow(clippy::too_many_lines)] // one step after another
     pub async fn build(spec: RuntimeSpec) -> Result<Self, CliError> {
         let RuntimeSpec {
             home,
             mut config,
             project,
             cli_rules,
+            settings: cli_settings,
             model,
             trust_project,
             allow_bypass,
@@ -89,15 +103,27 @@ impl Runtime {
         home.ensure()?;
         let flags = FlagsCache::load(home.root(), config.server.url.as_ref());
         flags.apply(&mut config);
-        let policy = flags.policy();
-        let bypass_allowed = allow_bypass && policy.bypass_mode_allowed != Some(false);
+        let (org_flags, mut warnings) = flags.org_flags();
+        let settings = load_settings(
+            &home,
+            &config,
+            &project,
+            &cli_rules,
+            cli_settings,
+            org_flags,
+            trust_project,
+        )?;
 
         let mut model = match model {
             Some(m) => Some(m),
-            None => settings_model(&home, &project, trust_project)?.or(config.model.clone()),
+            None => match &settings.model {
+                Some(text) => Some(parse_model_ref(&text.value).map_err(|e| {
+                    CliError::Config(format!("model in {}: {e}", text.source.label()))
+                })?),
+                None => config.model.clone(),
+            },
         };
 
-        let mut warnings = Vec::new();
         if let Some(m) = model.as_mut() {
             let given = model_label(m);
             if normalize_model(m, &config.providers) {
@@ -131,21 +157,16 @@ impl Runtime {
             warnings.push(e.clone());
         }
 
-        let options = LoadOptions {
-            manthan_home: home.root().to_path_buf(),
-            project_root: project.root.clone(),
-            user_home: std::env::home_dir(),
+        let (permissions, audit) = build_permissions(
+            &home,
+            &config,
+            &project,
+            &settings,
+            cli_rules.mode,
             allow_bypass,
-            inspect_fs: true,
-            trust_project_settings: trust_project,
-        };
-        let engine = RuleEngine::load(options, cli_rules, policy)?;
-        let permissions: Arc<dyn PermissionEngine> = Arc::new(LocalAlways::new(
-            Arc::new(engine),
-            home.root(),
-            &project.root,
             trust_project,
-        ));
+            &mut warnings,
+        )?;
 
         let stores = open_stores(&home, &config).await?;
         let tools = builtin_tools(&config);
@@ -162,7 +183,13 @@ impl Runtime {
             home: home.clone(),
             config: Arc::clone(&config),
         };
-        let agent = CoreAgent::new(deps).with_thread_resources(tools.resources);
+        let extensions = crate::extensions::load(&home, &project, trust_project, &config, &flags);
+        warnings.extend(extensions.warnings.iter().cloned());
+        let agent = extensions.apply(
+            CoreAgent::new(deps).with_thread_resources(tools.resources),
+            &config,
+            &project,
+        );
         Ok(Self {
             agent,
             permissions,
@@ -173,8 +200,10 @@ impl Runtime {
             model,
             project,
             home,
-            bypass_allowed,
+            settings: Arc::new(settings),
+            audit,
             warnings,
+            extensions: Arc::new(extensions),
             provider_errors,
         })
     }
@@ -216,18 +245,95 @@ impl Runtime {
         ))
     }
 
-    /// The modes that may be selected (Shift+Tab cycles through all but bypass).
+    /// The modes that may be selected now (Shift+Tab cycles through all but bypass).
     pub fn modes(&self) -> Vec<PermissionMode> {
-        let mut modes = vec![
-            PermissionMode::Default,
-            PermissionMode::AcceptEdits,
-            PermissionMode::Plan,
-        ];
-        if self.bypass_allowed {
-            modes.push(PermissionMode::Bypass);
-        }
-        modes
+        self.permissions.available_modes()
     }
+}
+
+/// Reads and merges every settings layer: the managed file, the org policy (cached flags and
+/// policy body), `--settings` with the CLI rules, the local, project and user files.
+fn load_settings(
+    home: &ManthanHome,
+    config: &AgentConfig,
+    project: &Project,
+    cli_rules: &CliRules,
+    cli_settings: Option<String>,
+    org_flags: manthan_settings::OrgFlags,
+    trust_project: bool,
+) -> Result<EffectiveSettings, CliError> {
+    let org_policy =
+        PolicyCache::load(home.root(), config.server.url.as_ref())?.settings(home.root())?;
+    let mut spec = LoadSpec::new(
+        SettingsPaths::new(home.root(), &project.root),
+        project.cwd.clone(),
+    );
+    spec.cli = CliSettings {
+        settings: cli_settings,
+        allow: cli_rules.allow.clone(),
+        ask: cli_rules.ask.clone(),
+        deny: cli_rules.deny.clone(),
+        mode: cli_rules.mode,
+        model: None,
+    };
+    spec.org_flags = org_flags;
+    spec.org_policy = org_policy;
+    Ok(load_layers(&spec)
+        .map_err(manthan_permissions::PermissionError::from)?
+        .merge_with(MergeOptions {
+            project_trusted: trust_project,
+        }))
+}
+
+/// The engine the agent uses and the audit log it writes to.
+type Permissions = (Arc<dyn PermissionEngine>, Option<Arc<AuditLog>>);
+
+/// The permission engine over the merged settings, with "always" approvals written to the
+/// local file and, when `[permissions] audit` is on, every decision in the audit log.
+#[allow(clippy::too_many_arguments)] // the parts of the runtime it reads
+fn build_permissions(
+    home: &ManthanHome,
+    config: &AgentConfig,
+    project: &Project,
+    settings: &EffectiveSettings,
+    start_mode: Option<PermissionMode>,
+    allow_bypass: bool,
+    trust_project: bool,
+    warnings: &mut Vec<String>,
+) -> Result<Permissions, CliError> {
+    let options = LoadOptions {
+        manthan_home: home.root().to_path_buf(),
+        project_root: project.root.clone(),
+        user_home: std::env::home_dir(),
+        allow_bypass,
+        inspect_fs: true,
+        trust_project_settings: trust_project,
+    };
+    let engine = RuleEngine::from_settings(
+        options,
+        settings,
+        EnginePolicy {
+            start_mode,
+            auto_mode_enabled: config.permissions.auto_mode,
+            // The OS sandbox reports itself to the engine once it is running.
+            sandbox_available: false,
+        },
+    )?;
+    warnings.extend(engine.notes().iter().cloned());
+    let mut permissions: Arc<dyn PermissionEngine> = Arc::new(LocalAlways::new(
+        Arc::new(engine),
+        home.root(),
+        &project.root,
+        trust_project,
+    ));
+    let audit = config.permissions.audit.then(|| {
+        let key = ProjectKey::for_root(&project.root);
+        Arc::new(AuditLog::new(&home.project_dir(&key).join("audit.jsonl")))
+    });
+    if let Some(log) = &audit {
+        permissions = Arc::new(Audited::new(permissions, Arc::clone(log)));
+    }
+    Ok((permissions, audit))
 }
 
 /// The provider `[providers.<name>]` with its credentials: the API key named by
@@ -256,29 +362,4 @@ pub fn build_provider(
         provider,
         crate::auth_hint::hint_for(name, pc),
     ))
-}
-
-/// `model` from the settings files, later layer first (local, project, user); the project's
-/// own files only when trusted.
-fn settings_model(
-    home: &ManthanHome,
-    project: &Project,
-    trusted: bool,
-) -> Result<Option<ModelRef>, CliError> {
-    for layer in [
-        SettingsLayer::Local,
-        SettingsLayer::Project,
-        SettingsLayer::User,
-    ] {
-        if layer != SettingsLayer::User && !trusted {
-            continue;
-        }
-        let path = settings_path(layer, home.root(), &project.root);
-        if let Some(text) = read_settings(&path)?.model {
-            return parse_model_ref(&text)
-                .map(Some)
-                .map_err(|e| CliError::Config(format!("{}: {e}", path.display())));
-        }
-    }
-    Ok(None)
 }

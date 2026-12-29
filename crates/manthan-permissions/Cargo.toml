@@ -13,6 +13,7 @@ test-util = []
 
 [dependencies]
 manthan-agent-protocol = { workspace = true }
+manthan-settings = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
@@ -23,6 +24,9 @@ tree-sitter-bash = { workspace = true }
 url = { workspace = true }
 
 [dev-dependencies]
+manthan-permissions = { workspace = true, features = ["test-util"] }
+manthan-settings = { workspace = true, features = ["test-util"] }
+proptest = { workspace = true }
 pretty_assertions = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }

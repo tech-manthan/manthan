@@ -15499,6 +15499,46 @@
         ]
       }
     },
+    "/v1/agent/policy": {
+      "get": {
+        "description": "Auth: key|jwt. See docs/specs/api.md.",
+        "operationId": "get_v1_agent_policy",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "object"
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "See docs/specs/api.md"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "An error (errors.md); see docs/specs/api.md"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The coding agent's org settings",
+        "tags": [
+          "v1"
+        ]
+      }
+    },
     "/v1/audio/transcriptions": {
       "post": {
         "description": "Auth: key|jwt. See docs/specs/api.md.",

@@ -359,6 +359,27 @@ Added by the Server v1 contract ([server-v1.md](server-v1.md)). Every switch is 
 | `features.usage_dashboards` | bool | `false` | global | yes | no | Usage dashboards per person, team and model in the admin console and the organisation pages |
 | `usage.rejections.aggregate` | bool | `true` | global | no | no | Count refused requests (rate limits, full queues, quotas: status `rejected`) per person, key, model, error and minute instead of storing one usage row each. A fix, so on by default: a flood of refusals can no longer fill the disk. Totals stay exact. Off: one `usage_events` row per refused request, as before |
 
+### Agent policy (`agent.*`)
+
+Read by the coding agent ([agent-settings.md § Server flags](agent-settings.md#server-flags-the-agent-reads)). The client-visible ones reach the agent through `GET /v1/flags`; `agent.policy` is served by `GET /v1/agent/policy` ([api.md](api.md#get-v1agentpolicy)). They are policy: they only tighten what the agent's own settings allow, except `agent.media.vision_model` and `agent.memory.org_memory`, which supply defaults. Organisations choose them with `plan`, `role` or `user` rules.
+
+| Key | Type | Default | Scopes | CV | RR | Description |
+|---|---|---|---|---|---|---|
+| `agent.default_permission_mode` | enum `unset` \| `default` \| `accept-edits` \| `plan` \| `auto` \| `bypass` | `unset` | role, plan, user | yes | no | The permission mode agent sessions start in, above the person's own settings files (--mode on the command line still wins). unset: their settings decide |
+| `agent.bypass_mode_allowed` | bool | `true` | role, plan, user | yes | no | The agent's bypass mode (no permission checks at all) may be chosen. Off: it is refused, whatever the local settings say |
+| `agent.compaction.threshold` | int (0–100) | `0` | role, plan, user | yes | no | Percent of the context window at which the agent compacts the conversation. 0: the agent's own setting decides |
+| `agent.auto_mode_allowed` | bool | `true` | role, plan, user | yes | no | The agent's auto mode (sandboxed commands and project edits without asking) may be chosen. It also needs the OS sandbox and the person's own switch. Off: refused |
+| `agent.sandbox.required` | bool | `false` | role, plan, user | yes | no | The agent refuses shell commands when the OS sandbox is not available |
+| `agent.sandbox.network_allowlist` | list | `[]` | role, plan, user | yes | no | Host names sandboxed agent commands may reach, added to every session's allowed domains (a leading *. covers subdomains). The server never connects to them |
+| `agent.mcp.allowed_servers` | list | `[]` | role, plan, user | yes | no | MCP server names people may add to the agent. Empty: no limit |
+| `agent.mcp.denied_servers` | list | `[]` | role, plan, user | yes | no | MCP server names the agent never starts, whatever the local settings say |
+| `agent.hooks.managed_only` | bool | `false` | role, plan, user | yes | no | Only hooks from managed settings and the server policy run in the agent; the person's and the project's hooks are ignored |
+| `agent.plugins.allowed_marketplaces` | list | `[]` | role, plan, user | yes | no | Plugin marketplace names or addresses the agent may install from. Empty: no limit. The server never connects to them |
+| `agent.subagents.max_parallel` | int (1–64) | `4` | role, plan, user | yes | no | Most subagents one agent session runs at once (a cap on the local setting) |
+| `agent.media.vision_model` | string | `""` | role, plan, user | yes | no | Default model, as provider/model, that describes images for agent sessions whose model cannot see them. Empty: none |
+| `agent.memory.org_memory` | string | `""` | role, plan, user | yes | no | Text added to every agent session's memory, such as team conventions. Empty: none |
+| `agent.policy` | json | `{}` | role, plan, user | no | no | The organisation's agent settings: a settings file as JSON (permissions, sandbox, hooks, MCP server lists), at most 64 KiB, served to each signed-in client at GET /v1/agent/policy and put above the person's own settings. Clients refuse a policy that is not a valid settings file |
+
 ## Login throttling semantics (GAP-23)
 
 - **Per IP:** failures from one client IP within `auth.login.ip_window` are counted. At `max_failures_per_ip`, that IP gets 429 `too_many_attempts` (with `Retry-After`) until the window has passed.

@@ -212,3 +212,10 @@ pub trait PluginStore: Send + Sync + 'static {
     /// Installed plugins.
     async fn installed(&self) -> Result<Vec<InstalledPlugin>, ExtensionError>;
 }
+
+pub mod load;
+pub mod sign;
+pub mod store;
+
+pub use load::{MANIFEST_FILE, MARKETPLACE_FILE, PluginMcp, valid_name};
+pub use store::{FsPluginStore, InstallRecord, KnownMarketplace, MarketplacePolicy, split_id};

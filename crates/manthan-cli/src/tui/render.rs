@@ -739,6 +739,7 @@ pub fn status_line(app: &App, theme: &Theme, width: usize) -> Line<'static> {
         PermissionMode::Default => theme.dim,
         PermissionMode::AcceptEdits => theme.added,
         PermissionMode::Bypass => theme.error,
+        PermissionMode::Auto => theme.warning,
     };
     let mode = super::app::mode_name(app.mode);
     let head = vec![Span::styled(

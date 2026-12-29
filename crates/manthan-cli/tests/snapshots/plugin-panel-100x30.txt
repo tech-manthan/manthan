@@ -1,0 +1,30 @@
+Plugins
+  plugins.enabled: off
+  no plugins loaded in this session
+
+  /plugin list | install <id> | enable <id> | disable <id> | update <id> | uninstall <id> |
+  marketplace add <source> | marketplace list
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ ───────────────────────────────────────────────────────────────────────────────────────────────────
+ Ask Manthan to do something  (/ commands, @ files, ! shell, /help)
+ ───────────────────────────────────────────────────────────────────────────────────────────────────
+ default  (shift+tab) no model

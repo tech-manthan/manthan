@@ -258,6 +258,7 @@ The gateway calls the sidecar's `/health`, `/props`, `/slots`, `/metrics`, `/tok
 | 212 | POST | `/v1/conversations/{conversation_id}/tool-calls/{call_id}/approval` | jwt | `{"decision":"allow"\|"deny"}` for a connector tool call that waits (event `tool` with `status: waiting`); `{"object":"tool_call.approval","accepted":bool}`, false when none waits on this replica; flag `features.web_chat_ui` |
 | 213 | POST | `/v1/me/export` | jwt | download own data as one JSON file (§ Own data); 5 per hour per person; audited `user.export`; flag `features.account_export` |
 | 214 | POST | `/v1/me/delete` | jwt | delete and erase own account (§ Own data): `{"confirm": "<the account's email>", "current_password"}`; needs a recent sign-in; 409 `last_owner`; 422 `invalid_state_change` for the last admin; 204; audited `user.delete` and `user.anonymise`; flag `features.account_delete` |
+| 215 | GET | `/v1/agent/policy` | key[flags:read]\|jwt | the coding agent's org settings: the flag `agent.policy` for the caller, a settings file as JSON (§ Agent policy) |
 
 Still not planned: session listing, the Batch API.
 
@@ -477,6 +478,24 @@ Client-visible flags evaluated for the caller (ADR-0010). Supports `If-None-Matc
 }
 ```
 Durations are strings in flag syntax. Errors: 401, 403 `insufficient_scope`.
+
+## Agent policy
+
+### `GET /v1/agent/policy`
+The coding agent's settings for the caller's organisation: the flag `agent.policy` evaluated for
+the caller (so `plan`, `role` and `user` rules choose it), a settings file as JSON
+([agent-settings.md](agent-settings.md)). `{}` when nothing is set. The agent caches it in
+`<home>/policy.json`, refreshes it with the flags, and puts it in the `org` settings layer above
+the person's own files; it refuses a body that is not a valid settings file and keeps the cached
+one. Supports `If-None-Match` (the ETag hashes the body).
+```json
+{
+  "permissions": { "deny": ["Bash(curl:*)", "WebFetch(domain:paste.example)"] },
+  "deniedMcpServers": ["untrusted"],
+  "allowManagedHooksOnly": true
+}
+```
+Errors: 401, 403 `insufficient_scope`.
 
 ---
 

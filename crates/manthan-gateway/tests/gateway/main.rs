@@ -1,6 +1,7 @@
 //! Integration tests of the HTTP API, against fakes (`manthan_gateway::testing`).
 
 mod admin;
+mod agent_policy;
 mod auth;
 mod catalog;
 mod chat;

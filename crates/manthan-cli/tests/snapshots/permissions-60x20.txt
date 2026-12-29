@@ -1,0 +1,20 @@
+   21. allow  Bash(cargo test:*)                        a
+       command-line flag
+   22. allow  mcp__tracker__list_issues
+       ~/.manthan/settings.json
+
+  not applied:
+    permissions.allow in .manthan/settings.json: this folder
+    is not trusted, so its settings only tighten
+
+  audit log:
+  /home/me/.manthan/projects/project-0a1b2c3d/audit.jsonl
+
+  /permissions remove <number or rule> removes one of your
+  own rules
+
+ ───────────────────────────────────────────────────────────
+ Ask Manthan to do something  (/ commands, @ files, !
+ shell, /help)
+ ───────────────────────────────────────────────────────────
+ default  (shift+tab) local/tiny  ctx 25% ~2.1k/8.2k

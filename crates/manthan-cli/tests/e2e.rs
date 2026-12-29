@@ -82,6 +82,15 @@ sync_transcripts = false
                 self.home.0.join(".manthan").display().to_string(),
             ),
             ("LANG", "en_US.UTF-8".to_owned()),
+            // Never the machine's own managed settings; a test writes this file to have one.
+            (
+                "MANTHAN_CLI_MANAGED_SETTINGS",
+                self.home
+                    .0
+                    .join("managed-settings.json")
+                    .display()
+                    .to_string(),
+            ),
         ];
         env.extend(self.extra_env.iter().cloned());
         env
@@ -228,6 +237,74 @@ fn a_command_typed_in_full_runs_that_command() {
     term.send(keys::ENTER);
     let screen = term.wait_for("Usage");
     assert!(screen.text().contains("this session:"), "{}", screen.text());
+}
+
+/// `/permissions` shows where each rule comes from (managed file, `--settings`, the local and
+/// user files) and removes the user's own; managed rules stay. `/mode auto` says why it is not
+/// available.
+#[test]
+fn permissions_show_sources_and_remove_the_users_rules() {
+    let rig = Rig::new(vec![]);
+    std::fs::write(
+        rig.home.0.join("managed-settings.json"),
+        r#"{"permissions": {"deny": ["Bash(curl:*)"]}}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        rig.home.0.join(".manthan/settings.json"),
+        r#"{"permissions": {"deny": ["WebFetch"]}}"#,
+    )
+    .unwrap();
+    let local = rig.project.0.join(".manthan/settings.local.json");
+    std::fs::create_dir_all(local.parent().unwrap()).unwrap();
+    std::fs::write(
+        &local,
+        r#"{"permissions": {"allow": ["Bash(make:*)", "Read"]}}"#,
+    )
+    .unwrap();
+    let term = rig.tui(
+        &[
+            "--trust-project",
+            "--settings",
+            r#"{"permissions": {"ask": ["Bash(git push:*)"]}}"#,
+        ],
+        140,
+        100,
+    );
+    term.type_text("/permissions");
+    term.send(keys::ENTER);
+    let screen = term.wait_for("removes one of your own rules");
+    let text = screen.text();
+    for want in [
+        "deny   Bash(curl:*)",
+        "managed settings  (fixed)",
+        "ask    Bash(git push:*)",
+        "a command-line flag",
+        "allow  Bash(make:*)",
+        ".manthan/settings.local.json",
+        "deny   WebFetch",
+        "~/.manthan/settings.json",
+        "audit log:",
+    ] {
+        assert!(text.contains(want), "{want}:\n{text}");
+    }
+
+    term.type_text("/permissions remove Bash(make:*)");
+    term.send(keys::ENTER);
+    term.wait_for("removed allow Bash(make:*) from .manthan/settings.local.json");
+    let file = std::fs::read_to_string(&local).unwrap();
+    assert!(
+        !file.contains("Bash(make:*)") && file.contains("Read"),
+        "{file}"
+    );
+
+    term.type_text("/permissions remove Bash(curl:*)");
+    term.send(keys::ENTER);
+    term.wait_for("Bash(curl:*) comes from managed settings and cannot be removed here");
+
+    term.type_text("/mode auto");
+    term.send(keys::ENTER);
+    term.wait_for("cannot switch to auto:");
 }
 
 /// Markdown tables were run together into one paragraph of pipes and dashes.
