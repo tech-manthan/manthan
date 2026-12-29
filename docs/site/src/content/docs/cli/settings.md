@@ -31,11 +31,33 @@ max_retries = 4                # retries of a failed model call; 0: none (see be
 [agent]
 retry_backoff_ms = 1000        # first wait before retrying a broken stream; doubles
 
-[context]
+[context]                      # see Context and compaction
 compact_percent = 85           # summarise older turns above this share of the context
 micro_compact_percent = 60
 reserve_output_tokens = 4096
 max_import_depth = 5
+keep_recent_turns = 2          # recent turns never compacted
+summary_max_tokens = 2048
+micro_compact_inputs = false   # also shorten long text in old file-writing tool calls
+
+[context.models."local/small-model"]   # per model: any of the five thresholds above
+compact_percent = 70
+
+[checkpoints]                  # see Checkpoints and rewind
+enabled = false                # a checkpoint after every turn; /rewind
+keep = 100                     # checkpoints kept per session
+max_file_bytes = 10485760      # larger files are not saved (cannot be rewound)
+
+[memory]                       # see Memory
+auto_memory = false            # the memory tool and the MEMORY.md index
+index_max_bytes = 25600
+org_memory = false             # your organisation's memory from the server
+semantic_recall = false        # attach related notes to each message
+embedding_model = "manthan/<embedding model>"   # no default; needed for recall
+recall_dirs = []               # Markdown folders searched besides the memory entries
+recall_top_k = 3
+recall_min_similarity = 30     # percent
+recall_max_files = 200
 
 [tools]
 bash_timeout_secs = 120
@@ -112,6 +134,7 @@ diff_command = true            # /diff
 review_command = true          # /review
 memory_command = true          # /memory
 rename_command = true          # /rename
+rewind_command = true          # /rewind
 login_command = true           # /login, /logout
 
 [app_server]
@@ -259,6 +282,8 @@ Keys for hooks, plugins and output styles:
 | `enabledPlugins` | `{"<plugin>@<marketplace>": true}`; `manthan plugin enable` writes it in `~/.manthan/settings.json` |
 | `extraKnownMarketplaces` | marketplaces by name, `{"acme": {"source": "git", "url": "…"}}` (also `"url"` and `"directory"` with `"path"`) |
 | `outputStyle` | the [output style](../output-styles/) by name |
+| `checkpoints` | `true`/`false`: wins over `[checkpoints] enabled` ([Checkpoints](../checkpoints/)) |
+| `autoMemory` | `true`/`false`: wins over `[memory] auto_memory` ([Memory](../memory/)) |
 
 A managed settings file (`/Library/Application Support/Manthan/managed-settings.json` on macOS,
 `/etc/manthan/managed-settings.json` on Linux, or the path in `MANTHAN_CLI_MANAGED_SETTINGS`) is

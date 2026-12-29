@@ -14,6 +14,7 @@ pub mod mcp;
 pub mod panels;
 pub mod permissions;
 pub mod render;
+pub mod rewind;
 pub mod shell;
 pub mod suggest;
 pub mod tasks;
@@ -950,6 +951,7 @@ async fn command(s: &mut Session, app: &mut App, cmd: Slash) {
         },
         Slash::Rename(None) => app.error("give the session a name: /rename <title>"),
         Slash::Rename(Some(title)) => rename(s, app, title).await,
+        Slash::Rewind(arg) => rewind_command(s, app, arg.as_deref()).await,
         Slash::Login(url) => account(s, app, url, true),
         Slash::Logout => account(s, app, None, false),
         Slash::Version => app.notice(panels::version_line()),
@@ -1119,11 +1121,10 @@ fn config_command(s: &Session, app: &mut App, arg: Option<&str>) {
 }
 
 async fn rename(s: &Session, app: &mut App, title: String) {
-    let Some(id) = app.thread else {
+    let (Some(id), Some(thread)) = (app.thread, &s.thread) else {
         return app.error("no session yet");
     };
-    let store = &*s.runtime.sessions;
-    match manthan_store::SessionStore::get(store, id).await {
+    match manthan_store::SessionStore::get(&*s.runtime.sessions, id).await {
         Ok(Some(meta)) if meta.title.is_none() => {
             // The first message names a session that has no title yet.
             return app.error("send a message first, then /rename the session");
@@ -1132,21 +1133,59 @@ async fn rename(s: &Session, app: &mut App, title: String) {
         Ok(None) => return app.error("this session is not saved yet; send a message first"),
         Err(e) => return app.error(e.to_string()),
     }
-    let title: String = title.chars().take(120).collect();
-    let patch = manthan_store::SessionPatch {
-        title: Some(title.clone()),
-        ..manthan_store::SessionPatch::default()
+    // The agent records the title (one line, at most 120 characters) and sends
+    // `title_changed`, which updates the session list.
+    let shown: String = title
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(120)
+        .collect();
+    match thread.submit(Op::SetTitle { title }).await {
+        Ok(()) => app.notice(format!("session named \"{shown}\"")),
+        Err(e) => app.error(e.message),
+    }
+}
+
+/// `/rewind`: lists the checkpoints, or rewinds to one.
+async fn rewind_command(s: &Session, app: &mut App, arg: Option<&str>) {
+    let request = match rewind::parse(arg) {
+        Ok(r) => r,
+        Err(e) => return app.error(e),
     };
-    match manthan_store::SessionStore::update(store, id, patch).await {
-        Ok(_) => {
-            for item in &mut app.sessions {
-                if item.value == id.to_string() {
-                    item.detail.clone_from(&title);
-                }
+    let Some(thread) = &s.thread else {
+        return app.error("no session yet");
+    };
+    let list =
+        match manthan_store::SessionStore::checkpoints(&*s.runtime.sessions, thread.id()).await {
+            Ok(list) => list,
+            Err(e) => return app.error(e.to_string()),
+        };
+    match request {
+        rewind::Request::List => {
+            let now = manthan_protocol::time::Clock::now(&manthan_protocol::time::SystemClock);
+            for line in rewind::lines(&list, now) {
+                app.notice(line);
             }
-            app.notice(format!("session named \"{title}\""));
         }
-        Err(e) => app.error(e.to_string()),
+        rewind::Request::To { n, scope } => {
+            let Some(record) = rewind::pick(&list, n) else {
+                return app.error(format!(
+                    "no checkpoint {n}; /rewind lists the {} there are",
+                    list.len()
+                ));
+            };
+            if let Err(e) = thread
+                .submit(Op::Rewind {
+                    checkpoint_id: record.checkpoint.id,
+                    scope,
+                })
+                .await
+            {
+                app.error(e.message);
+            }
+        }
     }
 }
 

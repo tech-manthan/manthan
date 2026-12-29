@@ -39,6 +39,8 @@ pub(crate) struct Shared {
     pub skills: Arc<crate::skills::Skills>,
     pub mcp: Option<Arc<crate::mcp::McpSetup>>,
     pub sandbox: Option<Arc<crate::sandbox::SandboxSetup>>,
+    /// Org memory text (`CoreAgent::with_org_memory`).
+    pub org_memory: Option<String>,
     /// The media pipeline (`None`: `[media]` is off).
     pub media: Option<Arc<crate::media::MediaService>>,
     /// Agents for the subagent tool and this level of nesting (`CoreAgent::with_subagents`).
@@ -77,6 +79,8 @@ pub(crate) struct Control {
     pub closed: bool,
     /// Work items started so far (tells an idle timer whether anything happened since).
     pub works: u64,
+    /// The thread's title (`Op::SetTitle`, or the first message).
+    pub title: Option<String>,
 }
 
 /// The conversation, owned by the running work.
@@ -93,6 +97,8 @@ pub(crate) struct ThreadState {
     pub todos: Arc<Mutex<Vec<TodoItem>>>,
     pub caps: HashMap<ModelRef, ModelCapabilities>,
     pub hooks: crate::hooks::ThreadHooks,
+    pub checkpoints: crate::checkpoint::ThreadCheckpoints,
+    pub recall: crate::memory::Recall,
 }
 
 /// One thread.
@@ -221,6 +227,47 @@ impl Inner {
         Ok(())
     }
 
+    /// Renames the thread: the session row, `title_changed` and, when the user named it, the
+    /// transcript. The title is one line of at most 120 characters.
+    pub(crate) async fn set_title(&self, title: &str, by_user: bool) -> Result<(), AgentError> {
+        let title: String = title
+            .split(char::is_control)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ")
+            .chars()
+            .take(120)
+            .collect();
+        if title.is_empty() {
+            return Err(error(AgentErrorCode::Config, "the title is empty"));
+        }
+        self.control().title = Some(title.clone());
+        let at = self.deps().clock.now();
+        if by_user
+            && let Err(e) = self
+                .deps()
+                .transcripts
+                .append(
+                    self.id,
+                    &[TranscriptEntry::TitleChanged {
+                        title: title.clone(),
+                        at,
+                    }],
+                )
+                .await
+        {
+            self.warn(format!("could not record the title: {e}"));
+        }
+        self.patch_session(SessionPatch {
+            title: Some(title.clone()),
+            ..SessionPatch::default()
+        })
+        .await;
+        self.events.emit(Event::TitleChanged { title });
+        Ok(())
+    }
+
     /// Updates the session row; a failure is a warning (the transcript is the record).
     pub(crate) async fn patch_session(&self, patch: SessionPatch) {
         // A subagent's thread has no session of its own.
@@ -342,6 +389,30 @@ impl ThreadHandle for CoreThread {
                 }
                 inner.start(&mut control, Work::Clear);
                 Ok(())
+            }
+            Op::SetTitle { title } => inner.set_title(&title, true).await,
+            Op::Rewind {
+                checkpoint_id,
+                scope,
+            } => {
+                {
+                    let mut control = inner.control();
+                    if control.running.is_some() {
+                        return Err(error(
+                            AgentErrorCode::Internal,
+                            "a turn is running; rewind after it ends",
+                        ));
+                    }
+                    // Holding the thread like work does: messages sent meanwhile wait for it.
+                    control.running = Some(CancellationToken::new());
+                    control.works += 1;
+                }
+                let result = {
+                    let mut state = inner.state.lock().await;
+                    crate::checkpoint::rewind(inner, &mut state, checkpoint_id, scope).await
+                };
+                inner.finish();
+                result
             }
             Op::KillTask { task_id } => crate::tasks::kill(inner, &task_id),
             _ => Err(error(AgentErrorCode::Internal, "unsupported operation")),

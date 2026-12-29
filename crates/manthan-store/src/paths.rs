@@ -60,6 +60,16 @@ impl ManthanHome {
         Ok(())
     }
 
+    /// Creates `dir` (and missing parents) owner-only, like the root; for directories the
+    /// agent keeps under the home (checkpoints, auto memory).
+    pub fn ensure_private_dir(&self, dir: &Path) -> Result<(), StoreError> {
+        self.ensure()?;
+        manthan_os::fs::create_private_dir_all(dir).map_err(|source| StoreError::Io {
+            path: dir.to_owned(),
+            source,
+        })
+    }
+
     /// The root directory.
     pub fn root(&self) -> &Path {
         &self.root
@@ -113,6 +123,18 @@ impl ManthanHome {
     /// Spilled tool outputs of a project: `projects/<key>/outputs/`.
     pub fn outputs_dir(&self, project: &ProjectKey) -> PathBuf {
         self.project_dir(project).join("outputs")
+    }
+
+    /// The shadow git repository of a project's checkpoints: `projects/<key>/checkpoints/`
+    /// (a bare repository; the project's own `.git` is never touched).
+    pub fn checkpoints_dir(&self, project: &ProjectKey) -> PathBuf {
+        self.project_dir(project).join("checkpoints")
+    }
+
+    /// The auto-memory directory of a project: `projects/<key>/memory/`, one fact per file
+    /// plus the `MEMORY.md` index.
+    pub fn auto_memory_dir(&self, project: &ProjectKey) -> PathBuf {
+        self.project_dir(project).join("memory")
     }
 }
 
@@ -260,6 +282,14 @@ mod tests {
         assert_eq!(
             home.outputs_dir(&key),
             PathBuf::from("/h/projects/p-0011aabb/outputs")
+        );
+        assert_eq!(
+            home.checkpoints_dir(&key),
+            PathBuf::from("/h/projects/p-0011aabb/checkpoints")
+        );
+        assert_eq!(
+            home.auto_memory_dir(&key),
+            PathBuf::from("/h/projects/p-0011aabb/memory")
         );
     }
 

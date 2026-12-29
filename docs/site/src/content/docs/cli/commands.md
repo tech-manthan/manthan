@@ -26,6 +26,7 @@ rewinding a session and a vim input mode are planned.
 | `/cost` (`/usage`) | this session's tokens, your plan's limits and today's use |
 | `/resume [session id]` | list this project's sessions, or resume one |
 | `/rename <title>` | name this session |
+| `/rewind [<n> [files\|conversation\|both]]` | list checkpoints, or go back to one ([Checkpoints](../checkpoints/)) |
 | `/export [file]` | write the conversation to a Markdown file |
 | `/copy [all]` | copy the last answer (or the whole conversation) to the clipboard |
 | `/quit` (`/exit`) | leave (also Ctrl+D on an empty input) |
@@ -230,6 +231,7 @@ is left out of the menu and `/help`, and typing it says which setting turned it 
 | `review_command` | `/review` |
 | `memory_command` | `/memory` |
 | `rename_command` | `/rename` |
+| `rewind_command` | `/rewind` |
 | `login_command` | `/login`, `/logout` |
 
 For example `manthan --set ui.login_command=false`, or in `config.toml`:

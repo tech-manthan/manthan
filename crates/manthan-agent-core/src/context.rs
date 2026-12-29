@@ -38,6 +38,8 @@ pub(crate) struct ContextInput<'a> {
     pub images: Option<crate::media::ImagePlan<'a>>,
     /// Tool results up to this item are replaced by a stub (micro-compaction).
     pub micro_through: Option<ItemId>,
+    /// Micro-compaction also shortens long strings in the inputs of those tool calls.
+    pub micro_inputs: bool,
     /// Output cap.
     pub max_output_tokens: Option<u64>,
     /// Reasoning effort.
@@ -70,6 +72,20 @@ pub(crate) fn live_items(items: &[Item]) -> Vec<&Item> {
 
 fn memory_block(file: &MemoryFile) -> String {
     let scope = match file.scope {
+        MemoryScope::Org => {
+            return format!(
+                "Instructions from your organisation (org memory):\n\n{}",
+                file.content.trim_end()
+            );
+        }
+        MemoryScope::Auto => {
+            return format!(
+                "Your memory index for this project ({}): facts you saved in earlier \
+                 sessions. Read an entry with the memory tool before relying on it.\n\n{}",
+                file.path.display(),
+                file.content.trim_end()
+            );
+        }
         MemoryScope::User => "user memory",
         MemoryScope::Project => "project memory",
         MemoryScope::Directory => "directory memory",
@@ -79,6 +95,32 @@ fn memory_block(file: &MemoryFile) -> String {
         file.path.display(),
         file.content.trim_end()
     )
+}
+
+/// Strings longer than this in an old tool call's input are shortened.
+const INPUT_KEEP_CHARS: usize = 200;
+
+/// A tool call's input with every long string cut to its start and a note (the content of a
+/// `write`, the strings of an `edit`): the call stays readable, its bulk goes.
+fn shorten_input(value: &serde_json::Value) -> serde_json::Value {
+    match value {
+        serde_json::Value::String(s) if s.chars().count() > INPUT_KEEP_CHARS * 2 => {
+            let head: String = s.chars().take(INPUT_KEEP_CHARS).collect();
+            serde_json::Value::String(format!(
+                "{head}[... {} more characters dropped to save context]",
+                s.chars().count() - INPUT_KEEP_CHARS
+            ))
+        }
+        serde_json::Value::Array(items) => {
+            serde_json::Value::Array(items.iter().map(shorten_input).collect())
+        }
+        serde_json::Value::Object(map) => serde_json::Value::Object(
+            map.iter()
+                .map(|(k, v)| (k.clone(), shorten_input(v)))
+                .collect(),
+        ),
+        other => other.clone(),
+    }
 }
 
 /// The message that stands for everything a summary replaced.
@@ -186,10 +228,12 @@ pub(crate) fn build(input: &ContextInput<'_>) -> ChatRequest {
                 ContentBlock::ToolUse {
                     id: call.call_id.clone(),
                     name: call.tool.clone(),
-                    input: if call.input.is_object() {
-                        call.input.clone()
-                    } else {
+                    input: if !call.input.is_object() {
                         serde_json::json!({})
+                    } else if input.micro_inputs && micro_end.is_some_and(|end| pos <= end) {
+                        shorten_input(&call.input)
+                    } else {
+                        call.input.clone()
                     },
                 },
             ),
@@ -416,6 +460,7 @@ mod tests {
             mentions: &HashMap::new(),
             images: None,
             micro_through: micro,
+            micro_inputs: false,
             max_output_tokens: None,
             reasoning: None,
         })
@@ -496,5 +541,22 @@ mod tests {
         );
         assert!(req.cache_points.contains(&CachePoint::Message { index: 0 }));
         assert_eq!(live_items(&items).len(), 3);
+    }
+
+    #[test]
+    fn long_strings_in_old_tool_inputs_can_be_shortened() {
+        let long = "y".repeat(1_000);
+        let input =
+            serde_json::json!({"path": "a.rs", "content": long, "edits": [{"old": long}], "n": 3});
+        let short = shorten_input(&input);
+        assert_eq!(short["path"], "a.rs");
+        assert_eq!(short["n"], 3);
+        let content = short["content"].as_str().unwrap();
+        assert!(content.starts_with(&"y".repeat(INPUT_KEEP_CHARS)));
+        assert!(content.ends_with("[... 800 more characters dropped to save context]"));
+        assert!(short["edits"][0]["old"].as_str().unwrap().len() < 300);
+        // Strings up to twice the kept length stay as they are.
+        let medium = serde_json::json!({"s": "z".repeat(INPUT_KEEP_CHARS * 2)});
+        assert_eq!(shorten_input(&medium), medium);
     }
 }

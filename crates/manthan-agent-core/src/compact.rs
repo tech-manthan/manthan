@@ -7,6 +7,11 @@
 //! summarised by the model into a structured summary (goal, decisions, files changed, state,
 //! next steps), with the files changed and the open todos added from the items themselves.
 //! The summary becomes a `context_summary` item; the transcript keeps everything.
+//!
+//! Some sections of the summary are written by the agent, not the model, so they survive any
+//! number of compactions word for word: the first request since the last `/clear`, every file
+//! an edit tool touched since then, and the plan list. The thresholds can be set per model in
+//! `[context.models."<provider>/<model>"]`.
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -14,7 +19,7 @@ use std::sync::PoisonError;
 
 use futures::StreamExt;
 use manthan_agent_protocol::{
-    AgentError, ContextSummary, Event, Item, ItemKind, ToolKind, TurnId, TurnStatus,
+    AgentError, ContextSummary, Event, Item, ItemKind, ModelRef, ToolKind, TurnId, TurnStatus,
 };
 use manthan_providers::{
     ChatRequest, ContentBlock, Message, ModelCapabilities, ModelProvider, ProviderError,
@@ -29,6 +34,43 @@ use crate::{ContextConfig, input, prompts};
 
 /// Characters of one tool result kept in the text the summariser reads.
 const RESULT_CHARS: usize = 1_500;
+/// Characters of the first request kept in the pinned section.
+const REQUEST_CHARS: usize = 2_000;
+/// Most files listed in the pinned section.
+const MAX_PINNED_FILES: usize = 200;
+/// Headings of the sections the agent writes into every summary.
+const PINNED_REQUEST: &str = "## Original request (pinned)";
+const PINNED_FILES: &str = "## Files touched by edit tools";
+const PINNED_PLAN: &str = "## Plan (pinned)";
+
+/// The `[context]` settings for one model: `[context.models."<provider>/<model>"]`, else
+/// `[context.models."<model>"]`, over the `[context]` values.
+pub(crate) fn settings(cfg: &ContextConfig, model: &ModelRef) -> ContextConfig {
+    let mut out = cfg.clone();
+    let key = format!("{}/{}", model.provider, model.model);
+    if let Some(o) = cfg
+        .models
+        .get(&key)
+        .or_else(|| cfg.models.get(&model.model))
+    {
+        if let Some(v) = o.micro_compact_percent {
+            out.micro_compact_percent = v;
+        }
+        if let Some(v) = o.compact_percent {
+            out.compact_percent = v;
+        }
+        if let Some(v) = o.reserve_output_tokens {
+            out.reserve_output_tokens = v;
+        }
+        if let Some(v) = o.keep_recent_turns {
+            out.keep_recent_turns = v;
+        }
+        if let Some(v) = o.summary_max_tokens {
+            out.summary_max_tokens = v;
+        }
+    }
+    out
+}
 
 /// Tokens the request may fill: the window minus what is kept free for the answer.
 pub(crate) fn budget(caps: &ModelCapabilities, cfg: &ContextConfig) -> u64 {
@@ -59,7 +101,7 @@ pub(crate) async fn prepare(
 ) -> Result<(ChatRequest, TokenCount), AgentError> {
     let mut req = turn::request(inner, state, &turn.model, caps);
     let mut tokens = count(provider, &req).await;
-    let cfg = &inner.deps().config.context;
+    let cfg = &settings(&inner.deps().config.context, &turn.model);
     let budget = budget(caps, cfg);
     let changed = if over(tokens.tokens, budget, cfg.compact_percent)
         && inner.deps().config.agent.auto_compact
@@ -175,7 +217,7 @@ pub(crate) async fn auto(
     cancel: &CancellationToken,
 ) -> Result<bool, AgentError> {
     crate::hooks::pre_compact(inner, "auto", None).await;
-    let keep = inner.deps().config.context.keep_recent_turns;
+    let keep = settings(&inner.deps().config.context, &turn.model).keep_recent_turns;
     match summarize(
         inner,
         state,
@@ -288,10 +330,9 @@ fn cut_chars(text: &str, max: usize) -> String {
     format!("{head} [...]")
 }
 
-/// The part to summarise as plain text, and the files it changed.
-fn render(items: &[&Item], inner: &Inner) -> (String, BTreeSet<String>) {
+/// The part to summarise as plain text.
+fn render(items: &[&Item]) -> String {
     let mut out = String::new();
-    let mut files = BTreeSet::new();
     for item in items {
         match &item.kind {
             ItemKind::UserMessage { content } => {
@@ -301,14 +342,6 @@ fn render(items: &[&Item], inner: &Inner) -> (String, BTreeSet<String>) {
                 let _ = writeln!(out, "Assistant: {text}\n");
             }
             ItemKind::ToolCall(call) => {
-                let edits = inner
-                    .shared
-                    .catalog
-                    .get(&call.tool)
-                    .is_some_and(|t| t.kind() == ToolKind::Edit);
-                if edits && let Some(path) = call.input.get("path").and_then(|p| p.as_str()) {
-                    files.insert(path.to_owned());
-                }
                 let _ = writeln!(
                     out,
                     "Tool call {}: {}\n",
@@ -337,7 +370,85 @@ fn render(items: &[&Item], inner: &Inner) -> (String, BTreeSet<String>) {
             _ => {}
         }
     }
-    (out, files)
+    out
+}
+
+/// Position of the first item after the last `/clear` (an empty summary).
+pub(crate) fn since_clear(items: &[Item]) -> usize {
+    items
+        .iter()
+        .rposition(|i| matches!(&i.kind, ItemKind::ContextSummary(s) if s.text.is_empty()))
+        .map_or(0, |p| p + 1)
+}
+
+/// The sections the agent writes into a summary covering `items` (everything since the last
+/// `/clear` up to the cut, summaries included): the first request, the files edit tools
+/// touched, the plan.
+fn pinned(inner: &Inner, state: &ThreadState, items: &[Item]) -> String {
+    let mut out = String::new();
+    let first = items.iter().find_map(|i| match &i.kind {
+        ItemKind::UserMessage { content } => Some(input::text_of(content)),
+        _ => None,
+    });
+    if let Some(first) = first.filter(|t| !t.trim().is_empty()) {
+        let _ = write!(
+            out,
+            "\n\n{PINNED_REQUEST}\n{}",
+            cut_chars(first.trim(), REQUEST_CHARS)
+        );
+    }
+    let mut files = BTreeSet::new();
+    for item in items {
+        if let ItemKind::ToolCall(call) = &item.kind {
+            let edits = inner
+                .shared
+                .catalog
+                .get(&call.tool)
+                .is_some_and(|t| t.kind() == ToolKind::Edit);
+            if edits && let Some(path) = call.input.get("path").and_then(|p| p.as_str()) {
+                files.insert(path.to_owned());
+            }
+        }
+    }
+    if !files.is_empty() {
+        let _ = write!(out, "\n\n{PINNED_FILES}\n");
+        for f in files.iter().take(MAX_PINNED_FILES) {
+            let _ = writeln!(out, "- {f}");
+        }
+        if files.len() > MAX_PINNED_FILES {
+            let _ = writeln!(out, "- ... and {} more", files.len() - MAX_PINNED_FILES);
+        }
+        out.truncate(out.trim_end().len());
+    }
+    let todos = state
+        .todos
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    if !todos.is_empty() {
+        let _ = write!(
+            out,
+            "\n\n{PINNED_PLAN}\n{}",
+            manthan_tools::todo::render(&todos).trim_end()
+        );
+    }
+    out
+}
+
+/// A summary without the sections the agent wrote (they are written again, up to date).
+fn without_pinned(text: &str) -> String {
+    let mut out = String::new();
+    let mut skipping = false;
+    for line in text.lines() {
+        if line.starts_with("## ") {
+            skipping = [PINNED_REQUEST, PINNED_FILES, PINNED_PLAN].contains(&line.trim_end());
+        }
+        if !skipping {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    out.trim_end().to_owned()
 }
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
@@ -352,10 +463,10 @@ async fn summarize(
     tokens_before: u64,
     cancel: &CancellationToken,
 ) -> Result<Outcome, AgentError> {
-    let cfg = &inner.deps().config.context;
+    let cfg = &settings(&inner.deps().config.context, &turn.model);
     let (previous, _) = summary_cut(&state.items);
     let previous = previous
-        .map(|s| s.text.clone())
+        .map(|s| without_pinned(&s.text))
         .filter(|t| !t.trim().is_empty());
     let live = live_items(&state.items);
     let Some(end) = cut(&live, keep) else {
@@ -363,7 +474,7 @@ async fn summarize(
     };
     let old = &live[..=end];
     let through = old[end].id;
-    let (mut text, files) = render(old, inner);
+    let mut text = render(old);
     // Keep what the summariser reads inside its window: the newest part wins.
     let room = room(caps, cfg);
     if text.chars().count() > room {
@@ -429,26 +540,15 @@ async fn summarize(
             "the summary came back empty".to_owned(),
         )));
     }
-    let mut text = summary.trim_end().to_owned();
-    if !files.is_empty() {
-        text.push_str("\n\n## Files touched by edit tools\n");
-        for f in &files {
-            let _ = writeln!(text, "- {f}");
-        }
-        text.truncate(text.trim_end().len());
-    }
-    let todos = state
-        .todos
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .clone();
-    if !todos.is_empty() {
-        let _ = write!(
-            text,
-            "\n\n## Plan (pinned)\n{}",
-            manthan_tools::todo::render(&todos).trim_end()
-        );
-    }
+    // The model may have copied the pinned sections; the agent's own copy is the one kept.
+    let mut text = without_pinned(summary.trim_end());
+    let from = since_clear(&state.items);
+    let upto = state
+        .items
+        .iter()
+        .position(|i| i.id == through)
+        .map_or(state.items.len(), |p| p + 1);
+    text.push_str(&pinned(inner, state, &state.items[from..upto.max(from)]));
     let mut item = new_item(
         inner,
         turn,
@@ -596,6 +696,50 @@ mod tests {
         // Before step d there is no safe cut: cutting after a's result would summarise the
         // calls b and c and leave their results behind without them.
         assert_eq!(cut(&live[..8], 2), None);
+    }
+
+    #[test]
+    fn per_model_settings_override_the_context_table() {
+        let mut cfg = ContextConfig::default();
+        cfg.models.insert(
+            "small".to_owned(),
+            crate::ContextOverrides {
+                compact_percent: Some(70),
+                keep_recent_turns: Some(1),
+                ..Default::default()
+            },
+        );
+        cfg.models.insert(
+            "local/small".to_owned(),
+            crate::ContextOverrides {
+                compact_percent: Some(60),
+                ..Default::default()
+            },
+        );
+        let model = |provider: &str, model: &str| ModelRef {
+            provider: provider.to_owned(),
+            model: model.to_owned(),
+        };
+        // `<provider>/<model>` wins over `<model>`; keys it leaves out keep `[context]`.
+        let local = settings(&cfg, &model("local", "small"));
+        assert_eq!(local.compact_percent, 60);
+        assert_eq!(local.keep_recent_turns, 2);
+        let other = settings(&cfg, &model("remote", "small"));
+        assert_eq!((other.compact_percent, other.keep_recent_turns), (70, 1));
+        assert_eq!(settings(&cfg, &model("remote", "big")).compact_percent, 85);
+    }
+
+    #[test]
+    fn pinned_sections_are_taken_out_of_a_summary() {
+        let summary = format!(
+            "## Goal\nShip it\n\n{PINNED_REQUEST}\nold request\n\n{PINNED_FILES}\n- a.rs\n\n\
+             ## Next steps\n- test\n\n{PINNED_PLAN}\n- [ ] x"
+        );
+        assert_eq!(
+            without_pinned(&summary),
+            "## Goal\nShip it\n\n## Next steps\n- test"
+        );
+        assert_eq!(without_pinned("plain text"), "plain text");
     }
 
     #[test]

@@ -16,9 +16,11 @@ pub mod transcript;
 pub use memory::{MemoryFile, MemoryLoader, MemoryScope};
 pub use memory_fs::{DEFAULT_MAX_MEMORY_BYTES, FsMemoryLoader};
 pub use paths::{HOME_ENV, ManthanHome, ProjectKey};
-pub use session::{NewSession, SearchHit, SessionFilter, SessionMeta, SessionPatch, SessionStore};
+pub use session::{
+    CheckpointRecord, NewSession, SearchHit, SessionFilter, SessionMeta, SessionPatch, SessionStore,
+};
 pub use sqlite::SqliteSessionStore;
-pub use transcript::{JsonlTranscriptStore, TranscriptEntry, TranscriptStore};
+pub use transcript::{JsonlTranscriptStore, TranscriptEntry, TranscriptStore, visible_items};
 
 /// Store failures.
 #[derive(Debug, thiserror::Error)]

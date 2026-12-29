@@ -7,6 +7,7 @@
 //!
 //! Contract: `docs/specs/agent-interfaces.md` § Agent core.
 
+mod checkpoint;
 mod compact;
 pub mod config;
 mod context;
@@ -16,6 +17,7 @@ mod hooks;
 mod input;
 pub mod mcp;
 mod media;
+pub mod memory;
 pub mod prompts;
 pub mod sandbox;
 pub mod setup;
@@ -46,7 +48,8 @@ use manthan_store::{
 use manthan_tools::Tool;
 
 pub use config::{
-    AgentConfig, ContextConfig, LoopConfig, PermissionsConfig, ServerConfig, StoreConfig, UiConfig,
+    AgentConfig, ContextConfig, ContextOverrides, LoopConfig, PermissionsConfig, ServerConfig,
+    StoreConfig, UiConfig,
 };
 pub use hooks::SandboxWrapper;
 pub use setup::{BuiltinTools, Stores, ThreadResource, builtin_tools, open_stores};
@@ -146,7 +149,9 @@ impl CoreAgent {
     /// `bash` loses every provider's `api_key_env` from its environment.
     pub fn new(deps: AgentDeps) -> Self {
         let tools_config = Arc::new(setup::effective_tools_config(&deps.config));
-        let catalog = ToolCatalog::new(deps.tools.clone());
+        let mut tools = deps.tools.clone();
+        tools.extend(memory::tools(&deps.config, &deps.home));
+        let catalog = ToolCatalog::new(tools);
         let media =
             media::MediaService::new(&deps.config, deps.home.root(), &deps.providers).map(Arc::new);
         Self {
@@ -159,6 +164,7 @@ impl CoreAgent {
                 skills: Arc::default(),
                 mcp: None,
                 sandbox: None,
+                org_memory: None,
                 media,
                 subagents: Arc::default(),
                 tasks: Arc::default(),
@@ -214,13 +220,19 @@ impl CoreAgent {
         let deps = self.deps();
         let project = ProjectKey::for_root(&options.project_root);
         let mut warnings = Vec::new();
-        let memory = match deps.memory.load(&options.project_root).await {
+        let mut memory = match deps.memory.load(&options.project_root).await {
             Ok(files) => files,
             Err(e) => {
                 warnings.push(format!("could not load memory files: {e}"));
                 Vec::new()
             }
         };
+        memory::session_files(
+            &self.shared,
+            &options.project_root,
+            &mut memory,
+            &mut warnings,
+        );
         let id = thread.id;
         let resumed = !replay.items.is_empty() || replay.turns > 0;
         let inner = Arc::new_cyclic(|me| Inner {
@@ -243,6 +255,7 @@ impl CoreAgent {
                 inputs: std::collections::HashMap::new(),
                 closed: false,
                 works: 0,
+                title: thread.title.clone(),
             }),
             state: tokio::sync::Mutex::new(ThreadState {
                 thread,
@@ -256,6 +269,11 @@ impl CoreAgent {
                 todos: Arc::new(std::sync::Mutex::new(replay.todos)),
                 caps: std::collections::HashMap::new(),
                 hooks: hooks::ThreadHooks::new(resumed),
+                checkpoints: checkpoint::ThreadCheckpoints::new(
+                    replay.checkpoints,
+                    deps.config.checkpoints.keep,
+                ),
+                recall: memory::Recall::default(),
             }),
             cwd: options.cwd.clone(),
             project_root: options.project_root.clone(),

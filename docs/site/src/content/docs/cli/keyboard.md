@@ -207,4 +207,5 @@ which wins.
 | `review_command` | `true` | the `/review` command |
 | `memory_command` | `true` | the `/memory` command |
 | `rename_command` | `true` | the `/rename` command |
+| `rewind_command` | `true` | the `/rewind` command |
 | `login_command` | `true` | the `/login` and `/logout` commands |

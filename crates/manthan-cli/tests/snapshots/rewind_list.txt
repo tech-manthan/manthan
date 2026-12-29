@@ -1,0 +1,16 @@
+  · checkpoints (newest first):
+  ·   1. 4s ago, 1 file: README.md
+  ·   2. 10m ago, 2 files: src/lib.rs, src/main.rs
+  ·   3. 1d ago, no file changes
+  · /rewind <n> [files|conversation|both] goes back to the state after that turn
+  · rewound the files; the conversation is unchanged
+
+
+
+
+
+
+ ─────────────────────────────────────────────────────────────────────────────────────────
+ Ask Manthan to do something  (/ commands, @ files, ! shell, /help)
+ ─────────────────────────────────────────────────────────────────────────────────────────
+ default  (shift+tab) no model  starting…

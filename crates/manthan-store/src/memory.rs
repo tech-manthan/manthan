@@ -11,11 +11,16 @@ use crate::StoreError;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MemoryScope {
-    /// `~/.manthan/AGENTS.md`.
+    /// Text the organisation's Manthan Server pushes to every session (a server flag).
+    Org,
+    /// `~/.manthan/AGENTS.md` (and `MANTHAN.md`).
     User,
-    /// `<project>/AGENTS.md` (and `CLAUDE.md` for compatibility).
+    /// `<project>/AGENTS.md` and `MANTHAN.md` (and `CLAUDE.md` for compatibility).
     Project,
-    /// `<project>/<dir>/AGENTS.md`, loaded when the agent first touches that directory.
+    /// The auto-memory index `MEMORY.md` of the project, written by the agent.
+    Auto,
+    /// `<project>/<dir>/AGENTS.md` or `MANTHAN.md`, loaded when the agent first touches that
+    /// directory.
     Directory,
 }
 

@@ -5,12 +5,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use manthan_agent_protocol::{
-    ForkPoint, Item, ItemId, ItemKind, ModelRef, PermissionMode, Thread, ThreadId, TurnId,
-    TurnStatus, UnixMillis, Usage, UserContent,
+    Checkpoint, CheckpointId, ForkPoint, Item, ItemId, ItemKind, ModelRef, PermissionMode,
+    RewindScope, Thread, ThreadId, TurnId, TurnStatus, UnixMillis, Usage, UserContent,
 };
 use manthan_store::{
-    JsonlTranscriptStore, ManthanHome, NewSession, ProjectKey, SessionFilter, SessionPatch,
-    SessionStore, SqliteSessionStore, StoreError, TranscriptEntry, TranscriptStore,
+    CheckpointRecord, JsonlTranscriptStore, ManthanHome, NewSession, ProjectKey, SessionFilter,
+    SessionPatch, SessionStore, SqliteSessionStore, StoreError, TranscriptEntry, TranscriptStore,
+    visible_items,
 };
 use pretty_assertions::assert_eq;
 
@@ -862,4 +863,155 @@ async fn search_for_punctuation_only_finds_nothing() {
             "{odd:?}"
         );
     }
+}
+
+fn checkpoint(turn: TurnId, through: ItemId, at: i64, files: &[&str]) -> CheckpointRecord {
+    CheckpointRecord {
+        checkpoint: Checkpoint {
+            id: CheckpointId::new_v7(),
+            turn_id: turn,
+            created_at: UnixMillis(at),
+            through_item: through,
+            files: files.iter().map(PathBuf::from).collect(),
+        },
+        commit: (!files.is_empty()).then(|| "0123abcd".repeat(5)),
+    }
+}
+
+#[tokio::test]
+async fn checkpoints_are_indexed_per_session_oldest_first_and_dropped() {
+    let f = fixture().await;
+    let id = ThreadId::new_v7();
+    f.sessions.create(f.new_session(id, 10)).await.unwrap();
+    assert_eq!(f.sessions.checkpoints(id).await.unwrap(), Vec::new());
+    let turn = TurnId::new_v7();
+    let item = ItemId::new_v7();
+    let a = checkpoint(turn, item, 20, &["src/a.rs", "docs/b c.md"]);
+    let b = checkpoint(turn, item, 30, &[]);
+    let c = checkpoint(turn, item, 40, &["x"]);
+    for r in [&b, &a, &c] {
+        f.sessions.record_checkpoint(id, r).await.unwrap();
+    }
+    assert_eq!(
+        f.sessions.checkpoints(id).await.unwrap(),
+        vec![a.clone(), b.clone(), c.clone()]
+    );
+    // Recording one again replaces it.
+    let mut a2 = a.clone();
+    a2.commit = Some("ff".repeat(20));
+    f.sessions.record_checkpoint(id, &a2).await.unwrap();
+    assert_eq!(f.sessions.checkpoints(id).await.unwrap()[0], a2);
+
+    f.sessions
+        .drop_checkpoints(id, &[b.checkpoint.id, c.checkpoint.id])
+        .await
+        .unwrap();
+    assert_eq!(f.sessions.checkpoints(id).await.unwrap(), vec![a2]);
+    f.sessions.drop_checkpoints(id, &[]).await.unwrap();
+
+    // Another session's list is its own; an unknown session cannot get one.
+    let other = ThreadId::new_v7();
+    assert_eq!(f.sessions.checkpoints(other).await.unwrap(), Vec::new());
+    assert!(matches!(
+        f.sessions.record_checkpoint(other, &b).await,
+        Err(StoreError::NotFound(_))
+    ));
+
+    // They survive a reopen of the database.
+    let again = SqliteSessionStore::open(&f.home).await.unwrap();
+    assert_eq!(again.checkpoints(id).await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn embeddings_are_cached_by_model_and_digest() {
+    let f = fixture().await;
+    assert_eq!(f.sessions.cached_embedding("m", "d1").await.unwrap(), None);
+    let v = vec![0.25_f32, -1.5, 3.0, f32::MIN_POSITIVE];
+    f.sessions
+        .cache_embedding("m", "d1", &v, UnixMillis(5))
+        .await
+        .unwrap();
+    assert_eq!(
+        f.sessions.cached_embedding("m", "d1").await.unwrap(),
+        Some(v.clone())
+    );
+    assert_eq!(
+        f.sessions.cached_embedding("other", "d1").await.unwrap(),
+        None
+    );
+    f.sessions
+        .cache_embedding("m", "d1", &[1.0], UnixMillis(6))
+        .await
+        .unwrap();
+    assert_eq!(
+        f.sessions.cached_embedding("m", "d1").await.unwrap(),
+        Some(vec![1.0])
+    );
+}
+
+#[test]
+fn visible_items_apply_conversation_rewinds_only() {
+    let turn = TurnId::new_v7();
+    let items: Vec<Item> = (0..5).map(|n| user_item(turn, &format!("m{n}"))).collect();
+    let mut entries: Vec<TranscriptEntry> = items[..3]
+        .iter()
+        .map(|i| TranscriptEntry::Item { item: i.clone() })
+        .collect();
+    let rewound = |scope, through: &Item| TranscriptEntry::Rewound {
+        checkpoint_id: CheckpointId::new_v7(),
+        scope,
+        through_item: through.id,
+        at: UnixMillis(9),
+    };
+    // A files-only rewind leaves the conversation alone.
+    entries.push(rewound(RewindScope::Files, &items[0]));
+    assert_eq!(visible_items(&entries).len(), 3);
+    entries.push(rewound(RewindScope::Both, &items[1]));
+    entries.push(TranscriptEntry::Item {
+        item: items[3].clone(),
+    });
+    entries.push(rewound(RewindScope::Conversation, &items[3]));
+    entries.push(TranscriptEntry::Item {
+        item: items[4].clone(),
+    });
+    let ids: Vec<ItemId> = visible_items(&entries).iter().map(|i| i.id).collect();
+    assert_eq!(
+        ids,
+        vec![items[0].id, items[1].id, items[3].id, items[4].id]
+    );
+    // A rewind to an item that is not there changes nothing.
+    entries.push(rewound(RewindScope::Both, &user_item(turn, "gone")));
+    assert_eq!(visible_items(&entries).len(), 4);
+}
+
+#[tokio::test]
+async fn new_transcript_entries_round_trip() {
+    let f = fixture().await;
+    let id = ThreadId::new_v7();
+    let turn = TurnId::new_v7();
+    let item = user_item(turn, "hi");
+    let entries = vec![
+        f.header(id),
+        TranscriptEntry::Item { item: item.clone() },
+        TranscriptEntry::Checkpoint {
+            checkpoint: checkpoint(turn, item.id, 3, &["a.txt"]).checkpoint,
+            commit: Some("ab".repeat(20)),
+        },
+        TranscriptEntry::Checkpoint {
+            checkpoint: checkpoint(turn, item.id, 4, &[]).checkpoint,
+            commit: None,
+        },
+        TranscriptEntry::Rewound {
+            checkpoint_id: CheckpointId::new_v7(),
+            scope: RewindScope::Both,
+            through_item: item.id,
+            at: UnixMillis(5),
+        },
+        TranscriptEntry::TitleChanged {
+            title: "Fix the parser".into(),
+            at: UnixMillis(6),
+        },
+    ];
+    f.transcripts.append(id, &entries).await.unwrap();
+    assert_eq!(f.transcripts.load(id).await.unwrap(), entries);
 }

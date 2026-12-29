@@ -681,6 +681,7 @@ impl Child {
                 inputs: std::collections::HashMap::new(),
                 closed: false,
                 works: 0,
+                title: None,
             }),
             state: tokio::sync::Mutex::new(ThreadState {
                 thread: thread.clone(),
@@ -694,6 +695,8 @@ impl Child {
                 caps: std::collections::HashMap::new(),
                 hooks: crate::hooks::ThreadHooks::default(),
                 media: crate::media::MediaState::default(),
+                checkpoints: crate::checkpoint::ThreadCheckpoints::default(),
+                recall: crate::memory::Recall::default(),
             }),
             cwd,
             project_root: root,
@@ -716,6 +719,8 @@ impl Child {
             caps: std::collections::HashMap::new(),
             hooks: crate::hooks::ThreadHooks::default(),
             media: crate::media::MediaState::default(),
+            checkpoints: crate::checkpoint::ThreadCheckpoints::default(),
+            recall: crate::memory::Recall::default(),
         };
         Ok(Self {
             inner,

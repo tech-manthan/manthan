@@ -5,8 +5,8 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use manthan_agent_protocol::{
-    ForkPoint, Item, ItemId, ItemKind, ModelRef, PermissionMode, Thread, ThreadId, UnixMillis,
-    Usage, UserContent,
+    Checkpoint, CheckpointId, ForkPoint, Item, ItemId, ItemKind, ModelRef, PermissionMode, Thread,
+    ThreadId, UnixMillis, Usage, UserContent,
 };
 use sqlx::migrate::Migrator;
 use sqlx::sqlite::{
@@ -18,7 +18,8 @@ use sqlx::{QueryBuilder, Row as _, Sqlite};
 use crate::paths::{ManthanHome, ProjectKey};
 use crate::transcript::{JsonlTranscriptStore, TranscriptEntry, TranscriptStore};
 use crate::{
-    NewSession, SearchHit, SessionFilter, SessionMeta, SessionPatch, SessionStore, StoreError,
+    CheckpointRecord, NewSession, SearchHit, SessionFilter, SessionMeta, SessionPatch,
+    SessionStore, StoreError,
 };
 
 static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
@@ -508,6 +509,172 @@ impl SessionStore for SqliteSessionStore {
         }
         tx.commit().await.map_err(db_error)
     }
+
+    async fn record_checkpoint(
+        &self,
+        id: ThreadId,
+        record: &CheckpointRecord,
+    ) -> Result<(), StoreError> {
+        let c = &record.checkpoint;
+        let files = serde_json::to_string(&c.files).map_err(db_error)?;
+        let done = sqlx::query(
+            "INSERT INTO checkpoints (id, session_id, turn_id, created_at, through_item, files, \
+             commit_id) VALUES (?, ?, ?, ?, ?, ?, ?) \
+             ON CONFLICT (id) DO UPDATE SET files = excluded.files, \
+             commit_id = excluded.commit_id",
+        )
+        .bind(c.id.to_string())
+        .bind(id.to_string())
+        .bind(c.turn_id.to_string())
+        .bind(c.created_at.0)
+        .bind(c.through_item.to_string())
+        .bind(files)
+        .bind(record.commit.as_deref())
+        .execute(&self.pool)
+        .await;
+        match done {
+            Ok(_) => Ok(()),
+            // The session row is missing (a foreign key).
+            Err(sqlx::Error::Database(e)) if e.is_foreign_key_violation() => {
+                Err(StoreError::NotFound(id))
+            }
+            Err(e) => Err(db_error(e)),
+        }
+    }
+
+    async fn checkpoints(&self, id: ThreadId) -> Result<Vec<CheckpointRecord>, StoreError> {
+        let rows = sqlx::query(
+            "SELECT id, turn_id, created_at, through_item, files, commit_id FROM checkpoints \
+             WHERE session_id = ? ORDER BY created_at, id",
+        )
+        .bind(id.to_string())
+        .fetch_all(&self.pool)
+        .await
+        .map_err(db_error)?;
+        rows.iter().map(row_to_checkpoint).collect()
+    }
+
+    async fn drop_checkpoints(
+        &self,
+        id: ThreadId,
+        checkpoints: &[CheckpointId],
+    ) -> Result<(), StoreError> {
+        if checkpoints.is_empty() {
+            return Ok(());
+        }
+        let mut builder: QueryBuilder<Sqlite> =
+            QueryBuilder::new("DELETE FROM checkpoints WHERE session_id = ");
+        builder.push_bind(id.to_string());
+        builder.push(" AND id IN (");
+        let mut list = builder.separated(", ");
+        for c in checkpoints {
+            list.push_bind(c.to_string());
+        }
+        builder.push(")");
+        builder
+            .build()
+            .execute(&self.pool)
+            .await
+            .map_err(db_error)?;
+        Ok(())
+    }
+
+    async fn cached_embedding(
+        &self,
+        model: &str,
+        digest: &str,
+    ) -> Result<Option<Vec<f32>>, StoreError> {
+        let row = sqlx::query(
+            "SELECT dims, vector FROM memory_embeddings WHERE model = ? AND digest = ?",
+        )
+        .bind(model)
+        .bind(digest)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(db_error)?;
+        let Some(row) = row else {
+            return Ok(None);
+        };
+        let dims: i64 = row.try_get("dims").map_err(db_error)?;
+        let bytes: Vec<u8> = row.try_get("vector").map_err(db_error)?;
+        let vector = decode_vector(&bytes);
+        if i64::try_from(vector.len()).ok() != Some(dims) {
+            return Err(corrupt(
+                "memory_embeddings",
+                format!("{model} {digest}: {} values, {dims} expected", vector.len()),
+            ));
+        }
+        Ok(Some(vector))
+    }
+
+    async fn cache_embedding(
+        &self,
+        model: &str,
+        digest: &str,
+        vector: &[f32],
+        at: UnixMillis,
+    ) -> Result<(), StoreError> {
+        sqlx::query(
+            "INSERT INTO memory_embeddings (model, digest, dims, vector, created_at) \
+             VALUES (?, ?, ?, ?, ?) ON CONFLICT (model, digest) DO UPDATE SET \
+             dims = excluded.dims, vector = excluded.vector, created_at = excluded.created_at",
+        )
+        .bind(model)
+        .bind(digest)
+        .bind(i64::try_from(vector.len()).unwrap_or(i64::MAX))
+        .bind(encode_vector(vector))
+        .bind(at.0)
+        .execute(&self.pool)
+        .await
+        .map_err(db_error)?;
+        Ok(())
+    }
+}
+
+/// An embedding as little-endian `f32`s.
+fn encode_vector(vector: &[f32]) -> Vec<u8> {
+    vector.iter().flat_map(|v| v.to_le_bytes()).collect()
+}
+
+/// The inverse of [`encode_vector`]; a trailing partial value is dropped (and then the length
+/// check fails).
+fn decode_vector(bytes: &[u8]) -> Vec<f32> {
+    bytes
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|b| f32::from_le_bytes(*b))
+        .collect()
+}
+
+fn row_to_checkpoint(row: &SqliteRow) -> Result<CheckpointRecord, StoreError> {
+    let text = |name: &str| -> Result<String, StoreError> {
+        row.try_get::<String, _>(name)
+            .map_err(|e| corrupt("checkpoints", e))
+    };
+    let files: Vec<PathBuf> =
+        serde_json::from_str(&text("files")?).map_err(|e| corrupt("checkpoints.files", e))?;
+    Ok(CheckpointRecord {
+        checkpoint: Checkpoint {
+            id: text("id")?
+                .parse()
+                .map_err(|e| corrupt("checkpoints.id", e))?,
+            turn_id: text("turn_id")?
+                .parse()
+                .map_err(|e| corrupt("checkpoints.turn_id", e))?,
+            created_at: UnixMillis(
+                row.try_get("created_at")
+                    .map_err(|e| corrupt("checkpoints", e))?,
+            ),
+            through_item: text("through_item")?
+                .parse()
+                .map_err(|e| corrupt("checkpoints.through_item", e))?,
+            files,
+        },
+        commit: row
+            .try_get::<Option<String>, _>("commit_id")
+            .map_err(|e| corrupt("checkpoints", e))?,
+    })
 }
 
 /// What a fork writes.
