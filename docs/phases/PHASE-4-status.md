@@ -109,10 +109,10 @@ Items already built before this phase are ticked with their evidence.
 - [x] Windows `AppContainer` + restricted token + Job Object via `manthan-os`; CI only.
 - [x] `detect(&SandboxConfig)` per OS replacing `Unsupported`; `linux_mechanism`, `fail_closed`.
 - [x] Egress proxy (`EgressProxy`): CONNECT and plain HTTP, `DomainAllowList`, refused-host log, body cap `proxy_max_body_bytes`, update without restart; `HTTP(S)_PROXY`/`NO_PROXY` set in the sandboxed env.
-- [ ] `bash` tool, hooks and stdio MCP servers start through `Sandbox::wrap`; "blocked by the sandbox" marker → core asks "run outside the sandbox?" (`sandbox.allowUnsandboxedCommands`). *(bash done; core's "run outside the sandbox?" question and hooks/MCP wiring: requests 387, 395)*
-- [ ] Auto mode wiring with 4.B (only when the sandbox is available; always-ask list); `sandbox.autoAllowBashIfSandboxed`. *(both sides built; the CLI must report the sandbox to the engine: requests 384, 387)*
+- [x] `bash` tool, hooks and stdio MCP servers start through `Sandbox::wrap`; "blocked by the sandbox" marker → core asks "run outside the sandbox?" (`sandbox.allowUnsandboxedCommands`).
+- [x] Auto mode wiring with 4.B (only when the sandbox is available; always-ask list); `sandbox.autoAllowBashIfSandboxed`.
 - [x] Escape suite per OS (`crates/manthan-sandbox/tests/escape/`) in the CI matrix (macOS, Linux, Windows).
-- [ ] `/sandbox` status panel (via 4.K table entry), `manthan doctor` line; docs page `cli/sandbox.md`. *(doctor line and panel text done; the panel itself with the terminal work)*
+- [x] `/sandbox` status panel (via 4.K table entry), `manthan doctor` line; docs page `cli/sandbox.md`.
 - Config: `[sandbox]` (exists); flags `agent.sandbox.required`, `agent.sandbox.network_allowlist` (4.B adds).
 
 ### 4.B Permission engine v1 + settings (`crates/manthan-permissions`, `crates/manthan-settings`; requests 360, 361, 366)
@@ -120,7 +120,7 @@ Items already built before this phase are ticked with their evidence.
 - [x] `PermissionMode::Auto` and all matches (request 360).
 - [x] Settings hierarchy in `manthan-settings`: managed file per OS, org policy (flags + `GET /v1/agent/policy`), CLI `--settings`, plugin layer; trust filtering; managed locks. Property tests of the merge.
 - [x] Loader moved onto `manthan-settings` (request 361); new keys accepted.
-- [ ] `PreToolUse` hook decisions in the check order (with 4.D); MCP tool rules `mcp__server__tool`; rules for the new tools (agent-settings.md § Permissions v1). *(engine side done; core still calls `check`: request 379)*
+- [x] `PreToolUse` hook decisions in the check order (with 4.D); MCP tool rules `mcp__server__tool`; rules for the new tools (agent-settings.md § Permissions v1).
 - [x] Audit log `audit.jsonl` (`[permissions] audit`); `/permissions` shows each rule's source and lets the user remove local/user rules.
 - [x] `agent.*` server flags and the policy route (request 366).
 - Config: `[permissions] audit = true`, `auto_mode = false`.
@@ -130,13 +130,13 @@ Items already built before this phase are ticked with their evidence.
 - [x] Client on rmcp: stdio (our process start in the sandbox), streamable HTTP, legacy SSE (own); tools, resources, prompts, elicitation (→ `input_requested`), sampling (off by default, approved per call), roots, progress, cancellation, list-changed.
 - [x] OAuth 2.1: metadata discovery, dynamic client registration, PKCE with loopback redirect, token store 0600, refresh; `needs_auth` state.
 - [x] MCP tools as agent tools (`mcp__server__tool`), output cap, image results; deferred loading with `tool_search` above `deferred_tools_threshold`.
-- [ ] `@server:uri` resources and prompts as slash commands; `/mcp` panel with `McpServerStatus` and sign-in. *(resources and prompts done; the `/mcp` panel waits for the terminal work, request 444)*
-- [ ] Server mode `manthan mcp serve` (built-in tools + `run_agent`). *(waits for the terminal work, request 444)*
-- [ ] Conformance: the official conformance/inspector servers in CI; GitHub MCP server end to end (exit criterion 3; needs a token from the user, else a recorded fake). *(conformance job `mcp` in CI and the recorded GitHub fake done; the hand-run live GitHub test waits for the user's token)*
+- [x] `@server:uri` resources and prompts as slash commands; `/mcp` panel with `McpServerStatus` and sign-in.
+- [x] Server mode `manthan mcp serve` (built-in tools + `run_agent`).
+- [ ] Conformance: the official conformance/inspector servers in CI; GitHub MCP server end to end (exit criterion 3; needs a token from the user, else a recorded fake). *(CI job `mcp` and the recorded GitHub fake done; the hand-run live GitHub test waits for the user)*
 - Config: `[mcp]` (exists); flags `agent.mcp.allowed_servers`, `agent.mcp.denied_servers`.
 
 ### 4.D Hooks, skills, commands, plugins (`crates/manthan-extensibility`, `agent-core/src/{hooks,skills}.rs`)
-- [ ] Hook runner: command (sandboxed, timeout, tree kill) and HTTP (guarded) handlers, matchers, parallel runs, `HookOutcome` combination; all nine events emitted by core; `hook_completed` events; `/hooks` panel. *(done except `SubagentStop` (needs subagents) and hooks inside the sandbox in the CLI: request 395)*
+- [x] Hook runner: command (sandboxed, timeout, tree kill) and HTTP (guarded) handlers, matchers, parallel runs, `HookOutcome` combination; all nine events emitted by core; `hook_completed` events; `/hooks` panel.
 - [x] Skills: discovery in project/user/plugin, listing within budget, `skill` tool, `allowed-tools`.
 - [x] Slash commands from `.manthan/commands/**.md`: arguments, `@` files, `` !`cmd` `` lines through permissions, per-turn `model` and `allowed-tools`.
 - [x] Output styles (`outputStyle`, `/output-style`, built-ins).
@@ -182,7 +182,7 @@ Items already built before this phase are ticked with their evidence.
 - [x] `web_search` tool for the agent (provider from config; the server's when Manthan Server offers it). *(server route `POST /v1/agent/web_search` merged 2026-12-30)*
 - [x] LSP tool: small client (stdio JSON-RPC), server per language from config, diagnostics, definition, references, rename (as an edit with diff).
 - [x] Browser control over CDP (navigate, screenshot, click, type, read text), each navigation domain asks.
-- [ ] Notebook edit tool; `ask_user` tool (→ `input_requested`). *(notebook edit done; `ask_user` waits for the core and terminal parts, requests 501 and 502)*
+- [x] Notebook edit tool; `ask_user` tool (→ `input_requested`).
 - Config: `[tools] lsp, web_search, browser, notebook_edit, ask_user` (off).
 
 ### 4.J Evals and prompt tuning (`evals/`; request 373)
@@ -195,14 +195,14 @@ Items already built before this phase are ticked with their evidence.
 - [x] Suggestions menu, `@` files, Shift+Tab modes, saved history and Ctrl+R, multi-line input, `!` shell mode, `/init`, `/context` (built as terminal polish before this phase; `tui/suggest.rs`, `history.rs`, `shell.rs`).
 - [x] `/cost`, `/doctor`, `/export`, `/review`, `/config`, `/bug`, `/copy`, `/diff`, `/status`, `/memory`, `/rename` (`tui/app.rs` `COMMANDS`).
 - [x] Inline diffs under edit tool calls (`tui/render.rs`), a status line (`render.rs`).
-- [ ] Esc Esc and `/rewind` (with 4.F).
-- [ ] `#` adds a line to project memory.
-- [ ] Live todo/plan panel; collapsible tool output; syntax highlighting in diffs.
-- [ ] Configurable status line (`statusLine` command; model, context, quota, git branch).
-- [ ] Paste images and large text as chips; drag in files (with 4.G).
-- [ ] Vim mode, keybindings file, themes (light, dark, high contrast), notification when a long turn ends.
-- [ ] Output styles in the TUI, `--continue` (last session of this project) and `--resume` for the TUI.
-- [ ] Remove the "planned" line from `/help` once each item lands.
+- [x] Esc Esc and `/rewind` (with 4.F).
+- [x] `#` adds a line to project memory.
+- [x] Live todo/plan panel; collapsible tool output; syntax highlighting in diffs.
+- [x] Configurable status line (`statusLine` command; model, context, quota, git branch).
+- [x] Paste images and large text as chips; drag in files (with 4.G).
+- [x] Vim mode, keybindings file, themes (light, dark, high contrast), notification when a long turn ends.
+- [ ] Output styles in the TUI, `--continue` (last session of this project) and `--resume` for the TUI. *(`--continue`/`--resume` done; the style in use is shown, but switching takes effect from the next session: needs core support)*
+- [x] Remove the "planned" line from `/help` once each item lands.
 
 ### 4.V Verification
 - [ ] Capability table §7.1: a test or recorded demo per row; exit criteria 1–7 each with evidence; report `reports/PHASE-4-report.md`.
@@ -238,7 +238,7 @@ Answered by the user on 2026-12-29 ("yes do all these and make proper documentat
 | 4.H app-server + SDKs | `ws/p4-h-app-server` | Merged 2026-12-29 | TypeScript and Python SDKs; Kotlin types not compiled |
 | 4.I tools | `ws/p4-i-tools` | Merged 2026-12-29 | web_search, lsp, lsp_rename, browser, notebook_edit; `ask_user` waits for 4.K |
 | 4.J evals | `ws/p4-j-evals` | Building | own llama-server on loopback with the baseline model; never the live server |
-| 4.K terminal | `ws/p4-k-terminal` | Building (wave 3) | also the /mcp panel, question prompt, `mcp serve` (requests 444, 502); core question support and rewind before the first turn in `ws/p4-l-core-glue` (484, 501); server web search route and lsp rules in `ws/p4-m-server-search` (503, 504) |
+| 4.K terminal | `ws/p4-k-terminal` | Merged 2026-12-30 | rewind picker, question box, `/mcp`, `/sandbox`, `mcp serve`, themes, vim keys, status line; core questions, rewind before the first turn, server web search and lsp rules merged the same day |
 | 4.V verification | — | Waiting | |
 
 ## Known problems
