@@ -102,7 +102,7 @@ pub fn done(scope: RewindScope) -> &'static str {
         RewindScope::Conversation => {
             "rewound the conversation (the model no longer sees later turns); files unchanged"
         }
-        _ => "rewound the files and the conversation",
+        RewindScope::Both => "rewound the files and the conversation",
     }
 }
 

@@ -2,7 +2,7 @@
 //! session with repeated compaction, through the core with the real built-in tools and the
 //! real stores in a temporary home and project.
 
-#![allow(clippy::too_many_lines)]
+#![allow(clippy::too_many_lines, clippy::assert_is_empty)]
 
 mod common;
 
@@ -78,7 +78,11 @@ fn git(dir: &Path, args: &[&str]) -> String {
         .env("GIT_COMMITTER_EMAIL", "t@example.invalid")
         .output()
         .unwrap();
-    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
@@ -248,7 +252,10 @@ async fn rewind(
     run: &Run,
     id: manthan_agent_protocol::CheckpointId,
     scope: RewindScope,
-) -> (Vec<EventEnvelope>, Result<(), manthan_agent_protocol::AgentError>) {
+) -> (
+    Vec<EventEnvelope>,
+    Result<(), manthan_agent_protocol::AgentError>,
+) {
     let mut events = run.thread.subscribe();
     let result = run
         .thread
@@ -287,7 +294,11 @@ async fn checkpoints_are_off_by_default() {
         &f,
         test_config(),
         vec![
-            calls(&[("c1", "write", json!({"path": "src/new.txt", "content": "x"}))]),
+            calls(&[(
+                "c1",
+                "write",
+                json!({"path": "src/new.txt", "content": "x"}),
+            )]),
             text("Done."),
         ],
     )
@@ -297,7 +308,12 @@ async fn checkpoints_are_off_by_default() {
     assert!(checkpoints_of(&events).is_empty());
     let dir = f.home.checkpoints_dir(&ProjectKey::for_root(&f.repo));
     assert!(!dir.exists(), "{}", dir.display());
-    let (_, result) = rewind(&run, manthan_agent_protocol::CheckpointId::new_v7(), RewindScope::Both).await;
+    let (_, result) = rewind(
+        &run,
+        manthan_agent_protocol::CheckpointId::new_v7(),
+        RewindScope::Both,
+    )
+    .await;
     assert_eq!(result.unwrap_err().code, AgentErrorCode::Config);
     finish(run).await;
 }
@@ -320,8 +336,11 @@ async fn rewinding_files_restores_text_binary_new_and_deleted_files_and_leaves_g
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;
-        std::fs::set_permissions(f.repo.join("run.sh"), std::fs::Permissions::from_mode(0o755))
-            .unwrap();
+        std::fs::set_permissions(
+            f.repo.join("run.sh"),
+            std::fs::Permissions::from_mode(0o755),
+        )
+        .unwrap();
     }
     let git_before = project_git_state(&f.repo);
 
@@ -331,15 +350,43 @@ async fn rewinding_files_restores_text_binary_new_and_deleted_files_and_leaves_g
         vec![
             text("Looked around."),
             calls(&[
-                ("c1", "write", json!({"path": "src/a.txt", "content": "tracked v2\n"})),
-                ("c2", "write", json!({"path": "ignored.log", "content": "outside git v2\n"})),
-                ("c3", "write", json!({"path": "blob.bin", "content": "now text"})),
-                ("c4", "write", json!({"path": "big.txt", "content": "small now"})),
-                ("c5", "write", json!({"path": "src/created.txt", "content": "new"})),
-                ("c6", "write", json!({"path": "run.sh", "content": "#!/bin/sh\necho v2\n"})),
+                (
+                    "c1",
+                    "write",
+                    json!({"path": "src/a.txt", "content": "tracked v2\n"}),
+                ),
+                (
+                    "c2",
+                    "write",
+                    json!({"path": "ignored.log", "content": "outside git v2\n"}),
+                ),
+                (
+                    "c3",
+                    "write",
+                    json!({"path": "blob.bin", "content": "now text"}),
+                ),
+                (
+                    "c4",
+                    "write",
+                    json!({"path": "big.txt", "content": "small now"}),
+                ),
+                (
+                    "c5",
+                    "write",
+                    json!({"path": "src/created.txt", "content": "new"}),
+                ),
+                (
+                    "c6",
+                    "write",
+                    json!({"path": "run.sh", "content": "#!/bin/sh\necho v2\n"}),
+                ),
             ]),
             text("Changed six files."),
-            calls(&[("c7", "write", json!({"path": "src/a.txt", "content": "tracked v3\n"}))]),
+            calls(&[(
+                "c7",
+                "write",
+                json!({"path": "src/a.txt", "content": "tracked v3\n"}),
+            )]),
             text("Changed it again."),
         ],
     )
@@ -352,9 +399,23 @@ async fn rewinding_files_restores_text_binary_new_and_deleted_files_and_leaves_g
     assert_eq!(status(&second), TurnStatus::Completed);
     let second = checkpoints_of(&second);
     assert_eq!(second.len(), 1);
-    let mut files: Vec<String> = second[0].files.iter().map(|p| p.display().to_string()).collect();
+    let mut files: Vec<String> = second[0]
+        .files
+        .iter()
+        .map(|p| p.display().to_string())
+        .collect();
     files.sort();
-    assert_eq!(files, ["big.txt", "blob.bin", "ignored.log", "run.sh", "src/a.txt", "src/created.txt"]);
+    assert_eq!(
+        files,
+        [
+            "big.txt",
+            "blob.bin",
+            "ignored.log",
+            "run.sh",
+            "src/a.txt",
+            "src/created.txt"
+        ]
+    );
     let third = checkpoints_of(&turn(&run, "again").await);
     assert_eq!(third.len(), 1);
 
@@ -371,7 +432,9 @@ async fn rewinding_files_restores_text_binary_new_and_deleted_files_and_leaves_g
     assert!(events.iter().any(|e| matches!(&e.event, Event::Rewound { checkpoint_id, scope: RewindScope::Files } if *checkpoint_id == first[0].id)));
     let warnings = warnings_of(&events);
     assert!(
-        warnings.iter().any(|w| w.contains("big.txt") && w.contains("max_file_bytes")),
+        warnings
+            .iter()
+            .any(|w| w.contains("big.txt") && w.contains("max_file_bytes")),
         "{warnings:?}"
     );
     assert_eq!(read(&run.repo, "src/a.txt").unwrap(), b"tracked v1\n");
@@ -381,11 +444,22 @@ async fn rewinding_files_restores_text_binary_new_and_deleted_files_and_leaves_g
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;
-        let mode = std::fs::metadata(run.repo.join("run.sh")).unwrap().permissions().mode();
+        let mode = std::fs::metadata(run.repo.join("run.sh"))
+            .unwrap()
+            .permissions()
+            .mode();
         assert_ne!(mode & 0o111, 0, "{mode:o}");
     }
-    assert_eq!(read(&run.repo, "src/created.txt"), None, "a created file is deleted");
-    assert_eq!(read(&run.repo, "big.txt").unwrap(), b"small now", "too large to keep");
+    assert_eq!(
+        read(&run.repo, "src/created.txt"),
+        None,
+        "a created file is deleted"
+    );
+    assert_eq!(
+        read(&run.repo, "big.txt").unwrap(),
+        b"small now",
+        "too large to keep"
+    );
     // The project's own repository is as it was before the session; the shadow lives under
     // the home.
     assert_eq!(project_git_state(&run.repo), git_before);
@@ -403,7 +477,10 @@ async fn rewinding_files_restores_text_binary_new_and_deleted_files_and_leaves_g
     turn(&run, "what now").await;
     let last = run.provider.requests().pop().unwrap();
     let seen = seen(&last);
-    assert!(seen.contains("<rewind-note>") && seen.contains("- src/a.txt"), "{seen}");
+    assert!(
+        seen.contains("<rewind-note>") && seen.contains("- src/a.txt"),
+        "{seen}"
+    );
     finish(run).await;
 }
 
@@ -416,7 +493,11 @@ async fn rewinding_the_conversation_drops_later_turns_and_survives_resume() {
         checkpoint_config(),
         vec![
             text("First answer."),
-            calls(&[("c1", "write", json!({"path": "notes.md", "content": "v2\n"}))]),
+            calls(&[(
+                "c1",
+                "write",
+                json!({"path": "notes.md", "content": "v2\n"}),
+            )]),
             text("Second answer, wrote notes."),
             text("Third answer."),
         ],
@@ -438,7 +519,13 @@ async fn rewinding_the_conversation_drops_later_turns_and_survives_resume() {
     // The transcript keeps everything and records the rewind; a resumed thread sees what the
     // model saw.
     let entries = run.transcripts.load(run.thread.id()).await.unwrap();
-    assert!(entries.iter().any(|e| matches!(e, TranscriptEntry::Rewound { scope: RewindScope::Conversation, .. })));
+    assert!(entries.iter().any(|e| matches!(
+        e,
+        TranscriptEntry::Rewound {
+            scope: RewindScope::Conversation,
+            ..
+        }
+    )));
     let visible = manthan_store::visible_items(&entries);
     assert!(!visible.iter().any(|i| matches!(&i.kind, ItemKind::UserMessage { content } if format!("{content:?}").contains("second question"))));
     let id = run.thread.id();
@@ -446,7 +533,12 @@ async fn rewinding_the_conversation_drops_later_turns_and_survives_resume() {
     run.provider.push(text("Resumed."));
     let resumed = run.agent.resume_thread(id, options(&f.repo)).await.unwrap();
     let mut events = resumed.subscribe();
-    resumed.submit(Op::StartTurn { input: input("fourth") }).await.unwrap();
+    resumed
+        .submit(Op::StartTurn {
+            input: input("fourth"),
+        })
+        .await
+        .unwrap();
     let events = until_done(&mut events).await;
     assert_eq!(status(&events), TurnStatus::Completed);
     let seen_after = seen(&run.provider.requests().pop().unwrap());
@@ -462,9 +554,17 @@ async fn rewind_on(
     thread: &Arc<dyn ThreadHandle>,
     id: manthan_agent_protocol::CheckpointId,
     scope: RewindScope,
-) -> (Vec<EventEnvelope>, Result<(), manthan_agent_protocol::AgentError>) {
+) -> (
+    Vec<EventEnvelope>,
+    Result<(), manthan_agent_protocol::AgentError>,
+) {
     let mut events = thread.subscribe();
-    let result = thread.submit(Op::Rewind { checkpoint_id: id, scope }).await;
+    let result = thread
+        .submit(Op::Rewind {
+            checkpoint_id: id,
+            scope,
+        })
+        .await;
     let mut seen = Vec::new();
     if result.is_ok() {
         seen = until(&mut events, |e| matches!(e, Event::Rewound { .. })).await;
@@ -512,29 +612,47 @@ async fn titles_come_from_the_first_message_or_set_title() {
     let f = fixture();
     let run = start(&f, test_config(), vec![text("Hi."), text("Again.")]).await;
     let events = turn(&run, "  Fix the login bug\nwith details").await;
-    assert!(events.iter().any(|e| matches!(&e.event, Event::TitleChanged { title } if title == "Fix the login bug")));
+    assert!(events.iter().any(
+        |e| matches!(&e.event, Event::TitleChanged { title } if title == "Fix the login bug")
+    ));
     let mut events = run.thread.subscribe();
     run.thread
-        .submit(Op::SetTitle { title: " Login\nwork ".to_owned() })
+        .submit(Op::SetTitle {
+            title: " Login\nwork ".to_owned(),
+        })
         .await
         .unwrap();
     let seen = until(&mut events, |e| matches!(e, Event::TitleChanged { .. })).await;
-    assert!(seen.iter().any(|e| matches!(&e.event, Event::TitleChanged { title } if title == "Login work")));
+    assert!(
+        seen.iter()
+            .any(|e| matches!(&e.event, Event::TitleChanged { title } if title == "Login work"))
+    );
     let meta = run.sessions.get(run.thread.id()).await.unwrap().unwrap();
     assert_eq!(meta.title.as_deref(), Some("Login work"));
     let entries = run.transcripts.load(run.thread.id()).await.unwrap();
-    assert!(entries.iter().any(|e| matches!(e, TranscriptEntry::TitleChanged { title, .. } if title == "Login work")));
+    assert!(entries.iter().any(
+        |e| matches!(e, TranscriptEntry::TitleChanged { title, .. } if title == "Login work")
+    ));
     // A named session is not renamed by later messages; an empty title is refused.
     let later = turn(&run, "another thing").await;
-    assert!(!later.iter().any(|e| matches!(e.event, Event::TitleChanged { .. })));
+    assert!(
+        !later
+            .iter()
+            .any(|e| matches!(e.event, Event::TitleChanged { .. }))
+    );
     let err = run
         .thread
-        .submit(Op::SetTitle { title: " \n ".to_owned() })
+        .submit(Op::SetTitle {
+            title: " \n ".to_owned(),
+        })
         .await
         .unwrap_err();
     assert_eq!(err.code, AgentErrorCode::Config);
     let long = "t".repeat(500);
-    run.thread.submit(Op::SetTitle { title: long }).await.unwrap();
+    run.thread
+        .submit(Op::SetTitle { title: long })
+        .await
+        .unwrap();
     let meta = run.sessions.get(run.thread.id()).await.unwrap().unwrap();
     assert_eq!(meta.title.map(|t| t.chars().count()), Some(120));
     finish(run).await;
@@ -546,16 +664,40 @@ async fn org_memory_comes_first_only_when_switched_on() {
     std::fs::write(f.repo.join("AGENTS.md"), "Project rule.\n").unwrap();
     let mut config = test_config();
     config.memory.org_memory = true;
-    let run = start_with(&f, config, vec![text("ok")], None, Vec::new(), Some("Org rule: be kind.")).await;
+    let run = start_with(
+        &f,
+        config,
+        vec![text("ok")],
+        None,
+        Vec::new(),
+        Some("Org rule: be kind."),
+    )
+    .await;
     turn(&run, "hi").await;
     let req = run.provider.requests().pop().unwrap();
-    let org = req.system.iter().position(|s| s.contains("Org rule: be kind.")).expect("org memory");
-    let project = req.system.iter().position(|s| s.contains("Project rule.")).expect("project memory");
+    let org = req
+        .system
+        .iter()
+        .position(|s| s.contains("Org rule: be kind."))
+        .expect("org memory");
+    let project = req
+        .system
+        .iter()
+        .position(|s| s.contains("Project rule."))
+        .expect("project memory");
     assert!(org < project && org >= 1, "{:?}", req.system);
     finish(run).await;
 
     let f = fixture();
-    let run = start_with(&f, test_config(), vec![text("ok")], None, Vec::new(), Some("Org rule: be kind.")).await;
+    let run = start_with(
+        &f,
+        test_config(),
+        vec![text("ok")],
+        None,
+        Vec::new(),
+        Some("Org rule: be kind."),
+    )
+    .await;
     turn(&run, "hi").await;
     let req = run.provider.requests().pop().unwrap();
     assert!(!req.system.iter().any(|s| s.contains("Org rule")));
@@ -568,7 +710,12 @@ async fn auto_memory_saves_entries_and_later_sessions_see_the_index() {
     // Off: no memory tool.
     let run = start(&f, test_config(), vec![text("ok")]).await;
     turn(&run, "hi").await;
-    assert!(!run.provider.requests()[0].tools.iter().any(|t| t.name == "memory"));
+    assert!(
+        !run.provider.requests()[0]
+            .tools
+            .iter()
+            .any(|t| t.name == "memory")
+    );
     finish(run).await;
 
     let mut config = test_config();
@@ -588,10 +735,18 @@ async fn auto_memory_saves_entries_and_later_sessions_see_the_index() {
     .await;
     let events = turn(&run, "remember that I like tabs").await;
     assert_eq!(status(&events), TurnStatus::Completed);
-    assert!(run.provider.requests()[0].tools.iter().any(|t| t.name == "memory"));
+    assert!(
+        run.provider.requests()[0]
+            .tools
+            .iter()
+            .any(|t| t.name == "memory")
+    );
     let dir = f.home.auto_memory_dir(&ProjectKey::for_root(&f.repo));
     let index = std::fs::read_to_string(dir.join("MEMORY.md")).unwrap();
-    assert!(index.contains("[Indentation](indentation.md): the user wants tabs"), "{index}");
+    assert!(
+        index.contains("[Indentation](indentation.md): the user wants tabs"),
+        "{index}"
+    );
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;
@@ -605,7 +760,11 @@ async fn auto_memory_saves_entries_and_later_sessions_see_the_index() {
     let run = start(&f, config, vec![text("ok")]).await;
     turn(&run, "hi").await;
     let req = run.provider.requests().pop().unwrap();
-    let block = req.system.iter().find(|s| s.contains("memory index")).expect("index block");
+    let block = req
+        .system
+        .iter()
+        .find(|s| s.contains("memory index"))
+        .expect("index block");
     assert!(block.contains("index cut at 120 bytes"), "{block}");
     finish(run).await;
 }
@@ -614,8 +773,16 @@ async fn auto_memory_saves_entries_and_later_sessions_see_the_index() {
 async fn semantic_recall_attaches_the_closest_notes_once() {
     let f = fixture();
     std::fs::create_dir_all(f.repo.join("docs/deep")).unwrap();
-    std::fs::write(f.repo.join("docs/db.md"), "The database runs on SQLite with WAL.\n").unwrap();
-    std::fs::write(f.repo.join("docs/deep/deploy.md"), "To deploy, run the release script.\n").unwrap();
+    std::fs::write(
+        f.repo.join("docs/db.md"),
+        "The database runs on SQLite with WAL.\n",
+    )
+    .unwrap();
+    std::fs::write(
+        f.repo.join("docs/deep/deploy.md"),
+        "To deploy, run the release script.\n",
+    )
+    .unwrap();
     std::fs::write(f.repo.join("docs/skip.txt"), "database database\n").unwrap();
     let mut config = test_config();
     config.memory.semantic_recall = true;
@@ -634,11 +801,18 @@ async fn semantic_recall_attaches_the_closest_notes_once() {
     .await;
     turn(&run, "how is the database set up?").await;
     let first = seen(&run.provider.requests()[0]);
-    assert!(first.contains("<recalled-memory") && first.contains("SQLite with WAL"), "{first}");
+    assert!(
+        first.contains("<recalled-memory") && first.contains("SQLite with WAL"),
+        "{first}"
+    );
     assert!(!first.contains("release script"));
     turn(&run, "tell me more about the database").await;
     let second = seen(&run.provider.requests()[1]);
-    assert_eq!(second.matches("<recalled-memory").count(), 1, "attached once: {second}");
+    assert_eq!(
+        second.matches("<recalled-memory").count(),
+        1,
+        "attached once: {second}"
+    );
     // The corpus was embedded once (cached in the session index), then one call per message;
     // the .txt file was not read.
     let calls = embedder.calls.lock().unwrap().clone();
@@ -648,11 +822,26 @@ async fn semantic_recall_attaches_the_closest_notes_once() {
 
     // A failing embedder: one warning, the turn goes on, recall stays off.
     let f = fixture();
-    let failing = Arc::new(TopicEmbedder { fail: true, ..TopicEmbedder::default() });
-    let run = start_with(&f, config, vec![text("ok"), text("ok")], None, vec![("emb", failing.clone() as _)], None).await;
+    let failing = Arc::new(TopicEmbedder {
+        fail: true,
+        ..TopicEmbedder::default()
+    });
+    let run = start_with(
+        &f,
+        config,
+        vec![text("ok"), text("ok")],
+        None,
+        vec![("emb", failing.clone() as _)],
+        None,
+    )
+    .await;
     let events = turn(&run, "database?").await;
     assert_eq!(status(&events), TurnStatus::Completed);
-    assert!(warnings_of(&events).iter().any(|w| w.contains("semantic recall is off")));
+    assert!(
+        warnings_of(&events)
+            .iter()
+            .any(|w| w.contains("semantic recall is off"))
+    );
     turn(&run, "database again?").await;
     assert_eq!(failing.calls.lock().unwrap().len(), 1);
     finish(run).await;
@@ -691,27 +880,45 @@ async fn a_long_session_keeps_pinned_facts_and_todos_through_repeated_compaction
     let goal = "Port the legacy parser to the new API; keep the CLI flags unchanged.";
     let mut compactions = 0;
     for n in 0..turns {
-        let message = if n == 0 { goal.to_owned() } else { format!("continue with step {n}") };
+        let message = if n == 0 {
+            goal.to_owned()
+        } else {
+            format!("continue with step {n}")
+        };
         let events = turn(&run, &message).await;
         assert_eq!(status(&events), TurnStatus::Completed, "turn {n}");
         if n % 3 == 2 {
             let mut events = run.thread.subscribe();
-            run.thread.submit(Op::Compact { instructions: None }).await.unwrap();
+            run.thread
+                .submit(Op::Compact { instructions: None })
+                .await
+                .unwrap();
             let events = until_done(&mut events).await;
-            assert!(events.iter().any(|e| matches!(e.event, Event::Compacted { .. })), "compaction {n}");
+            assert!(
+                events
+                    .iter()
+                    .any(|e| matches!(e.event, Event::Compacted { .. })),
+                "compaction {n}"
+            );
             compactions += 1;
         }
     }
     assert_eq!(compactions, 4);
     turn(&run, "what is left?").await;
     let last = seen(&run.provider.requests().pop().unwrap());
-    assert!(last.contains(&format!("## Original request (pinned)\n{goal}")), "{last}");
+    assert!(
+        last.contains(&format!("## Original request (pinned)\n{goal}")),
+        "{last}"
+    );
     assert_eq!(last.matches("## Original request (pinned)").count(), 1);
     assert_eq!(last.matches("## Plan (pinned)").count(), 1);
     assert!(!last.contains("made up"));
     // Files from the first compaction's turns are still listed after three more.
     for n in 0..turns {
-        assert!(last.contains(&format!("- src/file{n}.rs")), "file{n}: {last}");
+        assert!(
+            last.contains(&format!("- src/file{n}.rs")),
+            "file{n}: {last}"
+        );
     }
     assert!(last.contains("Port the parser") && last.contains("Write test 11"));
     // The model's own summary text is kept too, once.

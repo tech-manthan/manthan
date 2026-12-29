@@ -255,8 +255,8 @@ fn entries(dir: &Path) -> std::io::Result<Vec<(String, String, String)>> {
         let Some(text) = read_at_most(&entry.path(), MAX_CONTENT_BYTES + 1024)? else {
             continue;
         };
-        let (name, description) =
-            header_of(&text).unwrap_or_else(|| (file.trim_end_matches(".md").to_owned(), String::new()));
+        let (name, description) = header_of(&text)
+            .unwrap_or_else(|| (file.trim_end_matches(".md").to_owned(), String::new()));
         out.push((file, name, description));
     }
     out.sort();
@@ -281,6 +281,7 @@ impl MemoryTool {
             .auto_memory_dir(&ProjectKey::for_root(&ctx.project_root))
     }
 
+    #[allow(clippy::too_many_lines)] // one arm per action
     fn run_sync(&self, input: MemoryInput, dir: &Path) -> Result<ToolOutput, ToolError> {
         let internal = |e: std::io::Error| ToolError::Internal(e.to_string());
         let named = |name: &Option<String>| -> Result<(String, PathBuf), ToolOutput> {
@@ -342,7 +343,11 @@ impl MemoryTool {
                     Ok(v) => v,
                     Err(out) => return Ok(out),
                 };
-                let description = input.description.as_deref().map(one_line).unwrap_or_default();
+                let description = input
+                    .description
+                    .as_deref()
+                    .map(one_line)
+                    .unwrap_or_default();
                 if description.is_empty() {
                     return Ok(refuse("Give the entry a one-line `description`."));
                 }
@@ -550,7 +555,9 @@ fn walk(dir: &Path, depth: usize, out: &mut Vec<PathBuf>, max: usize) {
         if name.starts_with('.') {
             continue;
         }
-        let Ok(kind) = entry.file_type() else { continue };
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
         let path = entry.path();
         if kind.is_dir() {
             walk(&path, depth + 1, out, max);
@@ -740,7 +747,10 @@ mod tests {
 
     #[test]
     fn slugs_and_lines() {
-        assert_eq!(slug("User prefers tabs!").as_deref(), Some("user-prefers-tabs"));
+        assert_eq!(
+            slug("User prefers tabs!").as_deref(),
+            Some("user-prefers-tabs")
+        );
         assert_eq!(slug("  ../../etc/passwd ").as_deref(), Some("etc-passwd"));
         assert_eq!(slug("!!!"), None);
         assert_eq!(slug(&"a".repeat(100)).map(|s| s.len()), Some(60));
@@ -766,9 +776,15 @@ mod tests {
         assert_eq!(chunks("a\n\n\n\nb"), vec!["a\n\nb"]);
         let long = "x".repeat(CHUNK_CHARS * 2 + 10);
         let parts = chunks(&format!("short\n\n{long}"));
-        assert!(parts.iter().all(|p| p.chars().count() <= CHUNK_CHARS), "{parts:?}");
-        assert_eq!(parts.iter().map(|p| p.matches('x').count()).sum::<usize>(), long.len());
-        assert!(chunks("  \n\n ").is_empty());
+        assert!(
+            parts.iter().all(|p| p.chars().count() <= CHUNK_CHARS),
+            "{parts:?}"
+        );
+        assert_eq!(
+            parts.iter().map(|p| p.matches('x').count()).sum::<usize>(),
+            long.len()
+        );
+        assert_eq!(chunks("  \n\n "), Vec::<String>::new());
     }
 
     #[test]
@@ -781,14 +797,25 @@ mod tests {
             let input: MemoryInput = serde_json::from_value(v).unwrap();
             tool.run_sync(input, &mem).unwrap()
         };
-        assert_eq!(run(serde_json::json!({"action": "list"})).content, "The memory is empty.");
-        let saved = run(serde_json::json!({"action": "save", "name": "Tabs", "description": "use\ntabs", "content": "The user wants tabs."}));
+        assert_eq!(
+            run(serde_json::json!({"action": "list"})).content,
+            "The memory is empty."
+        );
+        let saved = run(
+            serde_json::json!({"action": "save", "name": "Tabs", "description": "use\ntabs", "content": "The user wants tabs."}),
+        );
         assert!(!saved.is_error, "{saved:?}");
         let index = std::fs::read_to_string(mem.join(INDEX_FILE)).unwrap();
         assert!(index.contains("- [Tabs](tabs.md): use tabs"), "{index}");
-        let updated = run(serde_json::json!({"action": "save", "name": "tabs", "description": "tabs", "content": "x"}));
+        let updated = run(
+            serde_json::json!({"action": "save", "name": "tabs", "description": "tabs", "content": "x"}),
+        );
         assert!(updated.content.starts_with("Updated"));
-        assert!(run(serde_json::json!({"action": "view", "name": "Tabs"})).content.contains("\nx\n"));
+        assert!(
+            run(serde_json::json!({"action": "view", "name": "Tabs"}))
+                .content
+                .contains("\nx\n")
+        );
         assert!(run(serde_json::json!({"action": "view", "name": "none"})).is_error);
         for bad in [
             serde_json::json!({"action": "save", "name": "", "description": "d", "content": "c"}),
@@ -801,7 +828,11 @@ mod tests {
         }
         assert!(!run(serde_json::json!({"action": "delete", "name": "Tabs"})).is_error);
         assert!(run(serde_json::json!({"action": "delete", "name": "Tabs"})).is_error);
-        assert!(!std::fs::read_to_string(mem.join(INDEX_FILE)).unwrap().contains("Tabs"));
+        assert!(
+            !std::fs::read_to_string(mem.join(INDEX_FILE))
+                .unwrap()
+                .contains("Tabs")
+        );
         assert!(parse(&serde_json::json!({"action": "fly"})).is_err());
         assert!(parse(&serde_json::json!({"action": "list", "extra": 1})).is_err());
     }

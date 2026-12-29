@@ -1150,12 +1150,11 @@ async fn rewind_command(s: &Session, app: &mut App, arg: Option<&str>) {
     let Some(thread) = &s.thread else {
         return app.error("no session yet");
     };
-    let list = match manthan_store::SessionStore::checkpoints(&*s.runtime.sessions, thread.id())
-        .await
-    {
-        Ok(list) => list,
-        Err(e) => return app.error(e.to_string()),
-    };
+    let list =
+        match manthan_store::SessionStore::checkpoints(&*s.runtime.sessions, thread.id()).await {
+            Ok(list) => list,
+            Err(e) => return app.error(e.to_string()),
+        };
     match request {
         rewind::Request::List => {
             let now = manthan_protocol::time::Clock::now(&manthan_protocol::time::SystemClock);

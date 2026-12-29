@@ -516,7 +516,8 @@ mod tests {
     #[test]
     fn long_strings_in_old_tool_inputs_can_be_shortened() {
         let long = "y".repeat(1_000);
-        let input = serde_json::json!({"path": "a.rs", "content": long, "edits": [{"old": long}], "n": 3});
+        let input =
+            serde_json::json!({"path": "a.rs", "content": long, "edits": [{"old": long}], "n": 3});
         let short = shorten_input(&input);
         assert_eq!(short["path"], "a.rs");
         assert_eq!(short["n"], 3);

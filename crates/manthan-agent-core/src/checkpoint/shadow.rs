@@ -127,9 +127,7 @@ impl Shadow {
         if input.is_some() {
             cmd.stdin(Stdio::piped());
         }
-        let mut child = cmd
-            .spawn()
-            .map_err(|e| ShadowError::NoGit(e.to_string()))?;
+        let mut child = cmd.spawn().map_err(|e| ShadowError::NoGit(e.to_string()))?;
         if let Some(bytes) = input {
             let mut stdin = child.stdin.take().ok_or_else(|| ShadowError::Failed {
                 command: name.to_owned(),
@@ -170,7 +168,10 @@ impl Shadow {
     /// Stores `bytes` as a blob; its id.
     pub(crate) async fn store(&self, bytes: &[u8]) -> Result<String, ShadowError> {
         let out = self
-            .run(&["hash-object", "-w", "--no-filters", "--stdin"], Some(bytes))
+            .run(
+                &["hash-object", "-w", "--no-filters", "--stdin"],
+                Some(bytes),
+            )
             .await?;
         object_id("hash-object", &out)
     }
@@ -367,11 +368,25 @@ mod tests {
             (format!("blobs/{b}"), b.clone()),
         ];
         let first = shadow.commit(&entries, None, "one").await.unwrap();
-        let second = shadow.commit(&entries[..1], Some(&first), "two").await.unwrap();
+        let second = shadow
+            .commit(&entries[..1], Some(&first), "two")
+            .await
+            .unwrap();
         assert_ne!(first, second);
-        assert_eq!(shadow.file_of(&first, "manifest.json").await.unwrap(), b"{}");
-        assert_eq!(shadow.file_of(&first, &format!("blobs/{b}")).await.unwrap(), binary);
-        assert!(shadow.file_of(&second, &format!("blobs/{b}")).await.is_err());
+        assert_eq!(
+            shadow.file_of(&first, "manifest.json").await.unwrap(),
+            b"{}"
+        );
+        assert_eq!(
+            shadow.file_of(&first, &format!("blobs/{b}")).await.unwrap(),
+            binary
+        );
+        assert!(
+            shadow
+                .file_of(&second, &format!("blobs/{b}"))
+                .await
+                .is_err()
+        );
         // No index file is left behind.
         let leftovers: Vec<_> = std::fs::read_dir(&repo)
             .unwrap()
@@ -383,7 +398,10 @@ mod tests {
         shadow.set_ref("refs/manthan/t/a", &first).await.unwrap();
         shadow.set_ref("refs/manthan/t/b", &second).await.unwrap();
         shadow
-            .delete_refs(&["refs/manthan/t/a".to_owned(), "refs/manthan/t/gone".to_owned()])
+            .delete_refs(&[
+                "refs/manthan/t/a".to_owned(),
+                "refs/manthan/t/gone".to_owned(),
+            ])
             .await
             .unwrap();
         shadow.delete_refs(&[]).await.unwrap();
@@ -408,7 +426,12 @@ mod tests {
                 .await
                 .is_err()
         );
-        assert!(shadow.commit(&[(String::new(), id)], None, "m").await.is_err());
+        assert!(
+            shadow
+                .commit(&[(String::new(), id)], None, "m")
+                .await
+                .is_err()
+        );
         let missing = "0".repeat(40);
         assert!(matches!(
             shadow.blob(&missing).await,

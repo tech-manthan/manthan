@@ -51,8 +51,9 @@ pub(crate) fn replay(entries: Vec<TranscriptEntry>) -> Replay {
             TranscriptEntry::ModeChanged { mode, .. } => out.mode = Some(mode),
             // A rewind of the conversation drops the later items from the model's context.
             TranscriptEntry::Rewound {
-                scope: manthan_agent_protocol::RewindScope::Conversation
-                | manthan_agent_protocol::RewindScope::Both,
+                scope:
+                    manthan_agent_protocol::RewindScope::Conversation
+                    | manthan_agent_protocol::RewindScope::Both,
                 through_item,
                 ..
             } => {

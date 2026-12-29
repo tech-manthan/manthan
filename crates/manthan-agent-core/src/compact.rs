@@ -48,7 +48,11 @@ const PINNED_PLAN: &str = "## Plan (pinned)";
 pub(crate) fn settings(cfg: &ContextConfig, model: &ModelRef) -> ContextConfig {
     let mut out = cfg.clone();
     let key = format!("{}/{}", model.provider, model.model);
-    if let Some(o) = cfg.models.get(&key).or_else(|| cfg.models.get(&model.model)) {
+    if let Some(o) = cfg
+        .models
+        .get(&key)
+        .or_else(|| cfg.models.get(&model.model))
+    {
         if let Some(v) = o.micro_compact_percent {
             out.micro_compact_percent = v;
         }

@@ -935,7 +935,10 @@ async fn embeddings_are_cached_by_model_and_digest() {
         f.sessions.cached_embedding("m", "d1").await.unwrap(),
         Some(v.clone())
     );
-    assert_eq!(f.sessions.cached_embedding("other", "d1").await.unwrap(), None);
+    assert_eq!(
+        f.sessions.cached_embedding("other", "d1").await.unwrap(),
+        None
+    );
     f.sessions
         .cache_embedding("m", "d1", &[1.0], UnixMillis(6))
         .await
@@ -972,7 +975,10 @@ fn visible_items_apply_conversation_rewinds_only() {
         item: items[4].clone(),
     });
     let ids: Vec<ItemId> = visible_items(&entries).iter().map(|i| i.id).collect();
-    assert_eq!(ids, vec![items[0].id, items[1].id, items[3].id, items[4].id]);
+    assert_eq!(
+        ids,
+        vec![items[0].id, items[1].id, items[3].id, items[4].id]
+    );
     // A rewind to an item that is not there changes nothing.
     entries.push(rewound(RewindScope::Both, &user_item(turn, "gone")));
     assert_eq!(visible_items(&entries).len(), 4);

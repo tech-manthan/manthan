@@ -169,7 +169,7 @@ impl ModelProvider for OpenAiProvider {
             .http
             .json::<Value>(Method::POST, "embeddings", Some(&body), Some(model))
             .await?;
-        embeddings_of(value, inputs.len())
+        embeddings_of(&value, inputs.len())
     }
 
     async fn count_tokens(&self, request: &ChatRequest) -> Result<TokenCount, ProviderError> {
@@ -216,7 +216,7 @@ impl ModelProvider for OpenAiProvider {
 /// The vectors of an embeddings answer, in input order; anything malformed is a protocol error.
 /// Values become `f32`, which keeps what matters for cosine similarity.
 #[allow(clippy::cast_possible_truncation)]
-fn embeddings_of(value: Value, inputs: usize) -> Result<Vec<Vec<f32>>, ProviderError> {
+fn embeddings_of(value: &Value, inputs: usize) -> Result<Vec<Vec<f32>>, ProviderError> {
     let bad = |what: &str| ProviderError::Protocol(format!("embeddings: {what}"));
     let data = value
         .get("data")

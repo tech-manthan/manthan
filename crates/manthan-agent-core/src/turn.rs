@@ -225,7 +225,7 @@ async fn record_user(
         && let Some(title) = title
         && inner.set_title(&title, false).await.is_ok()
     {
-        state.thread.title = inner.control().title.clone();
+        state.thread.title.clone_from(&inner.control().title);
     }
     Ok(())
 }
@@ -932,6 +932,7 @@ fn is_read_only(inner: &Inner, call: &ToolCall) -> bool {
 }
 
 /// Runs the calls of one response. Returns `true` when interrupted.
+#[allow(clippy::too_many_lines)] // one pass over the calls of a response
 async fn run_calls(
     inner: &Inner,
     state: &mut ThreadState,

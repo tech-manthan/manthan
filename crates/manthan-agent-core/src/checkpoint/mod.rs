@@ -134,10 +134,14 @@ pub(crate) fn take_note(state: &mut ThreadState) -> Option<String> {
 /// `path` relative to the project root as plain names joined by `/`; `None` outside it or for
 /// a name that is not UTF-8.
 fn relative(root: &Path, path: &Path) -> Option<String> {
-    let rel = path.strip_prefix(root).ok().map(Path::to_owned).or_else(|| {
-        let root = std::fs::canonicalize(root).ok()?;
-        path.strip_prefix(&root).ok().map(Path::to_owned)
-    })?;
+    let rel = path
+        .strip_prefix(root)
+        .ok()
+        .map(Path::to_owned)
+        .or_else(|| {
+            let root = std::fs::canonicalize(root).ok()?;
+            path.strip_prefix(&root).ok().map(Path::to_owned)
+        })?;
     let mut parts = Vec::new();
     for component in rel.components() {
         match component {
@@ -261,7 +265,12 @@ pub(crate) async fn after_turn(inner: &Inner, state: &mut ThreadState, turn: &Tu
         return;
     }
     let touched = std::mem::take(&mut state.checkpoints.turn);
-    let Some(last) = state.items.last().filter(|i| i.turn_id == turn.id).map(|i| i.id) else {
+    let Some(last) = state
+        .items
+        .last()
+        .filter(|i| i.turn_id == turn.id)
+        .map(|i| i.id)
+    else {
         return;
     };
     let id = CheckpointId::new_v7();
@@ -295,7 +304,12 @@ pub(crate) async fn after_turn(inner: &Inner, state: &mut ThreadState, turn: &Tu
         inner.warn(format!("could not record the checkpoint: {e}"));
         return;
     }
-    if let Err(e) = inner.deps().sessions.record_checkpoint(inner.id, &record).await {
+    if let Err(e) = inner
+        .deps()
+        .sessions
+        .record_checkpoint(inner.id, &record)
+        .await
+    {
         inner.warn(format!("could not index the checkpoint: {e}"));
     }
     inner.events.emit(Event::CheckpointCreated {
@@ -448,8 +462,10 @@ pub(crate) async fn rewind(
     if conversation {
         truncate_conversation(inner, state, target.through_item);
     }
-    let changed_later: BTreeSet<PathBuf> =
-        later.iter().flat_map(|r| r.checkpoint.files.clone()).collect();
+    let changed_later: BTreeSet<PathBuf> = later
+        .iter()
+        .flat_map(|r| r.checkpoint.files.clone())
+        .collect();
     state.checkpoints.list.truncate(index + 1);
     state.checkpoints.turn.clear();
     forget(inner, state, &later).await;
@@ -480,7 +496,11 @@ pub(crate) async fn rewind(
 
 /// What the model is told after a rewind: the files that changed under it, or that the files
 /// kept changes the conversation no longer shows.
-fn note(scope: RewindScope, restored: &[String], changed_later: &BTreeSet<PathBuf>) -> Option<String> {
+fn note(
+    scope: RewindScope,
+    restored: &[String],
+    changed_later: &BTreeSet<PathBuf>,
+) -> Option<String> {
     let list = |paths: Vec<String>| {
         paths
             .iter()
@@ -557,7 +577,9 @@ async fn plan_restore(
                 plan.insert(path, Restore::Delete);
             }
             Some(Before::Skipped { reason }) => {
-                warnings.push(format!("{path} was not restored: it was not saved ({reason})"));
+                warnings.push(format!(
+                    "{path} was not restored: it was not saved ({reason})"
+                ));
             }
             Some(Before::Present { blob, executable }) => {
                 let Some(shadow) = &shadow_repo else { continue };
@@ -608,7 +630,9 @@ async fn apply(
     let mut done = Vec::new();
     for (rel, restore) in plan {
         let Some(path) = absolute(root, &rel) else {
-            warnings.push(format!("{rel} was not restored: not a path inside the project"));
+            warnings.push(format!(
+                "{rel} was not restored: not a path inside the project"
+            ));
             continue;
         };
         let result = match restore {
@@ -684,7 +708,11 @@ fn truncate_conversation(inner: &Inner, state: &mut ThreadState, through: ItemId
         .collect();
     state.loaded_dirs.retain(|dir| {
         let mut marker = String::new();
-        let _ = write!(marker, "<directory-instructions path=\"{}\">", dir.display());
+        let _ = write!(
+            marker,
+            "<directory-instructions path=\"{}\">",
+            dir.display()
+        );
         results.iter().any(|r| r.contains(&marker))
     });
     // The plan as the kept conversation left it (a `/clear` empties it).
@@ -707,14 +735,25 @@ mod tests {
     #[test]
     fn relative_paths_are_plain_names_inside_the_root() {
         let root = Path::new("/work/p");
-        assert_eq!(relative(root, Path::new("/work/p/src/a.rs")).as_deref(), Some("src/a.rs"));
+        assert_eq!(
+            relative(root, Path::new("/work/p/src/a.rs")).as_deref(),
+            Some("src/a.rs")
+        );
         assert_eq!(relative(root, Path::new("/work/p")), None);
         assert_eq!(relative(root, Path::new("/work/other/a.rs")), None);
         assert_eq!(
             absolute(root, "src/a.rs"),
             Some(PathBuf::from("/work/p/src/a.rs"))
         );
-        for bad in ["", "../x", "a/../../x", "a//b", "/etc/passwd", "a/./b", "a\\b"] {
+        for bad in [
+            "",
+            "../x",
+            "a/../../x",
+            "a//b",
+            "/etc/passwd",
+            "a/./b",
+            "a\\b",
+        ] {
             assert_eq!(absolute(root, bad), None, "{bad}");
         }
     }
@@ -780,7 +819,10 @@ mod tests {
 
     #[test]
     fn notes_tell_the_model_what_changed() {
-        assert_eq!(note(RewindScope::Both, &["a".into()], &BTreeSet::new()), None);
+        assert_eq!(
+            note(RewindScope::Both, &["a".into()], &BTreeSet::new()),
+            None
+        );
         assert_eq!(note(RewindScope::Files, &[], &BTreeSet::new()), None);
         let files = note(RewindScope::Files, &["src/a.rs".into()], &BTreeSet::new()).unwrap();
         assert!(files.contains("- src/a.rs") && files.starts_with("<rewind-note>"));

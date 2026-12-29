@@ -511,5 +511,9 @@ async fn a_directory_manthan_md_linking_outside_the_project_is_not_read() {
         .unwrap();
     assert_eq!(files.len(), 1);
     assert!(!files[0].content.contains("outside text"), "{files:#?}");
-    assert!(files[0].content.contains("links to a file outside the project"));
+    assert!(
+        files[0]
+            .content
+            .contains("links to a file outside the project")
+    );
 }

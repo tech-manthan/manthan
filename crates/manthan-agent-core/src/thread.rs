@@ -229,16 +229,16 @@ impl Inner {
         let at = self.deps().clock.now();
         if by_user
             && let Err(e) = self
-            .deps()
-            .transcripts
-            .append(
-                self.id,
-                &[TranscriptEntry::TitleChanged {
-                    title: title.clone(),
-                    at,
-                }],
-            )
-            .await
+                .deps()
+                .transcripts
+                .append(
+                    self.id,
+                    &[TranscriptEntry::TitleChanged {
+                        title: title.clone(),
+                        at,
+                    }],
+                )
+                .await
         {
             self.warn(format!("could not record the title: {e}"));
         }

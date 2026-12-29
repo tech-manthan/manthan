@@ -86,7 +86,11 @@ enabled = {checkpoints}
             ("LANG", "en_US.UTF-8".to_owned()),
             (
                 "MANTHAN_CLI_MANAGED_SETTINGS",
-                self.home.0.join("managed-settings.json").display().to_string(),
+                self.home
+                    .0
+                    .join("managed-settings.json")
+                    .display()
+                    .to_string(),
             ),
         ];
         let term = Term::spawn(
@@ -116,9 +120,17 @@ fn command(term: &Term, text: &str) {
 fn rewind_lists_checkpoints_and_puts_files_back() {
     let rig = Rig::new(
         vec![
-            Step::tool("call_1", "write", &json!({"path": "notes.txt", "content": "one\n"})),
+            Step::tool(
+                "call_1",
+                "write",
+                &json!({"path": "notes.txt", "content": "one\n"}),
+            ),
             Step::text("Wrote one."),
-            Step::tool("call_2", "write", &json!({"path": "notes.txt", "content": "two\n"})),
+            Step::tool(
+                "call_2",
+                "write",
+                &json!({"path": "notes.txt", "content": "two\n"}),
+            ),
             Step::text("Wrote two."),
         ],
         true,
@@ -137,7 +149,10 @@ fn rewind_lists_checkpoints_and_puts_files_back() {
     command(&term, "/rewind");
     let screen = term.wait_for("checkpoints (newest first):");
     let text = screen.text();
-    assert!(text.contains("1. ") && text.contains("1 file: notes.txt"), "{text}");
+    assert!(
+        text.contains("1. ") && text.contains("1 file: notes.txt"),
+        "{text}"
+    );
     assert!(text.contains("2. "), "{text}");
 
     // Back to the state after the first turn: the file says "one" again.
