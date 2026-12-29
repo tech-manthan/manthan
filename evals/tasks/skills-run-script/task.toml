@@ -1,0 +1,6 @@
+  prompt = "Make the release manifest for the files under dist/ and save it as MANIFEST.txt at the project root. There is a skill for release manifests; use it."
+  category = "skills"
+  language = "shell"
+
+[config.skills]
+enabled = true

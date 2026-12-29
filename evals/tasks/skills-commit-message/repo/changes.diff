@@ -1,0 +1,10 @@
+diff --git a/src/cart.py b/src/cart.py
+--- a/src/cart.py
++++ b/src/cart.py
+@@ -10,6 +10,9 @@ class Cart:
+     def total(self):
+-        return sum(l.price for l in self.lines)
++        subtotal = sum(l.price * l.qty for l in self.lines)
++        if subtotal > 100:
++            subtotal *= 0.95
++        return round(subtotal, 2)

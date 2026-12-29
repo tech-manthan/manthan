@@ -1,0 +1,6 @@
+feat(cart): apply 5% discount over 100 and count qty
+
+Totals ignored the quantity of each line, and large orders should get
+a small discount. Round the result to cents.
+
+Refs: none

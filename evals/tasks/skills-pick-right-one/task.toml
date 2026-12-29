@@ -1,0 +1,6 @@
+  prompt = "Add a database migration that adds a nullable text column `nickname` to the `users` table. Follow the matching skill."
+  category = "skills"
+  language = "sql"
+
+[config.skills]
+enabled = true

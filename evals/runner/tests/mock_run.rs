@@ -118,6 +118,17 @@ fn script() -> Vec<(&'static str, Vec<Step>)> {
             ],
         ),
         (
+            "release manifest",
+            vec![
+                Step::Calls(vec![("skill", json!({"name": "release-manifest"}))]),
+                Step::Calls(vec![(
+                    "bash",
+                    json!({"command": "python3 {{skill_folder}}/manifest.py dist > MANIFEST.txt"}),
+                )]),
+                Step::Text("Saved the script's manifest."),
+            ],
+        ),
+        (
             "handbook://naming",
             vec![
                 Step::Calls(vec![(
@@ -283,10 +294,18 @@ fn reply_for(body: &Value) -> String {
         .get(step)
         .cloned()
         .unwrap_or(Step::Text("Nothing more to do."));
-    sse(&reply, step)
+    // `{{skill_folder}}` in a scripted call: the folder the skill tool answered with.
+    let all = body["messages"].to_string();
+    let folder = all
+        .split("folder=\\\"")
+        .nth(1)
+        .and_then(|rest| rest.split("\\\"").next())
+        .unwrap_or("")
+        .to_owned();
+    sse(&reply, step, &folder)
 }
 
-fn sse(step: &Step, n: usize) -> String {
+fn sse(step: &Step, n: usize, skill_folder: &str) -> String {
     let chunk = |delta: &Value, finish: Value| {
         let c = json!({
             "id": "chatcmpl-mock", "object": "chat.completion.chunk", "created": 1, "model": "mock",
@@ -304,7 +323,8 @@ fn sse(step: &Step, n: usize) -> String {
             for (i, (tool, input)) in calls.iter().enumerate() {
                 let call = json!({"tool_calls": [{"index": i, "id": format!("call_{n}_{i}"),
                     "type": "function",
-                    "function": {"name": tool, "arguments": input.to_string()}}]});
+                    "function": {"name": tool,
+                        "arguments": input.to_string().replace("{{skill_folder}}", skill_folder)}}]});
                 out.push_str(&chunk(&call, Value::Null));
             }
             "tool_calls"
@@ -479,7 +499,7 @@ async fn mcp_hooks_skills_and_rewinds_work_in_a_run() {
         .arg(tasks_dir())
         .args(["--task", "mcp-stock-report", "--task", "hooks-generated-file"])
         .args(["--task", "skills-changelog", "--task", "rewind-drop-experiment"])
-        .args(["--task", "mcp-resource-guide"])
+        .args(["--task", "mcp-resource-guide", "--task", "skills-run-script"])
         .args(["--timeout-secs", "120", "--max-steps", "8"])
         .arg("--results")
         .arg(&out)
@@ -506,6 +526,7 @@ async fn mcp_hooks_skills_and_rewinds_work_in_a_run() {
         "skills-changelog",
         "rewind-drop-experiment",
         "mcp-resource-guide",
+        "skills-run-script",
     ] {
         let t = by_name(name);
         assert_eq!(t["passed"], true, "{name}: {t:#}");
@@ -524,6 +545,6 @@ async fn mcp_hooks_skills_and_rewinds_work_in_a_run() {
     assert_eq!(rewind["agent"]["tool_errors"], 0, "{rewind:#}");
     assert_eq!(rewind["agent"]["answer"], "Added the docstring.");
     assert_eq!(rewind["agent"]["answers"].as_array().unwrap().len(), 3);
-    assert_eq!(report["summary"]["passed"], 5);
+    assert_eq!(report["summary"]["passed"], 6);
     let _ = std::fs::remove_dir_all(&out);
 }
