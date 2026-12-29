@@ -133,9 +133,7 @@ pub(crate) fn replay(entries: &[TranscriptEntry]) -> Vec<CheckpointRecord> {
 /// The item id a rewind entry names when the conversation keeps no item (a rewind before the
 /// first turn): the UUIDv7 of time zero with no random bits, which no real item has.
 pub(crate) fn no_item() -> ItemId {
-    ItemId::from_uuid(uuid::Uuid::from_u128(
-        0x0000_0000_0000_7000_8000_0000_0000_0000,
-    ))
+    manthan_agent_protocol::checkpoint::no_item_kept()
 }
 
 /// How many items of `items` a conversation rewind that keeps `through` leaves.

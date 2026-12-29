@@ -110,7 +110,9 @@ pub fn visible_items(entries: &[TranscriptEntry]) -> Vec<Item> {
                 through_item,
                 ..
             } => {
-                if let Some(p) = items.iter().position(|i| i.id == *through_item) {
+                if *through_item == manthan_agent_protocol::checkpoint::no_item_kept() {
+                    items.clear();
+                } else if let Some(p) = items.iter().position(|i| i.id == *through_item) {
                     items.truncate(p + 1);
                 }
             }
