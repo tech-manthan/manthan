@@ -114,6 +114,18 @@ impl ManthanHome {
     pub fn outputs_dir(&self, project: &ProjectKey) -> PathBuf {
         self.project_dir(project).join("outputs")
     }
+
+    /// The shadow git repository of a project's checkpoints: `projects/<key>/checkpoints/`
+    /// (a bare repository; the project's own `.git` is never touched).
+    pub fn checkpoints_dir(&self, project: &ProjectKey) -> PathBuf {
+        self.project_dir(project).join("checkpoints")
+    }
+
+    /// The auto-memory directory of a project: `projects/<key>/memory/`, one fact per file
+    /// plus the `MEMORY.md` index.
+    pub fn auto_memory_dir(&self, project: &ProjectKey) -> PathBuf {
+        self.project_dir(project).join("memory")
+    }
 }
 
 /// Directory name of a project under `projects/`: a readable slug of the root's last path
@@ -260,6 +272,14 @@ mod tests {
         assert_eq!(
             home.outputs_dir(&key),
             PathBuf::from("/h/projects/p-0011aabb/outputs")
+        );
+        assert_eq!(
+            home.checkpoints_dir(&key),
+            PathBuf::from("/h/projects/p-0011aabb/checkpoints")
+        );
+        assert_eq!(
+            home.auto_memory_dir(&key),
+            PathBuf::from("/h/projects/p-0011aabb/memory")
         );
     }
 

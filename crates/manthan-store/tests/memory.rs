@@ -452,3 +452,64 @@ async fn huge_memory_files_are_not_read_whole() {
         files[1].content
     );
 }
+
+#[tokio::test]
+async fn manthan_md_is_read_beside_agents_md_at_every_level() {
+    let f = fixture();
+    write(&f.home.root().join("MANTHAN.md"), "user manthan\n");
+    write(&f.root.join("AGENTS.md"), "project agents\n");
+    write(&f.root.join("MANTHAN.md"), "project manthan\n");
+    write(&f.root.join("CLAUDE.md"), "claude\n");
+    let files = f.project(5).await;
+    let got: Vec<_> = files
+        .iter()
+        .map(|m| (m.scope, m.content.as_str()))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            (MemoryScope::User, "user manthan\n"),
+            (MemoryScope::Project, "project agents\n"),
+            (MemoryScope::Project, "project manthan\n"),
+            (MemoryScope::Project, "claude\n"),
+        ]
+    );
+
+    // Directory memory: the nearest MANTHAN.md (and every one between the root and the file)
+    // when a file below it is touched, once.
+    write(&f.root.join("crates/MANTHAN.md"), "crates rules\n");
+    write(&f.root.join("crates/core/AGENTS.md"), "core agents\n");
+    write(&f.root.join("crates/core/MANTHAN.md"), "core manthan\n");
+    write(&f.root.join("crates/core/src/lib.rs"), "fn main() {}\n");
+    let loader = f.loader(5);
+    let first = loader
+        .load_directory(&f.root, &f.root.join("crates/core/src/lib.rs"), &[])
+        .await
+        .unwrap();
+    let names: Vec<_> = first.iter().map(|m| m.content.as_str()).collect();
+    assert_eq!(names, ["crates rules\n", "core agents\n", "core manthan\n"]);
+    assert!(first.iter().all(|m| m.scope == MemoryScope::Directory));
+    let already: Vec<PathBuf> = first.iter().map(|m| m.path.clone()).collect();
+    let again = loader
+        .load_directory(&f.root, &f.root.join("crates/core/src"), &already)
+        .await
+        .unwrap();
+    assert!(again.is_empty(), "{again:#?}");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_directory_manthan_md_linking_outside_the_project_is_not_read() {
+    let f = fixture();
+    write(&f.outside.join("secret.md"), "outside text\n");
+    std::fs::create_dir_all(f.root.join("sub")).unwrap();
+    std::os::unix::fs::symlink(f.outside.join("secret.md"), f.root.join("sub/MANTHAN.md")).unwrap();
+    let files = f
+        .loader(5)
+        .load_directory(&f.root, &f.root.join("sub"), &[])
+        .await
+        .unwrap();
+    assert_eq!(files.len(), 1);
+    assert!(!files[0].content.contains("outside text"), "{files:#?}");
+    assert!(files[0].content.contains("links to a file outside the project"));
+}

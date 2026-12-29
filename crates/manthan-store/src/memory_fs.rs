@@ -1,4 +1,5 @@
-//! [`MemoryLoader`] on the file system: `AGENTS.md` files and their `@path` imports.
+//! [`MemoryLoader`] on the file system: `AGENTS.md` and `MANTHAN.md` files and their `@path`
+//! imports.
 
 use std::collections::HashSet;
 use std::fmt::Write as _;
@@ -13,8 +14,8 @@ use crate::paths::ManthanHome;
 /// Default most bytes of one memory file with its imports expanded.
 pub const DEFAULT_MAX_MEMORY_BYTES: usize = 128 * 1024;
 
-/// Memory file name at every level.
-const AGENTS: &str = "AGENTS.md";
+/// Memory file names read at every level, in this order.
+const NAMES: [&str; 2] = ["AGENTS.md", "MANTHAN.md"];
 /// Read at the project root as well, for compatibility.
 const CLAUDE: &str = "CLAUDE.md";
 
@@ -76,22 +77,24 @@ impl FsMemoryLoader {
         let mut seen = HashSet::new();
         let mut out = Vec::new();
         let project = canonical_dir(project_root);
-        let user_file = self.home.user_memory_file();
         let user_roots = [
             canonical_dir(self.home.root()),
             project.clone(),
             self.user_home.as_deref().and_then(canonical_dir),
         ];
-        if let Some(file) =
-            self.top_level(&user_file, MemoryScope::User, &user_roots, None, &mut seen)?
-        {
-            out.push(file);
+        for name in NAMES {
+            let user_file = self.home.root().join(name);
+            if let Some(file) =
+                self.top_level(&user_file, MemoryScope::User, &user_roots, None, &mut seen)?
+            {
+                out.push(file);
+            }
         }
         let Some(project) = project else {
             return Ok(out);
         };
         let roots = [Some(project.clone())];
-        for name in [AGENTS, CLAUDE] {
+        for name in [NAMES[0], NAMES[1], CLAUDE] {
             let path = project_root.join(name);
             if let Some(file) = self.top_level(
                 &path,
@@ -141,18 +144,20 @@ impl FsMemoryLoader {
         let mut out = Vec::new();
         for component in relative.components() {
             shown.push(component);
-            let path = shown.join(AGENTS);
-            if seen.contains(&path) {
-                continue;
-            }
-            if let Some(file) = self.top_level(
-                &path,
-                MemoryScope::Directory,
-                &roots,
-                Some(&root),
-                &mut seen,
-            )? {
-                out.push(file);
+            for name in NAMES {
+                let path = shown.join(name);
+                if seen.contains(&path) {
+                    continue;
+                }
+                if let Some(file) = self.top_level(
+                    &path,
+                    MemoryScope::Directory,
+                    &roots,
+                    Some(&root),
+                    &mut seen,
+                )? {
+                    out.push(file);
+                }
             }
         }
         Ok(out)

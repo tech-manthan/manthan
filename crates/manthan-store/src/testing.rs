@@ -5,11 +5,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
 use async_trait::async_trait;
-use manthan_agent_protocol::{ForkPoint, Item, ItemKind, ThreadId, UnixMillis};
+use manthan_agent_protocol::{CheckpointId, ForkPoint, Item, ItemKind, ThreadId, UnixMillis};
 
 use crate::{
-    MemoryFile, MemoryLoader, NewSession, SearchHit, SessionFilter, SessionMeta, SessionPatch,
-    SessionStore, StoreError, TranscriptEntry, TranscriptStore,
+    CheckpointRecord, MemoryFile, MemoryLoader, NewSession, SearchHit, SessionFilter, SessionMeta,
+    SessionPatch, SessionStore, StoreError, TranscriptEntry, TranscriptStore,
 };
 
 #[derive(Default)]
@@ -17,6 +17,8 @@ struct State {
     sessions: BTreeMap<ThreadId, SessionMeta>,
     transcripts: BTreeMap<ThreadId, Vec<TranscriptEntry>>,
     indexed: Vec<(ThreadId, Item)>,
+    checkpoints: BTreeMap<ThreadId, Vec<CheckpointRecord>>,
+    embeddings: BTreeMap<(String, String), Vec<f32>>,
 }
 
 /// Sessions and transcripts in memory. Search is a case-insensitive substring match.
@@ -190,6 +192,71 @@ impl SessionStore for MemoryStore {
         self.state()
             .indexed
             .extend(items.iter().map(|i| (id, i.clone())));
+        Ok(())
+    }
+
+    async fn record_checkpoint(
+        &self,
+        id: ThreadId,
+        record: &CheckpointRecord,
+    ) -> Result<(), StoreError> {
+        let mut state = self.state();
+        if !state.sessions.contains_key(&id) {
+            return Err(StoreError::NotFound(id));
+        }
+        let list = state.checkpoints.entry(id).or_default();
+        match list
+            .iter_mut()
+            .find(|r| r.checkpoint.id == record.checkpoint.id)
+        {
+            Some(old) => *old = record.clone(),
+            None => list.push(record.clone()),
+        }
+        Ok(())
+    }
+
+    async fn checkpoints(&self, id: ThreadId) -> Result<Vec<CheckpointRecord>, StoreError> {
+        Ok(self
+            .state()
+            .checkpoints
+            .get(&id)
+            .cloned()
+            .unwrap_or_default())
+    }
+
+    async fn drop_checkpoints(
+        &self,
+        id: ThreadId,
+        checkpoints: &[CheckpointId],
+    ) -> Result<(), StoreError> {
+        if let Some(list) = self.state().checkpoints.get_mut(&id) {
+            list.retain(|r| !checkpoints.contains(&r.checkpoint.id));
+        }
+        Ok(())
+    }
+
+    async fn cached_embedding(
+        &self,
+        model: &str,
+        digest: &str,
+    ) -> Result<Option<Vec<f32>>, StoreError> {
+        Ok(self
+            .state()
+            .embeddings
+            .get(&(model.to_owned(), digest.to_owned()))
+            .cloned())
+    }
+
+    async fn cache_embedding(
+        &self,
+        model: &str,
+        digest: &str,
+        vector: &[f32],
+        _at: UnixMillis,
+    ) -> Result<(), StoreError> {
+        self.state()
+            .embeddings
+            .insert((model.to_owned(), digest.to_owned()), vector.to_vec());
         Ok(())
     }
 }

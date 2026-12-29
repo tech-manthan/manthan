@@ -8,8 +8,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use async_trait::async_trait;
 use manthan_agent_protocol::{
-    AgentError, ContextUsage, Item, ModelRef, PermissionMode, Thread, ThreadId, TurnId, TurnStatus,
-    UnixMillis, Usage,
+    AgentError, Checkpoint, CheckpointId, ContextUsage, Item, ItemId, ModelRef, PermissionMode,
+    RewindScope, Thread, ThreadId, TurnId, TurnStatus, UnixMillis, Usage,
 };
 use serde::{Deserialize, Serialize};
 
@@ -66,6 +66,58 @@ pub enum TranscriptEntry {
         /// When.
         at: UnixMillis,
     },
+    /// A checkpoint was taken after a turn (`[checkpoints] enabled`).
+    Checkpoint {
+        /// The checkpoint.
+        checkpoint: Checkpoint,
+        /// The commit in the project's shadow repository holding the files as they were
+        /// before the turn changed them (`None`: the turn changed no file).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        commit: Option<String>,
+    },
+    /// The thread was rewound to a checkpoint: every later checkpoint is gone, and when the
+    /// scope covers the conversation, the items after `through_item` left the model's
+    /// context (they stay in this file).
+    Rewound {
+        /// The checkpoint restored.
+        checkpoint_id: CheckpointId,
+        /// What was restored.
+        scope: RewindScope,
+        /// The checkpoint's last item.
+        through_item: ItemId,
+        /// When.
+        at: UnixMillis,
+    },
+    /// The thread was renamed (`Op::SetTitle`, or named after its first message).
+    TitleChanged {
+        /// New title.
+        title: String,
+        /// When.
+        at: UnixMillis,
+    },
+}
+
+/// The items of a transcript as the model sees them after every rewind: a rewind that covers
+/// the conversation drops the items after its checkpoint's last item (they stay in the file).
+/// Clients that show a resumed session use this so it matches what the agent remembers.
+pub fn visible_items(entries: &[TranscriptEntry]) -> Vec<Item> {
+    let mut items: Vec<Item> = Vec::new();
+    for entry in entries {
+        match entry {
+            TranscriptEntry::Item { item } => items.push(item.clone()),
+            TranscriptEntry::Rewound {
+                scope: RewindScope::Conversation | RewindScope::Both,
+                through_item,
+                ..
+            } => {
+                if let Some(p) = items.iter().position(|i| i.id == *through_item) {
+                    items.truncate(p + 1);
+                }
+            }
+            _ => {}
+        }
+    }
+    items
 }
 
 /// Append-only transcripts. A crash may leave a partial last line; `load` skips it with a

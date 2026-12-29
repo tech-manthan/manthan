@@ -4,7 +4,8 @@ use std::path::PathBuf;
 
 use async_trait::async_trait;
 use manthan_agent_protocol::{
-    ForkPoint, ItemId, ModelRef, PermissionMode, ThreadId, UnixMillis, Usage,
+    Checkpoint, CheckpointId, ForkPoint, ItemId, ModelRef, PermissionMode, ThreadId, UnixMillis,
+    Usage,
 };
 use serde::{Deserialize, Serialize};
 
@@ -98,7 +99,19 @@ pub struct SearchHit {
     pub snippet: String,
 }
 
+/// A checkpoint as the index keeps it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckpointRecord {
+    /// The checkpoint.
+    pub checkpoint: Checkpoint,
+    /// Its commit in the project's shadow repository (`None`: the turn changed no file).
+    pub commit: Option<String>,
+}
+
 /// Sessions: create, list, update, fork, search. Newest first everywhere.
+///
+/// The checkpoint and embedding methods have defaults that keep nothing, so a store without
+/// them still works (clients then list checkpoints from the transcript or the events).
 #[async_trait]
 pub trait SessionStore: Send + Sync + 'static {
     /// Adds a session.
@@ -134,4 +147,52 @@ pub trait SessionStore: Send + Sync + 'static {
         id: ThreadId,
         items: &[manthan_agent_protocol::Item],
     ) -> Result<(), StoreError>;
+
+    /// Adds a checkpoint of session `id` (replacing one with the same id).
+    async fn record_checkpoint(
+        &self,
+        id: ThreadId,
+        record: &CheckpointRecord,
+    ) -> Result<(), StoreError> {
+        let _ = (id, record);
+        Ok(())
+    }
+
+    /// The checkpoints of session `id`, oldest first.
+    async fn checkpoints(&self, id: ThreadId) -> Result<Vec<CheckpointRecord>, StoreError> {
+        let _ = id;
+        Ok(Vec::new())
+    }
+
+    /// Forgets these checkpoints of session `id` (dropped by `keep`, or after a rewind).
+    async fn drop_checkpoints(
+        &self,
+        id: ThreadId,
+        checkpoints: &[CheckpointId],
+    ) -> Result<(), StoreError> {
+        let _ = (id, checkpoints);
+        Ok(())
+    }
+
+    /// A cached embedding of the text with this digest by `model`.
+    async fn cached_embedding(
+        &self,
+        model: &str,
+        digest: &str,
+    ) -> Result<Option<Vec<f32>>, StoreError> {
+        let _ = (model, digest);
+        Ok(None)
+    }
+
+    /// Caches an embedding.
+    async fn cache_embedding(
+        &self,
+        model: &str,
+        digest: &str,
+        vector: &[f32],
+        at: UnixMillis,
+    ) -> Result<(), StoreError> {
+        let _ = (model, digest, vector, at);
+        Ok(())
+    }
 }
