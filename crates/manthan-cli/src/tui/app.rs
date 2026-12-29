@@ -1868,7 +1868,12 @@ impl App {
                 if self.running {
                     vec![Action::Interrupt]
                 } else if self.input.is_empty() {
-                    self.double_esc()
+                    // Two quick presses can arrive as one Alt+Esc.
+                    if key.modifiers.contains(KeyModifiers::ALT) && self.settings.double_esc_rewind {
+                        vec![Action::OpenRewind]
+                    } else {
+                        self.double_esc()
+                    }
                 } else {
                     self.set_input(String::new());
                     self.pastes.clear();

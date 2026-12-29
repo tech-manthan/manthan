@@ -27,6 +27,13 @@ pub(super) fn setup(s: &mut Session, app: &mut App) {
         .as_ref()
         .map(|st| st.name.clone())
         .filter(|n| n != "default");
+    if app.settings.paste_images && !rt.config.media.enabled {
+        app.blocks.push(app::Block::Warning(
+            "images put into the input need [media] enabled = true in config.toml; until then \
+             they are not sent"
+                .into(),
+        ));
+    }
     if app.settings.vim_mode {
         app.vim = Some(vim::Vim::default());
     }

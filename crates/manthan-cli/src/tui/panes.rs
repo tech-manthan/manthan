@@ -17,7 +17,7 @@ pub fn question_title(q: &Question, queued: usize) -> String {
     } else {
         String::new()
     };
-    format!(" {} asks{more} ", q.asker())
+    format!(" {}{more} ", q.asker())
 }
 
 /// The question box's lines at `width`.
