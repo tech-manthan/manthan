@@ -148,13 +148,13 @@ async fn dispatch(cli: Cli, started: Instant) -> Result<i32, CliError> {
         matches!(cli.command, None | Some(Command::Resume { .. })),
     );
     match cli.command {
-        None => run_tui(ctx, tui::Resume::New, started).await,
+        None => Box::pin(run_tui(ctx, tui::Resume::New, started)).await,
         Some(Command::Resume { thread }) => {
             let resume = match thread {
                 Some(id) => tui::Resume::Id(parse_thread(&id)?),
                 None => tui::Resume::Latest,
             };
-            run_tui(ctx, resume, started).await
+            Box::pin(run_tui(ctx, resume, started)).await
         }
         Some(Command::Exec {
             task,
