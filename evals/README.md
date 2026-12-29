@@ -95,8 +95,11 @@ Other options (`evals/run.sh run --help`):
 - Each report names the prompt version (`manthan_agent_core::prompts::VERSION`), the suite's
   git commit (with `-dirty` for uncommitted changes), the context window given on the command
   line, and the pass rate per category.
-- `manthan-eval report <results.json> [--label TEXT] [--baseline]` rewrites the table (and the
-  baseline) from a run's JSON, e.g. one written by an older runner.
+- `manthan-eval report <results.json>... [--tasks-from DIR] [--out DIR] [--label TEXT]
+  [--baseline]` rewrites the table (and the baseline) from a run's JSON, e.g. one written by an
+  older runner. Several runs of one model and prompt version (a suite run in parts) are merged,
+  a later run's result replacing an earlier one's; `--tasks-from` keeps only the tasks of
+  another suite directory (to compare on an older, smaller suite).
 
 ## How a task runs
 

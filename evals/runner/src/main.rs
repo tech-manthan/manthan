@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use manthan_evals::agent::ProviderSettings;
-use manthan_evals::report::RunReport;
+use manthan_evals::report::{RunReport, merge, retain_tasks};
 use manthan_evals::suite::{RunOptions, run_suite, self_check, write_markdown};
 use manthan_evals::task::load_tasks;
 use manthan_providers::{Credentials, ProviderKind};
@@ -132,8 +132,17 @@ enum Command {
     /// Rewrite `results.md` (and, with `--baseline`, the baseline copy) from a run's
     /// `results.json`, e.g. one written by an older runner.
     Report {
-        /// The run's `results.json`.
-        results: PathBuf,
+        /// The run's `results.json`; several (runs of one model and prompt version, e.g. a
+        /// suite run in parts) are merged, a later run's result replacing an earlier one's.
+        #[arg(required = true)]
+        results: Vec<PathBuf>,
+        /// Keep only tasks that have a directory in this suite (e.g. an older, smaller one).
+        #[arg(long, value_name = "DIR")]
+        tasks_from: Option<PathBuf>,
+        /// Where to write `results.json` and `results.md` (default: next to the only input;
+        /// needed with several inputs or `--tasks-from`).
+        #[arg(long, value_name = "DIR")]
+        out: Option<PathBuf>,
         /// Set or replace the run's label.
         #[arg(long)]
         label: Option<String>,
@@ -219,29 +228,84 @@ async fn run(cli: Cli) -> Result<ExitCode, String> {
         Command::Run(args) => run_suite_cmd(args).await,
         Command::Report {
             results,
+            tasks_from,
+            out,
             label,
             baseline,
             baselines_dir,
-        } => {
-            let text = std::fs::read_to_string(&results)
-                .map_err(|e| format!("{}: {e}", results.display()))?;
-            let mut report: RunReport =
-                serde_json::from_str(&text).map_err(|e| format!("{}: {e}", results.display()))?;
-            if label.is_some() {
-                report.label = label;
-            }
-            let dir = results
-                .parent()
-                .map_or_else(|| PathBuf::from("."), std::path::Path::to_path_buf);
-            let (md, base) = write_markdown(&report, &dir, baseline.then_some(&*baselines_dir))
-                .map_err(|e| e.to_string())?;
-            println!("table:   {}", md.display());
-            if let Some(b) = base {
-                println!("baseline: {}", b.display());
-            }
-            Ok(ExitCode::SUCCESS)
-        }
+        } => report_cmd(ReportArgs {
+            results,
+            tasks_from,
+            out,
+            label,
+            baselines: baseline.then_some(baselines_dir),
+        }),
     }
+}
+
+struct ReportArgs {
+    results: Vec<PathBuf>,
+    tasks_from: Option<PathBuf>,
+    out: Option<PathBuf>,
+    label: Option<String>,
+    baselines: Option<PathBuf>,
+}
+
+fn report_cmd(args: ReportArgs) -> Result<ExitCode, String> {
+    let ReportArgs {
+        results,
+        tasks_from,
+        out,
+        label,
+        baselines,
+    } = args;
+    let mut reports = Vec::new();
+    for path in &results {
+        let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let report: RunReport =
+            serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+        reports.push(report);
+    }
+    let derived = results.len() > 1 || tasks_from.is_some();
+    let mut report = merge(reports)?;
+    if let Some(suite) = &tasks_from {
+        let names: std::collections::HashSet<String> = load_tasks(suite, &[])
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .map(|t| t.name)
+            .collect();
+        retain_tasks(&mut report, |t| names.contains(t));
+    }
+    if label.is_some() {
+        report.label = label;
+    }
+    let dir = match (out, derived) {
+        (Some(dir), _) => dir,
+        (None, false) => results[0]
+            .parent()
+            .map_or_else(|| PathBuf::from("."), std::path::Path::to_path_buf),
+        (None, true) => {
+            return Err("--out is needed with several results or --tasks-from".to_owned());
+        }
+    };
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    if derived {
+        let json = dir.join("results.json");
+        let text = serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?;
+        std::fs::write(&json, text + "\n").map_err(|e| e.to_string())?;
+        println!("results: {}", json.display());
+    }
+    let (md, base) =
+        write_markdown(&report, &dir, baselines.as_deref()).map_err(|e| e.to_string())?;
+    println!(
+        "pass rate {}/{} ({}%)",
+        report.summary.passed, report.summary.total, report.summary.pass_rate_percent
+    );
+    println!("table:   {}", md.display());
+    if let Some(b) = base {
+        println!("baseline: {}", b.display());
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 async fn run_suite_cmd(args: RunArgs) -> Result<ExitCode, String> {

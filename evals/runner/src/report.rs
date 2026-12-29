@@ -155,6 +155,47 @@ fn note(t: &TaskResult) -> String {
     }
 }
 
+/// One report from several runs of the same model and prompt version (a suite run in parts):
+/// the first run's details, every task (a later run's result replaces an earlier one's), in
+/// name order, with the totals recomputed. Runs of different models or prompts are refused.
+pub fn merge(reports: Vec<RunReport>) -> Result<RunReport, String> {
+    let mut reports = reports.into_iter();
+    let mut merged = reports.next().ok_or("no report to merge")?;
+    for r in reports {
+        if (&r.model, &r.prompt_version) != (&merged.model, &merged.prompt_version) {
+            return Err(format!(
+                "{} ran {} with prompts {}; {} ran {} with prompts {}",
+                r.run_id,
+                r.model,
+                r.prompt_version,
+                merged.run_id,
+                merged.model,
+                merged.prompt_version
+            ));
+        }
+        if r.commit != merged.commit {
+            merged.commit = match (merged.commit.take(), r.commit) {
+                (Some(a), Some(b)) => Some(format!("{a}, {b}")),
+                (a, b) => a.or(b),
+            };
+        }
+        merged.run_id = format!("{}+{}", merged.run_id, r.run_id);
+        for t in r.tasks {
+            merged.tasks.retain(|old| old.task != t.task);
+            merged.tasks.push(t);
+        }
+    }
+    merged.tasks.sort_by(|a, b| a.task.cmp(&b.task));
+    merged.summary = Summary::of(&merged.tasks);
+    Ok(merged)
+}
+
+/// Keeps only the tasks `keep` accepts, with the totals recomputed.
+pub fn retain_tasks(report: &mut RunReport, keep: impl Fn(&str) -> bool) {
+    report.tasks.retain(|t| keep(&t.task));
+    report.summary = Summary::of(&report.tasks);
+}
+
 /// Passed and total per category, in the order categories first appear.
 pub fn by_category(tasks: &[TaskResult]) -> Vec<(String, u64, u64)> {
     let mut rows: Vec<(String, u64, u64)> = Vec::new();
@@ -324,6 +365,58 @@ mod tests {
         let json = serde_json::to_string(&report).unwrap();
         let back: RunReport = serde_json::from_str(&json).unwrap();
         assert_eq!(back, report);
+    }
+
+    fn report_of(run_id: &str, model: &str, tasks: Vec<TaskResult>) -> RunReport {
+        RunReport {
+            schema_version: SCHEMA_VERSION,
+            run_id: run_id.to_owned(),
+            started_at: "2026-12-30T00:00:00Z".to_owned(),
+            model: model.to_owned(),
+            provider_kind: String::new(),
+            prompt_version: "v2".to_owned(),
+            runner_version: String::new(),
+            label: None,
+            commit: Some(format!("c-{run_id}")),
+            context_window: None,
+            summary: Summary::of(&tasks),
+            tasks,
+        }
+    }
+
+    #[test]
+    fn runs_in_parts_merge_and_subsets_recount() {
+        let a = report_of(
+            "a",
+            "m",
+            vec![
+                result("y", false, "completed"),
+                result("x", true, "completed"),
+            ],
+        );
+        let b = report_of(
+            "b",
+            "m",
+            vec![
+                result("y", true, "completed"),
+                result("z", false, "timeout"),
+            ],
+        );
+        let mut merged = merge(vec![a.clone(), b]).unwrap();
+        let names: Vec<_> = merged.tasks.iter().map(|t| t.task.as_str()).collect();
+        assert_eq!(names, ["x", "y", "z"]);
+        assert!(merged.tasks[1].passed, "the later run's result wins");
+        assert_eq!((merged.summary.passed, merged.summary.total), (2, 3));
+        assert_eq!(merged.summary.timeouts, 1);
+        assert_eq!(merged.run_id, "a+b");
+        assert_eq!(merged.commit.as_deref(), Some("c-a, c-b"));
+        retain_tasks(&mut merged, |t| t != "z");
+        assert_eq!((merged.summary.passed, merged.summary.total), (2, 2));
+
+        let other = report_of("c", "other", Vec::new());
+        assert!(merge(vec![a.clone(), other]).unwrap_err().contains("other"));
+        assert!(merge(Vec::new()).is_err());
+        assert_eq!(merge(vec![a.clone()]).unwrap().summary, a.summary);
     }
 
     #[test]
