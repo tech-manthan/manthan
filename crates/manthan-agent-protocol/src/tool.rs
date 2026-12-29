@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 /// What the model sees of a tool: name, description and the JSON Schema of its input.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ToolSpec {
     /// Unique tool name, e.g. `read`, `bash`. Permission rules use it (`Bash(...)` matches
     /// case-insensitively, docs/specs/agent-interfaces.md § Rule syntax).
@@ -19,6 +20,7 @@ pub struct ToolSpec {
 /// The kind of effect a tool has. Decides parallelism (only `read` runs in parallel) and the
 /// permission default per mode (§11.1, §11.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum ToolKind {
     /// Reads files or state, changes nothing (read, glob, grep).
@@ -35,6 +37,7 @@ pub enum ToolKind {
 
 /// Read or write access to a path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum PathAccess {
     /// Read the path (or list/search a directory).
@@ -46,6 +49,7 @@ pub enum PathAccess {
 /// What a tool call touches, which permission rules match against. Computed by the tool from
 /// its input before it runs ([`ToolSpec`] alone is not enough: `bash` targets a command).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum PermissionTarget {
     /// Touches nothing outside agent state (todo).

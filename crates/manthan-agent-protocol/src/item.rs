@@ -12,6 +12,7 @@ use crate::tool::{PermissionTarget, ToolKind};
 /// One entry of a turn. The common fields sit next to the kind's own fields in JSON:
 /// `{"id": "item_…", "turn_id": "turn_…", "created_at": 0, "type": "assistant_text", "text": "…"}`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Item {
     /// Id.
     pub id: ItemId,
@@ -26,6 +27,8 @@ pub struct Item {
 
 /// The kinds of item.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(extend("x-manthan-open" = true)))]
 #[serde(tag = "type", rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum ItemKind {
@@ -75,6 +78,8 @@ pub enum ItemKind {
 
 /// A piece of a user message.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(extend("x-manthan-open" = true)))]
 #[serde(tag = "type", rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum UserContent {
@@ -98,6 +103,8 @@ pub enum UserContent {
 
 /// Where an image comes from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(extend("x-manthan-open" = true)))]
 #[serde(tag = "type", rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum ImageSource {
@@ -122,6 +129,7 @@ pub enum ImageSource {
 
 /// A tool call from the model.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ToolCall {
     /// Provider-assigned call id.
     pub call_id: ToolCallId,
@@ -133,6 +141,7 @@ pub struct ToolCall {
 
 /// A tool's result for one call.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ToolResult {
     /// The call it answers.
     pub call_id: ToolCallId,
@@ -144,6 +153,7 @@ pub struct ToolResult {
 
 /// Output of a tool run, as the model sees it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ToolOutput {
     /// Text for the model (already truncated: head + tail + "N lines omitted …").
     pub content: String,
@@ -157,6 +167,7 @@ pub struct ToolOutput {
 
 /// Where the full output of a truncated result lives.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Truncation {
     /// Handle the `read` tool accepts to page through the full output.
     pub handle: String,
@@ -170,6 +181,7 @@ pub struct Truncation {
 
 /// An approval the agent waits for (ARCHITECTURE-PLAN §11.2).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ApprovalRequest {
     /// Id the answer refers to.
     pub approval_id: ApprovalId,
@@ -185,6 +197,7 @@ pub struct ApprovalRequest {
 
 /// What the approval prompt shows.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ApprovalPrompt {
     /// Tool name.
     pub tool: String,
@@ -205,6 +218,8 @@ pub struct ApprovalPrompt {
 
 /// The exact effect shown in an approval prompt.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(extend("x-manthan-open" = true)))]
 #[serde(tag = "type", rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum ApprovalDetail {
@@ -236,6 +251,7 @@ pub enum ApprovalDetail {
 
 /// An answer to an approval request (§11.2).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ApprovalDecision {
     /// Run this call only.
@@ -265,6 +281,7 @@ pub enum ApprovalDecision {
 
 /// The recorded outcome of an approval request.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ApprovalOutcome {
     /// The request.
     pub approval_id: ApprovalId,
@@ -276,6 +293,7 @@ pub struct ApprovalOutcome {
 
 /// A compaction summary (ARCHITECTURE-PLAN §10.2).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ContextSummary {
     /// Structured summary text (goal, decisions, files changed, open todos, errors seen).
     pub text: String,
@@ -289,6 +307,7 @@ pub struct ContextSummary {
 
 /// One entry of the plan list the `todo` tool keeps (pinned after compaction).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct TodoItem {
     /// What to do.
     pub content: String,
@@ -298,6 +317,7 @@ pub struct TodoItem {
 
 /// Status of a todo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum TodoStatus {
     /// Not started.

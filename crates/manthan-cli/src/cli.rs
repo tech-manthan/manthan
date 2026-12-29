@@ -119,6 +119,13 @@ pub enum Command {
         #[command(subcommand)]
         action: ConfigAction,
     },
+    /// Serve the agent over JSON-RPC for editors and SDKs (needs `[app_server] enabled =
+    /// true`).
+    AppServer {
+        /// `stdio`, `ws://127.0.0.1:<port>` (loopback; port 0 picks one) or `unix:<path>`.
+        #[arg(long, default_value = "stdio")]
+        listen: String,
+    },
 }
 
 /// `manthan sessions ...`.

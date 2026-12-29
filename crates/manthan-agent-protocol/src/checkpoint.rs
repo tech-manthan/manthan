@@ -10,6 +10,7 @@ use crate::ids::{CheckpointId, ItemId, TurnId};
 
 /// One snapshot.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Checkpoint {
     /// Id.
     pub id: CheckpointId,
@@ -27,6 +28,7 @@ pub struct Checkpoint {
 
 /// What a rewind restores.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum RewindScope {
     /// The project files only; the conversation goes on.

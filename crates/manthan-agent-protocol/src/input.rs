@@ -8,6 +8,8 @@ use crate::ids::{InputRequestId, ToolCallId, TurnId};
 
 /// Who asks.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(extend("x-manthan-open" = true)))]
 #[serde(tag = "type", rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum InputSource {
@@ -25,6 +27,7 @@ pub enum InputSource {
 
 /// A question waiting for the user.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct InputRequest {
     /// Id the answer refers to.
     pub id: InputRequestId,
@@ -46,6 +49,7 @@ pub struct InputRequest {
 
 /// The user's answer.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum InputResponse {
     /// Answered. For a free-text question `content` is a JSON string; with a schema, an

@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 /// The events a hook can be attached to. Spelled in PascalCase in JSON (`"PreToolUse"`), as
 /// in settings files, unlike the other enums of this crate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(extend("x-manthan-open" = true)))]
 #[non_exhaustive]
 pub enum HookEventName {
     /// A session started, resumed, was cleared or compacted.
@@ -47,6 +49,7 @@ impl HookEventName {
 
 /// How one hook run ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum HookRunStatus {
     /// It ran and let the action go on (possibly with added context or changed input).

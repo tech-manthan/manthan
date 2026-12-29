@@ -17,6 +17,8 @@ macro_rules! agent_id_kinds {
             pub enum $kind {}
             impl IdKind for $kind {
                 const PREFIX: &'static str = $prefix;
+                #[cfg(feature = "schema")]
+                const SCHEMA_NAME: &'static str = stringify!($alias);
             }
             #[doc = concat!("Public id with prefix `", $prefix, "_`.")]
             pub type $alias = PublicId<$kind>;
@@ -45,6 +47,7 @@ agent_id_kinds! {
 /// Id of one tool call, as the provider assigned it (`toolu_…`, `call_…`, or one the provider
 /// adapter made up for models that send none). Ties a tool result to its call.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(transparent)]
 pub struct ToolCallId(pub String);
 

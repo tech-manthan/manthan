@@ -14,6 +14,12 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 uuid = { workspace = true }
 thiserror = { workspace = true }
+schemars = { workspace = true, optional = true }
+
+[features]
+# `schemars::JsonSchema` for every public type, for the app-server JSON Schema. No behaviour
+# change.
+schema = ["dep:schemars", "manthan-protocol/schema"]
 
 [dev-dependencies]
 pretty_assertions = { workspace = true }

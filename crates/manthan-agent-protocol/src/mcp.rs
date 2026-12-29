@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 
 /// Where a configured MCP server is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(extend("x-manthan-open" = true)))]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum McpServerState {
@@ -21,6 +23,7 @@ pub enum McpServerState {
 
 /// One MCP server's status.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct McpServerStatus {
     /// Name from the MCP config.
     pub name: String,

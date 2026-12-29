@@ -212,6 +212,7 @@ async fn dispatch(cli: Cli, started: Instant) -> Result<i32, CliError> {
         }
         Some(Command::Sessions { action }) => run_sessions(ctx, action).await,
         Some(Command::Config { action }) => run_config(&ctx, action),
+        Some(Command::AppServer { listen }) => run_app_server(ctx, &listen).await,
     }
 }
 
@@ -290,6 +291,25 @@ async fn run_exec(
         &runtime, &task, resume, output, &mut out, &mut err, interrupt,
     )
     .await
+}
+
+async fn run_app_server(ctx: Context, listen: &str) -> Result<i32, CliError> {
+    let project = Project::current()?;
+    let trusted =
+        ctx.global.trust_project || trust::state(ctx.home.root(), &project.root)?.trusted();
+    let spec = RuntimeSpec {
+        cli_rules: ctx.cli_rules(),
+        model: ctx.model()?,
+        trust_project: trusted,
+        allow_bypass: allow_bypass(),
+        // Replaced by the app-server's own: approvals go to the connected client.
+        approvals: std::sync::Arc::new(approval::ExecApprovalUi),
+        providers: None,
+        home: ctx.home,
+        config: ctx.config,
+        project,
+    };
+    crate::app_server::run(spec, listen).await
 }
 
 async fn run_sessions(ctx: Context, action: SessionsAction) -> Result<i32, CliError> {

@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 
 /// What went wrong, as a stable code clients can match on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(extend("x-manthan-open" = true)))]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum AgentErrorCode {
@@ -31,6 +33,7 @@ pub enum AgentErrorCode {
 
 /// An error with a human-readable message. Never contains secrets.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[error("{code:?}: {message}")]
 pub struct AgentError {
     /// Stable code.

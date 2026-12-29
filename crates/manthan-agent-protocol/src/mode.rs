@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 ///
 /// `auto` needs the OS sandbox and is not available yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum PermissionMode {
     /// Read-only: the agent researches and proposes a plan; nothing changes until approved.
