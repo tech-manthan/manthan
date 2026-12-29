@@ -17,6 +17,8 @@ mod input;
 pub mod prompts;
 pub mod setup;
 mod skills;
+pub mod subagent;
+mod tasks;
 #[cfg(any(test, feature = "test-util"))]
 pub mod testing;
 mod thread;
@@ -150,6 +152,8 @@ impl CoreAgent {
                 resources: Vec::new(),
                 hooks: None,
                 skills: Arc::default(),
+                subagents: Arc::default(),
+                tasks: Arc::default(),
             }),
         }
     }
@@ -251,7 +255,9 @@ impl CoreAgent {
                 prompts::system(&options.cwd, &options.project_root),
             ),
             idle: tokio::sync::Notify::new(),
+            parent: None,
         });
+        self.shared.tasks.register(&inner, None);
         for warning in warnings {
             inner.warn(warning);
         }
