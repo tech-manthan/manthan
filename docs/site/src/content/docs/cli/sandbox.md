@@ -134,6 +134,10 @@ and `nice` are looked through, so a dangerous command cannot hide inside another
 
 ## Checking it
 
+`/sandbox` shows the sandbox of the running session: whether commands are confined, the
+mechanism, the folders commands may write, the network rule and its proxy, the hosts the proxy
+refused so far, and the sandbox settings (`[ui] sandbox_command = false` switches it off).
+
 `/doctor` has a `sandbox` line: off, on with the mechanism, or on but not available with the cause
 and what to change. For example, on Linux without bubblewrap and with an old kernel it says
 `on but not available: Linux 5.4 is older than 5.13, which Landlock needs; install bubblewrap

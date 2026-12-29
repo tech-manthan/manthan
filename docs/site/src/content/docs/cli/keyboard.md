@@ -11,7 +11,10 @@ Keys and settings may still change before the first release.
 
 Everything on this page can be switched off with a `[ui]` setting in `config.toml`, a
 `MANTHAN_CLI_UI__*` environment variable, or `--set ui.<key>=<value>` for one run. All of them
-are on by default; the [settings](#settings) are listed at the end.
+are on by default; the [settings](#settings) are listed at the end. More features with their
+own switches, off by default (Esc Esc to rewind, `#` notes, the plan panel, vim keys, key
+bindings, themes, images, notifications, the status line), are on
+[Terminal features](../terminal/).
 
 ## The commands menu
 
@@ -71,6 +74,8 @@ Every command, with what it shows and its arguments, is described on
 | `/version` | the CLI's version |
 | `/release-notes` | what is new and where the docs are |
 | `/bug` | how to report a problem |
+| `/mcp [login <server>]` | MCP servers, their state and tools; sign in to one |
+| `/sandbox` | the OS sandbox: files, network, proxy, refused hosts |
 
 `/init` sends the agent a task: look at the project (layout, build and test commands,
 conventions) and write a short `AGENTS.md` at the project root, or improve the one that is
@@ -161,7 +166,10 @@ allowed: that takes `/mode bypass` and `MANTHAN_CLI_ALLOW_BYPASS=1` ([Modes](../
 | PgUp / PgDn | scroll the conversation |
 | Ctrl+C | interrupt; on an empty input press twice to quit |
 | Ctrl+D | quit (empty input) |
-| Ctrl+O | show or hide the model's thinking |
+| Ctrl+O | show or hide the model's thinking (and folded tool output) |
+
+A question from the agent opens a box above the input: Up/Down and Enter (or 1 to 9) pick a
+choice, typing writes an answer, Esc declines ([Terminal features](../terminal/#questions-from-the-agent)).
 
 The status line under the input reminds you of the keys that apply: the menu's keys while it is
 open, the search keys during Ctrl+R, and that a `!` line runs in your shell. On a narrow terminal
@@ -209,3 +217,10 @@ which wins.
 | `rename_command` | `true` | the `/rename` command |
 | `rewind_command` | `true` | the `/rewind` command |
 | `login_command` | `true` | the `/login` and `/logout` commands |
+| `mcp_command` | `true` | the `/mcp` command |
+| `sandbox_command` | `true` | the `/sandbox` command |
+
+The switches of [Terminal features](../terminal/) (`double_esc_rewind`, `memory_shortcut`,
+`todo_panel`, `collapse_tool_output`, `syntax_highlight`, `status_git_branch`, `status_quota`,
+`status_line_command`, `status_line_refresh_ms`, `paste_images`, `vim_mode`, `keybindings`,
+`theme`, `notify_after_secs`) are described there.
