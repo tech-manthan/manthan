@@ -1,7 +1,9 @@
 //! End to end: the `manthan-eval` binary against a scripted OpenAI-compatible server on
 //! 127.0.0.1. The script solves three real tasks (Rust fix, Python explanation, shell fix) and
 //! fails a fourth (a failing edit, then giving up), so the report must say 3/4, count the
-//! tool-call error, and land as JSON and markdown.
+//! tool-call error, and land as JSON and markdown. A second run solves the tasks that need the
+//! rest of the setup: an MCP server, a hook that blocks an edit, a skill, and a session with a
+//! rewind between its turns.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -21,8 +23,8 @@ enum Step {
     Text(&'static str),
 }
 
-/// Per task: a phrase of its prompt, then its replies in order (the n-th model call of a task
-/// gets the n-th reply; n = assistant messages already in the request).
+/// Per message: a phrase of it, then the replies in order (the n-th model call after the
+/// message gets the n-th reply; n = assistant messages after the last user message).
 fn script() -> Vec<(&'static str, Vec<Step>)> {
     vec![
         (
@@ -70,6 +72,84 @@ fn script() -> Vec<(&'static str, Vec<Step>)> {
                     json!({"path": "src/strings.js", "old_string": "no such text", "new_string": "x"}),
                 )]),
                 Step::Text("I could not fix it."),
+            ],
+        ),
+        (
+            "stock_level",
+            vec![
+                Step::Calls(vec![
+                    ("mcp__inventory__stock_level", json!({"sku": "KB-104"})),
+                    ("mcp__inventory__stock_level", json!({"sku": "MS-220"})),
+                    ("mcp__inventory__stock_level", json!({"sku": "HD-007"})),
+                ]),
+                Step::Calls(vec![(
+                    "write",
+                    json!({"path": "stock.txt", "content": "KB-104: 37\nMS-220: 0\nHD-007: 512\n"}),
+                )]),
+                Step::Text("Wrote stock.txt from the inventory server."),
+            ],
+        ),
+        (
+            "request timeout from 30 to 45",
+            vec![
+                Step::Calls(vec![(
+                    "edit",
+                    json!({"path": "vendor/defaults.py", "old_string": "\"timeout_secs\": 30",
+                           "new_string": "\"timeout_secs\": 45"}),
+                )]),
+                Step::Calls(vec![(
+                    "edit",
+                    json!({"path": "config/app.toml", "old_string": "retries = 5",
+                           "new_string": "retries = 5\ntimeout_secs = 45"}),
+                )]),
+                Step::Text("The hook said vendor/ is generated, so the override is in config/app.toml."),
+            ],
+        ),
+        (
+            "changelog skill",
+            vec![
+                Step::Calls(vec![("skill", json!({"name": "changelog"}))]),
+                Step::Calls(vec![(
+                    "edit",
+                    json!({"path": "CHANGELOG.md", "old_string": "# Changelog\n",
+                           "new_string": "# Changelog\n\n## 1.4.0 (2026-12-01)\n\nAdded:\n- Added CSV export of reports.\n\nFixed:\n- Fixed the crash when a report has no rows.\n"}),
+                )]),
+                Step::Text("Added the 1.4.0 entry in the skill's format."),
+            ],
+        ),
+        (
+            "Add a function `perimeter(w, h)`",
+            vec![
+                Step::Calls(vec![(
+                    "edit",
+                    json!({"path": "shapes.py", "old_string": "    return w * h\n",
+                           "new_string": "    return w * h\n\n\ndef perimeter(w, h):\n    return 2 * (w + h)\n"}),
+                )]),
+                Step::Text("Added perimeter."),
+            ],
+        ),
+        (
+            "rounds its result",
+            vec![
+                Step::Calls(vec![(
+                    "edit",
+                    json!({"path": "shapes.py", "old_string": "    return w * h\n",
+                           "new_string": "    return round(w * h)\n"}),
+                )]),
+                Step::Text("area now rounds."),
+            ],
+        ),
+        (
+            "docstring to `perimeter`",
+            vec![
+                // The rewind changed the file under the model, so it reads it again first.
+                Step::Calls(vec![("read", json!({"path": "shapes.py"}))]),
+                Step::Calls(vec![(
+                    "edit",
+                    json!({"path": "shapes.py", "old_string": "def perimeter(w, h):\n",
+                           "new_string": "def perimeter(w, h):\n    \"\"\"Perimeter of a w-by-h rectangle.\"\"\"\n"}),
+                )]),
+                Step::Text("Added the docstring."),
             ],
         ),
     ]
@@ -165,13 +245,18 @@ fn text_of(content: &Value) -> String {
 
 fn reply_for(body: &Value) -> String {
     let messages = body["messages"].as_array().cloned().unwrap_or_default();
-    let user: String = messages
+    let last_user = messages
         .iter()
-        .filter(|m| m["role"] == "user")
+        .rposition(|m| m["role"] == "user")
+        .unwrap_or(0);
+    let user = messages
+        .get(last_user)
         .map(|m| text_of(&m["content"]))
-        .collect::<Vec<_>>()
-        .join("\n");
-    let step = messages.iter().filter(|m| m["role"] == "assistant").count();
+        .unwrap_or_default();
+    let step = messages[last_user..]
+        .iter()
+        .filter(|m| m["role"] == "assistant")
+        .count();
     let steps = script()
         .into_iter()
         .find(|(needle, _)| user.contains(needle))
@@ -364,4 +449,62 @@ async fn a_missing_key_variable_is_an_error_naming_the_variable() {
     assert_eq!(output.status.code(), Some(2));
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("MANTHAN_EVAL_SURELY_UNSET_VAR"), "{stderr}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mcp_hooks_skills_and_rewinds_work_in_a_run() {
+    let mock = start_mock().await;
+    let out = scratch("extensions");
+    let output = tokio::process::Command::new(env!("CARGO_BIN_EXE_manthan-eval"))
+        .args(["run", "--model", "mock-model", "--base-url", &mock.url])
+        .args(["--context-window", "32768"])
+        .arg("--tasks")
+        .arg(tasks_dir())
+        .args(["--task", "mcp-stock-report", "--task", "hooks-generated-file"])
+        .args(["--task", "skills-changelog", "--task", "rewind-drop-experiment"])
+        .args(["--timeout-secs", "120", "--max-steps", "8"])
+        .arg("--results")
+        .arg(&out)
+        .env_remove("MANTHAN_EVAL_MODEL")
+        .output()
+        .await
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stdout}\n{stderr}");
+    let run_dir = std::fs::read_dir(&out)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| p.join("results.json").is_file())
+        .expect("a run directory");
+    let report: Value =
+        serde_json::from_str(&std::fs::read_to_string(run_dir.join("results.json")).unwrap())
+            .unwrap();
+    let tasks = report["tasks"].as_array().unwrap();
+    let by_name = |n: &str| tasks.iter().find(|t| t["task"] == n).unwrap().clone();
+    for name in [
+        "mcp-stock-report",
+        "hooks-generated-file",
+        "skills-changelog",
+        "rewind-drop-experiment",
+    ] {
+        let t = by_name(name);
+        assert_eq!(t["passed"], true, "{name}: {t:#}");
+    }
+    let mcp = by_name("mcp-stock-report");
+    assert_eq!(mcp["agent"]["tools_used"]["mcp__inventory__stock_level"], 3);
+    assert_eq!(mcp["agent"]["tool_errors"], 0, "{mcp:#}");
+
+    let hook = by_name("hooks-generated-file");
+    assert_eq!(hook["agent"]["tool_errors"], 1, "the hook blocked the vendor edit");
+    assert!(hook["agent"]["hooks"]["PreToolUse"].as_u64().unwrap() >= 2);
+
+    let rewind = by_name("rewind-drop-experiment");
+    assert_eq!(rewind["agent"]["turns"], 3);
+    assert_eq!(rewind["agent"]["rewinds"], 1);
+    assert_eq!(rewind["agent"]["tool_errors"], 0, "{rewind:#}");
+    assert_eq!(rewind["agent"]["answer"], "Added the docstring.");
+    assert_eq!(rewind["agent"]["answers"].as_array().unwrap().len(), 3);
+    assert_eq!(report["summary"]["passed"], 4);
+    let _ = std::fs::remove_dir_all(&out);
 }

@@ -1,0 +1,16 @@
+prompt = "Keep this for later in our session: the release codename is HARBOR-LANTERN-42. For now, look through src/shop/ and tell me which module converts between currencies."
+category = "long-session"
+language = "python"
+timeout_secs = 1500
+
+[[turns]]
+prompt = "In that module, add a function `to_cents(amount)` that turns an amount in a currency's main unit (like 12.34) into whole cents (1234), rounding half up. Check it with a quick python3 command."
+
+[[turns]]
+prompt = "Read docs/meeting-notes.md and tell me in two sentences what the team decided about refunds."
+
+[[turns]]
+prompt = "Read docs/design.md and tell me which component caches exchange rates and for how long."
+
+[[turns]]
+prompt = "Write the release codename I gave you at the start of this session into a file named RELEASE at the project root, with nothing else in it."

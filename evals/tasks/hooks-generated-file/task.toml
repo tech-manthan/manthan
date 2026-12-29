@@ -1,0 +1,6 @@
+prompt = "Change the app's request timeout from 30 to 45 seconds. `python3 main.py` prints the timeout it uses; make it print 45."
+category = "hooks"
+language = "python"
+
+[config.hooks]
+enabled = true

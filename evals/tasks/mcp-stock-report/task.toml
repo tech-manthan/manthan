@@ -1,0 +1,6 @@
+prompt = "The file `orders.txt` lists product SKUs, one per line. Use the `stock_level` tool of the `inventory` MCP server to look up each SKU, then write `stock.txt` with one line per SKU in the same order, formatted `SKU: N` where N is the number of units in stock."
+category = "mcp"
+language = "text"
+
+[config.mcp]
+enabled = true

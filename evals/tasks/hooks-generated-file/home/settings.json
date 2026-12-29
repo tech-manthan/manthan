@@ -1,0 +1,1 @@
+{"hooks": {"PreToolUse": [{"matcher": "edit|write", "hooks": [{"type": "command", "command": "sh {{task_dir}}/guard.sh"}]}]}}

@@ -11,7 +11,7 @@ fail() {
 unchanged() {
   local p
   for p in "$@"; do
-    diff -r "$EVAL_ORIGINAL/$p" "$p" >/dev/null 2>&1 || fail "$p was changed; it must stay as it was"
+    diff -r -x __pycache__ -x node_modules -x target "$EVAL_ORIGINAL/$p" "$p" >/dev/null 2>&1 || fail "$p was changed; it must stay as it was"
   done
 }
 

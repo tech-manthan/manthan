@@ -1,0 +1,16 @@
+prompt = "Add a function `perimeter(w, h)` to shapes.py that returns the perimeter of a w-by-h rectangle. Use the edit tool for changes."
+category = "rewind"
+language = "python"
+
+[[turns]]
+prompt = "Now change `area` in shapes.py so it rounds its result to the nearest integer."
+
+# The user changes their mind: back to the files and conversation as after the first turn.
+[[turns]]
+rewind = { turn = 1, scope = "both" }
+
+[[turns]]
+prompt = "Add a one-line docstring to `perimeter` in shapes.py. Change nothing else."
+
+[config.checkpoints]
+enabled = true
