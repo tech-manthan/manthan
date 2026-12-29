@@ -43,6 +43,13 @@ bash_max_timeout_secs = 600
 max_output_bytes = 30000       # longer tool output is saved to a file, the model sees head and tail
 web_fetch_max_bytes = 5242880
 
+[sandbox]                      # the OS sandbox for commands, see Sandbox
+enabled = false                # use it at all; settings files cannot turn it on while this is false
+fail_closed = true             # sandbox unavailable: ask before running unconfined (false: run, with a warning)
+linux_mechanism = "auto"       # "auto", "bubblewrap" or "landlock"
+egress_proxy = true            # the local proxy for allowed hosts (false: no network in the sandbox)
+proxy_max_body_bytes = 67108864  # largest plain-HTTP body the proxy relays
+
 [ui]
 show_reasoning = false         # true: keep the model's thinking open after it finishes (Ctrl+O toggles)
 color = true                   # NO_COLOR also turns colour off
@@ -146,6 +153,10 @@ Unknown keys are errors, in every layer.
 }
 ```
 
+The `sandbox` section (`enabled`, `autoAllowBashIfSandboxed`, `allowUnsandboxedCommands`,
+`excludedCommands`, `writableRoots`, `network.allowedDomains`, `network.deniedDomains`,
+`network.allowLocalBinding`) is described on [Sandbox](../sandbox/#turning-it-on).
+
 `defaultMode` is one of `plan`, `default`, `accept-edits`, `auto`, `bypass` ([Modes](../modes/)).
 
 | Key | Effect |
@@ -154,6 +165,7 @@ Unknown keys are errors, in every layer.
 | `[permissions] auto_mode` | `false` (default): [auto mode](../modes/#auto-mode) cannot be chosen |
 | `sandbox.autoAllowBashIfSandboxed` | shell commands run without asking in `default` and `accept-edits` while the sandbox is available |
 | `sandbox.excludedCommands` | command patterns (`docker:*`) that run outside the sandbox and so always ask in auto mode |
+
 Rule syntax: [Permissions and rules](../permissions/).
 
 ## Environment variables

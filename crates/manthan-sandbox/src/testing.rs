@@ -20,6 +20,15 @@ pub struct RecordingSandbox {
 }
 
 impl RecordingSandbox {
+    /// A sandbox that reports unavailable with `reason`.
+    #[must_use]
+    pub fn unavailable_because(reason: &str) -> Self {
+        Self {
+            unavailable: Some(reason.to_owned()),
+            ..Self::default()
+        }
+    }
+
     /// The calls so far.
     #[must_use]
     pub fn calls(&self) -> Vec<(CommandSpec, SandboxPolicy)> {
@@ -98,6 +107,7 @@ impl EgressProxy for FakeProxy {
         Ok(ProxyHandle {
             url: "http://127.0.0.1:9".to_owned(),
             port: 9,
+            unix_socket: None,
         })
     }
 

@@ -54,8 +54,10 @@ Variables for the tests:
 
 ## Sandbox tests on Linux and Windows
 
-The CI workflow has a job named `sandbox` that runs `cargo test -p manthan-sandbox` on Linux,
-Windows and macOS with `MANTHAN_SANDBOX_REQUIRE=1`. On Linux it installs bubblewrap first.
+The CI workflow has a job named `sandbox` that runs `cargo test -p manthan-sandbox --locked` on
+Linux, Windows and macOS with `MANTHAN_SANDBOX_REQUIRE=1` (an unavailable mechanism fails the
+run instead of skipping), and the bash tool's sandbox tests on Linux and macOS. On Linux it
+installs bubblewrap first.
 Ubuntu 24.04 blocks unprivileged user namespaces through AppArmor, so the job lifts that
 restriction for the run. Landlock and seccomp need no set-up on its kernel.
 

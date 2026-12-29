@@ -2629,6 +2629,7 @@ dependencies = [
  "manthan-permissions",
  "manthan-protocol",
  "manthan-providers",
+ "manthan-sandbox",
  "manthan-settings",
  "manthan-store",
  "manthan-tools",
@@ -3007,13 +3008,16 @@ dependencies = [
  "async-trait",
  "landlock",
  "manthan-agent-protocol",
+ "manthan-os",
  "manthan-sandbox",
  "pretty_assertions",
  "seccompiler",
  "serde",
  "serde_json",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "tokio-util",
 ]
 
 [[package]]
@@ -3118,6 +3122,7 @@ dependencies = [
  "htmd",
  "ignore",
  "manthan-agent-protocol",
+ "manthan-sandbox",
  "manthan-tools",
  "portable-pty",
  "pretty_assertions",

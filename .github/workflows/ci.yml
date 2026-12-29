@@ -18,6 +18,8 @@
 #   docs     the documentation site (docs/site): source check, build + dist check, links, licences
 #   site     the product website (web/site): source check, build, dist check, links, licences
 #   actionlint  lints the workflow files themselves
+#   sandbox  macOS, Linux, Windows: the OS sandbox tests and escape suite with MANTHAN_SANDBOX_REQUIRE=1
+#            (Seatbelt; bubblewrap, Landlock and seccomp; AppContainer), so none can silently skip
 # The same gates run locally with `just check`.
 #
 # Actions are pinned to full commit SHAs (the comment gives the release tag). To update one, look
@@ -435,3 +437,53 @@ jobs:
         uses: docker://rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 # 1.7.12
         with:
           args: -color
+
+  sandbox:
+    name: sandbox (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      # A sandbox mechanism that is unavailable on the runner fails the tests instead of
+      # skipping them.
+      MANTHAN_SANDBOX_REQUIRE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+        with:
+          cache: false
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: install bubblewrap
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends bubblewrap
+
+      # Ubuntu 24.04 lets only programs with an AppArmor profile create user namespaces, and
+      # bubblewrap needs one to set up its sandbox as an ordinary user. Lift that restriction
+      # for this run only (the runner is thrown away afterwards). Landlock and seccomp need no
+      # set-up on this kernel.
+      - name: allow unprivileged user namespaces
+        if: runner.os == 'Linux'
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          bwrap --unshare-user --unshare-net --ro-bind / / --dev /dev -- true
+          uname -r
+
+      - name: test
+        run: cargo test -p manthan-sandbox --locked
+
+      # The bash tool started through the sandbox (the persistent shell is Unix-only).
+      - name: bash tool in the sandbox
+        if: runner.os != 'Windows'
+        run: cargo test -p manthan-tools --locked --test bash_sandbox

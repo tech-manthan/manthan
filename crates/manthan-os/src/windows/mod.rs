@@ -7,6 +7,7 @@
 //! which has no unsafe code and is tested on every OS.
 #![allow(unsafe_code)]
 
+pub(crate) mod app_container;
 pub(crate) mod job;
 
 use std::ffi::OsStr;

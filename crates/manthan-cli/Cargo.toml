@@ -29,6 +29,7 @@ manthan-tools = { workspace = true }
 # `manthan app-server`.
 manthan-app-server = { workspace = true, default-features = false }
 manthan-protocol = { workspace = true }
+manthan-sandbox = { workspace = true }
 async-trait = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

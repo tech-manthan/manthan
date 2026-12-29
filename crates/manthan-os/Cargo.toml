@@ -18,7 +18,8 @@ tokio = { workspace = true }
 rustix = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { workspace = true }
+# Isolation: AppContainer profiles for the agent sandbox.
+windows-sys = { workspace = true, features = ["Win32_Security_Isolation"] }
 
 [dev-dependencies]
 tempfile = { workspace = true }

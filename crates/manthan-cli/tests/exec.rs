@@ -335,3 +335,16 @@ sync_transcripts = false
         server.paths()
     );
 }
+
+#[tokio::test]
+async fn the_hidden_sandbox_helper_is_handled_before_the_cli() {
+    let home = TempDir::new("sandbox-helper");
+    // Malformed: the helper's own error and exit code, not clap's usage text.
+    let out = manthan(&home.0, &home.0, &["sandbox-exec", "--mode"]).await;
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(125), "{stderr}");
+    assert!(stderr.starts_with("manthan sandbox-exec:"), "{stderr}");
+    // It is not listed among the commands.
+    let out = manthan(&home.0, &home.0, &["--help"]).await;
+    assert!(!String::from_utf8_lossy(&out.stdout).contains("sandbox-exec"));
+}
