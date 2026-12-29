@@ -147,8 +147,21 @@ async fn dispatch(cli: Cli, started: Instant) -> Result<i32, CliError> {
         &ctx.home,
         matches!(cli.command, None | Some(Command::Resume { .. })),
     );
+    if (cli.continue_session || cli.resume.is_some()) && cli.command.is_some() {
+        return Err(CliError::Config(
+            "--continue and --resume open the interactive interface; use them without a command \
+             (`manthan exec --resume <id>` continues a session from a script)"
+                .into(),
+        ));
+    }
+    let start = match (cli.continue_session, cli.resume.as_deref().map(str::trim)) {
+        (true, _) => tui::Resume::Latest,
+        (false, Some("")) => tui::Resume::Pick,
+        (false, Some(id)) => tui::Resume::Id(parse_thread(id)?),
+        (false, None) => tui::Resume::New,
+    };
     match cli.command {
-        None => Box::pin(run_tui(ctx, tui::Resume::New, started)).await,
+        None => Box::pin(run_tui(ctx, start, started)).await,
         Some(Command::Resume { thread }) => {
             let resume = match thread {
                 Some(id) => tui::Resume::Id(parse_thread(&id)?),
@@ -215,6 +228,9 @@ async fn dispatch(cli: Cli, started: Instant) -> Result<i32, CliError> {
         Some(Command::Config { action }) => run_config(&ctx, action),
         Some(Command::AppServer { listen }) => run_app_server(ctx, &listen).await,
         Some(Command::Plugin { action }) => run_plugin(&ctx, action).await,
+        Some(Command::Mcp {
+            action: crate::tui::mcp::McpAction::Serve,
+        }) => run_mcp_serve(ctx).await,
         Some(Command::Mcp { action }) => run_mcp(&ctx, action).await,
     }
 }
@@ -347,6 +363,34 @@ async fn run_exec(
         &runtime, &task, resume, output, &mut out, &mut err, interrupt,
     )
     .await
+}
+
+/// `manthan mcp serve`: stdout carries the protocol, so warnings go to stderr.
+async fn run_mcp_serve(ctx: Context) -> Result<i32, CliError> {
+    let project = Project::current()?;
+    let trusted =
+        ctx.global.trust_project || trust::state(ctx.home.root(), &project.root)?.trusted();
+    let runtime = Runtime::build(RuntimeSpec {
+        cli_rules: ctx.cli_rules(),
+        settings: ctx.global.settings.clone(),
+        model: ctx.model()?,
+        trust_project: trusted,
+        allow_bypass: allow_bypass(),
+        approvals: std::sync::Arc::new(approval::ExecApprovalUi),
+        providers: None,
+        home: ctx.home,
+        config: ctx.config,
+        project,
+    })
+    .await?;
+    for warning in &runtime.warnings {
+        eprintln!("warning: {warning}");
+    }
+    let backend = std::sync::Arc::new(crate::mcp_serve::CliBackend::new(runtime));
+    manthan_mcp::serve::serve_stdio(backend)
+        .await
+        .map_err(|e| CliError::Agent(e.to_string()))?;
+    Ok(0)
 }
 
 async fn run_app_server(ctx: Context, listen: &str) -> Result<i32, CliError> {

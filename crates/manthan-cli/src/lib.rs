@@ -20,6 +20,7 @@ pub mod extensions;
 mod files;
 pub mod flags;
 pub mod login;
+pub mod mcp_serve;
 pub mod plugins;
 pub mod policy;
 pub mod project;

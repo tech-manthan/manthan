@@ -1002,7 +1002,7 @@ pub fn status_line(app: &App, theme: &Theme, width: usize) -> Line<'static> {
     let custom = app.status.line.as_ref().map(|l| Span::raw(format!(" {l}")));
     let replaced = custom.is_some();
     let mut parts: Vec<Option<Span<'static>>> = if replaced {
-        vec![cycle, custom, None, None, None, state, hint, None, None]
+        vec![cycle, custom, None, None, None, state, hint, None, None, None]
     } else {
         vec![
             cycle,
@@ -1014,13 +1014,16 @@ pub fn status_line(app: &App, theme: &Theme, width: usize) -> Line<'static> {
             hint,
             branch,
             quota,
+            app.output_style
+                .as_ref()
+                .map(|st| Span::styled(format!("  style {st}"), theme.dim)),
         ]
     };
     let fixed = head.iter().map(Span::width).sum::<usize>();
-    // Index into `parts`: the quota, the branch, the plan, the turn's tokens, the meter, then
+    // Index into `parts`: the output style, the quota, the branch, the plan, the turn's tokens, the meter, then
     // the key hint (it is about what the user is doing right now), then the shift+tab
     // reminder. A notice such as "press Ctrl+C again to quit" stays.
-    for index in [8, 7, 4, 3, 2, 6, 0] {
+    for index in [9, 8, 7, 4, 3, 2, 6, 0] {
         if fixed + w(&parts) <= width {
             break;
         }
@@ -1032,7 +1035,7 @@ pub fn status_line(app: &App, theme: &Theme, width: usize) -> Line<'static> {
     let mut spans = head;
     let over = (fixed + w(&parts)).saturating_sub(width);
     // Drawn with the branch and the quota after the model.
-    for i in [0, 1, 7, 8, 2, 3, 4, 5, 6] {
+    for i in [0, 1, 9, 7, 8, 2, 3, 4, 5, 6] {
         let Some(mut part) = parts[i].take() else {
             continue;
         };
