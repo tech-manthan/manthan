@@ -154,9 +154,27 @@ fn canonical(def: &FlagDef, value: &Value) -> Result<Value, String> {
                 .collect();
             Ok(Value::Array(items?))
         }
+        FlagType::Json if def.key == AGENT_POLICY => {
+            if !value.is_object() {
+                return Err(wrong_type("a JSON object (a settings file)"));
+            }
+            if value.to_string().len() > MAX_AGENT_POLICY_BYTES {
+                return Err(format!(
+                    "must be at most {} KiB",
+                    MAX_AGENT_POLICY_BYTES / 1024
+                ));
+            }
+            Ok(value.clone())
+        }
         FlagType::Json => Ok(value.clone()),
     }
 }
+
+/// `agent.policy`: the agent's org settings, served by `GET /v1/agent/policy`.
+const AGENT_POLICY: &str = "agent.policy";
+
+/// Largest `agent.policy` body (compact JSON).
+const MAX_AGENT_POLICY_BYTES: usize = 64 * 1024;
 
 fn check_text(text: &str) -> Result<(), String> {
     if text.chars().count() > MAX_STRING_CHARS {

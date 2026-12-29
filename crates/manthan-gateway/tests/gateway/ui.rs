@@ -180,7 +180,7 @@ fn spec_endpoints() -> BTreeSet<(String, String)> {
 #[tokio::test]
 async fn openapi_routes_equal_the_api_spec() {
     let spec = spec_endpoints();
-    assert_eq!(spec.len(), 214, "api.md lists 214 endpoints");
+    assert_eq!(spec.len(), 215, "api.md lists 215 endpoints");
     let table: BTreeSet<_> = ENDPOINTS
         .iter()
         .map(|(m, p, ..)| ((*m).to_owned(), (*p).to_owned()))

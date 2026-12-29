@@ -18,11 +18,11 @@ use serde::{Deserialize, Serialize};
 use crate::file::SettingsFile;
 use crate::sandbox::{SandboxNetworkSettings, SandboxSettings};
 
-/// `agent.default_permission_mode` (enum of the mode names).
+/// `agent.default_permission_mode` (enum of the mode names, or `unset`).
 pub const DEFAULT_PERMISSION_MODE: &str = "agent.default_permission_mode";
 /// `agent.bypass_mode_allowed` (bool, default true).
 pub const BYPASS_MODE_ALLOWED: &str = "agent.bypass_mode_allowed";
-/// `agent.compaction.threshold` (int percent).
+/// `agent.compaction.threshold` (int percent; 0 = unset).
 pub const COMPACTION_THRESHOLD: &str = "agent.compaction.threshold";
 /// `agent.auto_mode_allowed` (bool, default true).
 pub const AUTO_MODE_ALLOWED: &str = "agent.auto_mode_allowed";
@@ -107,9 +107,13 @@ impl OrgFlags {
             warnings.push(format!("server flag {key} is not {want}; ignored"));
         };
         if let Some(v) = get(DEFAULT_PERMISSION_MODE) {
-            match serde_json::from_value::<PermissionMode>(v.clone()) {
-                Ok(m) => out.default_permission_mode = Some(m),
-                Err(_) => wrong(DEFAULT_PERMISSION_MODE, "a permission mode"),
+            match v.as_str() {
+                // The server's default: no opinion, the local settings decide.
+                Some("unset") => {}
+                _ => match serde_json::from_value::<PermissionMode>(v.clone()) {
+                    Ok(m) => out.default_permission_mode = Some(m),
+                    Err(_) => wrong(DEFAULT_PERMISSION_MODE, "a permission mode"),
+                },
             }
         }
         for (key, slot) in [
@@ -125,7 +129,8 @@ impl OrgFlags {
                 }
             }
         }
-        if let Some(v) = get(COMPACTION_THRESHOLD) {
+        if let Some(v) = get(COMPACTION_THRESHOLD).filter(|v| v.as_u64() != Some(0)) {
+            // 0 is the server's default: the local setting decides.
             match v
                 .as_u64()
                 .and_then(|p| u8::try_from(p).ok())
@@ -289,7 +294,7 @@ mod tests {
         let (f, warnings) = OrgFlags::from_flags(&flags(json!({
             "agent.default_permission_mode": "yolo",
             "agent.bypass_mode_allowed": "no",
-            "agent.compaction.threshold": 0,
+            "agent.compaction.threshold": 400,
             "agent.subagents.max_parallel": -1,
             "agent.mcp.denied_servers": ["a", 3],
             "agent.media.vision_model": "",
@@ -298,6 +303,12 @@ mod tests {
         assert_eq!(f, OrgFlags::default());
         assert_eq!(warnings.len(), 6, "{warnings:?}");
         assert!(warnings.iter().all(|w| w.starts_with("server flag agent.")));
+        // The server's defaults mean "no opinion" and are not warnings.
+        let (f, warnings) = OrgFlags::from_flags(&flags(json!({
+            "agent.default_permission_mode": "unset",
+            "agent.compaction.threshold": 0,
+        })));
+        assert_eq!((f, warnings.len()), (OrgFlags::default(), 0));
         assert!(OrgFlags::default().mcp_server_allowed("anything"));
     }
 
