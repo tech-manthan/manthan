@@ -25,7 +25,7 @@ use base64::Engine as _;
 use futures::StreamExt as _;
 use manthan_agent_protocol::{
     ApprovalDecision, ApprovalDetail, ApprovalId, ApprovalPrompt, ApprovalRequest, Event,
-    ImageSource, InputRequest, InputRequestId, InputResponse, InputSource, McpServerState,
+    ImagePart, ImageSource, InputRequest, InputRequestId, InputResponse, InputSource, McpServerState,
     McpServerStatus, PermissionTarget, ToolCallId, ToolKind, ToolOutput, ToolSpec, TurnId,
     UserContent, UserInput,
 };
@@ -754,13 +754,19 @@ fn extension(mime: &str) -> &'static str {
 /// A tool result as the model sees it.
 pub(crate) fn render(result: &McpCallResult, ctx: &ToolContext, max_output: u64) -> Result<ToolOutput, ToolError> {
     let mut parts = Vec::new();
-    let mut images = 0;
+    let mut images = Vec::new();
     for part in &result.content {
         match part {
             McpContent::Text { text } => parts.push(text.clone()),
             McpContent::Image { mime_type, data } => {
-                images += 1;
-                parts.push(save_image(ctx, images, mime_type, data));
+                let label = format!("MCP image {}", images.len() + 1);
+                let saved = save_image(ctx, images.len() + 1, mime_type, data);
+                parts.push(format!("[Image: {label}] {saved}"));
+                images.push(ImagePart {
+                    media_type: mime_type.clone(),
+                    data: data.trim().to_owned(),
+                    label,
+                });
             }
             McpContent::Resource { uri, text } => parts.push(match text {
                 Some(t) => format!("[resource {uri}]\n{t}"),
@@ -781,7 +787,9 @@ pub(crate) fn render(result: &McpCallResult, ctx: &ToolContext, max_output: u64)
     let mut config = (*ctx.config).clone();
     config.max_output_bytes = max_output;
     let capped = ToolContext { config: Arc::new(config), ..ctx.clone() };
-    manthan_tools::output::finish(content, result.is_error, &capped)
+    let mut out = manthan_tools::output::finish(content, result.is_error, &capped)?;
+    out.images = images;
+    Ok(out)
 }
 
 fn save_image(ctx: &ToolContext, n: usize, mime: &str, data: &str) -> String {

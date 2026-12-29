@@ -54,7 +54,7 @@ manthan-store = { workspace = true, features = ["test-util"] }
 manthan-extensibility = { workspace = true, features = ["test-util"] }
 manthan-settings = { workspace = true }
 manthan-sandbox = { workspace = true, features = ["test-util"] }
-manthan-mcp = { workspace = true }
+manthan-mcp = { workspace = true, features = ["test-util"] }
 pretty_assertions = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
