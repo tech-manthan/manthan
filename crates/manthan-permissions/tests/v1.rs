@@ -203,8 +203,14 @@ fn auto_mode_needs_config_the_server_and_the_sandbox() {
             .unwrap()
             .contains("sandbox")
     );
-    no_sandbox.set_sandbox_available(true);
-    no_sandbox.set_mode(PermissionMode::Auto).unwrap();
+    // Through the wrappers the CLI uses, as the sandbox will call it.
+    let wrapped: Arc<dyn PermissionEngine> = Arc::new(Audited::new(
+        Arc::new(no_sandbox),
+        Arc::new(AuditLog::new(&env.root.join("audit.jsonl"))),
+    ));
+    wrapped.set_sandbox_available(true);
+    wrapped.set_mode(PermissionMode::Auto).unwrap();
+    let no_sandbox = &wrapped;
     // Losing the sandbox later: commands ask again, as in default mode.
     no_sandbox.set_sandbox_available(false);
     assert_eq!(kind(&no_sandbox.check(&env.bash("npm install"))), "ask");

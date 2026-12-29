@@ -217,6 +217,10 @@ impl PermissionEngine for LocalAlways {
         self.inner.rules_locked()
     }
 
+    fn set_sandbox_available(&self, available: bool) {
+        self.inner.set_sandbox_available(available);
+    }
+
     fn rules(&self) -> Vec<Rule> {
         self.inner.rules()
     }

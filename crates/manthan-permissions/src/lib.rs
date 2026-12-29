@@ -394,6 +394,13 @@ pub trait PermissionEngine: Send + Sync + 'static {
         false
     }
 
+    /// Tells the engine whether the OS sandbox can run commands now (the sandbox calls it when
+    /// it starts and when it stops working). Auto mode and `sandbox.autoAllowBashIfSandboxed`
+    /// allow commands only while it can. The default ignores it.
+    fn set_sandbox_available(&self, available: bool) {
+        let _ = available;
+    }
+
     /// Every active rule with its source, deny rules first (for `/permissions`).
     fn rules(&self) -> Vec<Rule>;
 

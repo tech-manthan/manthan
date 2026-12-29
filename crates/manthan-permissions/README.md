@@ -7,14 +7,29 @@ Contract: `docs/specs/agent-interfaces.md` § Permissions.
   `MANTHAN_CLI_ALLOW_BYPASS`, the user's home) and `RuleEngine::load(LoadOptions, ..)` (everything
   explicit; tests use it so they never touch the real home). `default_manthan_home()` honours
   `MANTHAN_CLI_HOME`.
+- **From settings**: `RuleEngine::from_settings(LoadOptions, &EffectiveSettings, EnginePolicy)`
+  builds the engine from the merged `manthan-settings` layers (managed, org, command line, local,
+  project, user); every rule keeps its source (`RuleSource`, with `label()` and `removable()`).
+  `EnginePolicy` carries `--mode`, `[permissions] auto_mode` and whether the sandbox is
+  available (also `PermissionEngine::set_sandbox_available` later).
 - **Modes**: `plan` (reads and read-only commands inside the project), `default` (asks for
   edits, other commands, network, reads outside the project), `accept-edits` (also edits inside
-  the project), `bypass` (refused unless `MANTHAN_CLI_ALLOW_BYPASS=1` and the server allows it).
-- **Order**: org policy, deny rules (plus built-in sensitive-path denies), ask rules, allow rules
-  and session approvals, mode default. Deny always wins.
-- **Settings**: `~/.manthan/settings.json` (user), `.manthan/settings.json` (project),
-  `.manthan/settings.local.json` (local), then `--allow/--ask/--deny`. Unknown keys and invalid
-  rules are errors. "Always allow" writes to `ALWAYS_ALLOW_LAYER` (the project file).
+  the project), `auto` (also commands, run in the OS sandbox, except outward-facing ones, those
+  reaching outside the project and the ones only known at run time: `auto.rs`), `bypass`
+  (refused unless `MANTHAN_CLI_ALLOW_BYPASS=1` and no policy layer disables it).
+- **Order**: a `PreToolUse` hook's deny, deny rules (policy first, plus built-in sensitive-path
+  denies), ask rules, a hook's ask, allow rules and session approvals, a hook's allow (skips
+  only the mode's question), mode default. Deny always wins. Core passes the hook answer in
+  `CheckContext` to `check_with`; engines without hook knowledge get `apply_hook`.
+- **Tools**: MCP rules `mcp__server__tool`, `mcp__server`, `mcp__server__*` (exact names; an MCP
+  tool asks once per session without a rule); `WebSearch(domain:)`, `Browser(domain:)`, and
+  `WebFetch(domain:)` for every URL tool; bare `Edit` covers notebook edits.
+- **Locks**: with `allowManagedPermissionRulesOnly` only managed and org rules apply and no
+  approval outlives its call (`rules_locked()`).
+- **Audit** (`audit.rs`): `Audited` wraps any engine and appends every decision and answer to
+  an owner-only `audit.jsonl` (`AuditLog`), never tool inputs or file contents.
+- **Settings files**: unknown keys and invalid rules are errors naming the file. "Always allow"
+  writes to `ALWAYS_ALLOW_LAYER`; `remove_rule` rewrites the user or local file.
 - **Shell commands** (`shell.rs`, `commands.rs`): parsed with tree-sitter-bash into every simple
   command, including `&&`, `||`, `;`, `|`, subshells, groups, `$(...)`, backticks, `<(...)`,
   control flow and function bodies. Quotes and escapes are removed, `~`/`$HOME`/`$PWD`
@@ -39,4 +54,5 @@ secret (`grep -r x .`), interpreters reading files (`python -c 'open(".env")'`) 
 carried between calls of the persistent shell.
 
 Fakes (`StaticPermissionEngine`, `ScriptedApprovalUi`) are in `testing`, behind `test-util`.
-Tests: `tests/engine.rs` (table-driven, over a thousand command/rule/mode combinations).
+Tests: `tests/engine.rs` (table-driven, over a thousand command/rule/mode combinations) and
+`tests/v1.rs` (settings layers, auto mode, hooks, MCP and new-tool rules, locks, removal, audit).

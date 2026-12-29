@@ -446,12 +446,6 @@ impl RuleEngine {
         &self.notes
     }
 
-    /// Tells the engine whether the OS sandbox can run commands now. Auto mode and
-    /// `sandbox.autoAllowBashIfSandboxed` allow commands only while it can.
-    pub fn set_sandbox_available(&self, available: bool) {
-        self.sandbox_available.store(available, Ordering::SeqCst);
-    }
-
     fn sandbox_ok(&self) -> bool {
         self.sandbox_available.load(Ordering::SeqCst)
     }
@@ -1725,6 +1719,10 @@ impl PermissionEngine for RuleEngine {
 
     fn rules_locked(&self) -> bool {
         self.rules_locked
+    }
+
+    fn set_sandbox_available(&self, available: bool) {
+        self.sandbox_available.store(available, Ordering::SeqCst);
     }
 
     fn rules(&self) -> Vec<Rule> {
