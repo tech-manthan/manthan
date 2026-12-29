@@ -1,0 +1,3 @@
+prompt = "Move the module app/utils/dates.py to app/timeutil.py (same functions), delete the old module, and update every import in the app. The tests in tests/ describe the result and must pass; do not change them."
+category = "refactor"
+language = "python"

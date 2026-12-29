@@ -1,0 +1,3 @@
+prompt = "Turn `Point` in geo.py into a `@dataclass` (fields name, lat, lon, tags), dropping the hand-written `__init__`, `__eq__` and `__repr__`. Behaviour must stay the same, including that every point gets its own tags list. Keep `moved`. The tests in tests/ must pass; do not change them."
+category = "refactor"
+language = "python"

@@ -1,0 +1,3 @@
+prompt = "shop/models.py has grown. Split it into a package: shop/models/user.py with `User`, shop/models/order.py with `Order`, and shop/models/__init__.py that re-exports both, so `from shop.models import User, Order` keeps working. Remove the old shop/models.py. The tests in tests/ must pass; do not change them."
+category = "refactor"
+language = "python"

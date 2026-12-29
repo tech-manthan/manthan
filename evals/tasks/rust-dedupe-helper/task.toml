@@ -1,0 +1,3 @@
+prompt = "src/geo.rs, src/audio.rs and src/ui.rs each define their own private `clamp` function. Replace the three copies with one `clamp` in a new module src/util.rs and use it from all three modules. Behaviour must stay the same: `cargo test` must pass, and do not change the tests."
+category = "refactor"
+language = "rust"
