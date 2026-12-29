@@ -1,0 +1,5 @@
+docs/api/calls.md: ../old/calls.md
+docs/api/index.md: errors.md
+docs/faq.md: troubleshooting.md
+docs/install.md: config.md
+docs/usage.md: api/index.md#calls

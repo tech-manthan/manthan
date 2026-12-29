@@ -1,0 +1,3 @@
+prompt = "Some relative links between the Markdown files under docs/ point to files that do not exist. Find every broken relative link (ignore http(s) links; a `#section` part does not matter) and write broken.txt with one line per broken link, `<file>: <link as written>`, where <file> is the path of the file containing it from the project root, sorted. Do not change the docs."
+category = "search"
+language = "markdown"
