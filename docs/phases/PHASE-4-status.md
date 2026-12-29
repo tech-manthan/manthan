@@ -126,13 +126,13 @@ Items already built before this phase are ticked with their evidence.
 - Config: `[permissions] audit = true`, `auto_mode = false`.
 
 ### 4.C MCP (`crates/manthan-mcp`, `agent-core/src/mcp.rs`)
-- [ ] Config loading for every scope (managed, local, project with approval, user, plugin), `${VAR}` expansion; `manthan mcp add|remove|list|get` (request 372).
-- [ ] Client on rmcp: stdio (our process start in the sandbox), streamable HTTP, legacy SSE (own); tools, resources, prompts, elicitation (→ `input_requested`), sampling (off by default, approved per call), roots, progress, cancellation, list-changed.
-- [ ] OAuth 2.1: metadata discovery, dynamic client registration, PKCE with loopback redirect, token store 0600, refresh; `needs_auth` state.
-- [ ] MCP tools as agent tools (`mcp__server__tool`), output cap, image results; deferred loading with `tool_search` above `deferred_tools_threshold`.
-- [ ] `@server:uri` resources and prompts as slash commands; `/mcp` panel with `McpServerStatus` and sign-in.
-- [ ] Server mode `manthan mcp serve` (built-in tools + `run_agent`).
-- [ ] Conformance: the official conformance/inspector servers in CI; GitHub MCP server end to end (exit criterion 3; needs a token from the user, else a recorded fake).
+- [x] Config loading for every scope (managed, local, project with approval, user, plugin), `${VAR}` expansion; `manthan mcp add|remove|list|get` (request 372).
+- [x] Client on rmcp: stdio (our process start in the sandbox), streamable HTTP, legacy SSE (own); tools, resources, prompts, elicitation (→ `input_requested`), sampling (off by default, approved per call), roots, progress, cancellation, list-changed.
+- [x] OAuth 2.1: metadata discovery, dynamic client registration, PKCE with loopback redirect, token store 0600, refresh; `needs_auth` state.
+- [x] MCP tools as agent tools (`mcp__server__tool`), output cap, image results; deferred loading with `tool_search` above `deferred_tools_threshold`.
+- [ ] `@server:uri` resources and prompts as slash commands; `/mcp` panel with `McpServerStatus` and sign-in. *(resources and prompts done; the `/mcp` panel waits for the terminal work, request 444)*
+- [ ] Server mode `manthan mcp serve` (built-in tools + `run_agent`). *(waits for the terminal work, request 444)*
+- [ ] Conformance: the official conformance/inspector servers in CI; GitHub MCP server end to end (exit criterion 3; needs a token from the user, else a recorded fake). *(conformance job `mcp` in CI and the recorded GitHub fake done; the hand-run live GitHub test waits for the user's token)*
 - Config: `[mcp]` (exists); flags `agent.mcp.allowed_servers`, `agent.mcp.denied_servers`.
 
 ### 4.D Hooks, skills, commands, plugins (`crates/manthan-extensibility`, `agent-core/src/{hooks,skills}.rs`)
@@ -179,10 +179,10 @@ Items already built before this phase are ticked with their evidence.
 
 ### 4.I More tools (`crates/manthan-tools`; request 370)
 - [x] Web search provider trait and SearXNG backend (`crates/manthan-tools/src/web_search.rs`, Phase 3); `todo` tool (`todo.rs`).
-- [ ] `web_search` tool for the agent (provider from config; the server's when Manthan Server offers it).
-- [ ] LSP tool: small client (stdio JSON-RPC), server per language from config, diagnostics, definition, references, rename (as an edit with diff).
-- [ ] Browser control over CDP (navigate, screenshot, click, type, read text), each navigation domain asks.
-- [ ] Notebook edit tool; `ask_user` tool (→ `input_requested`).
+- [ ] `web_search` tool for the agent (provider from config; the server's when Manthan Server offers it). *(tool done; the server route waits, request 503)*
+- [x] LSP tool: small client (stdio JSON-RPC), server per language from config, diagnostics, definition, references, rename (as an edit with diff).
+- [x] Browser control over CDP (navigate, screenshot, click, type, read text), each navigation domain asks.
+- [ ] Notebook edit tool; `ask_user` tool (→ `input_requested`). *(notebook edit done; `ask_user` waits for the core and terminal parts, requests 501 and 502)*
 - Config: `[tools] lsp, web_search, browser, notebook_edit, ask_user` (off).
 
 ### 4.J Evals and prompt tuning (`evals/`; request 373)
@@ -230,13 +230,13 @@ Answered by the user on 2026-12-29 ("yes do all these and make proper documentat
 | 4.0 contract | `ws/p4-0-contract` | Merged 2026-12-29 | specs, ADRs, crates, requests 360–373; `just check` 1,664 passed |
 | 4.A sandbox | `ws/p4-a-sandbox` | Merged 2026-12-29 | 104 sandbox tests; Linux code first compiled in CI |
 | 4.B permissions + settings | `ws/p4-b-permissions` | Merged 2026-12-29 | auto mode, settings layers, audit log, policy route |
-| 4.C MCP | `ws/p4-c-mcp` | Building (wave 2) | also the sandbox, hook and permission glue (requests 379, 384, 387, 395) |
+| 4.C MCP | `ws/p4-c-mcp` | Merged 2026-12-29 | client, OAuth, scopes, `manthan mcp`; sandbox, hook and permission glue (requests 379, 384, 387, 395) |
 | 4.D extensibility | `ws/p4-d-extensibility` | Merged 2026-12-29 | hooks, skills, commands, styles, plugins |
 | 4.E subagents | `ws/p4-e-subagents` | Merged 2026-12-29 | task tool, parallel and background runs, worktrees, schedule, `/tasks` |
 | 4.F context + memory | `ws/p4-f-context` | Building (wave 2) | |
 | 4.G media | `ws/p4-g-media` | Merged 2026-12-29 | images, PDF, office files, sheets, audio; vision fallback |
 | 4.H app-server + SDKs | `ws/p4-h-app-server` | Merged 2026-12-29 | TypeScript and Python SDKs; Kotlin types not compiled |
-| 4.I tools | — | Waiting (wave 3) | |
+| 4.I tools | `ws/p4-i-tools` | Merged 2026-12-29 | web_search, lsp, lsp_rename, browser, notebook_edit; `ask_user` waits for 4.K |
 | 4.J evals | — | Waiting (wave 4) | |
 | 4.K terminal | — | Waiting (wave 3) | |
 | 4.V verification | — | Waiting | |
