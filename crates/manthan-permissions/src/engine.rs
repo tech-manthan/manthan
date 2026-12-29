@@ -239,7 +239,7 @@ fn policy_layer(policy: &OrgPolicy) -> SettingsFile {
 
 impl RuleEngine {
     /// Builds the engine from the user, project and local settings files, command-line rules
-    /// and org policy (the Phase 2 entry point; the managed file is not read, so tests never
+    /// and org policy (the older entry point; the managed file is not read, so tests never
     /// see the machine's). Every rule is compiled (an invalid rule is an error); the start mode
     /// is `--mode`, else the settings' `defaultMode`, else `default`.
     #[allow(clippy::needless_pass_by_value)] // owned, like the contract's `load`
