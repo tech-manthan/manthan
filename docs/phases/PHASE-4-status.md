@@ -103,26 +103,26 @@ Items already built before this phase are ticked with their evidence.
 - [x] Requests 360–373 for edits outside each owner's paths.
 
 ### 4.A Sandbox + auto mode (`crates/manthan-sandbox`; requests 363, 364)
-- [ ] macOS `Seatbelt`: profile generator per `SandboxPolicy` (deny default, `deny_read`, roots, temp, proxy port only); golden tests of generated profiles; real-run tests.
-- [ ] Linux `Bubblewrap`: argument builder, detection (bwrap on `PATH` and user namespaces usable), network bridge to the proxy.
-- [ ] Linux `Landlock` + seccomp: hidden `manthan sandbox-exec` re-exec; ABI detection; kernel < 5.13 → `Unavailable`.
-- [ ] Windows `AppContainer` + restricted token + Job Object via `manthan-os`; CI only.
-- [ ] `detect(&SandboxConfig)` per OS replacing `Unsupported`; `linux_mechanism`, `fail_closed`.
-- [ ] Egress proxy (`EgressProxy`): CONNECT and plain HTTP, `DomainAllowList`, refused-host log, body cap `proxy_max_body_bytes`, update without restart; `HTTP(S)_PROXY`/`NO_PROXY` set in the sandboxed env.
-- [ ] `bash` tool, hooks and stdio MCP servers start through `Sandbox::wrap`; "blocked by the sandbox" marker → core asks "run outside the sandbox?" (`sandbox.allowUnsandboxedCommands`).
-- [ ] Auto mode wiring with 4.B (only when the sandbox is available; always-ask list); `sandbox.autoAllowBashIfSandboxed`.
-- [ ] Escape suite per OS (`crates/manthan-sandbox/tests/escape/`) in the CI matrix (macOS, Linux, Windows).
-- [ ] `/sandbox` status panel (via 4.K table entry), `manthan doctor` line; docs page `cli/sandbox.md`.
+- [x] macOS `Seatbelt`: profile generator per `SandboxPolicy` (deny default, `deny_read`, roots, temp, proxy port only); golden tests of generated profiles; real-run tests.
+- [ ] Linux `Bubblewrap`: argument builder, detection (bwrap on `PATH` and user namespaces usable), network bridge to the proxy. *(built; first compiled by the CI `sandbox` job)*
+- [ ] Linux `Landlock` + seccomp: hidden `manthan sandbox-exec` re-exec; ABI detection; kernel < 5.13 → `Unavailable`. *(built; first compiled by the CI `sandbox` job)*
+- [x] Windows `AppContainer` + restricted token + Job Object via `manthan-os`; CI only.
+- [x] `detect(&SandboxConfig)` per OS replacing `Unsupported`; `linux_mechanism`, `fail_closed`.
+- [x] Egress proxy (`EgressProxy`): CONNECT and plain HTTP, `DomainAllowList`, refused-host log, body cap `proxy_max_body_bytes`, update without restart; `HTTP(S)_PROXY`/`NO_PROXY` set in the sandboxed env.
+- [ ] `bash` tool, hooks and stdio MCP servers start through `Sandbox::wrap`; "blocked by the sandbox" marker → core asks "run outside the sandbox?" (`sandbox.allowUnsandboxedCommands`). *(bash done; core's "run outside the sandbox?" question and hooks/MCP wiring: requests 387, 395)*
+- [ ] Auto mode wiring with 4.B (only when the sandbox is available; always-ask list); `sandbox.autoAllowBashIfSandboxed`. *(both sides built; the CLI must report the sandbox to the engine: requests 384, 387)*
+- [x] Escape suite per OS (`crates/manthan-sandbox/tests/escape/`) in the CI matrix (macOS, Linux, Windows).
+- [ ] `/sandbox` status panel (via 4.K table entry), `manthan doctor` line; docs page `cli/sandbox.md`. *(doctor line and panel text done; the panel itself with the terminal work)*
 - Config: `[sandbox]` (exists); flags `agent.sandbox.required`, `agent.sandbox.network_allowlist` (4.B adds).
 
 ### 4.B Permission engine v1 + settings (`crates/manthan-permissions`, `crates/manthan-settings`; requests 360, 361, 366)
 - [x] Phase 2 engine: deny > ask > allow > mode, tree-sitter-bash parsing, user/project/local files, org deny/ask and bypass flag (Phase 2 report; agent-interfaces.md § Permissions).
-- [ ] `PermissionMode::Auto` and all matches (request 360).
-- [ ] Settings hierarchy in `manthan-settings`: managed file per OS, org policy (flags + `GET /v1/agent/policy`), CLI `--settings`, plugin layer; trust filtering; managed locks. Property tests of the merge.
-- [ ] Loader moved onto `manthan-settings` (request 361); new keys accepted.
-- [ ] `PreToolUse` hook decisions in the check order (with 4.D); MCP tool rules `mcp__server__tool`; rules for the new tools (agent-settings.md § Permissions v1).
-- [ ] Audit log `audit.jsonl` (`[permissions] audit`); `/permissions` shows each rule's source and lets the user remove local/user rules.
-- [ ] `agent.*` server flags and the policy route (request 366).
+- [x] `PermissionMode::Auto` and all matches (request 360).
+- [x] Settings hierarchy in `manthan-settings`: managed file per OS, org policy (flags + `GET /v1/agent/policy`), CLI `--settings`, plugin layer; trust filtering; managed locks. Property tests of the merge.
+- [x] Loader moved onto `manthan-settings` (request 361); new keys accepted.
+- [ ] `PreToolUse` hook decisions in the check order (with 4.D); MCP tool rules `mcp__server__tool`; rules for the new tools (agent-settings.md § Permissions v1). *(engine side done; core still calls `check`: request 379)*
+- [x] Audit log `audit.jsonl` (`[permissions] audit`); `/permissions` shows each rule's source and lets the user remove local/user rules.
+- [x] `agent.*` server flags and the policy route (request 366).
 - Config: `[permissions] audit = true`, `auto_mode = false`.
 
 ### 4.C MCP (`crates/manthan-mcp`, `agent-core/src/mcp.rs`)
@@ -136,11 +136,11 @@ Items already built before this phase are ticked with their evidence.
 - Config: `[mcp]` (exists); flags `agent.mcp.allowed_servers`, `agent.mcp.denied_servers`.
 
 ### 4.D Hooks, skills, commands, plugins (`crates/manthan-extensibility`, `agent-core/src/{hooks,skills}.rs`)
-- [ ] Hook runner: command (sandboxed, timeout, tree kill) and HTTP (guarded) handlers, matchers, parallel runs, `HookOutcome` combination; all nine events emitted by core; `hook_completed` events; `/hooks` panel.
-- [ ] Skills: discovery in project/user/plugin, listing within budget, `skill` tool, `allowed-tools`.
-- [ ] Slash commands from `.manthan/commands/**.md`: arguments, `@` files, `` !`cmd` `` lines through permissions, per-turn `model` and `allowed-tools`.
-- [ ] Output styles (`outputStyle`, `/output-style`, built-ins).
-- [ ] Plugins: manifest loading, marketplaces (git via the `git` program, URL, directory), install/enable/disable/update/uninstall, Ed25519 signatures with `trusted_keys`, `manthan plugin sign`; a local test marketplace with a plugin whose skill, command, hook and MCP server all work (exit criterion 4).
+- [ ] Hook runner: command (sandboxed, timeout, tree kill) and HTTP (guarded) handlers, matchers, parallel runs, `HookOutcome` combination; all nine events emitted by core; `hook_completed` events; `/hooks` panel. *(done except `SubagentStop` (needs subagents) and hooks inside the sandbox in the CLI: request 395)*
+- [x] Skills: discovery in project/user/plugin, listing within budget, `skill` tool, `allowed-tools`.
+- [x] Slash commands from `.manthan/commands/**.md`: arguments, `@` files, `` !`cmd` `` lines through permissions, per-turn `model` and `allowed-tools`.
+- [x] Output styles (`outputStyle`, `/output-style`, built-ins).
+- [x] Plugins: manifest loading, marketplaces (git via the `git` program, URL, directory), install/enable/disable/update/uninstall, Ed25519 signatures with `trusted_keys`, `manthan plugin sign`; a local test marketplace with a plugin whose skill, command, hook and MCP server all work (exit criterion 4).
 - Config: `[hooks] [skills] [commands] [plugins]` (exist); flags `agent.hooks.managed_only`, `agent.plugins.allowed_marketplaces`.
 
 ### 4.E Subagents and background tasks (`agent-core/src/subagent/`, `tasks.rs`)
@@ -169,12 +169,12 @@ Items already built before this phase are ticked with their evidence.
 - Config: `[media]` (exists).
 
 ### 4.H App-server and SDKs (`crates/manthan-app-server`, `sdk/agent/`; requests 362, 371)
-- [ ] Dispatcher over `Agent`: every method in the spec, server requests for approvals and questions, opt-out events, backpressure, `$/cancelRequest`.
-- [ ] Transports: stdio, WebSocket (loopback, bearer token file), unix socket / named pipe (owner-only).
-- [ ] `manthan app-server` subcommand (`--listen`).
-- [ ] JSON Schema via schemars (`schema` feature), generator for TypeScript, Kotlin, Python; committed outputs; `just app-server-schema-check` in `just check`; compatibility test against the released schema.
-- [ ] TypeScript SDK driving a full turn in a test (exit criterion 6); Python SDK; README for Rust use of `manthan-agent-core`.
-- [ ] Remote attach design note (in the spec; server side in Phase 7).
+- [x] Dispatcher over `Agent`: every method in the spec, server requests for approvals and questions, opt-out events, backpressure, `$/cancelRequest`.
+- [ ] Transports: stdio, WebSocket (loopback, bearer token file), unix socket / named pipe (owner-only). *(named pipes wait for a `manthan-os` helper: request 377)*
+- [x] `manthan app-server` subcommand (`--listen`).
+- [x] JSON Schema via schemars (`schema` feature), generator for TypeScript, Kotlin, Python; committed outputs; `just app-server-schema-check` in `just check`; compatibility test against the released schema.
+- [x] TypeScript SDK driving a full turn in a test (exit criterion 6); Python SDK; README for Rust use of `manthan-agent-core`.
+- [x] Remote attach design note (in the spec; server side in Phase 7).
 - Config: `[app_server]` (exists).
 
 ### 4.I More tools (`crates/manthan-tools`; request 370)
@@ -228,22 +228,21 @@ Answered by the user on 2026-12-29 ("yes do all these and make proper documentat
 | Workstream | Branch | State | Notes |
 |---|---|---|---|
 | 4.0 contract | `ws/p4-0-contract` | Merged 2026-12-29 | specs, ADRs, crates, requests 360–373; `just check` 1,664 passed |
-| 4.A sandbox | `ws/p4-a-sandbox` | Building (wave 1) | |
-| 4.B permissions + settings | `ws/p4-b-permissions` | Building (wave 1) | |
+| 4.A sandbox | `ws/p4-a-sandbox` | Merged 2026-12-29 | 104 sandbox tests; Linux code first compiled in CI |
+| 4.B permissions + settings | `ws/p4-b-permissions` | Merged 2026-12-29 | auto mode, settings layers, audit log, policy route |
 | 4.C MCP | — | Waiting (wave 2) | |
-| 4.D extensibility | `ws/p4-d-extensibility` | Building (wave 1) | |
+| 4.D extensibility | `ws/p4-d-extensibility` | Merged 2026-12-29 | hooks, skills, commands, styles, plugins |
 | 4.E subagents | — | Waiting (wave 2) | |
 | 4.F context + memory | — | Waiting (wave 2) | |
-| 4.G media | — | Waiting (wave 2) | |
-| 4.H app-server + SDKs | `ws/p4-h-app-server` | Building (wave 1) | |
+| 4.G media | `ws/p4-g-media` | Building (wave 2) | |
+| 4.H app-server + SDKs | `ws/p4-h-app-server` | Merged 2026-12-29 | TypeScript and Python SDKs; Kotlin types not compiled |
 | 4.I tools | — | Waiting (wave 3) | |
 | 4.J evals | — | Waiting (wave 4) | |
 | 4.K terminal | — | Waiting (wave 3) | |
 | 4.V verification | — | Waiting | |
 
 ## Known problems
-- The Phase 2 settings loader in `manthan-permissions` rejects the new settings keys (`hooks`, `sandbox`, `enabledPlugins`, …) with "unknown field" until 4.B moves it onto `manthan-settings` (request 361). Do not write those keys into real settings files before then.
-- `PermissionMode` has no `auto` yet (request 360); auto-mode tests wait for 4.B.
-- `manthan_sandbox::detect` returns `Unsupported` on every OS until 4.A.
+- Worktrees that share `target/` overwrite each other's build files: cargo names a workspace crate's output by its path inside the workspace, which is the same in every worktree. Failures such as "can't find crate" (E0463) or a stale `target/debug/manthan` come from that; the coordinator's merge check on `main` is the gate.
+- Auto mode stays unavailable in the real CLI until the runtime passes the sandbox to core and reports it to the engine (requests 384, 387).
 - `/help` still says MCP, hooks, agents, plugins, rewind and vim mode are planned.
 - New duplicate crate versions (sha1/digest 0.10 family from the WebSocket handshake, nix 0.28, miniz_oxide 0.8) are skipped in `deny.toml`; drop the skips when upstreams move.
