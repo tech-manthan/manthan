@@ -15,6 +15,7 @@ pub mod edit;
 pub mod glob;
 pub mod grep;
 mod input;
+pub mod lsp;
 pub mod media;
 pub mod notebook;
 pub mod output;
@@ -166,6 +167,14 @@ pub fn builtin(config: Arc<ToolsConfig>) -> Vec<Arc<dyn Tool>> {
         tools.push(Arc::new(fetch));
     }
     tools.push(Arc::new(todo::TodoTool));
+    if config.lsp {
+        let sessions = Arc::new(lsp::LspSessions::default());
+        tools.push(Arc::new(lsp::LspTool::new(Arc::clone(&sessions))));
+        tools.push(Arc::new(lsp::LspRenameTool::new(
+            sessions,
+            Arc::clone(&files),
+        )));
+    }
     if config.notebook_edit {
         tools.push(Arc::new(notebook::NotebookEditTool::new(files)));
     }

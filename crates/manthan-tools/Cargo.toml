@@ -11,6 +11,14 @@ publish = false
 # In-memory fakes for tests (`testing` module).
 test-util = []
 
+# A fake language server for the `lsp` tool's tests.
+[[bin]]
+name = "manthan-fake-lsp"
+path = "tests/fake/lsp.rs"
+required-features = ["test-util"]
+test = false
+doc = false
+
 [dependencies]
 manthan-agent-protocol = { workspace = true }
 manthan-sandbox = { workspace = true }
