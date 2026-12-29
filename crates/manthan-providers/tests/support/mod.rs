@@ -25,6 +25,8 @@ pub struct Recorded {
     /// Lower-case names.
     pub headers: HashMap<String, String>,
     pub body: Value,
+    /// The body as sent (for non-JSON uploads).
+    pub raw: Vec<u8>,
 }
 
 /// One scripted answer.
@@ -184,6 +186,7 @@ async fn serve(
         path,
         headers,
         body: serde_json::from_slice(body).unwrap_or(Value::Null),
+        raw: body.to_vec(),
     });
     let reply = replies
         .lock()

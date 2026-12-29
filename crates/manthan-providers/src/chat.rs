@@ -112,6 +112,14 @@ pub enum ContentBlock {
         /// Input object.
         input: serde_json::Value,
     },
+    /// An image (user messages only). The agent core sends it only to a model with the
+    /// `vision` capability; for others it sends a text description instead.
+    Image {
+        /// `image/png`, `image/jpeg`, `image/gif` or `image/webp`.
+        media_type: String,
+        /// Standard base64 with padding.
+        data: String,
+    },
     /// The result of a tool call.
     ToolResult {
         /// Call id.
