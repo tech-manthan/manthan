@@ -14,6 +14,7 @@ pub mod edit;
 pub mod glob;
 pub mod grep;
 mod input;
+pub mod media;
 pub mod output;
 pub mod paths;
 pub mod read;
@@ -58,6 +59,9 @@ pub struct ToolContext {
     pub todos: Arc<Mutex<Vec<TodoItem>>>,
     /// Tool settings from config.
     pub config: Arc<ToolsConfig>,
+    /// Converts pictures, PDFs, Office files and other media for `read` and `web_fetch`
+    /// (`None`: media input is off and binary files are refused).
+    pub media: Option<Arc<dyn media::MediaHook>>,
 }
 
 /// Failures that are not an answer for the model. Errors the model can act on (no such file,
