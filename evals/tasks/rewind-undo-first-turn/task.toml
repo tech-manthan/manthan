@@ -1,0 +1,13 @@
+  prompt = "In settings.json, change the theme to `dark` and the font size to 20. Use the edit tool."
+  category = "rewind"
+  language = "json"
+
+  # The user undoes the whole first turn: files and conversation as before it.
+  [[turns]]
+  rewind = { turn = 1, scope = "both", before = true }
+
+  [[turns]]
+  prompt = "In settings.json, change only the font size, to 14. Keep everything else as it is. Use the edit tool."
+
+[config.checkpoints]
+enabled = true
