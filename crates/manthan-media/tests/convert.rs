@@ -520,7 +520,9 @@ async fn audio_through_whisper_cpp() {
             std::env::var_os("MANTHAN_TEST_WHISPER_REQUIRE").is_none_or(|v| v != "1"),
             "whisper-cli or the Whisper model is missing and MANTHAN_TEST_WHISPER_REQUIRE=1"
         );
-        eprintln!("SKIP: whisper-cli and a Whisper model are missing (see docs/ops/agent-test-setup.md)");
+        eprintln!(
+            "SKIP: whisper-cli and a Whisper model are missing (see docs/ops/agent-test-setup.md)"
+        );
         return;
     }
     let p = pipeline(MediaConfig {
