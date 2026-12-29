@@ -40,6 +40,12 @@ pub struct ReadInput {
     /// Most lines to return (default from config).
     #[serde(default)]
     pub limit: Option<u64>,
+    /// Pages, slides, rows or notebook cells of a media file, like "3" or "3-7".
+    #[serde(default)]
+    pub pages: Option<String>,
+    /// Seconds of an audio or video file, like "30-90" or "1:30-2:00".
+    #[serde(default)]
+    pub seconds: Option<String>,
 }
 
 /// The `read` tool.
@@ -124,6 +130,11 @@ impl Tool for ReadTool {
     ) -> Result<ToolOutput, ToolError> {
         let input: ReadInput = input::parse("read", &input)?;
         let source = source(&input, &ctx)?;
+        if let (Source::File(path), Some(media)) = (&source, ctx.media.clone())
+            && let Some(out) = self.read_media(path, &input, media.as_ref(), &ctx).await
+        {
+            return out;
+        }
         let files = Arc::clone(&self.files);
         tokio::task::spawn_blocking(move || match source {
             Source::Spill(handle, path) => {
@@ -152,6 +163,62 @@ impl Tool for ReadTool {
         .await
         .map_err(|e| ToolError::Internal(format!("read task failed: {e}")))?
     }
+}
+
+impl ReadTool {
+    /// A media file through the media hook; `None` when it is not one (read as text).
+    async fn read_media(
+        &self,
+        path: &Path,
+        input: &ReadInput,
+        media: &dyn crate::media::MediaHook,
+        ctx: &ToolContext,
+    ) -> Option<Result<ToolOutput, ToolError>> {
+        let shown = paths::display(path, ctx);
+        if let Some(err) = check_readable(path, &shown) {
+            return Some(Ok(err));
+        }
+        let ranged = input.pages.is_some() || input.seconds.is_some();
+        let head = read_head(path).ok()?;
+        if !media.converts(path, &head, ranged) {
+            return None;
+        }
+        let mut range = crate::media::MediaRange::default();
+        if let Some(pages) = &input.pages {
+            match crate::media::parse_pages(pages) {
+                Ok(p) => range.pages = Some(p),
+                Err(e) => return Some(Ok(model_error(e))),
+            }
+        }
+        if let Some(seconds) = &input.seconds {
+            match crate::media::parse_seconds(seconds) {
+                Ok(s) => range.seconds = Some(s),
+                Err(e) => return Some(Ok(model_error(e))),
+            }
+        }
+        Some(
+            match media.convert_file(path, range, ctx.cancel.clone()).await {
+                Ok(converted) => {
+                    let out = crate::media::output(&format!("{shown}:"), converted, ctx);
+                    if out.is_ok() {
+                        self.files.record(&ctx.thread_id, &paths::real(path, ctx));
+                    }
+                    out
+                }
+                Err(crate::media::MediaFailure::Cancelled) => Err(ToolError::Cancelled),
+                Err(crate::media::MediaFailure::Message(m)) => {
+                    Ok(model_error(format!("Cannot read {shown}: {m}")))
+                }
+            },
+        )
+    }
+}
+
+/// The first bytes of a file, to tell its type.
+fn read_head(path: &Path) -> std::io::Result<Vec<u8>> {
+    let mut head = Vec::with_capacity(64);
+    std::fs::File::open(path)?.take(64).read_to_end(&mut head)?;
+    Ok(head)
 }
 
 /// An error result when `path` is missing or a directory.
