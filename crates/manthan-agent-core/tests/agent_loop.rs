@@ -884,7 +884,9 @@ async fn compaction_summarises_older_turns_above_the_threshold() {
     assert!(requests[1].tools.is_empty());
     let next = seen(&requests[2]);
     assert!(next.contains("## Goal\nSay hi.") && next.contains("second"));
-    assert!(!next.contains("first xxx"));
+    // The first request stays pinned, cut short; the rest of the turn is gone.
+    assert!(next.contains("## Original request (pinned)\nfirst xxx"));
+    assert!(!next.contains(&long));
     // The transcript keeps everything.
     let entries = transcript(&store, thread.id()).await;
     assert!(entries.iter().any(|e| matches!(e, TranscriptEntry::Item { item } if matches!(&item.kind, ItemKind::UserMessage { .. }) && serde_json::to_string(item).unwrap().contains("first xxx"))));

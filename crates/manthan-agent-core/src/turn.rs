@@ -79,6 +79,7 @@ pub(crate) async fn run(
         )
         .await
         .map_err(|e| storage(&e));
+    let is_turn = matches!(work, Work::Turn(_));
     let result = match started {
         Err(e) => Err(e),
         Ok(()) => match work {
@@ -108,6 +109,9 @@ pub(crate) async fn run(
             (TurnStatus::Failed, Some(e))
         }
     };
+    if is_turn {
+        crate::checkpoint::after_turn(inner, state, &turn).await;
+    }
     end(inner, state, &turn, status, err).await;
 }
 
@@ -209,21 +213,21 @@ async fn record_user(
     .await;
     let mut attachments = attachments;
     attachments.extend(crate::hooks::take_context(state));
+    attachments.extend(crate::checkpoint::take_note(state));
+    attachments.extend(crate::memory::recall(inner, state, &user.content).await);
     if !attachments.is_empty() {
         state.mentions.insert(item.id, attachments);
     }
-    if state.thread.title.is_none()
-        && let Some(title) = input::title_of(&user.content)
+    let title = input::title_of(&user.content);
+    record(inner, state, item).await?;
+    // The session is named after its first message unless it was named already.
+    if inner.control().title.is_none()
+        && let Some(title) = title
+        && inner.set_title(&title, false).await.is_ok()
     {
-        state.thread.title = Some(title.clone());
-        inner
-            .patch_session(SessionPatch {
-                title: Some(title),
-                ..SessionPatch::default()
-            })
-            .await;
+        state.thread.title = inner.control().title.clone();
     }
-    record(inner, state, item).await
+    Ok(())
 }
 
 pub(crate) fn provider_error(e: &ProviderError) -> AgentError {
@@ -357,6 +361,7 @@ pub(crate) fn request(
         items: &state.items,
         mentions: &state.mentions,
         micro_through: state.micro_through,
+        micro_inputs: inner.deps().config.context.micro_compact_inputs,
         max_output_tokens: cfg.max_output_tokens.map(|m| m.min(caps.max_output_tokens)),
         reasoning: if caps.reasoning {
             inner.control().reasoning
@@ -961,6 +966,19 @@ async fn run_calls(
                 return Ok(true);
             }
             prepared.push(p);
+        }
+        for p in &prepared {
+            if let Prepared::Run {
+                target:
+                    PermissionTarget::Paths {
+                        paths,
+                        access: PathAccess::Write,
+                    },
+                ..
+            } = p
+            {
+                crate::checkpoint::before_write(inner, state, paths).await;
+            }
         }
         let before = state
             .todos

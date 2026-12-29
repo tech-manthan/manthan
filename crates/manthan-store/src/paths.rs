@@ -60,6 +60,16 @@ impl ManthanHome {
         Ok(())
     }
 
+    /// Creates `dir` (and missing parents) owner-only, like the root; for directories the
+    /// agent keeps under the home (checkpoints, auto memory).
+    pub fn ensure_private_dir(&self, dir: &Path) -> Result<(), StoreError> {
+        self.ensure()?;
+        manthan_os::fs::create_private_dir_all(dir).map_err(|source| StoreError::Io {
+            path: dir.to_owned(),
+            source,
+        })
+    }
+
     /// The root directory.
     pub fn root(&self) -> &Path {
         &self.root

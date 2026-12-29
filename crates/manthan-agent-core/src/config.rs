@@ -1,6 +1,7 @@
 //! `~/.manthan/config.toml`. The CLI loads it (file, then `MANTHAN_CLI_*` env, then flags).
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 use manthan_agent_protocol::ModelRef;
 use manthan_extensibility::{CommandsConfig, HooksConfig, PluginsConfig, SkillsConfig};
@@ -134,6 +135,15 @@ pub struct MemoryConfig {
     pub semantic_recall: bool,
     /// Embedding model, `<provider>/<model>` (`None`: no recall).
     pub embedding_model: Option<String>,
+    /// Directories (relative to the project root, or absolute) whose Markdown files recall
+    /// searches besides the auto-memory entries.
+    pub recall_dirs: Vec<PathBuf>,
+    /// Most chunks attached to one message.
+    pub recall_top_k: u32,
+    /// Least cosine similarity, in percent, for a chunk to be attached.
+    pub recall_min_similarity: u8,
+    /// Most files recall reads.
+    pub recall_max_files: u32,
 }
 
 impl Default for MemoryConfig {
@@ -144,6 +154,10 @@ impl Default for MemoryConfig {
             org_memory: false,
             semantic_recall: false,
             embedding_model: None,
+            recall_dirs: Vec::new(),
+            recall_top_k: 3,
+            recall_min_similarity: 30,
+            recall_max_files: 200,
         }
     }
 }
@@ -266,6 +280,12 @@ pub struct ContextConfig {
     pub summary_max_tokens: u64,
     /// Load a directory's `AGENTS.md` when a tool first touches a file in it.
     pub directory_memory: bool,
+    /// Micro-compaction also shortens long text inside old file-writing tool calls (the
+    /// content of a `write`, the strings of an `edit`). Off by default.
+    pub micro_compact_inputs: bool,
+    /// Thresholds per model, keyed `<provider>/<model>` or `<model>` (the first wins): a
+    /// small window can compact earlier and keep fewer turns than a large one.
+    pub models: BTreeMap<String, ContextOverrides>,
 }
 
 impl Default for ContextConfig {
@@ -279,8 +299,27 @@ impl Default for ContextConfig {
             max_memory_bytes: 128 * 1024,
             summary_max_tokens: 2_048,
             directory_memory: true,
+            micro_compact_inputs: false,
+            models: BTreeMap::new(),
         }
     }
+}
+
+/// `[context.models."<provider>/<model>"]`: compaction settings for one model; every key
+/// left out keeps the `[context]` value.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ContextOverrides {
+    /// Above this, drop old tool outputs.
+    pub micro_compact_percent: Option<u8>,
+    /// Above this, summarise older turns.
+    pub compact_percent: Option<u8>,
+    /// Tokens kept free for the answer.
+    pub reserve_output_tokens: Option<u64>,
+    /// Recent turns never compacted.
+    pub keep_recent_turns: Option<u32>,
+    /// Output cap of the compaction summary.
+    pub summary_max_tokens: Option<u64>,
 }
 
 /// `[ui]`: terminal UI.

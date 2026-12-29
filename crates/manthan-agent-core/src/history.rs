@@ -26,10 +26,15 @@ pub(crate) struct Replay {
     pub open_turn: Option<(TurnId, ModelRef)>,
     /// The plan list as the last successful `todo` call left it.
     pub todos: Vec<TodoItem>,
+    /// Checkpoints that can still be rewound to, oldest first.
+    pub checkpoints: Vec<manthan_store::CheckpointRecord>,
 }
 
 pub(crate) fn replay(entries: Vec<TranscriptEntry>) -> Replay {
-    let mut out = Replay::default();
+    let mut out = Replay {
+        checkpoints: crate::checkpoint::replay(&entries),
+        ..Replay::default()
+    };
     for entry in entries {
         match entry {
             TranscriptEntry::Thread { thread } => out.header = Some(thread),
@@ -44,10 +49,22 @@ pub(crate) fn replay(entries: Vec<TranscriptEntry>) -> Replay {
                 }
             }
             TranscriptEntry::ModeChanged { mode, .. } => out.mode = Some(mode),
+            // A rewind of the conversation drops the later items from the model's context.
+            TranscriptEntry::Rewound {
+                scope: manthan_agent_protocol::RewindScope::Conversation
+                | manthan_agent_protocol::RewindScope::Both,
+                through_item,
+                ..
+            } => {
+                if let Some(p) = out.items.iter().position(|i| i.id == through_item) {
+                    out.items.truncate(p + 1);
+                }
+            }
             _ => {}
         }
     }
-    out.todos = todos_of(&out.items);
+    // The plan as the conversation left it (a `/clear` empties it).
+    out.todos = todos_of(&out.items[crate::compact::since_clear(&out.items)..]);
     out
 }
 
