@@ -44,6 +44,8 @@ Use `pdfium-mac-x64.tgz` on an Intel Mac, `pdfium-linux-x64.tgz` on Linux and
 in `config.toml`. When that is not set, it looks in `~/.manthan/lib/pdfium/` and then in the usual
 system library folders.
 
+How the agent uses these programs, and its `[media]` settings, is on the docs page `cli/media`.
+
 Variables for the tests:
 
 | Variable | Meaning |

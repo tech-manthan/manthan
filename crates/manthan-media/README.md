@@ -14,7 +14,7 @@ the images as text first.
 | xlsx, csv | `calamine`; first rows plus the schema, more on request |
 | Notebooks | JSON: cells, outputs, output images |
 | Audio | `whisper.cpp` as an external program or Manthan Server's transcription endpoint |
-| Video | `ffmpeg` as an external program: scene-change keyframes (capped) plus the audio transcript |
+| Video | `ffmpeg` as an external program: evenly spaced frames (one every `video_frame_interval_secs`, at most `video_max_frames`) plus the audio transcript |
 
 External programs are found on `PATH` or named in `[media]`; none is bundled. Contract:
 `docs/specs/agent-extensions.md` § Media. Decision record: ADR-0027.
