@@ -111,8 +111,11 @@ impl ToolSel {
         match self {
             Self::Mcp { .. } => false,
             Self::Bash => t == "bash",
-            Self::Read => t == "read",
-            Self::Edit => t == "edit" || t == "write" || t == "notebookedit",
+            // The language server only reads; a rename changes files like an edit does.
+            Self::Read => t == "read" || t == "lsp",
+            Self::Edit => {
+                t == "edit" || t == "write" || t == "notebookedit" || t == "lsprename"
+            }
             Self::Write => t == "write",
             Self::Glob => t == "glob",
             Self::Grep => t == "grep",
@@ -506,6 +509,29 @@ mod tests {
 
     fn pat(s: &str) -> CommandPattern {
         CommandPattern::parse(s).unwrap()
+    }
+
+    #[test]
+    fn bare_rules_cover_the_tools_of_their_kind() {
+        let covers = |rule: &str, tool: &str| ToolSel::from_name(rule).covers_tool(tool);
+        for tool in ["edit", "write", "notebook_edit", "lsp_rename", "LspRename"] {
+            assert!(covers("Edit", tool), "Edit covers {tool}");
+        }
+        for tool in ["read", "lsp", "Lsp"] {
+            assert!(covers("Read", tool), "Read covers {tool}");
+        }
+        // Each the other way round, and the narrower rules, stay as they were.
+        assert!(!covers("Read", "lsp_rename"));
+        assert!(!covers("Edit", "lsp"));
+        assert!(!covers("Edit", "read"));
+        assert!(!covers("Write", "lsp_rename"));
+        assert!(!covers("Lsp", "lsp_rename"));
+        assert!(covers("Lsp", "lsp"));
+        assert!(covers("LspRename", "lsp_rename"));
+        assert!(!covers("Read", "grep"));
+        // A built-in rule never names an MCP tool, whatever its name.
+        assert!(!covers("Read", "mcp__lsp__lsp"));
+        assert!(!covers("Edit", "mcp__x__lsp_rename"));
     }
 
     #[test]
