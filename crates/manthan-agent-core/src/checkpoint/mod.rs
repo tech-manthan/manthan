@@ -878,6 +878,7 @@ mod tests {
     fn the_empty_conversation_marker_round_trips_and_keeps_nothing() {
         let id = no_item();
         let text = serde_json::to_string(&id).unwrap();
+        assert_eq!(text, "\"item_0000000000e008000000000000\"");
         assert_eq!(serde_json::from_str::<ItemId>(&text).unwrap(), id);
         assert_ne!(ItemId::new_v7(), id);
         assert_eq!(kept_len(&[], id), Some(0));
