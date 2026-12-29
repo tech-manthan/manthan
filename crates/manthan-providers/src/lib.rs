@@ -108,6 +108,17 @@ pub trait ModelProvider: Send + Sync + 'static {
 
     /// Counts the prompt tokens of `request` (its `max_output_tokens` is ignored).
     async fn count_tokens(&self, request: &ChatRequest) -> Result<TokenCount, ProviderError>;
+
+    /// Embeddings of `inputs` by `model`, one vector per input, in order (`POST
+    /// /embeddings`, OpenAI format). Providers without an embeddings endpoint answer
+    /// [`ProviderError::Unsupported`].
+    async fn embed(&self, model: &str, inputs: &[String]) -> Result<Vec<Vec<f32>>, ProviderError> {
+        let _ = (model, inputs);
+        Err(ProviderError::Unsupported(format!(
+            "provider {} offers no embeddings",
+            self.name()
+        )))
+    }
 }
 
 /// Builds the provider configured as `[providers.<name>]`.

@@ -156,6 +156,22 @@ impl ModelProvider for OpenAiProvider {
         ))
     }
 
+    async fn embed(&self, model: &str, inputs: &[String]) -> Result<Vec<Vec<f32>>, ProviderError> {
+        if inputs.is_empty() {
+            return Ok(Vec::new());
+        }
+        let body = serde_json::json!({
+            "model": model,
+            "input": inputs,
+            "encoding_format": "float",
+        });
+        let value = self
+            .http
+            .json::<Value>(Method::POST, "embeddings", Some(&body), Some(model))
+            .await?;
+        embeddings_of(value, inputs.len())
+    }
+
     async fn count_tokens(&self, request: &ChatRequest) -> Result<TokenCount, ProviderError> {
         if self.flavor != Flavor::Manthan || self.no_tokenizer.load(Ordering::Relaxed) {
             return Ok(caps::estimate(request));
@@ -195,6 +211,52 @@ impl ModelProvider for OpenAiProvider {
             Err(e) => Err(e),
         }
     }
+}
+
+/// The vectors of an embeddings answer, in input order; anything malformed is a protocol error.
+/// Values become `f32`, which keeps what matters for cosine similarity.
+#[allow(clippy::cast_possible_truncation)]
+fn embeddings_of(value: Value, inputs: usize) -> Result<Vec<Vec<f32>>, ProviderError> {
+    let bad = |what: &str| ProviderError::Protocol(format!("embeddings: {what}"));
+    let data = value
+        .get("data")
+        .and_then(Value::as_array)
+        .ok_or_else(|| bad("no `data` list in the answer"))?;
+    if data.len() != inputs {
+        return Err(bad(&format!("{} vectors for {inputs} inputs", data.len())));
+    }
+    let mut out: Vec<Option<Vec<f32>>> = vec![None; inputs];
+    for (n, entry) in data.iter().enumerate() {
+        let index = entry
+            .get("index")
+            .and_then(Value::as_u64)
+            .and_then(|i| usize::try_from(i).ok())
+            .unwrap_or(n);
+        let vector: Vec<f32> = entry
+            .get("embedding")
+            .and_then(Value::as_array)
+            .ok_or_else(|| bad("an entry without an `embedding` list"))?
+            .iter()
+            .map(|v| {
+                v.as_f64()
+                    .filter(|f| f.is_finite())
+                    .map(|f| f as f32)
+                    .ok_or_else(|| bad("a value that is not a finite number"))
+            })
+            .collect::<Result<_, _>>()?;
+        if vector.is_empty() {
+            return Err(bad("an empty vector"));
+        }
+        let slot = out
+            .get_mut(index)
+            .ok_or_else(|| bad(&format!("index {index} out of range")))?;
+        if slot.replace(vector).is_some() {
+            return Err(bad(&format!("index {index} twice")));
+        }
+    }
+    out.into_iter()
+        .map(|v| v.ok_or_else(|| bad("a missing index")))
+        .collect()
 }
 
 fn prompt_cache() -> PromptCache {
