@@ -1,0 +1,30 @@
+  · subagent explorer started (local/tiny)
+  · subagent explorer done: The parser is in src/parse.rs.
+  · shell task task_01kd7jw412e008000000000001 running: npm run dev
+  · shell task task_01kd7jw412e008000000000002 running: cargo build
+  · shell task task_01kd7jw412e008000000000002 failed, exit code 101: cargo build
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ ───────────────────────────────────────────────────────────────────────────────────────────────────
+ Ask Manthan to do something  (/ commands, @ files, ! shell, /help)
+ ───────────────────────────────────────────────────────────────────────────────────────────────────
+ default  (shift+tab) no model

@@ -15,6 +15,7 @@ pub mod permissions;
 pub mod render;
 pub mod shell;
 pub mod suggest;
+pub mod tasks;
 pub mod theme;
 pub mod wrap;
 
@@ -877,6 +878,11 @@ async fn command(s: &mut Session, app: &mut App, cmd: Slash) {
         cmd @ (Slash::Hooks | Slash::Skills | Slash::Plugin(_) | Slash::OutputStyle(_)) => {
             extensions_command(s, app, cmd).await;
         }
+        Slash::Tasks(arg) => tasks::command(s.thread.as_ref(), app, &s.runtime.config, arg.as_deref()).await,
+        Slash::Agents => app.panel(
+            "Agents",
+            tasks::agents_panel(&s.runtime.extensions, &s.runtime.config),
+        ),
         Slash::Cost => cost_panel(s, app).await,
         Slash::Doctor => doctor_panel(s, app),
         Slash::Config(arg) => config_command(s, app, arg.as_deref()),

@@ -125,10 +125,21 @@ shell_expansion = true         # run !`cmd` lines of a command (through the perm
 enabled = false                # load enabled plugins; allow `manthan plugin` to install them
 require_signature = true       # only plugins signed by a trusted key
 trusted_keys = []              # base64 Ed25519 public keys
+
+[subagents]
+enabled = false                # offer the task tool and agents from .manthan/agents
+max_parallel = 4               # most subagents running at once (an org flag can lower it)
+max_depth = 1                  # nesting; 1 = subagents cannot start subagents
+max_steps = 100                # most model calls of one subagent run
+worktrees = true               # allow isolation: "worktree" (git worktree per run)
+background_tasks = false       # background subagents, send_message, monitor, bash run_in_background
+max_background_tasks = 8       # most background tasks running at once per session
+scheduled_tasks = false        # the schedule tool: prompts sent later while the session is open
 ```
 
-[Hooks](../hooks/), [skills](../skills/), [custom commands](../custom-commands/) and
-[plugins](../plugins/) each have their own page.
+[Hooks](../hooks/), [skills](../skills/), [custom commands](../custom-commands/),
+[plugins](../plugins/) and [subagents and background tasks](../subagents/) each have their own
+page.
 
 What each `[ui]` key does is on [Keyboard and shortcuts](../keyboard/#settings) and
 [Slash commands](../commands/#switching-commands-off). In the interface, `/config` shows every
