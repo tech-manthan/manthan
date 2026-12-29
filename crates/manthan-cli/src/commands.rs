@@ -302,6 +302,7 @@ async fn run_app_server(ctx: Context, listen: &str) -> Result<i32, CliError> {
         ctx.global.trust_project || trust::state(ctx.home.root(), &project.root)?.trusted();
     let spec = RuntimeSpec {
         cli_rules: ctx.cli_rules(),
+        settings: ctx.global.settings.clone(),
         model: ctx.model()?,
         trust_project: trusted,
         allow_bypass: allow_bypass(),
