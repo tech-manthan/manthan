@@ -269,6 +269,16 @@ class ForkPoint(TypedDict):
     through_item: NotRequired[ItemId | None]
 
 
+class ImagePart(TypedDict):
+    """An image ready to send to a model: already resized to the media limits."""
+    # Standard base64 with padding.
+    data: str
+    # What it shows, for people and for text-only models ("page 3", "frame at 00:42").
+    label: str
+    # `image/png` or `image/jpeg` (also `image/gif`, `image/webp` from other sources).
+    media_type: str
+
+
 class InitializeParams(TypedDict):
     """`initialize` params."""
     # Its capabilities.
@@ -522,6 +532,10 @@ class ToolOutput(TypedDict):
     """Output of a tool run, as the model sees it."""
     # Text for the model (already truncated: head + tail + "N lines omitted …").
     content: str
+    # Images for the model, in order after `content` (a `read` of a picture or a PDF page,
+    # an MCP image result). `content` names each one as `[Image: <label>]`. A model without
+    # vision gets a text description or a note instead.
+    images: NotRequired[list[ImagePart]]
     # `true` when the tool failed; `content` then says why, in words the model can act on.
     is_error: NotRequired[bool]
     # Set when `content` is a truncated view of a larger output.

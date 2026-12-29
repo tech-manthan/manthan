@@ -252,3 +252,20 @@ fn ids_keep_their_prefix() {
     wrong["id"] = Value::String("turn_01kd7jw402e008000000000003".to_owned());
     assert!(serde_json::from_value::<Thread>(wrong).is_err());
 }
+
+#[test]
+fn tool_output_images_round_trip_and_are_left_out_when_empty() {
+    let v: Value = serde_json::from_str(&fixture("tool-output-images.json")).unwrap();
+    let kind: ItemKind = round_trip(&v, "tool-output-images.json");
+    let ItemKind::ToolResult(result) = kind else {
+        panic!("not a tool result")
+    };
+    assert_eq!(result.output.images.len(), 1);
+    assert_eq!(result.output.images[0].label, "page 2");
+    // Older transcripts without the field still read; an empty list is not written.
+    let mut old = v.clone();
+    old["output"].as_object_mut().unwrap().remove("images");
+    let kind: ItemKind = serde_json::from_value(old).unwrap();
+    let back = serde_json::to_value(&kind).unwrap();
+    assert!(back["output"].get("images").is_none(), "{back}");
+}

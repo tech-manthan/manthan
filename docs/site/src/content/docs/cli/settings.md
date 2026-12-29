@@ -50,6 +50,24 @@ linux_mechanism = "auto"       # "auto", "bubblewrap" or "landlock"
 egress_proxy = true            # the local proxy for allowed hosts (false: no network in the sandbox)
 proxy_max_body_bytes = 67108864  # largest plain-HTTP body the proxy relays
 
+[media]                        # pictures, PDFs, Office files, audio and video, see Media
+enabled = false                # convert media files for read, web_fetch, @ mentions and pasted images
+max_image_side = 1568          # longest side of an image sent to the model, in pixels
+max_images = 20                # images sent at most (the newest; older ones become a note)
+max_file_bytes = 104857600     # larger files are refused
+pdf_default_pages = 20         # pages of a PDF read when `pages` is not given (also slides, cells)
+table_default_rows = 200       # rows of a sheet or CSV read when `pages` is not given
+# pdfium_library = "/path/to/libpdfium.dylib"  # default: ~/.manthan/lib/pdfium/, then the system
+# ffmpeg = "/path/to/ffmpeg"                   # default: ffmpeg on PATH
+# whisper = "/path/to/whisper-cli"             # default: whisper-cli on PATH
+# whisper_model = "/path/to/ggml-base.en.bin"  # needed for whisper-cli
+video_frame_interval_secs = 2.0  # one video frame every this many seconds
+video_max_frames = 24          # frames of one video at most
+vision_fallback = false        # describe images with vision_model for a model without vision
+# vision_model = "<provider>/<model>"         # default: the server flag agent.media.vision_model
+# transcription_model = "<provider>/<model>"  # transcribe on the server instead of whisper-cli
+program_timeout_secs = 300     # ffmpeg, ffprobe and whisper-cli are stopped after this
+
 [ui]
 show_reasoning = false         # true: keep the model's thinking open after it finishes (Ctrl+O toggles)
 color = true                   # NO_COLOR also turns colour off

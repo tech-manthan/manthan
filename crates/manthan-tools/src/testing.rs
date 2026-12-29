@@ -31,6 +31,7 @@ impl FakeTool {
                 content: content.to_owned(),
                 is_error: false,
                 truncation: None,
+                images: Vec::new(),
             },
             calls: Mutex::default(),
         }
@@ -104,6 +105,7 @@ pub fn context(root: PathBuf) -> ToolContext {
         todos: Arc::default(),
         config: Arc::new(ToolsConfig::default()),
         sandbox: None,
+        media: None,
     }
 }
 

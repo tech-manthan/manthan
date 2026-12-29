@@ -44,13 +44,27 @@ Use `pdfium-mac-x64.tgz` on an Intel Mac, `pdfium-linux-x64.tgz` on Linux and
 in `config.toml`. When that is not set, it looks in `~/.manthan/lib/pdfium/` and then in the usual
 system library folders.
 
+How the agent uses these programs, and its `[media]` settings, is on the docs page `cli/media`.
+
 Variables for the tests:
 
 | Variable | Meaning |
 |---|---|
 | `MANTHAN_TEST_PDFIUM_LIBRARY` | path of the pdfium library (default: the lookup above) |
 | `MANTHAN_TEST_WHISPER_MODEL` | path of the Whisper model (default: `models/ggerganov__whisper.cpp__ggml-base.en.bin`) |
-| `MANTHAN_TEST_MEDIA_REQUIRE=1` | fail instead of skip when a media tool is missing |
+| `MANTHAN_TEST_MEDIA_REQUIRE=1` | fail instead of skip when pdfium or `ffmpeg` is missing |
+| `MANTHAN_TEST_WHISPER_REQUIRE=1` | fail instead of skip when `whisper-cli` or the Whisper model is missing |
+
+Run them all locally with
+`MANTHAN_TEST_MEDIA_REQUIRE=1 MANTHAN_TEST_WHISPER_REQUIRE=1 cargo test -p manthan-media`.
+The CI job `media` (the last job of `.github/workflows/ci.yml`) installs `ffmpeg` and the
+pdfium library (its download checked against a SHA-256) and runs `cargo test -p manthan-media`
+with `MANTHAN_TEST_MEDIA_REQUIRE=1`; the Whisper test skips there.
+
+The sample files in `crates/manthan-media/tests/samples/` are made by the crate itself
+(`MANTHAN_MEDIA_WRITE_SAMPLES=1 cargo test -p manthan-media --test samples`), except
+`table.xls`, `speech.mp3` and `clip.mp4`, which `make-samples.sh` there builds (it needs
+`ffmpeg`, macOS `say` and the Python package `xlwt`).
 
 ## Sandbox tests on Linux and Windows
 

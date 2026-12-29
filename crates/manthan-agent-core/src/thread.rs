@@ -36,6 +36,8 @@ pub(crate) struct Shared {
     pub hooks: Option<Arc<dyn manthan_extensibility::hooks::HookRunner>>,
     /// Skills, custom commands, output style (`CoreAgent::with_skills`).
     pub skills: Arc<crate::skills::Skills>,
+    /// The media pipeline (`None`: `[media]` is off).
+    pub media: Option<Arc<crate::media::MediaService>>,
 }
 
 /// Work a thread does in the background.
@@ -76,6 +78,8 @@ pub(crate) struct ThreadState {
     pub memory: Vec<MemoryFile>,
     pub loaded_dirs: Vec<PathBuf>,
     pub mentions: HashMap<ItemId, Vec<String>>,
+    /// Images of user messages and their descriptions.
+    pub media: crate::media::MediaState,
     pub micro_through: Option<ItemId>,
     pub todos: Arc<Mutex<Vec<TodoItem>>>,
     pub caps: HashMap<ModelRef, ModelCapabilities>,

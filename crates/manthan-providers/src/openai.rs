@@ -21,21 +21,22 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use async_trait::async_trait;
 use manthan_agent_protocol::{ToolCallId, Usage};
 use manthan_protocol::openai::{
-    AssistantMessage, ChatCompletionChunk, ChatCompletionRequest, ChatMessage, FinishReason,
-    FunctionCall, FunctionDefinition, InstructionMessage, MessageContent, ModelList, StreamOptions,
-    Tool, ToolCall, ToolChoice as WireToolChoice, ToolChoiceMode, ToolMessage, UserMessage,
+    AssistantMessage, ChatCompletionChunk, ChatCompletionRequest, ChatMessage, ContentPart,
+    FinishReason, FunctionCall, FunctionDefinition, ImageUrl, InstructionMessage, KnownContentPart,
+    MessageContent, ModelList, StreamOptions, Tool, ToolCall, ToolChoice as WireToolChoice,
+    ToolChoiceMode, ToolMessage, UserMessage,
 };
 use manthan_protocol::sse::{StreamEvent, decode_data};
 use reqwest::Method;
 use serde_json::Value;
 
 use crate::caps::{self, CapsCache, Reported};
-use crate::http::{self, ErrorDetail, EventDecoder, Http};
+use crate::http::{self, ErrorDetail, EventDecoder, Http, Payload};
 use crate::think::{Piece, ThinkSplitter};
 use crate::{
     ChatRequest, ContentBlock, ModelCapabilities, ModelInfo, ModelProvider, PromptCache,
     ProviderConfig, ProviderError, ProviderEvent, ProviderStream, ReasoningEffort, Role,
-    StopReason, TokenCount, ToolChoice,
+    StopReason, TokenCount, ToolChoice, Transcription, TranscriptionRequest,
 };
 
 /// Which OpenAI-format server this is.
@@ -195,6 +196,89 @@ impl ModelProvider for OpenAiProvider {
             Err(e) => Err(e),
         }
     }
+
+    async fn transcribe(
+        &self,
+        request: TranscriptionRequest,
+    ) -> Result<Transcription, ProviderError> {
+        let mut fields = vec![
+            ("model", request.model.as_str()),
+            ("response_format", "verbose_json"),
+        ];
+        if let Some(language) = &request.language {
+            fields.push(("language", language.as_str()));
+        }
+        let (content_type, body) = multipart(
+            &fields,
+            (
+                "file",
+                &request.file_name,
+                "application/octet-stream",
+                &request.audio,
+            ),
+        );
+        let response = self
+            .http
+            .send_payload(
+                Method::POST,
+                "audio/transcriptions",
+                &Payload::Bytes {
+                    content_type,
+                    bytes: bytes::Bytes::from(body),
+                },
+                Some(&request.model),
+            )
+            .await?;
+        let text = http::read_body(response, MAX_TRANSCRIPT_BODY).await?;
+        serde_json::from_str::<Transcription>(&text)
+            .map_err(|e| ProviderError::Protocol(format!("invalid transcription answer: {e}")))
+    }
+}
+
+/// Most bytes of a transcription answer read.
+const MAX_TRANSCRIPT_BODY: usize = 16 * 1024 * 1024;
+
+/// A `multipart/form-data` body of text fields and one file, with a boundary that does not
+/// occur in the data.
+pub(crate) fn multipart(
+    fields: &[(&str, &str)],
+    file: (&str, &str, &str, &[u8]),
+) -> (String, Vec<u8>) {
+    let (field, file_name, content_type, data) = file;
+    let mut seed: u64 = 0x9e37_79b9_7f4a_7c15 ^ data.len() as u64;
+    let boundary = loop {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        let candidate = format!("manthan-{seed:016x}");
+        if !data
+            .windows(candidate.len())
+            .any(|w| w == candidate.as_bytes())
+        {
+            break candidate;
+        }
+    };
+    let clean = |s: &str| s.replace(['"', '\r', '\n'], "_");
+    let mut body = Vec::with_capacity(data.len() + 512);
+    for (name, value) in fields {
+        body.extend_from_slice(
+            format!(
+                "--{boundary}\r\nContent-Disposition: form-data; name=\"{}\"\r\n\r\n{value}\r\n",
+                clean(name)
+            )
+            .as_bytes(),
+        );
+    }
+    body.extend_from_slice(
+        format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"{}\"; filename=\"{}\"\r\nContent-Type: {}\r\n\r\n",
+            clean(field),
+            clean(file_name),
+            clean(content_type)
+        )
+        .as_bytes(),
+    );
+    body.extend_from_slice(data);
+    body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    (format!("multipart/form-data; boundary={boundary}"), body)
 }
 
 fn prompt_cache() -> PromptCache {
@@ -300,7 +384,11 @@ pub(crate) fn to_wire(
 }
 
 fn user_messages(message: &crate::Message, out: &mut Vec<ChatMessage>) {
+    // Tool results become `tool` messages; text and images after them one `user` message
+    // (parts when it holds an image, so their order is kept).
+    let mut parts: Vec<ContentPart> = Vec::new();
     let mut text = Vec::new();
+    let mut has_image = false;
     for block in &message.content {
         match block {
             ContentBlock::ToolResult {
@@ -315,11 +403,30 @@ fn user_messages(message: &crate::Message, out: &mut Vec<ChatMessage>) {
                 }),
                 tool_call_id: id.0.clone(),
             })),
-            ContentBlock::Text { text: t } if !t.is_empty() => text.push(t.as_str()),
+            ContentBlock::Text { text: t } if !t.is_empty() => {
+                text.push(t.as_str());
+                parts.push(ContentPart::Known(KnownContentPart::Text {
+                    text: t.clone(),
+                }));
+            }
+            ContentBlock::Image { media_type, data } => {
+                has_image = true;
+                parts.push(ContentPart::Known(KnownContentPart::ImageUrl {
+                    image_url: ImageUrl {
+                        url: format!("data:{media_type};base64,{data}"),
+                        detail: None,
+                    },
+                }));
+            }
             _ => {}
         }
     }
-    if !text.is_empty() {
+    if has_image {
+        out.push(ChatMessage::User(UserMessage {
+            content: MessageContent::Parts(parts),
+            name: None,
+        }));
+    } else if !text.is_empty() {
         out.push(ChatMessage::User(UserMessage {
             content: MessageContent::Text(text.join("\n\n")),
             name: None,
