@@ -463,6 +463,11 @@ data class EventCheckpointCreated(
 @Serializable
 @SerialName("rewound")
 data class EventRewound(
+    /**
+     * `true`: restored to the state before the checkpoint's turn (`Op::RewindBefore`),
+     * so the checkpoint itself is gone too.
+     */
+    @SerialName("before") val before: Boolean? = null,
     /** The checkpoint restored. */
     @SerialName("checkpoint_id") val checkpointId: CheckpointId,
     /** What was restored. */
@@ -1166,6 +1171,20 @@ data object OpClear : Op
 @SerialName("rewind")
 data class OpRewind(
     /** The checkpoint. */
+    @SerialName("checkpoint_id") val checkpointId: CheckpointId,
+    /** What to restore. */
+    @SerialName("scope") val scope: RewindScope,
+) : Op
+
+/**
+ * Restore files, the conversation or both to the state *before* the checkpoint's turn
+ * (`Rewind` restores the state after it). On the oldest checkpoint this undoes the first
+ * turn it covers, e.g. the session's first turn. Refused while a turn runs.
+ */
+@Serializable
+@SerialName("rewind_before")
+data class OpRewindBefore(
+    /** The checkpoint whose turn (and every later one) is undone. */
     @SerialName("checkpoint_id") val checkpointId: CheckpointId,
     /** What to restore. */
     @SerialName("scope") val scope: RewindScope,

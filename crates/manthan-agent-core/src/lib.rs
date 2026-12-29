@@ -19,6 +19,7 @@ pub mod mcp;
 mod media;
 pub mod memory;
 pub mod prompts;
+mod questions;
 pub mod sandbox;
 pub mod setup;
 mod skills;
@@ -168,6 +169,7 @@ impl CoreAgent {
                 media,
                 subagents: Arc::default(),
                 tasks: Arc::default(),
+                input_requests: false,
             }),
         }
     }
@@ -253,6 +255,8 @@ impl CoreAgent {
                 steers: std::collections::VecDeque::new(),
                 approvals: std::collections::HashMap::new(),
                 inputs: std::collections::HashMap::new(),
+                open_inputs: std::collections::HashSet::new(),
+                turn: None,
                 closed: false,
                 works: 0,
                 title: thread.title.clone(),
@@ -284,6 +288,7 @@ impl CoreAgent {
             ),
             idle: tokio::sync::Notify::new(),
             mcp: mcp::ThreadMcp::new(me.clone()),
+            questions: Arc::new(questions::ThreadQuestions::new(me.clone())),
             parent: None,
         });
         self.shared.tasks.register(&inner, None);

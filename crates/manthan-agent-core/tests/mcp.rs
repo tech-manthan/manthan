@@ -107,6 +107,17 @@ async fn world(
     approvals: Arc<ScriptedApprovalUi>,
     mcp: McpSetup,
 ) -> World {
+    world_with(script, config, approvals, mcp, true).await
+}
+
+/// `input_requests`: the client shows questions (`CoreAgent::with_input_requests`).
+async fn world_with(
+    script: Vec<manthan_providers::testing::ScriptedResponse>,
+    config: AgentConfig,
+    approvals: Arc<ScriptedApprovalUi>,
+    mcp: McpSetup,
+    input_requests: bool,
+) -> World {
     let provider = Arc::new(ScriptedProvider::new("fake", script));
     let (mut deps, _store) = deps(
         provider.clone(),
@@ -117,7 +128,10 @@ async fn world(
     );
     let home = tempfile::tempdir().unwrap();
     deps.home = ManthanHome::new(home.path());
-    let agent = CoreAgent::new(deps).with_mcp(mcp);
+    let mut agent = CoreAgent::new(deps).with_mcp(mcp);
+    if input_requests {
+        agent = agent.with_input_requests();
+    }
     let thread = agent.start_thread(options()).await.unwrap();
     let events = thread.subscribe();
     World {
@@ -343,6 +357,70 @@ async fn elicitation_becomes_an_input_request() {
         |e| matches!(&e.event, Event::InputResolved { request_id } if *request_id == request.id)
     ));
     assert!(seen(&w.provider.requests()[1]).contains("red"));
+}
+
+#[tokio::test]
+async fn elicitation_is_declined_when_the_client_cannot_show_questions() {
+    // The default: no client said it shows questions (as in `manthan exec`), so the turn
+    // must not wait for an answer nobody can give.
+    let mut w = world_with(
+        vec![calls(&[("c1", "mcp__fake__ask", json!({}))]), text("done")],
+        mcp_config(),
+        Arc::new(ScriptedApprovalUi::new([])),
+        setup(&["fake"]),
+        false,
+    )
+    .await;
+    w.thread
+        .submit(Op::StartTurn { input: input("go") })
+        .await
+        .unwrap();
+    let events = until_done(&mut w.events).await;
+    assert_eq!(status(&events), TurnStatus::Completed);
+    assert!(
+        !events
+            .iter()
+            .any(|e| matches!(e.event, Event::InputRequested { .. }))
+    );
+    assert!(events.iter().any(|e| matches!(&e.event, Event::Warning { message } if message.contains("cannot show questions") && message.contains("fake"))));
+    assert!(seen(&w.provider.requests()[1]).contains("decline"));
+}
+
+#[tokio::test]
+async fn an_interrupt_withdraws_an_elicitation() {
+    let mut w = world(
+        vec![calls(&[("c1", "mcp__fake__ask", json!({}))])],
+        mcp_config(),
+        Arc::new(ScriptedApprovalUi::new([])),
+        setup(&["fake"]),
+    )
+    .await;
+    w.thread
+        .submit(Op::StartTurn { input: input("go") })
+        .await
+        .unwrap();
+    let asked = until(&mut w.events, |e| matches!(e, Event::InputRequested { .. })).await;
+    let Event::InputRequested { request } = &asked.last().unwrap().event else {
+        unreachable!()
+    };
+    let id = request.id;
+    w.thread.submit(Op::Interrupt).await.unwrap();
+    let events = until_done(&mut w.events).await;
+    assert_eq!(status(&events), TurnStatus::Interrupted);
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(&e.event, Event::InputResolved { request_id } if *request_id == id))
+    );
+    // A late answer finds nothing waiting.
+    let late = w
+        .thread
+        .submit(Op::ProvideInput {
+            request_id: id,
+            response: InputResponse::Decline,
+        })
+        .await;
+    assert!(late.is_err());
 }
 
 #[tokio::test]

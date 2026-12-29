@@ -43,6 +43,7 @@ tokio-util = { workspace = true }
 url = { workspace = true }
 tracing = { workspace = true }
 sha2 = { workspace = true }
+uuid = { workspace = true }
 
 [dev-dependencies]
 # Its own fakes in integration tests (tests/fakes.rs).

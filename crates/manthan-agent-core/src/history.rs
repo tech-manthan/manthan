@@ -57,8 +57,8 @@ pub(crate) fn replay(entries: Vec<TranscriptEntry>) -> Replay {
                 through_item,
                 ..
             } => {
-                if let Some(p) = out.items.iter().position(|i| i.id == through_item) {
-                    out.items.truncate(p + 1);
+                if let Some(len) = crate::checkpoint::kept_len(&out.items, through_item) {
+                    out.items.truncate(len);
                 }
             }
             _ => {}

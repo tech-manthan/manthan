@@ -10,6 +10,7 @@
   {"type": "compact"},
   {"type": "clear"},
   {"type": "rewind", "checkpoint_id": "ckpt_01kd7jw410e00800000000000h", "scope": "files"},
+  {"type": "rewind_before", "checkpoint_id": "ckpt_01kd7jw410e00800000000000h", "scope": "both"},
   {"type": "provide_input", "request_id": "inp_01kd7jw411e00800000000000j", "response": {"type": "accept", "content": "sqlite"}},
   {"type": "provide_input", "request_id": "inp_01kd7jw411e00800000000000j", "response": {"type": "accept", "content": {"project": "web"}}},
   {"type": "provide_input", "request_id": "inp_01kd7jw411e00800000000000j", "response": {"type": "decline"}},
