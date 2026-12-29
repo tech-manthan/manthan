@@ -339,6 +339,7 @@ fn streaming_markdown_and_tool_diff_render() {
             output: String::new(),
             is_error: false,
             done: true,
+            lang: None,
         }));
     app.blocks.push(Block::Assistant {
         id: manthan_agent_protocol::ItemId::new_v7(),

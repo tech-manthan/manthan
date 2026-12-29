@@ -27,6 +27,7 @@ pub mod runtime;
 pub mod server;
 pub mod sessions;
 pub mod trust;
+pub mod web_search;
 pub mod tui;
 
 pub use error::CliError;

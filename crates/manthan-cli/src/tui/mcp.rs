@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use manthan_agent_core::AgentConfig;
+use manthan_agent_protocol::{McpServerState, McpServerStatus};
 use manthan_agent_core::mcp::{McpSetup, SandboxProcessWrapper};
 use manthan_extensibility::plugins::PluginMcp;
 use manthan_mcp::oauth::CredentialStore;
@@ -76,6 +77,9 @@ pub enum McpAction {
         #[arg(long, default_value_t = 300)]
         timeout: u64,
     },
+    /// Offer this agent's built-in tools and `run_agent` to an MCP client over stdio. Calls
+    /// follow this project's permission rules; anything that would ask is denied.
+    Serve,
 }
 
 /// Prepares the OS sandbox from `[sandbox]` in config and the merged `sandbox` settings.
@@ -374,44 +378,158 @@ pub async fn run(
         }
         McpAction::Login { name, timeout } => {
             let loaded = manthan_mcp::load::load(&all, &policy(settings, trusted));
-            let Some(server) = loaded.servers.iter().find(|s| s.name == name) else {
-                return Err(CliError::Config(format!(
-                    "no MCP server named {name} that may start"
-                )));
-            };
-            let resolved = server
-                .resolve(&manthan_mcp::expand::env_lookup)
-                .map_err(mcp_err)?;
-            let McpServerConfig::Http { url, oauth, .. } = resolved else {
-                return Err(CliError::Config(format!(
-                    "{name} is not an HTTP server; only those sign in"
-                )));
-            };
-            let http = reqwest::Client::new();
-            let Some(challenge) = manthan_mcp::oauth::probe(&http, &url)
-                .await
-                .map_err(mcp_err)?
-            else {
-                return Ok(vec![format!("{name} does not ask for sign-in.")]);
-            };
-            let pending =
-                manthan_mcp::oauth::begin_sign_in(&http, &url, &challenge, oauth.as_ref())
-                    .await
-                    .map_err(mcp_err)?;
-            eprintln!(
-                "Open this address to sign in to {name}:\n\n  {}\n",
-                pending.authorize_url()
-            );
-            pending
-                .finish(
-                    &CredentialStore::in_home(home.root()),
-                    Duration::from_secs(timeout),
-                )
-                .await
-                .map_err(mcp_err)?;
-            Ok(vec![format!(
-                "Signed in to {name}. The next turn connects with the new token."
-            )])
+            let line = sign_in(
+                home,
+                &loaded.servers,
+                &name,
+                Duration::from_secs(timeout),
+                |url| eprintln!("Open this address to sign in to {name}:\n\n  {url}\n"),
+            )
+            .await?;
+            Ok(vec![line])
         }
+        McpAction::Serve => Err(CliError::Config(
+            "`manthan mcp serve` runs from the command line".into(),
+        )),
     }
+}
+
+/// Signs in to the HTTP server `name` of `servers`: `show` gets the address to open; the
+/// answer is the line to show when it is done.
+///
+/// # Errors
+/// No such server, not an HTTP server, or the sign-in failed or timed out.
+pub async fn sign_in(
+    home: &ManthanHome,
+    servers: &[manthan_mcp::ScopedServer],
+    name: &str,
+    timeout: Duration,
+    show: impl FnOnce(&str),
+) -> Result<String, CliError> {
+    let mcp_err = |e: manthan_mcp::McpError| CliError::Config(e.to_string());
+    let Some(server) = servers.iter().find(|s| s.name == name) else {
+        return Err(CliError::Config(format!(
+            "no MCP server named {name} that may start"
+        )));
+    };
+    let resolved = server
+        .resolve(&manthan_mcp::expand::env_lookup)
+        .map_err(mcp_err)?;
+    let McpServerConfig::Http { url, oauth, .. } = resolved else {
+        return Err(CliError::Config(format!(
+            "{name} is not an HTTP server; only those sign in"
+        )));
+    };
+    let http = reqwest::Client::new();
+    let Some(challenge) = manthan_mcp::oauth::probe(&http, &url)
+        .await
+        .map_err(mcp_err)?
+    else {
+        return Ok(format!("{name} does not ask for sign-in."));
+    };
+    let pending = manthan_mcp::oauth::begin_sign_in(&http, &url, &challenge, oauth.as_ref())
+        .await
+        .map_err(mcp_err)?;
+    show(pending.authorize_url());
+    pending
+        .finish(&CredentialStore::in_home(home.root()), timeout)
+        .await
+        .map_err(mcp_err)?;
+    Ok(format!(
+        "Signed in to {name}. The next turn connects with the new token."
+    ))
+}
+
+/// The servers of a session before they connect: each configured one waiting for the first
+/// message, each skipped one with why.
+pub fn initial_states(setup: &McpSetup) -> Vec<McpServerStatus> {
+    let mut out: Vec<McpServerStatus> = setup
+        .servers
+        .iter()
+        .map(|s| McpServerStatus {
+            name: s.name.clone(),
+            scope: scope_name(s.scope).to_owned(),
+            state: McpServerState::Starting,
+            tools: 0,
+            message: Some("connects with the first message".into()),
+        })
+        .collect();
+    out.extend(setup.skipped.iter().map(|s| McpServerStatus {
+        name: s.server.name.clone(),
+        scope: scope_name(s.server.scope).to_owned(),
+        state: McpServerState::Disabled,
+        tools: 0,
+        message: Some(s.reason.to_string()),
+    }));
+    out
+}
+
+/// The `/mcp` panel: every server with its state, tools and message. `live` holds what the
+/// session reported (it wins over `initial` for the same name).
+pub fn panel_lines(
+    enabled: bool,
+    initial: &[McpServerStatus],
+    live: &BTreeMap<String, McpServerStatus>,
+) -> Vec<String> {
+    if !enabled {
+        return vec![
+            "MCP is off: set [mcp] enabled = true in config.toml, then add servers with \
+             `manthan mcp add`."
+                .into(),
+        ];
+    }
+    let mut all: BTreeMap<String, McpServerStatus> = initial
+        .iter()
+        .map(|s| (s.name.clone(), s.clone()))
+        .collect();
+    for (k, v) in live {
+        all.insert(k.clone(), v.clone());
+    }
+    if all.is_empty() {
+        return vec!["No MCP servers. Add one with `manthan mcp add <name> -- <command>`.".into()];
+    }
+    let width = all.keys().map(|k| k.chars().count()).max().unwrap_or(0);
+    let mut lines = Vec::new();
+    let mut needs_auth = Vec::new();
+    for s in all.values() {
+        let state = match s.state {
+            McpServerState::Ready => format!(
+                "ready, {} tool{}",
+                s.tools,
+                if s.tools == 1 { "" } else { "s" }
+            ),
+            McpServerState::Starting => "starting".to_owned(),
+            McpServerState::NeedsAuth => {
+                needs_auth.push(s.name.clone());
+                "needs sign-in".to_owned()
+            }
+            McpServerState::Failed => "failed".to_owned(),
+            McpServerState::Disabled => "disabled".to_owned(),
+            _ => "unknown".to_owned(),
+        };
+        let mark = match s.state {
+            McpServerState::Ready => "●",
+            McpServerState::Failed => "✗",
+            McpServerState::NeedsAuth => "!",
+            _ => "○",
+        };
+        let mut line = format!("{mark} {:<width$}  [{}]  {state}", s.name, s.scope);
+        if let Some(m) = &s.message
+            && s.state != McpServerState::Ready
+        {
+            line.push_str(": ");
+            line.push_str(m);
+        }
+        lines.push(line);
+    }
+    lines.push(String::new());
+    if needs_auth.is_empty() {
+        lines.push("Tools are named mcp__<server>__<tool>; /permissions rules match them.".into());
+    } else {
+        lines.push(format!(
+            "Sign in with /mcp login {} (opens the address to visit).",
+            needs_auth[0]
+        ));
+    }
+    lines
 }

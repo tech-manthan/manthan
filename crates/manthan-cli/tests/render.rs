@@ -110,6 +110,7 @@ fn conversation() -> App {
         output: "     1\thello world\n     2\tsecond\tline".into(),
         is_error: false,
         done: true,
+        lang: None,
     }));
     app.blocks.push(Block::Assistant {
         id: ItemId::new_v7(),
@@ -153,6 +154,7 @@ fn an_approval_question_at_three_sizes() {
         output: String::new(),
         is_error: false,
         done: false,
+        lang: None,
     }));
     app.running = true;
     let (reply, _answer) = tokio::sync::oneshot::channel();
@@ -322,6 +324,7 @@ fn long_conversation(messages: usize) -> App {
                 output: "test t ... ok\n".repeat(12),
                 is_error: false,
                 done: true,
+                lang: None,
             }));
         }
     }

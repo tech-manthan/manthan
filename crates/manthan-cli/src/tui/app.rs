@@ -2,15 +2,16 @@
 //! [`Action`]s that the loop in [`super::run`] carries out, so the whole UI can be driven in
 //! tests with ratatui's `TestBackend`.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use manthan_agent_protocol::{
-    ApprovalDecision, ApprovalDetail, ApprovalRequest, ContextUsage, Event, EventEnvelope, Item,
-    ItemDelta, ItemId, ItemKind, ModelRef, PermissionMode, ThinkingLevel, ThreadId, TodoItem,
-    TurnStatus, Usage,
+    ApprovalDecision, ApprovalDetail, ApprovalRequest, CheckpointId, ContextUsage, Event,
+    EventEnvelope, InputRequestId, InputResponse, Item, ItemDelta, ItemId, ItemKind,
+    McpServerStatus, ModelRef, PermissionMode, RewindScope, ThinkingLevel, ThreadId, TodoItem,
+    TurnId, TurnStatus, Usage,
 };
 use serde_json::Value;
 use tokio::sync::oneshot;
@@ -90,6 +91,8 @@ pub struct ToolBlock {
     pub is_error: bool,
     /// The result arrived.
     pub done: bool,
+    /// The language of the file it changes (for syntax colours in its diff).
+    pub lang: Option<super::highlight::Lang>,
 }
 
 /// Which text the approval prompt is editing.
@@ -220,6 +223,10 @@ pub enum Slash {
     Plugin(Option<String>),
     /// `/output-style [name]`: list output styles or choose one.
     OutputStyle(Option<String>),
+    /// `/mcp [login <server>]`: MCP servers and their state; sign in to one.
+    Mcp(Option<String>),
+    /// `/sandbox`: the OS sandbox of the session.
+    Sandbox,
     /// `/quit`, `/exit`.
     Quit,
 }
@@ -295,9 +302,6 @@ const fn alias(mut info: CommandInfo, aliases: &'static [&'static str]) -> Comma
     info.aliases = aliases;
     info
 }
-
-/// Planned commands, named once at the end of `/help` (they are not listed until they work).
-pub const PLANNED: &str = "More (MCP, agents, vim mode) is planned.";
 
 /// The commands `/help` and the suggestions menu list.
 pub const COMMANDS: &[CommandInfo] = &[
@@ -454,6 +458,18 @@ pub const COMMANDS: &[CommandInfo] = &[
         "[name]",
         "list output styles or choose one (from the next session)",
     ),
+    cmd(
+        Group::Project,
+        "/mcp",
+        "[login <server>]",
+        "MCP servers, their state and tools; sign in to one",
+    ),
+    cmd(
+        Group::Project,
+        "/sandbox",
+        "",
+        "the OS sandbox: files, network, proxy, refused hosts",
+    ),
     // Account
     cmd(
         Group::Account,
@@ -528,7 +544,17 @@ pub const KEYS: &[(&str, &str)] = &[
     ("Up / Down", "input history (kept per project)"),
     ("Ctrl+R", "search the input history"),
     ("PgUp / PgDn", "scroll"),
+    ("Ctrl+O", "show or hide thinking (and folded tool output)"),
     ("Ctrl+C", "interrupt, clear, then quit"),
+];
+
+/// Keys `/help` lists when their switch is on: the switch and the line.
+pub const SWITCHED_KEYS: &[(&str, &str, &str)] = &[
+    ("double_esc_rewind", "Esc Esc", "rewind to an earlier message (on an empty input)"),
+    ("memory_shortcut", "# note", "add a line to the project memory (AGENTS.md)"),
+    ("todo_panel", "Ctrl+T", "show or hide the plan panel"),
+    ("paste_images", "Ctrl+V", "paste an image from the clipboard; drag files in"),
+    ("vim_mode", "Esc / i", "vim keys: Esc normal mode, i insert mode"),
 ];
 
 impl Slash {
@@ -571,6 +597,8 @@ impl Slash {
             "/agents" => Self::Agents,
             "/plugin" | "/plugins" => Self::Plugin(arg),
             "/output-style" => Self::OutputStyle(arg),
+            "/mcp" => Self::Mcp(arg),
+            "/sandbox" => Self::Sandbox,
             "/quit" | "/exit" => Self::Quit,
             other => return Err(format!("unknown command {other}; /help lists them")),
         })
@@ -612,6 +640,8 @@ impl Slash {
             Self::Agents => "/agents",
             Self::Plugin(_) => "/plugin",
             Self::OutputStyle(_) => "/output-style",
+            Self::Mcp(_) => "/mcp",
+            Self::Sandbox => "/sandbox",
             Self::Quit => "/quit",
         }
     }
@@ -634,6 +664,8 @@ pub fn command_switch(settings: &UiConfig, name: &str) -> Option<(bool, &'static
         "/rename" => (settings.rename_command, "rename_command"),
         "/rewind" => (settings.rewind_command, "rewind_command"),
         "/login" | "/logout" => (settings.login_command, "login_command"),
+        "/mcp" => (settings.mcp_command, "mcp_command"),
+        "/sandbox" => (settings.sandbox_command, "sandbox_command"),
         _ => return None,
     })
 }
@@ -662,6 +694,30 @@ pub enum Action {
         /// "Always" (else session).
         always: bool,
     },
+    /// Send a message with images and files (chips in the input).
+    SendWith(String, Vec<manthan_agent_protocol::UserContent>),
+    /// Answer a question from the agent.
+    Answer {
+        /// The question.
+        request_id: InputRequestId,
+        /// The answer.
+        response: InputResponse,
+    },
+    /// Open the checkpoint picker (Esc Esc).
+    OpenRewind,
+    /// Rewind to a checkpoint.
+    Rewind {
+        /// The checkpoint.
+        checkpoint_id: CheckpointId,
+        /// What to put back.
+        scope: RewindScope,
+    },
+    /// Open a session (from the resume picker).
+    ResumeSession(ThreadId),
+    /// Add a line to the project memory (`# note`).
+    AddMemory(String),
+    /// Read an image from the clipboard (Ctrl+V).
+    PasteImage,
     /// Leave.
     Quit,
 }
@@ -748,6 +804,38 @@ pub struct App {
     pub frames: u64,
     /// Custom slash commands: `/name`, what the menu says, whether it takes arguments.
     pub custom_commands: Vec<(String, String, bool)>,
+    /// Questions from the agent waiting for an answer; the first is shown.
+    pub questions: VecDeque<super::question::Question>,
+    /// The open picker (rewind, resume).
+    pub picker: Option<super::picker::Picker>,
+    /// MCP servers of the session by name, as last reported.
+    pub mcp_servers: BTreeMap<String, McpServerStatus>,
+    /// The message that started each turn (for the rewind picker).
+    pub turn_prompts: HashMap<TurnId, String>,
+    /// When Esc was last pressed on an empty input (Esc Esc).
+    pub last_esc: Option<Instant>,
+    /// Ctrl+T hid the plan panel.
+    pub todos_hidden: bool,
+    /// When the running turn started (for the notification).
+    pub turn_started: Option<Instant>,
+    /// A notification to send through the terminal (the loop writes it).
+    pub notification: Option<String>,
+    /// Notifications sent so far.
+    pub notified: Vec<String>,
+    /// The parts of the status line that come from outside: branch, quota, command line.
+    pub status: super::StatusParts,
+    /// Vim keys in the input, when on.
+    pub vim: Option<super::vim::Vim>,
+    /// Key bindings from the bindings file.
+    pub bindings: super::keybindings::KeyBindings,
+    /// Image and file chips in the input: the label and what it stands for.
+    pub images: Vec<(String, manthan_agent_protocol::UserContent)>,
+    /// The working directory (dragged-in paths are shown relative to it).
+    pub cwd: Option<PathBuf>,
+    /// The output style in use, for the status line.
+    pub output_style: Option<String>,
+    /// The turn ended or the mode or model changed since the status line command last ran.
+    pub status_dirty: bool,
 }
 
 /// Ctrl+R reverse search through the history.
@@ -872,6 +960,22 @@ impl App {
             render_cache: std::cell::RefCell::default(),
             frames: 0,
             custom_commands: Vec::new(),
+            questions: VecDeque::new(),
+            picker: None,
+            mcp_servers: BTreeMap::new(),
+            turn_prompts: HashMap::new(),
+            last_esc: None,
+            todos_hidden: false,
+            turn_started: None,
+            notification: None,
+            notified: Vec::new(),
+            status: super::StatusParts::default(),
+            vim: None,
+            bindings: super::keybindings::KeyBindings::default(),
+            images: Vec::new(),
+            cwd: None,
+            output_style: None,
+            status_dirty: true,
         }
     }
 
@@ -968,9 +1072,15 @@ impl App {
         }
         lines.push("Keys".into());
         lines.extend(KEYS.iter().map(|(k, d)| format!("  {k:<40} {d}")));
+        let ui = serde_json::to_value(&self.settings).unwrap_or_default();
+        for (switch, k, d) in SWITCHED_KEYS {
+            if ui.get(*switch).and_then(Value::as_bool) == Some(true) {
+                lines.push(format!("  {k:<40} {d}"));
+            }
+        }
         lines.push(String::new());
         lines.push("Approvals: y once, s session, a always, n deny, d deny with a note, e edit then allow.".into());
-        lines.push(PLANNED.into());
+        lines.push("Questions from the agent: Up/Down and Enter (or 1-9) pick, type to answer, Esc declines.".into());
         self.panel("Help", lines);
     }
 
@@ -1052,6 +1162,18 @@ impl App {
                 self.running = true;
                 self.model = Some(model.clone());
                 self.turn_usage = Usage::default();
+                self.turn_started = Some(Instant::now());
+            }
+            Event::InputRequested { request } => {
+                self.questions
+                    .push_back(super::question::Question::new(request.clone()));
+                self.scroll = 0;
+            }
+            Event::InputResolved { request_id } => {
+                self.questions.retain(|q| q.request.id != *request_id);
+            }
+            Event::McpServerUpdated { server } => {
+                self.mcp_servers.insert(server.name.clone(), server.clone());
             }
             Event::ItemStarted { item } => self.item_started(item),
             Event::ItemDelta { item_id, delta } => self.delta(*item_id, delta),
@@ -1085,6 +1207,7 @@ impl App {
             }
             Event::ModeChanged { mode } => {
                 self.mode = *mode;
+                self.status_dirty = true;
             }
             Event::ModelChanged { model } => {
                 self.model = Some(model.clone());
@@ -1106,6 +1229,14 @@ impl App {
             } => {
                 self.end_thinking();
                 self.running = false;
+                self.questions.clear();
+                self.status_dirty = true;
+                if let Some(started) = self.turn_started.take() {
+                    let took = started.elapsed();
+                    if super::notify::due(self.settings.notify_after_secs, took) {
+                        self.notification = Some(super::notify::body(*status, took));
+                    }
+                }
                 self.session_usage.input_tokens += usage.input_tokens;
                 self.session_usage.output_tokens += usage.output_tokens;
                 self.session_usage.cache_read_tokens += usage.cache_read_tokens;
@@ -1249,6 +1380,9 @@ impl App {
                     })
                     .collect::<Vec<_>>()
                     .join(" ");
+                self.turn_prompts
+                    .entry(item.turn_id)
+                    .or_insert_with(|| text.clone());
                 self.blocks.push(Block::User(text));
                 self.scroll = 0;
             }
@@ -1284,6 +1418,12 @@ impl App {
                     output: String::new(),
                     is_error: false,
                     done: false,
+                    lang: call
+                        .input
+                        .get("path")
+                        .or_else(|| call.input.get("file_path"))
+                        .and_then(Value::as_str)
+                        .and_then(super::highlight::lang_for),
                 }));
             }
             ItemKind::ToolResult(result) => {
@@ -1369,12 +1509,21 @@ impl App {
         if key.kind == KeyEventKind::Release {
             return Vec::new();
         }
+        let Some(key) = self.bindings.translate(key) else {
+            return Vec::new();
+        };
         self.status_notice = None;
         if self.trust_prompt.is_some() {
             return Vec::new(); // the loop reads the answer itself
         }
         if self.approval.is_some() {
             return self.approval_key(key);
+        }
+        if !self.questions.is_empty() {
+            return self.question_key(key);
+        }
+        if self.picker.is_some() {
+            return self.picker_key(key);
         }
         if self.search.is_some() {
             return self.search_key(key);
@@ -1384,6 +1533,12 @@ impl App {
         }
         let before = (self.input.clone(), self.cursor);
         let mut keep_menu_closed = false;
+        let Some(key) = self.vim_key(key) else {
+            if (self.input.as_str(), self.cursor) != (before.0.as_str(), before.1) {
+                self.refresh_menu();
+            }
+            return Vec::new();
+        };
         let actions = self.edit_key(key, &mut keep_menu_closed);
         if keep_menu_closed {
             self.menu = None;
@@ -1708,12 +1863,20 @@ impl App {
             KeyCode::Esc => {
                 if self.running {
                     vec![Action::Interrupt]
+                } else if self.input.is_empty() {
+                    self.double_esc()
                 } else {
                     self.set_input(String::new());
                     self.pastes.clear();
+                    self.images.clear();
                     Vec::new()
                 }
             }
+            KeyCode::Char('t') if ctrl && self.settings.todo_panel => {
+                self.todos_hidden = !self.todos_hidden;
+                Vec::new()
+            }
+            KeyCode::Char('v') if ctrl && self.settings.paste_images => vec![Action::PasteImage],
             KeyCode::BackTab => {
                 if self.settings.mode_cycle {
                     vec![Action::SetMode(self.next_mode())]
@@ -1787,6 +1950,7 @@ impl App {
             KeyCode::Char('u') if ctrl => {
                 self.set_input(String::new());
                 self.pastes.clear();
+                self.images.clear();
                 Vec::new()
             }
             KeyCode::PageUp => {
@@ -1820,6 +1984,14 @@ impl App {
             if let Some((_, buffer)) = &mut approval.editing {
                 buffer.push_str(&text);
             }
+            return;
+        }
+        if let Some(q) = self.questions.front_mut() {
+            q.paste(&text);
+            return;
+        }
+        if self.settings.paste_images && self.drop_files(&text) {
+            self.menu = None;
             return;
         }
         let lines = text.trim_end_matches('\n').lines().count();
@@ -1857,6 +2029,11 @@ impl App {
             .char_indices()
             .nth(chars)
             .map_or(self.input.len(), |(i, _)| i)
+    }
+
+    /// Types `c` at the cursor.
+    pub(crate) fn insert_char(&mut self, c: char) {
+        self.insert(c);
     }
 
     fn insert(&mut self, c: char) {
@@ -1909,6 +2086,15 @@ impl App {
         self.remember(&text);
         self.set_input(String::new());
         self.scroll = 0;
+        if let Some(vim) = &mut self.vim {
+            vim.reset();
+        }
+        let images = self.take_images(&text);
+        if self.settings.memory_shortcut
+            && let Some(note) = super::memory_line::note(&text)
+        {
+            return vec![Action::AddMemory(note.to_owned())];
+        }
         if self.settings.shell_mode
             && let Some(command) = text.strip_prefix('!')
         {
@@ -1941,7 +2127,11 @@ impl App {
                 }
             };
         }
-        vec![Action::Send(text)]
+        if images.is_empty() {
+            vec![Action::Send(text)]
+        } else {
+            vec![Action::SendWith(text, images)]
+        }
     }
 
     #[allow(clippy::too_many_lines)] // one arm per answer key
@@ -2809,7 +2999,14 @@ mod tests {
             assert!(text.contains(c.name), "{}", c.name);
         }
         assert!(text.contains("(also /usage)"), "{text}");
-        assert_eq!(lines.last().unwrap(), PLANNED);
+        assert!(!text.contains("planned"), "{text}");
+        assert!(!text.contains("Esc Esc"), "switched off: {text}");
+        app.settings.double_esc_rewind = true;
+        app.help();
+        let Some(Block::Panel { lines, .. }) = app.blocks.last() else {
+            panic!("no help")
+        };
+        assert!(lines.iter().any(|l| l.contains("Esc Esc")));
 
         app.settings.doctor_command = false;
         app.settings.login_command = false;

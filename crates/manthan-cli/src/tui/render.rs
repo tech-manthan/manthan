@@ -23,12 +23,20 @@ const OUTPUT_LINES: usize = 6;
 
 /// Draws the whole UI.
 pub fn draw(frame: &mut Frame<'_>, app: &App) {
-    let theme = Theme::new(app.color);
+    let theme = Theme::named(app.settings.theme, app.color);
     let area = frame.area();
     let width = area.width.saturating_sub(2).max(10) as usize;
     let input_lines = input_rows(app, &theme, width).len().clamp(1, 6);
     let max_prompt = area.height.saturating_mul(2) / 3;
     let prompt = prompt_lines(app, &theme, width, max_prompt.saturating_sub(2));
+    let todos = if super::panes::todo_panel_open(app) {
+        super::panes::todo_lines(&app.todos, &theme, width)
+    } else {
+        Vec::new()
+    };
+    let todo_height = u16::try_from(todos.len())
+        .unwrap_or(0)
+        .min(area.height / 3);
     let prompt_height = if prompt.is_empty() {
         0
     } else {
@@ -38,8 +46,9 @@ pub fn draw(frame: &mut Frame<'_>, app: &App) {
     };
     let menu = menu_lines(app, &theme, width);
     let menu_height = u16::try_from(menu.len()).unwrap_or(0);
-    let [body, prompt_area, menu_area, input_area, status_area] = Layout::vertical([
+    let [body, todo_area, prompt_area, menu_area, input_area, status_area] = Layout::vertical([
         Constraint::Min(1),
+        Constraint::Length(todo_height),
         Constraint::Length(prompt_height),
         Constraint::Length(menu_height),
         Constraint::Length(u16::try_from(input_lines).unwrap_or(1) + 2),
@@ -48,13 +57,24 @@ pub fn draw(frame: &mut Frame<'_>, app: &App) {
     .areas(area);
 
     draw_transcript(frame, app, &theme, body);
+    if todo_height > 0 {
+        frame.render_widget(Clear, todo_area);
+        frame.render_widget(
+            Paragraph::new(todos).block(Border::default().borders(Borders::LEFT).border_style(theme.dim)),
+            todo_area,
+        );
+    }
     if prompt_height > 0 {
         let title = if app.trust_prompt.is_some() {
             " Trust this folder? ".to_owned()
+        } else if let Some(a) = &app.approval {
+            format!(" Allow {}? ", a.request.prompt.tool)
+        } else if let Some(q) = app.questions.front() {
+            super::panes::question_title(q, app.questions.len())
+        } else if let Some(p) = &app.picker {
+            format!(" {} ", p.title)
         } else {
-            app.approval.as_ref().map_or_else(String::new, |a| {
-                format!(" Allow {}? ", a.request.prompt.tool)
-            })
+            String::new()
         };
         frame.render_widget(Clear, prompt_area);
         frame.render_widget(
@@ -138,6 +158,7 @@ pub fn menu_lines(app: &App, theme: &Theme, width: usize) -> Vec<Line<'static>> 
 pub struct TranscriptCache {
     width: usize,
     color: bool,
+    theme: manthan_agent_core::config::UiTheme,
     entries: Vec<CachedBlock>,
     /// Blocks rendered so far (not taken from the cache), for tests and measurements.
     rendered: u64,
@@ -159,9 +180,10 @@ impl TranscriptCache {
 
     /// Brings the cache up to date with `app`'s blocks at `width`; returns the total row count.
     fn update(&mut self, app: &App, theme: &Theme, width: usize) -> usize {
-        if self.width != width || self.color != app.color {
+        if self.width != width || self.color != app.color || self.theme != app.settings.theme {
             self.width = width;
             self.color = app.color;
+            self.theme = app.settings.theme;
             self.entries.clear();
         }
         self.entries.truncate(app.blocks.len());
@@ -212,7 +234,11 @@ fn block_key(block: &Block, app: &App) -> u64 {
     block.hash(&mut hasher);
     match block {
         Block::Reasoning { .. } | Block::Assistant { .. } => app.show_reasoning.hash(&mut hasher),
-        Block::Tool(tool) => diff_in_question(app, tool).hash(&mut hasher),
+        Block::Tool(tool) => {
+            diff_in_question(app, tool).hash(&mut hasher);
+            ToolLook::of(app).hash(&mut hasher);
+        }
+        Block::Diff { .. } => app.settings.syntax_highlight.hash(&mut hasher),
         _ => {}
     }
     hasher.finish()
@@ -294,7 +320,12 @@ pub fn block_lines(block: &Block, app: &App, theme: &Theme) -> Vec<Line<'static>
             app.show_reasoning,
             theme,
         )),
-        Block::Tool(tool) => lines.extend(tool_lines(tool, theme, diff_in_question(app, tool))),
+        Block::Tool(tool) => lines.extend(tool_lines(
+            tool,
+            theme,
+            diff_in_question(app, tool),
+            ToolLook::of(app),
+        )),
         Block::Notice(text) => lines.push(Line::from(Span::styled(
             format!("  · {text}"),
             theme.notice,
@@ -311,7 +342,12 @@ pub fn block_lines(block: &Block, app: &App, theme: &Theme) -> Vec<Line<'static>
             footer,
         } => {
             lines.push(Line::from(Span::styled(title.clone(), theme.heading)));
-            lines.extend(diff_lines(diff, theme, DIFF_PANEL_LINES, "  "));
+            let colours = if app.settings.syntax_highlight {
+                Colours::PerFile
+            } else {
+                Colours::Off
+            };
+            lines.extend(diff_lines_in(diff, theme, DIFF_PANEL_LINES, "  ", colours));
             for l in footer {
                 lines.push(Line::from(Span::raw(format!("  {l}"))));
             }
@@ -338,7 +374,49 @@ pub fn diff_in_question(app: &App, tool: &ToolBlock) -> bool {
     })
 }
 
-fn tool_lines(tool: &ToolBlock, theme: &Theme, diff_in_question: bool) -> Vec<Line<'static>> {
+/// How tool calls are drawn: syntax colours in diffs, output folded, and folded output shown
+/// (Ctrl+O).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct ToolLook {
+    /// `ui.syntax_highlight`.
+    pub highlight: bool,
+    /// `ui.collapse_tool_output`.
+    pub collapse: bool,
+    /// Ctrl+O opened folded output.
+    pub expanded: bool,
+}
+
+impl ToolLook {
+    /// The look `app`'s settings ask for.
+    pub fn of(app: &App) -> Self {
+        Self {
+            highlight: app.settings.syntax_highlight,
+            collapse: app.settings.collapse_tool_output,
+            expanded: app.settings.collapse_tool_output && app.show_reasoning,
+        }
+    }
+}
+
+/// Most output lines an opened folded output shows (the tail).
+const EXPANDED_OUTPUT_LINES: usize = 200;
+
+/// Syntax colours for a diff.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Colours {
+    /// Added and removed colours only.
+    Off,
+    /// Code coloured as this language.
+    Lang(super::highlight::Lang),
+    /// The language of each file, from its `+++ b/path` header.
+    PerFile,
+}
+
+fn tool_lines(
+    tool: &ToolBlock,
+    theme: &Theme,
+    diff_in_question: bool,
+    look: ToolLook,
+) -> Vec<Line<'static>> {
     let mut lines = Vec::new();
     let (mark, style) = if !tool.done {
         ("◌ ", theme.tool)
@@ -358,13 +436,38 @@ fn tool_lines(tool: &ToolBlock, theme: &Theme, diff_in_question: bool) -> Vec<Li
                 theme.dim,
             )));
         } else {
-            lines.extend(diff_lines(diff, theme, DIFF_LINES, "  "));
+            let colours = match (look.highlight, tool.lang) {
+                (true, Some(lang)) => Colours::Lang(lang),
+                (true, None) => Colours::PerFile,
+                (false, _) => Colours::Off,
+            };
+            lines.extend(diff_lines_in(diff, theme, DIFF_LINES, "  ", colours));
         }
     }
     let output = tool.output.trim_end();
     if !output.is_empty() && tool.tool != "edit" && tool.tool != "write" {
         let all: Vec<&str> = output.lines().collect();
-        let skip = all.len().saturating_sub(OUTPUT_LINES);
+        if look.collapse && !look.expanded && tool.done && !tool.is_error {
+            lines.push(Line::from(vec![
+                Span::styled(
+                    format!(
+                        "  ▸ {} line{} of output",
+                        all.len(),
+                        if all.len() == 1 { "" } else { "s" }
+                    ),
+                    theme.dim,
+                ),
+                Span::styled("  (Ctrl+O to show)", theme.reasoning),
+            ]));
+            lines.push(Line::default());
+            return lines;
+        }
+        let keep = if look.expanded {
+            EXPANDED_OUTPUT_LINES
+        } else {
+            OUTPUT_LINES
+        };
+        let skip = all.len().saturating_sub(keep);
         if skip > 0 {
             lines.push(Line::from(Span::styled(
                 format!("  │ … {skip} more lines"),
@@ -390,25 +493,60 @@ fn tool_lines(tool: &ToolBlock, theme: &Theme, diff_in_question: bool) -> Vec<Li
 
 /// A unified diff, coloured per line, at most `max` lines.
 pub fn diff_lines(diff: &str, theme: &Theme, max: usize, indent: &str) -> Vec<Line<'static>> {
+    diff_lines_in(diff, theme, max, indent, Colours::Off)
+}
+
+/// A unified diff, coloured per line and, with `colours`, the code in it by its language.
+pub fn diff_lines_in(
+    diff: &str,
+    theme: &Theme,
+    max: usize,
+    indent: &str,
+    colours: Colours,
+) -> Vec<Line<'static>> {
     let all: Vec<&str> = diff.lines().collect();
-    let mut lines: Vec<Line<'static>> = all
-        .iter()
-        .take(max)
-        .map(|l| {
-            let style = if l.starts_with("+++") || l.starts_with("---") {
-                theme.dim
-            } else if l.starts_with('+') {
-                theme.added
-            } else if l.starts_with('-') {
-                theme.removed
-            } else if l.starts_with("@@") {
-                theme.hunk
-            } else {
-                theme.dim
-            };
-            Line::from(Span::styled(format!("{indent}{l}"), style))
-        })
-        .collect();
+    let mut lang = match colours {
+        Colours::Lang(l) => Some(l),
+        Colours::PerFile => super::highlight::lang_of_diff(diff),
+        Colours::Off => None,
+    };
+    let mut lines: Vec<Line<'static>> = Vec::with_capacity(all.len().min(max));
+    for l in all.iter().take(max) {
+        if colours == Colours::PerFile
+            && let Some(path) = l.strip_prefix("+++ ")
+        {
+            let path = path.strip_prefix("b/").unwrap_or(path);
+            lang = super::highlight::lang_for(path);
+        }
+        let header = l.starts_with("+++")
+            || l.starts_with("---")
+            || l.starts_with("diff ")
+            || l.starts_with("index ");
+        let style = if header {
+            theme.dim
+        } else if l.starts_with('+') {
+            theme.added
+        } else if l.starts_with('-') {
+            theme.removed
+        } else if l.starts_with("@@") {
+            theme.hunk
+        } else {
+            theme.dim
+        };
+        let code_line = !header && !l.starts_with("@@") && !l.starts_with('\\');
+        match lang {
+            Some(lang) if code_line && !l.is_empty() => {
+                let (sign, code) = l.split_at(1);
+                // Context lines keep the plain text colour so the code reads; changed lines
+                // keep their diff colour on plain text.
+                let base = if sign == " " { theme.text } else { style };
+                let mut spans = vec![Span::styled(format!("{indent}{sign}"), style)];
+                spans.extend(super::highlight::spans(code, lang, theme, base));
+                lines.push(Line::from(spans));
+            }
+            _ => lines.push(Line::from(Span::styled(format!("{indent}{l}"), style))),
+        }
+    }
     if all.len() > max {
         lines.push(Line::from(Span::styled(
             format!("{indent}… {} more diff lines", all.len() - max),
@@ -447,6 +585,18 @@ pub fn prompt_lines(app: &App, theme: &Theme, width: usize, max_height: u16) -> 
         return wrap_all(&lines, width);
     }
     let Some(approval) = &app.approval else {
+        if let Some(q) = app.questions.front() {
+            let lines = super::panes::question_lines(q, theme, width);
+            let room = usize::from(max_height);
+            if lines.len() <= room {
+                return lines;
+            }
+            // The keys stay; the question is cut from the top.
+            return lines[lines.len() - room..].to_vec();
+        }
+        if let Some(p) = &app.picker {
+            return super::panes::picker_lines(p, theme, width);
+        }
         return Vec::new();
     };
     let prompt = &approval.request.prompt;
@@ -473,7 +623,11 @@ pub fn prompt_lines(app: &App, theme: &Theme, width: usize, max_height: u16) -> 
             if shown.path {
                 lines.push(Line::from(Span::raw(path.display().to_string())));
             }
-            lines.extend(diff_lines(diff, theme, usize::MAX, ""));
+            let colours = match super::highlight::lang_for(&path.to_string_lossy()) {
+                Some(lang) if app.settings.syntax_highlight => Colours::Lang(lang),
+                _ => Colours::Off,
+            };
+            lines.extend(diff_lines_in(diff, theme, usize::MAX, "", colours));
         }
         ApprovalDetail::Fetch { url } => {
             lines.push(Line::from(vec![
@@ -651,7 +805,11 @@ fn fit_prompt(
 
 fn input_lines(app: &App, theme: &Theme) -> Vec<Line<'static>> {
     if app.input.is_empty() {
-        let hint = if app.running {
+        let hint = if !app.questions.is_empty() {
+            "answer the question above; Esc declines"
+        } else if app.picker.is_some() {
+            "choose above (Up/Down, Enter); Esc closes"
+        } else if app.running {
             if app.approval.is_some() {
                 "answer the question above (y, n, …); Esc denies and stops the turn"
             } else {
@@ -707,6 +865,8 @@ fn draw_input(frame: &mut Frame<'_>, app: &App, theme: &Theme, area: Rect) {
         ));
     } else if shell {
         border = border.title(Span::styled(" shell command ", theme.warning));
+    } else if let Some(label) = app.vim.as_ref().and_then(super::vim::Vim::label) {
+        border = border.title(Span::styled(format!(" {label} "), theme.accent));
     }
     frame.render_widget(
         Paragraph::new(lines[skip..].to_vec()).block(border),
@@ -716,7 +876,11 @@ fn draw_input(frame: &mut Frame<'_>, app: &App, theme: &Theme, area: Rect) {
             ..area
         },
     );
-    if app.approval.is_none() && app.trust_prompt.is_none() {
+    if app.approval.is_none()
+        && app.trust_prompt.is_none()
+        && app.questions.is_empty()
+        && app.picker.is_none()
+    {
         let before: String = app.input.chars().take(app.cursor).collect();
         let (row, col) = super::wrap::cursor_at(&before, width);
         let row = row.saturating_sub(skip);
@@ -785,7 +949,17 @@ pub fn status_line(app: &App, theme: &Theme, width: usize) -> Line<'static> {
             .count();
         Span::styled(format!("  plan {done}/{}", app.todos.len()), theme.dim)
     });
-    let state = if app.approval.is_some() {
+    let branch = app
+        .status
+        .branch
+        .as_ref()
+        .map(|b| Span::styled(format!("  ⎇ {b}"), theme.dim));
+    let quota = app
+        .status
+        .quota
+        .as_ref()
+        .map(|q| Span::styled(format!("  {q}"), theme.dim));
+    let state = if app.approval.is_some() || !app.questions.is_empty() {
         Some(Span::styled("  waiting for your answer", theme.warning))
     } else if app.running {
         Some(Span::styled("  working… (esc)", theme.warning))
@@ -823,20 +997,30 @@ pub fn status_line(app: &App, theme: &Theme, width: usize) -> Line<'static> {
         spans.iter().flatten().map(Span::width).sum()
     };
     // Parts in drawing order; the ones dropped first come first in `drop_order`.
-    let mut parts: Vec<Option<Span<'static>>> = vec![
-        cycle,
-        Some(Span::raw(model)),
-        meter_part,
-        turn,
-        plan,
-        state,
-        hint,
-    ];
+    // The status line command's line takes the place of the model, meter, tokens, plan,
+    // branch and quota; the mode, the state and the key hint stay.
+    let custom = app.status.line.as_ref().map(|l| Span::raw(format!(" {l}")));
+    let replaced = custom.is_some();
+    let mut parts: Vec<Option<Span<'static>>> = if replaced {
+        vec![cycle, custom, None, None, None, state, hint, None, None]
+    } else {
+        vec![
+            cycle,
+            Some(Span::raw(model)),
+            meter_part,
+            turn,
+            plan,
+            state,
+            hint,
+            branch,
+            quota,
+        ]
+    };
     let fixed = head.iter().map(Span::width).sum::<usize>();
-    // Index into `parts`: the plan, the turn's tokens, the meter, then the key hint (it is
-    // about what the user is doing right now), then the shift+tab reminder. A notice such as
-    // "press Ctrl+C again to quit" stays.
-    for index in [4, 3, 2, 6, 0] {
+    // Index into `parts`: the quota, the branch, the plan, the turn's tokens, the meter, then
+    // the key hint (it is about what the user is doing right now), then the shift+tab
+    // reminder. A notice such as "press Ctrl+C again to quit" stays.
+    for index in [8, 7, 4, 3, 2, 6, 0] {
         if fixed + w(&parts) <= width {
             break;
         }
@@ -847,8 +1031,11 @@ pub fn status_line(app: &App, theme: &Theme, width: usize) -> Line<'static> {
     }
     let mut spans = head;
     let over = (fixed + w(&parts)).saturating_sub(width);
-    for (i, part) in parts.into_iter().enumerate() {
-        let Some(mut part) = part else { continue };
+    // Drawn with the branch and the quota after the model.
+    for i in [0, 1, 7, 8, 2, 3, 4, 5, 6] {
+        let Some(mut part) = parts[i].take() else {
+            continue;
+        };
         if i == 1 && over > 0 {
             // The model name, shortened with an ellipsis.
             let keep = part.width().saturating_sub(over + 1);

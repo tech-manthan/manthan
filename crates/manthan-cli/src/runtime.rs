@@ -81,6 +81,13 @@ pub struct Runtime {
     pub warnings: Vec<String>,
     /// Hooks, skills, custom commands, output styles and plugins of this session.
     pub extensions: Arc<crate::extensions::Extensions>,
+    /// The session's OS sandbox, when one runs (for `/sandbox`).
+    pub sandbox: Option<manthan_sandbox::session::SessionSandbox>,
+    /// The MCP servers as known before they connect: each configured one (connecting with the
+    /// first message) and each skipped one with why (for `/mcp`).
+    pub mcp_servers: Vec<manthan_agent_protocol::McpServerStatus>,
+    /// The project's own settings are trusted.
+    pub trusted: bool,
     provider_errors: BTreeMap<String, String>,
 }
 
@@ -184,7 +191,10 @@ impl Runtime {
         }
         let org_memory = settings.org_flags.memory_org_memory.clone();
         let stores = open_stores(&home, &config).await?;
-        let tools = builtin_tools(&config);
+        let mut tools = builtin_tools(&config);
+        if let Some(search) = crate::web_search::server_tool(&home, &config, &mut warnings) {
+            tools.tools.push(search);
+        }
         let config = Arc::new(config);
         let deps = AgentDeps {
             providers: providers.clone(),
@@ -206,6 +216,7 @@ impl Runtime {
         if sandbox.is_some() {
             permissions.set_sandbox_available(true);
         }
+        let session_sandbox = sandbox.as_ref().map(|(s, _)| s.clone());
         let mcp = crate::tui::mcp::session_setup(
             &config,
             &settings,
@@ -216,6 +227,7 @@ impl Runtime {
             sandbox.as_ref().map(|(s, _)| s),
             &mut warnings,
         );
+        let mcp_servers = mcp.as_ref().map(crate::tui::mcp::initial_states).unwrap_or_default();
         let mut agent = CoreAgent::new(deps).with_thread_resources(tools.resources);
         // Org memory from the server flag; the agent uses it when `[memory] org_memory` is on.
         if let Some(text) = org_memory {
@@ -245,6 +257,9 @@ impl Runtime {
             audit,
             warnings,
             extensions: Arc::new(extensions),
+            sandbox: session_sandbox,
+            mcp_servers,
+            trusted: trust_project,
             provider_errors,
         })
     }
