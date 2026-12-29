@@ -514,10 +514,13 @@ async fn audio_through_a_transcription_service() {
 async fn audio_through_whisper_cpp() {
     let model = whisper_model();
     let whisper = find_program(Path::new("whisper-cli"));
-    if !have(
-        model.is_some() && whisper.is_some(),
-        "whisper-cli and a Whisper model",
-    ) {
+    // Whisper runs locally only (CI has no model): required with its own variable.
+    if model.is_none() || whisper.is_none() {
+        assert!(
+            std::env::var_os("MANTHAN_TEST_WHISPER_REQUIRE").is_none_or(|v| v != "1"),
+            "whisper-cli or the Whisper model is missing and MANTHAN_TEST_WHISPER_REQUIRE=1"
+        );
+        eprintln!("SKIP: whisper-cli and a Whisper model are missing (see docs/ops/agent-test-setup.md)");
         return;
     }
     let p = pipeline(MediaConfig {
