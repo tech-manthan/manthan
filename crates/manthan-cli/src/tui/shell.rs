@@ -76,6 +76,7 @@ impl Shell {
             todos: Arc::new(Mutex::new(Vec::new())),
             config: Arc::clone(&self.config),
             sandbox: None,
+            media: None,
         }
     }
 

@@ -1,0 +1,10 @@
+{
+  "type": "tool_result", "call_id": "call_9", "duration_ms": 310,
+  "output": {
+    "content": "PDF with 2 page(s).\n\n## Page 1\n\nHello.\n\n## Page 2\n\n[Image: page 2]",
+    "is_error": false,
+    "images": [
+      { "media_type": "image/png", "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "label": "page 2" }
+    ]
+  }
+}

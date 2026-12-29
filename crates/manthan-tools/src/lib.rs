@@ -14,6 +14,7 @@ pub mod edit;
 pub mod glob;
 pub mod grep;
 mod input;
+pub mod media;
 pub mod output;
 pub mod paths;
 pub mod read;
@@ -61,6 +62,9 @@ pub struct ToolContext {
     /// The OS sandbox `bash` starts its shell in; `None` runs it unconfined (the sandbox is off,
     /// or the user approved running this command outside it).
     pub sandbox: Option<Arc<manthan_sandbox::CommandSandbox>>,
+    /// Converts pictures, PDFs, Office files and other media for `read` and `web_fetch`
+    /// (`None`: media input is off and binary files are refused).
+    pub media: Option<Arc<dyn media::MediaHook>>,
 }
 
 /// Failures that are not an answer for the model. Errors the model can act on (no such file,

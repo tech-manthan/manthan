@@ -317,6 +317,7 @@ impl Tool for SkillTool {
                 content: cmd.expand(arguments),
                 is_error: false,
                 truncation: None,
+                images: Vec::new(),
             });
         }
         let Some(skill) = self.skills.iter().find(|s| s.qualified_name() == name) else {
@@ -347,6 +348,7 @@ impl Tool for SkillTool {
             content,
             is_error: false,
             truncation: None,
+            images: Vec::new(),
         })
     }
 }

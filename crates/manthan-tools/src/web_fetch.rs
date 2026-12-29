@@ -233,6 +233,7 @@ fn body_kind(content_type: &str, bytes: &[u8]) -> Body {
 }
 
 #[async_trait]
+#[allow(clippy::too_many_lines)] // the fetch, its redirects and the body kinds in one place
 impl Tool for WebFetchTool {
     fn name(&self) -> &'static str {
         "web_fetch"
@@ -316,6 +317,7 @@ impl Tool for WebFetchTool {
                     },
                     is_error: false,
                     truncation: None,
+                    images: Vec::new(),
                 });
             }
             let content_type = resp
@@ -349,6 +351,37 @@ impl Tool for WebFetchTool {
             }
             let text = match body_kind(&content_type, &body) {
                 Body::Binary => {
+                    if let Some(media) = ctx.media.clone() {
+                        let name = final_url
+                            .path_segments()
+                            .and_then(|mut s| s.next_back())
+                            .unwrap_or_default()
+                            .to_owned();
+                        let header = format!(
+                            "URL: {final_url}\nStatus: {}\nContent-Type: {content_type}",
+                            status.as_u16()
+                        );
+                        match media
+                            .convert_body(body, &content_type, &name, ctx.cancel.clone())
+                            .await
+                        {
+                            Some(Ok(converted)) => {
+                                return crate::media::output(&header, converted, &ctx);
+                            }
+                            Some(Err(crate::media::MediaFailure::Cancelled)) => {
+                                return Err(ToolError::Cancelled);
+                            }
+                            Some(Err(crate::media::MediaFailure::Message(m))) => {
+                                return Ok(model_error(format!("Cannot read {final_url}: {m}")));
+                            }
+                            None => {
+                                return Ok(model_error(format!(
+                                    "{final_url} returned binary content ({content_type}); \
+                                     web_fetch returns text, pictures and documents only."
+                                )));
+                            }
+                        }
+                    }
                     return Ok(model_error(format!(
                         "{final_url} returned binary content ({content_type}, {} bytes); \
                          web_fetch returns text only.",

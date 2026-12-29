@@ -79,6 +79,10 @@ impl CapsCache {
     }
 }
 
+/// Tokens counted for one image in an estimate (a 1568-pixel image is about 1600 tokens on
+/// the providers that publish a formula).
+pub const IMAGE_TOKENS: usize = 1600;
+
 /// An estimate of the prompt tokens: about four characters per token over the text the model
 /// reads (system, tool schemas, message content), plus a few tokens per message for the chat
 /// template. `exact: false`.
@@ -105,6 +109,8 @@ pub(crate) fn estimate(request: &ChatRequest) -> TokenCount {
                     name.len() + input.to_string().chars().count()
                 }
                 ContentBlock::ToolResult { content, .. } => content.chars().count(),
+                // About 1600 tokens for an image at the usual size limit, not its base64.
+                ContentBlock::Image { .. } => IMAGE_TOKENS * 4,
             };
         }
     }

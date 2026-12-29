@@ -101,6 +101,21 @@ pub(crate) struct Http {
     first_byte_timeout: Duration,
 }
 
+/// A request body.
+pub(crate) enum Payload<'a> {
+    /// No body.
+    None,
+    /// JSON.
+    Json(&'a Value),
+    /// Raw bytes with their content type (a `multipart/form-data` upload).
+    Bytes {
+        /// `Content-Type`.
+        content_type: String,
+        /// The body; cloned per attempt (cheap: reference counted).
+        bytes: bytes::Bytes,
+    },
+}
+
 /// A failed attempt, before deciding whether to retry.
 struct Failure {
     error: ProviderError,
@@ -169,6 +184,18 @@ impl Http {
         body: Option<&Value>,
         model: Option<&str>,
     ) -> Result<reqwest::Response, ProviderError> {
+        let payload = body.map_or(Payload::None, Payload::Json);
+        self.send_payload(method, path, &payload, model).await
+    }
+
+    /// [`Self::send`] with any [`Payload`] (a form upload, say).
+    pub(crate) async fn send_payload(
+        &self,
+        method: Method,
+        path: &str,
+        payload: &Payload<'_>,
+        model: Option<&str>,
+    ) -> Result<reqwest::Response, ProviderError> {
         let url = self.url(path);
         let mut token = match &self.auth {
             Auth::Source(source) => Some(source.token().await?),
@@ -187,8 +214,17 @@ impl Http {
                 (Auth::Source(_), Some(token)) => request.bearer_auth(token.expose()),
                 _ => request,
             };
-            if let Some(body) = body {
-                request = request.json(body);
+            match payload {
+                Payload::None => {}
+                Payload::Json(body) => request = request.json(body),
+                Payload::Bytes {
+                    content_type,
+                    bytes,
+                } => {
+                    request = request
+                        .header(reqwest::header::CONTENT_TYPE, content_type.as_str())
+                        .body(bytes.clone());
+                }
             }
             let failure = match tokio::time::timeout(self.first_byte_timeout, request.send()).await
             {
@@ -279,6 +315,14 @@ fn redact(text: &str, secret: Option<&str>) -> String {
         }
         _ => text.to_owned(),
     }
+}
+
+/// Reads at most `cap` bytes of a body as text (an error beyond).
+pub(crate) async fn read_body(
+    response: reqwest::Response,
+    cap: usize,
+) -> Result<String, ProviderError> {
+    read_capped(response, cap).await
 }
 
 /// Reads at most `cap` bytes of a body as text.

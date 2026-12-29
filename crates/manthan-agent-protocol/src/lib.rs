@@ -41,8 +41,8 @@ pub use ids::{
 pub use input::{InputRequest, InputResponse, InputSource};
 pub use item::{
     ApprovalDecision, ApprovalDetail, ApprovalOutcome, ApprovalPrompt, ApprovalRequest,
-    ContextSummary, ImageSource, Item, ItemKind, TodoItem, TodoStatus, ToolCall, ToolOutput,
-    ToolResult, Truncation, UserContent,
+    ContextSummary, ImagePart, ImageSource, Item, ItemKind, TodoItem, TodoStatus, ToolCall,
+    ToolOutput, ToolResult, Truncation, UserContent,
 };
 pub use manthan_protocol::time::{Clock, SystemClock, UnixMillis};
 pub use mcp::{McpServerState, McpServerStatus};

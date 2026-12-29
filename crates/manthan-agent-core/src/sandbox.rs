@@ -33,6 +33,16 @@ impl CoreAgent {
     #[must_use]
     pub fn with_sandbox(self, session: SessionSandbox, settings: SessionSettings) -> Self {
         let mut shared = Shared::clone(&self.shared);
+        if let Some(sandbox) = &session.sandbox {
+            let wrapper: Arc<dyn manthan_media::CommandWrapper> =
+                Arc::new(MediaWrapper(Arc::clone(sandbox)));
+            shared.media = crate::media::MediaService::new(
+                &shared.deps.config,
+                shared.deps.home.root(),
+                &shared.deps.providers,
+            )
+            .map(|m| Arc::new(m.sandboxed(wrapper)));
+        }
         shared.sandbox = Some(Arc::new(SandboxSetup { session, settings }));
         Self {
             shared: Arc::new(shared),
@@ -71,6 +81,46 @@ impl manthan_extensibility::hooks::CommandWrapper for SessionHookWrapper {
             env: wrapped.env,
             env_remove: command.env_remove,
             clear_env: wrapped.clear_env,
+        })
+    }
+}
+
+/// Runs the media pipeline's programs (ffmpeg, whisper-cli) in the session's sandbox.
+#[derive(Debug, Clone)]
+pub struct MediaWrapper(pub Arc<CommandSandbox>);
+
+impl manthan_media::CommandWrapper for MediaWrapper {
+    fn wrap(&self, call: manthan_media::ProgramCall) -> Result<manthan_media::ProgramCall, String> {
+        let cwd = match &call.cwd {
+            Some(c) => c.clone(),
+            None => std::env::current_dir().map_err(|e| e.to_string())?,
+        };
+        let wrapped = self
+            .0
+            .wrap(manthan_sandbox::CommandSpec {
+                program: call.program.to_string_lossy().into_owned(),
+                args: call.args.iter().map(|a| a.to_string_lossy().into_owned()).collect(),
+                cwd,
+                env: std::collections::BTreeMap::new(),
+                clear_env: false,
+            })
+            .map_err(|e| e.to_string())?;
+        // The media runner takes no environment: what the sandbox sets goes through `env`.
+        let (program, mut args): (std::path::PathBuf, Vec<std::ffi::OsString>) =
+            if wrapped.env.is_empty() || cfg!(windows) {
+                (wrapped.program.into(), Vec::new())
+            } else {
+                let mut a: Vec<std::ffi::OsString> =
+                    wrapped.env.iter().map(|(k, v)| format!("{k}={v}").into()).collect();
+                a.push(wrapped.program.into());
+                ("env".into(), a)
+            };
+        args.extend(wrapped.args.into_iter().map(Into::into));
+        Ok(manthan_media::ProgramCall {
+            program,
+            args,
+            cwd: Some(wrapped.cwd),
+            writable: call.writable,
         })
     }
 }

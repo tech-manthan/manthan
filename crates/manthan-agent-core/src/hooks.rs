@@ -204,6 +204,7 @@ pub(crate) async fn pre_tool(inner: &Inner, state: &mut ThreadState, call: &Tool
                 content: format!("Blocked by a hook: {reason}"),
                 is_error: true,
                 truncation: None,
+                images: Vec::new(),
             });
             return out;
         }
