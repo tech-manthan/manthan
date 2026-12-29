@@ -201,10 +201,10 @@ pub fn pdf(
             omitted.push(format!("pages 1–{}", first - 1));
         }
         if !not_rendered.is_empty() {
-            let list: Vec<String> = not_rendered.iter().map(u32::to_string).collect();
+            let pages: Vec<String> = not_rendered.iter().map(u32::to_string).collect();
             omitted.push(format!(
                 "page images of {} (the image limit was reached; read those pages alone to see them)",
-                list.join(", ")
+                pages.join(", ")
             ));
         }
         let mut all = vec![Part::Text {

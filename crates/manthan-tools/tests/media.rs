@@ -1,6 +1,8 @@
 //! `read` with a media hook: media files go through it with their pages or seconds, images
 //! reach the output, errors reach the model, and without a hook binary files are refused.
 
+#![allow(clippy::assert_is_empty)] // readable checks of outputs
+
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 

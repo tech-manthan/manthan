@@ -1,6 +1,7 @@
 //! The [`Pipeline`]: the [`MediaConverter`] the agent uses. It checks the size, detects the
 //! kind and hands the file to the converter for it, within the budgets of `[media]`.
 
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -212,11 +213,12 @@ impl Pipeline {
             let text = transcript.render();
             let mut out = format!("Transcript of {name}");
             if let Some((a, b)) = span {
-                out.push_str(&format!(
+                let _ = write!(
+                    out,
                     " from {} to {}",
                     crate::audio::clock(a),
                     crate::audio::clock(b)
-                ));
+                );
             }
             out.push_str(":\n\n");
             out.push_str(if text.is_empty() {
@@ -367,7 +369,7 @@ impl MediaConverter for Pipeline {
             || path.display().to_string(),
             |n| n.to_string_lossy().into_owned(),
         );
-        let mut head = vec![0u8; HEAD_BYTES];
+        let mut head = [0u8; HEAD_BYTES];
         let n = {
             use tokio::io::AsyncReadExt as _;
             let mut file = tokio::fs::File::open(path)

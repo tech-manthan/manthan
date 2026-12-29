@@ -150,8 +150,7 @@ fn docx() -> Vec<u8> {
         ),
         picture.to_owned(),
         p("Heading2", "Watering"),
-        r#"<w:p><w:r><w:t>Every Tuesday</w:t><w:tab/><w:t>and Friday.</w:t></w:r></w:p>"#
-            .to_owned(),
+        r"<w:p><w:r><w:t>Every Tuesday</w:t><w:tab/><w:t>and Friday.</w:t></w:r></w:p>".to_owned(),
     ]
     .concat();
     let document = format!(
@@ -375,7 +374,7 @@ pub fn pdf() -> Vec<u8> {
     let xref = out.len();
     let mut table = format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1);
     for o in offsets {
-        let _ = write!(table, "{o:010} 00000 n \n");
+        let _ = writeln!(table, "{o:010} 00000 n ");
     }
     let _ = write!(
         table,

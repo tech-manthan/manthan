@@ -14,6 +14,7 @@ mod events;
 mod history;
 mod hooks;
 mod input;
+mod media;
 pub mod prompts;
 pub mod setup;
 mod skills;
@@ -142,6 +143,8 @@ impl CoreAgent {
     pub fn new(deps: AgentDeps) -> Self {
         let tools_config = Arc::new(setup::effective_tools_config(&deps.config));
         let catalog = ToolCatalog::new(deps.tools.clone());
+        let media =
+            media::MediaService::new(&deps.config, deps.home.root(), &deps.providers).map(Arc::new);
         Self {
             shared: Arc::new(Shared {
                 deps,
@@ -150,6 +153,7 @@ impl CoreAgent {
                 resources: Vec::new(),
                 hooks: None,
                 skills: Arc::default(),
+                media,
             }),
         }
     }
@@ -238,6 +242,7 @@ impl CoreAgent {
                 memory,
                 loaded_dirs: Vec::new(),
                 mentions: std::collections::HashMap::new(),
+                media: media::MediaState::default(),
                 micro_through: None,
                 todos: Arc::new(std::sync::Mutex::new(replay.todos)),
                 caps: std::collections::HashMap::new(),

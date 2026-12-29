@@ -34,6 +34,8 @@ pub(crate) struct ContextInput<'a> {
     pub items: &'a [Item],
     /// Expanded `@path` mentions per user message.
     pub mentions: &'a HashMap<ItemId, Vec<String>>,
+    /// How images go in (`None`: media input is off and images are left out).
+    pub images: Option<crate::media::ImagePlan<'a>>,
     /// Tool results up to this item are replaced by a stub (micro-compaction).
     pub micro_through: Option<ItemId>,
     /// Output cap.
@@ -137,6 +139,10 @@ pub(crate) fn build(input: &ContextInput<'_>) -> ChatRequest {
         messages: Vec::new(),
     };
     let mut cache_points = vec![CachePoint::Tools, CachePoint::System];
+    let ranks = input.images.as_ref().map(|plan| {
+        let live: Vec<&Item> = input.items[start..].iter().collect();
+        crate::media::ranks(&live, plan.state)
+    });
     if let Some(summary) = summary
         && !summary.text.trim().is_empty()
     {
@@ -159,6 +165,11 @@ pub(crate) fn build(input: &ContextInput<'_>) -> ChatRequest {
                     }
                 }
                 b.push(Role::User, ContentBlock::Text { text });
+                if let (Some(plan), Some(ranks)) = (&input.images, &ranks) {
+                    for block in plan.blocks(item, ranks) {
+                        b.push(Role::User, block);
+                    }
+                }
             }
             ItemKind::AssistantText { text } if !text.is_empty() => {
                 b.push(Role::Assistant, ContentBlock::Text { text: text.clone() });
@@ -183,7 +194,8 @@ pub(crate) fn build(input: &ContextInput<'_>) -> ChatRequest {
                 },
             ),
             ItemKind::ToolResult(result) => {
-                let content = if micro_end.is_some_and(|end| pos <= end) {
+                let stubbed = micro_end.is_some_and(|end| pos <= end);
+                let content = if stubbed {
                     stub(item)
                 } else {
                     result.output.content.clone()
@@ -196,6 +208,11 @@ pub(crate) fn build(input: &ContextInput<'_>) -> ChatRequest {
                         is_error: result.output.is_error,
                     },
                 );
+                if !stubbed && let (Some(plan), Some(ranks)) = (&input.images, &ranks) {
+                    for block in plan.blocks(item, ranks) {
+                        b.push(Role::User, block);
+                    }
+                }
             }
             _ => {}
         }
@@ -311,9 +328,20 @@ fn missing(ids: &[ToolCallId]) -> Vec<ContentBlock> {
 /// About four characters per token, as the providers' own fallback estimate does; used when
 /// `count_tokens` fails.
 pub(crate) fn estimate(request: &ChatRequest) -> TokenCount {
-    let chars = serde_json::to_string(request).map_or(0, |s| s.chars().count());
+    // Images count by size, not by the length of their base64.
+    let mut images = 0usize;
+    let mut text_only = request.clone();
+    for message in &mut text_only.messages {
+        message.content.retain(|b| {
+            let image = matches!(b, ContentBlock::Image { .. });
+            images += usize::from(image);
+            !image
+        });
+    }
+    let chars = serde_json::to_string(&text_only).map_or(0, |s| s.chars().count());
+    let tokens = chars.div_ceil(4) + images * manthan_providers::IMAGE_TOKENS;
     TokenCount {
-        tokens: u64::try_from(chars.div_ceil(4)).unwrap_or(u64::MAX),
+        tokens: u64::try_from(tokens).unwrap_or(u64::MAX),
         exact: false,
     }
 }
@@ -386,6 +414,7 @@ mod tests {
             tools: &[],
             items,
             mentions: &HashMap::new(),
+            images: None,
             micro_through: micro,
             max_output_tokens: None,
             reasoning: None,

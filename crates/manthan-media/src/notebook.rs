@@ -145,6 +145,7 @@ fn output(out: &mut String, ctx: &mut Ctx, cell: usize, value: &Value) {
 ///
 /// # Errors
 /// `Invalid` when the file is not nbformat 4 JSON.
+#[allow(clippy::too_many_lines)] // one pass over the cells and their outputs
 pub fn notebook(
     bytes: &[u8],
     range: &Range,

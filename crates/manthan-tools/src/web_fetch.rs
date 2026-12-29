@@ -233,6 +233,7 @@ fn body_kind(content_type: &str, bytes: &[u8]) -> Body {
 }
 
 #[async_trait]
+#[allow(clippy::too_many_lines)] // the fetch, its redirects and the body kinds in one place
 impl Tool for WebFetchTool {
     fn name(&self) -> &'static str {
         "web_fetch"

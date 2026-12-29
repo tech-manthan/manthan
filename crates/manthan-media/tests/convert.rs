@@ -6,6 +6,8 @@
 //! Each such test skips with a message when its tool is missing, and fails instead when
 //! `MANTHAN_TEST_MEDIA_REQUIRE=1`.
 
+#![allow(clippy::assert_is_empty, clippy::many_single_char_names)] // readable checks of outputs
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 

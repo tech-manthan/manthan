@@ -199,18 +199,41 @@ async fn record_user(
             content: user.content.clone(),
         },
     );
-    let attachments = input::expand_mentions(
+    let hook = inner
+        .shared
+        .media
+        .as_ref()
+        .map(crate::media::MediaService::hook);
+    let mut images = Vec::new();
+    let mut attachments = input::expand_mentions(
         &user.content,
         &inner.cwd,
         &inner.project_root,
         inner.deps().permissions.as_ref(),
         inner.shared.tools_config.max_output_bytes,
+        hook.as_deref(),
+        &mut images,
     )
     .await;
-    let mut attachments = attachments;
+    if let Some(service) = &inner.shared.media {
+        let permissions = inner.deps().permissions.as_ref();
+        let (texts, more) = crate::media::user_media(
+            service,
+            &user.content,
+            &inner.cwd,
+            |p| input::may_read(p, &inner.project_root, permissions),
+            &CancellationToken::new(),
+        )
+        .await;
+        attachments.extend(texts);
+        images.extend(more);
+    }
     attachments.extend(crate::hooks::take_context(state));
     if !attachments.is_empty() {
         state.mentions.insert(item.id, attachments);
+    }
+    if !images.is_empty() {
+        state.media.user_images.insert(item.id, images);
     }
     if state.thread.title.is_none()
         && let Some(title) = input::title_of(&user.content)
@@ -356,6 +379,15 @@ pub(crate) fn request(
         tools: &inner.shared.catalog.specs,
         items: &state.items,
         mentions: &state.mentions,
+        images: inner
+            .shared
+            .media
+            .as_ref()
+            .map(|m| crate::media::ImagePlan {
+                vision: caps.vision,
+                max_images: m.max_images(),
+                state: &state.media,
+            }),
         micro_through: state.micro_through,
         max_output_tokens: cfg.max_output_tokens.map(|m| m.min(caps.max_output_tokens)),
         reasoning: if caps.reasoning {
@@ -417,6 +449,11 @@ async fn body(
             return Ok(TurnStatus::Interrupted);
         }
         let caps = capabilities(state, provider.as_ref(), &turn.model).await?;
+        if let Some(media) = &inner.shared.media
+            && !caps.vision
+        {
+            crate::media::describe_pending(media, &state.items, &mut state.media, cancel).await;
+        }
         let mut compacted = false;
         let mut attempt = 0;
         let retries = stream_retries(inner, &turn.model);
@@ -916,7 +953,11 @@ pub(crate) fn context_for(
         todos: Arc::clone(&state.todos),
         config: Arc::clone(&inner.shared.tools_config),
         sandbox: None,
-        media: None,
+        media: inner
+            .shared
+            .media
+            .as_ref()
+            .map(crate::media::MediaService::hook),
     }
 }
 

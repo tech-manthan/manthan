@@ -294,6 +294,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[allow(clippy::items_after_statements)] // the wrapper sits next to its check
     async fn a_missing_program_or_refused_wrap_is_an_error() {
         let cancel = CancellationToken::new();
         let missing = ProgramCall {

@@ -220,7 +220,12 @@ mod tests {
 
     fn png(width: u32, height: u32) -> Vec<u8> {
         let img = RgbaImage::from_fn(width, height, |x, y| {
-            Rgba([(x % 256) as u8, (y % 256) as u8, 90, 255])
+            Rgba([
+                u8::try_from(x % 256).unwrap_or(0),
+                u8::try_from(y % 256).unwrap_or(0),
+                90,
+                255,
+            ])
         });
         encode_png(&DynamicImage::ImageRgba8(img)).unwrap()
     }
@@ -277,7 +282,7 @@ mod tests {
             prepare(b"BM\0\0 not an image we read", 100),
             Err(MediaError::Invalid(_) | MediaError::Unsupported(_))
         ));
-        assert!(matches!(prepare(b"", 100), Err(_)));
+        assert!(prepare(b"", 100).is_err());
     }
 
     #[test]

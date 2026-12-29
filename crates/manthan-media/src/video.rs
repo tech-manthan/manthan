@@ -55,7 +55,7 @@ pub fn parse_probe(text: &str) -> Probe {
                     .trim()
                     .parse()
                     .ok()
-                    .filter(|d: &f64| d.is_finite() && *d >= 0.0)
+                    .filter(|d: &f64| d.is_finite() && *d >= 0.0);
             }
             Some(("codec_type", "audio")) => probe.audio = true,
             Some(("codec_type", "video")) => probe.video = true,

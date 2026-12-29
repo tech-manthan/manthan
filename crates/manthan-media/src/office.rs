@@ -170,6 +170,7 @@ fn render_table(rows: &[Vec<String>]) -> String {
 ///
 /// # Errors
 /// `Invalid` when the file is not a readable Word document.
+#[allow(clippy::too_many_lines)] // one pass over the document's XML events
 pub fn docx(bytes: Vec<u8>, max_side: u32, max_images: u32) -> Result<Converted, MediaError> {
     let mut zip = open(bytes)?;
     let xml = entry(&mut zip, "word/document.xml", MAX_PART_BYTES)?.ok_or_else(|| {
@@ -205,15 +206,15 @@ pub fn docx(bytes: Vec<u8>, max_side: u32, max_images: u32) -> Result<Converted,
                 "pStyle" => {
                     let style = attr(&e, "val").unwrap_or_default().to_ascii_lowercase();
                     if style == "title" {
-                        prefix = "# ".to_owned();
+                        "# ".clone_into(&mut prefix);
                     } else if let Some(level) = style.strip_prefix("heading") {
                         let n: usize = level.trim().parse().unwrap_or(1).clamp(1, 6);
                         prefix = format!("{} ", "#".repeat((n + 1).min(6)));
                     } else if style.contains("list") {
-                        prefix = "- ".to_owned();
+                        "- ".clone_into(&mut prefix);
                     }
                 }
-                "numPr" if prefix.is_empty() => prefix = "- ".to_owned(),
+                "numPr" if prefix.is_empty() => "- ".clone_into(&mut prefix),
                 "t" => in_text = true,
                 "tab" => para.push('\t'),
                 "br" | "cr" => para.push('\n'),
@@ -260,13 +261,12 @@ pub fn docx(bytes: Vec<u8>, max_side: u32, max_images: u32) -> Result<Converted,
                 "tbl" => {
                     if let Some(table) = tables.pop() {
                         let md = render_table(&table.rows);
-                        match tables.last_mut() {
+                        if let Some(outer) = tables.last_mut() {
                             // A nested table: flatten it into the outer cell.
-                            Some(outer) => outer.cell.push_str(&md.replace('\n', " ")),
-                            None => {
-                                out.push_str(&md);
-                                out.push('\n');
-                            }
+                            outer.cell.push_str(&md.replace('\n', " "));
+                        } else {
+                            out.push_str(&md);
+                            out.push('\n');
                         }
                     }
                 }

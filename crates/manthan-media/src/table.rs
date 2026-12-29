@@ -308,7 +308,10 @@ mod tests {
 
     #[test]
     fn rows_beyond_the_cap_are_counted_not_kept() {
-        let text: String = (0..50).map(|i| format!("{i};x\n")).collect();
+        let text = (0..50).fold(String::new(), |mut t, i| {
+            let _ = writeln!(t, "{i};x");
+            t
+        });
         assert_eq!(sniff_delimiter(&text, false), ';');
         let (table, count) = parse_csv(&text, ';', 10);
         assert_eq!((table.rows.len(), count), (10, 50));
