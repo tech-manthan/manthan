@@ -1,0 +1,1 @@
+setTimeout with 0 ms runs immediately, so the order is random. Use a promise.

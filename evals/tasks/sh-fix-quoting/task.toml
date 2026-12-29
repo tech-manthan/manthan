@@ -1,0 +1,3 @@
+prompt = "backup.sh breaks on file names with spaces. Fix it so `bash backup.sh SRC DEST` copies every regular file of SRC (not recursive) into DEST, whatever the names, and prints how many files it copied as `copied N`."
+category = "fix-test"
+language = "shell"

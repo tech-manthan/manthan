@@ -1,0 +1,10 @@
+{
+  "name": "lintme",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Example",
+  "scripts": {
+    "test": "node --test",
+    "lint": "node scripts/lint.js"
+  }
+}
