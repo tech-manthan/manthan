@@ -241,7 +241,7 @@ async fn a_wider_mode_is_refused() {
     let (content, is_error) = results(&events).remove(0);
     assert!(is_error);
     assert!(content.contains("wider mode"), "{content}");
-    assert!(completed(&events).is_empty());
+    assert_eq!(completed(&events), Vec::new());
     assert_eq!(s.provider.requests().len(), 2);
 }
 

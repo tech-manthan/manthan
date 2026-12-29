@@ -329,7 +329,9 @@ mod tests {
             "subagents.enabled: on   background_tasks: off   scheduled_tasks: off"
         );
         assert!(
-            lines.iter().any(|l| l.contains("shell    completed (0)  ")),
+            lines
+                .iter()
+                .any(|l| l.contains("shell    completed (0) npm run dev")),
             "{lines:?}"
         );
         assert!(
