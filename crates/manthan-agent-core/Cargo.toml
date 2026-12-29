@@ -30,6 +30,7 @@ manthan-store = { workspace = true }
 manthan-settings = { workspace = true }
 manthan-sandbox = { workspace = true }
 manthan-mcp = { workspace = true }
+base64 = { workspace = true }
 manthan-extensibility = { workspace = true }
 manthan-media = { workspace = true }
 serde = { workspace = true }
@@ -37,7 +38,6 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 async-trait = { workspace = true }
 futures = { workspace = true }
-base64 = { workspace = true }
 tokio = { workspace = true }
 tokio-util = { workspace = true }
 url = { workspace = true }
@@ -54,7 +54,7 @@ manthan-store = { workspace = true, features = ["test-util"] }
 manthan-extensibility = { workspace = true, features = ["test-util"] }
 manthan-settings = { workspace = true }
 manthan-sandbox = { workspace = true, features = ["test-util"] }
-manthan-mcp = { workspace = true }
+manthan-mcp = { workspace = true, features = ["test-util"] }
 pretty_assertions = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }

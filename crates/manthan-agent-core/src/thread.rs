@@ -12,8 +12,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use async_trait::async_trait;
 use futures::stream::BoxStream;
 use manthan_agent_protocol::{
-    AgentError, AgentErrorCode, ApprovalDecision, ApprovalId, Event, EventEnvelope, Item, ItemId,
-    ModelRef, Op, PermissionMode, ThinkingLevel, Thread, ThreadId, TodoItem, UserInput,
+    AgentError, AgentErrorCode, ApprovalDecision, ApprovalId, Event, EventEnvelope, InputRequestId,
+    InputResponse, Item, ItemId, ModelRef, Op, PermissionMode, ThinkingLevel, Thread, ThreadId,
+    TodoItem, UserInput,
 };
 use manthan_providers::{ModelCapabilities, ReasoningEffort};
 use manthan_store::{MemoryFile, SessionPatch, TranscriptEntry};
@@ -36,6 +37,8 @@ pub(crate) struct Shared {
     pub hooks: Option<Arc<dyn manthan_extensibility::hooks::HookRunner>>,
     /// Skills, custom commands, output style (`CoreAgent::with_skills`).
     pub skills: Arc<crate::skills::Skills>,
+    pub mcp: Option<Arc<crate::mcp::McpSetup>>,
+    pub sandbox: Option<Arc<crate::sandbox::SandboxSetup>>,
     /// The media pipeline (`None`: `[media]` is off).
     pub media: Option<Arc<crate::media::MediaService>>,
     /// Agents for the subagent tool and this level of nesting (`CoreAgent::with_subagents`).
@@ -68,6 +71,8 @@ pub(crate) struct Control {
     pub steers: VecDeque<UserInput>,
     /// Approvals waiting for `Op::Approve`.
     pub approvals: HashMap<ApprovalId, oneshot::Sender<ApprovalDecision>>,
+    /// Questions waiting for `Op::ProvideInput` (MCP elicitation).
+    pub inputs: HashMap<InputRequestId, oneshot::Sender<InputResponse>>,
     /// `shutdown` was called.
     pub closed: bool,
     /// Work items started so far (tells an idle timer whether anything happened since).
@@ -103,6 +108,7 @@ pub(crate) struct Inner {
     pub system_prompt: String,
     /// Notified when work ends and none follows (`Control::running` became `None`).
     pub idle: tokio::sync::Notify,
+    pub mcp: crate::mcp::ThreadMcp,
     /// The thread that started this one as a subagent.
     pub parent: Option<ThreadId>,
 }
@@ -151,6 +157,7 @@ impl Inner {
     fn finish(self: &Arc<Self>) {
         let mut control = self.control();
         control.approvals.clear();
+        control.inputs.clear();
         if !control.closed && !control.steers.is_empty() {
             let input = merge(control.steers.drain(..));
             self.start(&mut control, Work::Turn(input));
@@ -292,6 +299,22 @@ impl ThreadHandle for CoreThread {
                     )),
                 }
             }
+            Op::ProvideInput {
+                request_id,
+                response,
+            } => {
+                let sender = inner.control().inputs.remove(&request_id);
+                match sender {
+                    Some(sender) => {
+                        let _ = sender.send(response);
+                        Ok(())
+                    }
+                    None => Err(error(
+                        AgentErrorCode::Internal,
+                        format!("no question {request_id} is waiting"),
+                    )),
+                }
+            }
             Op::SetMode { mode } => inner.set_mode(mode).await,
             Op::SetModel { model } => inner.set_model(model).await,
             Op::SetThinking { level } => {
@@ -355,6 +378,7 @@ impl ThreadHandle for CoreThread {
         let state = self.inner.state.lock().await;
         self.inner.shared.tasks.close(self.inner.id);
         crate::hooks::session_end(&self.inner, "exit").await;
+        crate::mcp::close(&self.inner).await;
         for resource in &self.inner.shared.resources {
             resource.close_thread(&self.inner.id).await;
         }

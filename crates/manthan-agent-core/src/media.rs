@@ -64,6 +64,14 @@ impl MediaService {
         Some(Self { pipeline, fallback })
     }
 
+    /// Starts the pipeline's outside programs (ffmpeg, whisper-cli) through `wrapper`.
+    pub(crate) fn sandboxed(self, wrapper: Arc<dyn manthan_media::CommandWrapper>) -> Self {
+        Self {
+            pipeline: self.pipeline.with_command_wrapper(wrapper),
+            ..self
+        }
+    }
+
     fn limits(&self) -> ModelLimits {
         let c = self.pipeline.config();
         ModelLimits {

@@ -530,3 +530,41 @@ jobs:
         env:
           MANTHAN_TEST_MEDIA_REQUIRE: "1"
         run: cargo test -p manthan-media --locked
+
+  mcp:
+    name: mcp
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      # The reference MCP server, pinned by version and by the registry integrity hash.
+      MCP_EVERYTHING_VERSION: "2.5.1"
+      MCP_EVERYTHING_INTEGRITY: "sha512-vVmCwLJuVtTyfBsXZ96XAw+U47LJBGT/dcbkErGK45CFBAkcFO4rQfQWlFYmwasVJ+lr7cwIRjx4v62+DzoShA=="
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+        with:
+          cache: false
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: install the reference MCP server
+        run: |
+          got="$(npm view "@modelcontextprotocol/server-everything@${MCP_EVERYTHING_VERSION}" dist.integrity)"
+          test "$got" = "$MCP_EVERYTHING_INTEGRITY"
+          npm install --no-save --ignore-scripts --prefix "$RUNNER_TEMP/mcp" \
+            "@modelcontextprotocol/server-everything@${MCP_EVERYTHING_VERSION}"
+          echo "MANTHAN_TEST_MCP_EVERYTHING=$RUNNER_TEMP/mcp/node_modules/.bin/mcp-server-everything" >> "$GITHUB_ENV"
+
+      - name: test
+        run: cargo test -p manthan-mcp --locked --features test-util

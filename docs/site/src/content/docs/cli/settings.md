@@ -126,6 +126,16 @@ enabled = false                # load enabled plugins; allow `manthan plugin` to
 require_signature = true       # only plugins signed by a trusted key
 trusted_keys = []              # base64 Ed25519 public keys
 
+[mcp]
+enabled = false                # connect the MCP servers from mcp.json files and plugins
+startup_timeout_secs = 30      # a server that has not answered initialize by then is failed
+tool_timeout_secs = 600        # one MCP tool call is stopped after this
+deferred_tools_threshold = 40  # more MCP tools than this: list them by name, load with tool_search
+max_output_bytes = 30000       # an MCP tool result beyond this is cut (the rest is saved to a file)
+sampling = false               # servers may ask the session's model for a completion (asked each time)
+elicitation = true             # servers may ask you a question during a tool call
+prompts_as_commands = true     # server prompts become /mcp__server__prompt commands
+
 [subagents]
 enabled = false                # offer the task tool and agents from .manthan/agents
 max_parallel = 4               # most subagents running at once (an org flag can lower it)
@@ -138,8 +148,8 @@ scheduled_tasks = false        # the schedule tool: prompts sent later while the
 ```
 
 [Hooks](../hooks/), [skills](../skills/), [custom commands](../custom-commands/),
-[plugins](../plugins/) and [subagents and background tasks](../subagents/) each have their own
-page.
+[plugins](../plugins/), [subagents and background tasks](../subagents/) and
+[MCP servers](../mcp/) each have their own page.
 
 What each `[ui]` key does is on [Keyboard and shortcuts](../keyboard/#settings) and
 [Slash commands](../commands/#switching-commands-off). In the interface, `/config` shows every

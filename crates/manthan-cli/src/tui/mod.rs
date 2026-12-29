@@ -10,6 +10,7 @@ pub mod extensions;
 pub mod format;
 pub mod history;
 pub mod markdown;
+pub mod mcp;
 pub mod panels;
 pub mod permissions;
 pub mod render;

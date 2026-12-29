@@ -19,7 +19,7 @@ use manthan_agent_protocol::{
     ModelRef, PathAccess, PermissionTarget, ToolCall, ToolCallId, ToolOutput, ToolResult, TurnId,
     TurnStatus, UnixMillis, Usage, UserInput,
 };
-use manthan_permissions::{AskPrompt, PermissionDecision, PermissionRequest};
+use manthan_permissions::{AskPrompt, CheckContext, PermissionDecision, PermissionRequest};
 use manthan_providers::{
     ChatRequest, ModelCapabilities, ModelProvider, ProviderError, ProviderEvent, StopReason,
     TokenCount,
@@ -99,6 +99,7 @@ pub(crate) async fn run(
         },
     };
     crate::skills::turn_ended(inner);
+    crate::mcp::turn_ended(inner);
     let (status, err) = match result {
         Ok(status) => (status, None),
         Err(e) => {
@@ -201,6 +202,7 @@ async fn record_user(
             content: user.content.clone(),
         },
     );
+    let (files, resources) = crate::mcp::resource_mentions(inner, &user.content).await;
     let hook = inner
         .shared
         .media
@@ -208,7 +210,7 @@ async fn record_user(
         .map(crate::media::MediaService::hook);
     let mut images = Vec::new();
     let mut attachments = input::expand_mentions(
-        &user.content,
+        &files,
         &inner.cwd,
         &inner.project_root,
         inner.deps().permissions.as_ref(),
@@ -217,11 +219,12 @@ async fn record_user(
         &mut images,
     )
     .await;
+    attachments.extend(resources);
     if let Some(service) = &inner.shared.media {
         let permissions = inner.deps().permissions.as_ref();
         let (texts, more) = crate::media::user_media(
             service,
-            &user.content,
+            &files,
             &inner.cwd,
             |p| input::may_read(p, &inner.project_root, permissions),
             &CancellationToken::new(),
@@ -374,11 +377,12 @@ pub(crate) fn request(
     caps: &ModelCapabilities,
 ) -> ChatRequest {
     let cfg = &inner.deps().config.agent;
+    let tools = crate::mcp::specs(inner, &inner.shared.catalog.specs);
     context::build(&ContextInput {
         model: &model.model,
         system_prompt: &inner.system_prompt,
         memory: &state.memory,
-        tools: &inner.shared.catalog.specs,
+        tools: &tools,
         items: &state.items,
         mentions: &state.mentions,
         images: inner
@@ -435,6 +439,8 @@ async fn body(
     user: UserInput,
     cancel: &CancellationToken,
 ) -> Result<TurnStatus, AgentError> {
+    crate::mcp::prepare(inner, turn.id).await;
+    let user = crate::mcp::expand_prompt(inner, user).await;
     let user = match crate::skills::before_prompt(inner, state, turn, user, cancel).await? {
         crate::skills::Prompt::Send(user) => user,
         crate::skills::Prompt::Dropped => return Ok(TurnStatus::Completed),
@@ -955,7 +961,7 @@ pub(crate) fn context_for(
         progress: None,
         todos: Arc::clone(&state.todos),
         config: Arc::clone(&inner.shared.tools_config),
-        sandbox: None,
+        sandbox: crate::sandbox::command_sandbox(inner),
         media: inner
             .shared
             .media
@@ -965,14 +971,21 @@ pub(crate) fn context_for(
 }
 
 fn is_read_only(inner: &Inner, call: &ToolCall) -> bool {
+    find_tool(inner, &call.tool).is_some_and(|t| t.is_read_only())
+}
+
+/// A built-in tool, or one of the thread's MCP tools.
+pub(crate) fn find_tool(inner: &Inner, name: &str) -> Option<Arc<dyn Tool>> {
     inner
         .shared
         .catalog
-        .get(&call.tool)
-        .is_some_and(|t| t.is_read_only())
+        .get(name)
+        .cloned()
+        .or_else(|| crate::mcp::tool(inner, name))
 }
 
 /// Runs the calls of one response. Returns `true` when interrupted.
+#[allow(clippy::too_many_lines)] // one step after another of a call
 async fn run_calls(
     inner: &Inner,
     state: &mut ThreadState,
@@ -1018,6 +1031,7 @@ async fn run_calls(
             let result_id = ItemId::new_v7();
             async move {
                 let started = Instant::now();
+                let mut rerun = None;
                 let (output, target) = match p {
                     Prepared::Answer(output) => (output, None),
                     Prepared::Interrupted => unreachable_interrupted(),
@@ -1027,6 +1041,9 @@ async fn run_calls(
                         target,
                         note,
                     } => {
+                        if ctx.sandbox.is_some() && tool.name() == "bash" {
+                            rerun = Some((Arc::clone(&tool), input.clone()));
+                        }
                         let mut output =
                             execute(inner, turn, &tool, input, ctx, result_id, cancel).await;
                         if let Some(note) = note {
@@ -1036,11 +1053,19 @@ async fn run_calls(
                     }
                 };
                 let duration = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-                (call, result_id, output, target, duration)
+                (call, result_id, output, target, duration, rerun)
             }
         });
         let results = futures::future::join_all(runs).await;
-        for (call, result_id, mut output, target, duration_ms) in results {
+        for (call, result_id, mut output, target, duration_ms, rerun) in results {
+            if let Some((tool, input)) = rerun
+                && let Some(again) = crate::sandbox::offer_unsandboxed(
+                    inner, state, turn, call, &tool, input, &output, cancel,
+                )
+                .await?
+            {
+                output = again;
+            }
             crate::hooks::post_tool(inner, state, call, &mut output).await;
             if let Some(PermissionTarget::Paths { paths, .. }) = &target
                 && !output.is_error
@@ -1191,6 +1216,7 @@ fn summary(tool: &str, target: &PermissionTarget) -> String {
     }
 }
 
+#[allow(clippy::too_many_lines)] // one step after another of a call
 pub(crate) async fn prepare(
     inner: &Inner,
     state: &mut ThreadState,
@@ -1198,7 +1224,7 @@ pub(crate) async fn prepare(
     call: &ToolCall,
     cancel: &CancellationToken,
 ) -> Result<Prepared, AgentError> {
-    let Some(tool) = inner.shared.catalog.get(&call.tool).cloned() else {
+    let Some(tool) = find_tool(inner, &call.tool) else {
         return Ok(Prepared::Answer(model_error(format!(
             "There is no tool named {}. Available tools: {}.",
             call.tool,
@@ -1230,10 +1256,12 @@ pub(crate) async fn prepare(
         Ok(pair) => pair,
         Err(output) => return Ok(Prepared::Answer(output)),
     };
-    let decision = crate::hooks::apply_ask(
-        inner.deps().permissions.check(&request),
-        hook.ask.as_deref(),
-    );
+    let check = CheckContext {
+        thread_id: Some(inner.id),
+        call_id: Some(call.call_id.to_string()),
+        hook: hook.verdict.clone(),
+    };
+    let decision = inner.deps().permissions.check_with(&request, &check);
     let ask = match decision {
         PermissionDecision::Allow { .. } => {
             return Ok(Prepared::Run {
@@ -1256,7 +1284,11 @@ pub(crate) async fn prepare(
     else {
         return Ok(Prepared::Interrupted);
     };
-    if let Err(e) = inner.deps().permissions.record(&request, &decision) {
+    if let Err(e) = inner
+        .deps()
+        .permissions
+        .record_with(&request, &decision, &check)
+    {
         inner.warn(format!("could not save the approval: {e}"));
     }
     Ok(match decision {
@@ -1270,7 +1302,13 @@ pub(crate) async fn prepare(
                 Ok(pair) => pair,
                 Err(output) => return Ok(Prepared::Answer(output)),
             };
-            if let PermissionDecision::Deny(reason) = inner.deps().permissions.check(&request) {
+            let recheck = CheckContext {
+                hook: None,
+                ..check.clone()
+            };
+            if let PermissionDecision::Deny(reason) =
+                inner.deps().permissions.check_with(&request, &recheck)
+            {
                 return Ok(Prepared::Answer(model_error(format!(
                     "Permission denied for the edited call: {}",
                     reason.message
@@ -1314,7 +1352,7 @@ fn check_target(
 
 /// Asks through `ApprovalUi` and `Op::Approve`, whichever answers first. `None`: interrupted.
 #[allow(clippy::too_many_arguments)]
-async fn ask_user(
+pub(crate) async fn ask_user(
     inner: &Inner,
     state: &mut ThreadState,
     turn: &TurnCtx,

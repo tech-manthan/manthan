@@ -661,7 +661,7 @@ impl Child {
             .home
             .outputs_dir(&ProjectKey::for_root(&root))
             .join(id.to_string());
-        let inner = Arc::new(Inner {
+        let inner = Arc::new_cyclic(|me| Inner {
             id,
             shared: Arc::clone(&shared),
             events: Emitter::new(
@@ -678,6 +678,7 @@ impl Child {
                 running: None,
                 steers: std::collections::VecDeque::new(),
                 approvals: std::collections::HashMap::new(),
+                inputs: std::collections::HashMap::new(),
                 closed: false,
                 works: 0,
             }),
@@ -699,6 +700,7 @@ impl Child {
             spill_dir,
             system_prompt,
             idle: tokio::sync::Notify::new(),
+            mcp: crate::mcp::ThreadMcp::new(me.clone()),
             parent: Some(parent.id),
         });
         shared.tasks.register(&inner, Some(parent.id));
