@@ -8,6 +8,9 @@
 #   deny     Linux only: cargo deny check (licences, advisories, bans, sources; config in deny.toml)
 #   clients  the Python and TypeScript client libraries: unit tests (mocked HTTP), and for
 #            TypeScript also typecheck, build and licences
+#   agent-sdk  the agent SDKs (sdk/agent): the schema and generated types are current, Python and
+#            TypeScript tests including a full turn against the real `manthan app-server` with a
+#            local mock model, and for TypeScript also typecheck, build and licences
 #   deploy   packaging checks without building: Dockerfile lint, bake plan, compose config, Helm
 #            lint and template (`just deploy-check`)
 #   web      the admin SPA (web/admin): source lint, svelte-check, vitest, build + bundle check, licences
@@ -216,6 +219,52 @@ jobs:
       # Typecheck, unit tests, build, licences.
       - name: typescript ci
         working-directory: sdk/clients/typescript
+        run: npm run ci
+
+  agent-sdk:
+    name: agent SDKs (sdk/agent)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+        with:
+          cache: false
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: sdk/agent/typescript/package-lock.json
+
+      - name: schema and generated types are current
+        run: cargo run -q -p manthan-app-server --bin app-server-schema -- --check
+
+      # The end-to-end tests drive this binary.
+      - name: build manthan
+        run: cargo build -q -p manthan-cli
+
+      # Standard library only (Python 3.11 or newer).
+      - name: python tests
+        working-directory: sdk/agent/python
+        run: |
+          python3 --version
+          python3 -m unittest discover -s tests -p 'test_*.py'
+
+      - name: typescript install
+        working-directory: sdk/agent/typescript
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      # Typecheck, unit, fixture and end-to-end tests, build, licences.
+      - name: typescript ci
+        working-directory: sdk/agent/typescript
         run: npm run ci
 
   deploy:

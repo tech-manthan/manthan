@@ -92,6 +92,7 @@ pub fn asking(tool: &str) -> StaticPermissionEngine {
 /// The real core over fakes, behind an app-server.
 pub struct Harness {
     pub server: AppServer,
+    pub agent: Arc<CoreAgent>,
     pub provider: Arc<ScriptedProvider>,
     pub store: Arc<MemoryStore>,
     pub tool: Arc<FakeTool>,
@@ -140,9 +141,9 @@ impl Harness {
             home: ManthanHome::new("/home/test/.manthan"),
             config: Arc::new(config),
         };
-        let agent = CoreAgent::new(deps);
+        let agent = Arc::new(CoreAgent::new(deps));
         let server = AppServer::new(AppServerDeps {
-            agent: Arc::new(agent),
+            agent: agent.clone(),
             sessions: store.clone(),
             transcripts: store.clone(),
             clock,
@@ -159,11 +160,17 @@ impl Harness {
         });
         Self {
             server,
+            agent,
             provider,
             store,
             tool,
             dir: tempfile::tempdir().expect("temp dir"),
         }
+    }
+
+    /// The core the server runs on.
+    pub fn agent(&self) -> Arc<CoreAgent> {
+        self.agent.clone()
     }
 
     pub fn cwd(&self) -> PathBuf {

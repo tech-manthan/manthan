@@ -7,7 +7,7 @@ default:
     @just --list
 
 # fmt check, clippy (-D warnings), tests, cargo-deny, tooling checks. Must be green before merging.
-check: fmt-check clippy test deny tooling clients-unit
+check: fmt-check clippy test deny tooling clients-unit app-server-schema-check agent-sdk-unit
 
 fmt:
     cargo fmt --all
@@ -128,6 +128,28 @@ clients-gen:
 clients-unit:
     python3 -m unittest discover -s sdk/clients/python/tests -p 'test_unit.py'
     if command -v node >/dev/null 2>&1; then node --test --test-timeout=20000 sdk/clients/typescript/test/unit.test.ts; else echo "SKIP TypeScript unit tests: node not found"; fi
+
+# Rewrite the app-server's JSON Schema and the TypeScript, Kotlin and Python types generated from
+# it (sdk/agent). `just check` fails while they are stale.
+app-server-schema:
+    cargo run -q -p manthan-app-server --bin app-server-schema
+
+# Fails when the committed app-server schema or generated types differ from what the code writes.
+app-server-schema-check:
+    cargo run -q -p manthan-app-server --bin app-server-schema -- --check
+
+# Agent SDK tests without the binary: Python (standard library) and TypeScript unit and fixture
+# tests. Offline, nothing to install.
+agent-sdk-unit:
+    python3 -m unittest discover -s sdk/agent/python/tests -p 'test_unit.py'
+    if command -v node >/dev/null 2>&1; then node --test --test-timeout=20000 sdk/agent/typescript/test/unit.test.ts sdk/agent/typescript/test/fixtures.test.ts; else echo "SKIP TypeScript agent SDK tests: node not found"; fi
+
+# Agent SDK checks as CI runs them, including a full turn against the real `manthan app-server`
+# with a local mock model. Builds the binary first.
+agent-sdk-check:
+    cargo build -q -p manthan-cli
+    cd sdk/agent/python && python3 -m unittest discover -s tests -p 'test_*.py'
+    cd sdk/agent/typescript && npm ci --ignore-scripts --no-audit --no-fund && npm run ci
 
 # TypeScript client checks as CI should run them: typecheck, unit tests, build, licences.
 clients-ts-check:

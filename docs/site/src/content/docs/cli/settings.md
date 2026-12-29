@@ -69,6 +69,13 @@ review_command = true          # /review
 memory_command = true          # /memory
 rename_command = true          # /rename
 login_command = true           # /login, /logout
+
+[app_server]
+enabled = false                # allow `manthan app-server` (see App-server and SDKs)
+websocket = false              # allow --listen ws://127.0.0.1:<port>
+local_socket = true            # allow --listen unix:<path>
+max_threads_per_connection = 16
+max_queued_events = 10000      # messages waiting for a slow client before it is cut off
 ```
 
 What each `[ui]` key does is on [Keyboard and shortcuts](../keyboard/#settings) and
