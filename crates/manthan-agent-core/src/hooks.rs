@@ -13,7 +13,6 @@ use manthan_agent_protocol::{Event, ToolCall, ToolOutput, UserInput};
 use manthan_extensibility::hooks::{
     HookEventData, HookInput, HookOutcome, HookPermission, HookRunner,
 };
-use manthan_permissions::{AskPrompt, PermissionDecision};
 use manthan_store::ProjectKey;
 
 use crate::CoreAgent;
@@ -165,8 +164,8 @@ pub(crate) struct PreTool {
     pub input: serde_json::Value,
     /// The call does not run; this is the answer to the model.
     pub answer: Option<ToolOutput>,
-    /// A hook asked for a prompt even where the rules would allow.
-    pub ask: Option<String>,
+    /// The hooks' allow or ask, for the permission engine's check order.
+    pub verdict: Option<manthan_permissions::HookVerdict>,
     /// Shown to the model next to the result.
     pub note: Option<String>,
 }
@@ -176,7 +175,7 @@ pub(crate) async fn pre_tool(inner: &Inner, state: &mut ThreadState, call: &Tool
     let mut out = PreTool {
         input: call.input.clone(),
         answer: None,
-        ask: None,
+        verdict: None,
         note: None,
     };
     let event = HookEventData::PreToolUse {
@@ -190,6 +189,12 @@ pub(crate) async fn pre_tool(inner: &Inner, state: &mut ThreadState, call: &Tool
     if let Some(reason) = &outcome.stop {
         state.hooks.stop_turn = Some(reason.clone());
     }
+    let answered: Vec<String> = outcome
+        .runs
+        .iter()
+        .filter(|r| r.output.is_some())
+        .map(|r| r.name.clone())
+        .collect();
     match outcome.permission {
         Some((HookPermission::Deny, reason)) => {
             let reason = reason
@@ -202,12 +207,10 @@ pub(crate) async fn pre_tool(inner: &Inner, state: &mut ThreadState, call: &Tool
             });
             return out;
         }
-        Some((HookPermission::Ask, reason)) => {
-            out.ask = Some(reason.unwrap_or_else(|| "a hook asks for approval".to_owned()));
+        Some((permission, reason)) => {
+            out.verdict = Some(verdict(permission, reason, answered));
         }
-        // A hook's allow never skips a prompt the rules or the mode ask for; it only ever
-        // narrows what runs.
-        Some((HookPermission::Allow, _)) | None => {}
+        None => {}
     }
     if let Some(input) = outcome.updated_input {
         if input.is_object() {
@@ -222,14 +225,22 @@ pub(crate) async fn pre_tool(inner: &Inner, state: &mut ThreadState, call: &Tool
     out
 }
 
-/// The permission decision with the hook's ask applied: an allow becomes a prompt.
-pub(crate) fn apply_ask(decision: PermissionDecision, ask: Option<&str>) -> PermissionDecision {
-    match (decision, ask) {
-        (PermissionDecision::Allow { .. }, Some(reason)) => PermissionDecision::Ask(AskPrompt {
-            reason: format!("a hook asks for approval: {reason}"),
-            suggested_rules: Vec::new(),
-        }),
-        (decision, _) => decision,
+/// The hooks' answer in the permission engine's terms (a deny never gets here: the call is
+/// answered at once). The engine places it in its check order: an `ask` prompts even where a
+/// rule allows, an `allow` only skips what the engine says it may.
+fn verdict(
+    permission: HookPermission,
+    reason: Option<String>,
+    hooks: Vec<String>,
+) -> manthan_permissions::HookVerdict {
+    manthan_permissions::HookVerdict {
+        permission: match permission {
+            HookPermission::Deny => manthan_permissions::HookPermission::Deny,
+            HookPermission::Ask => manthan_permissions::HookPermission::Ask,
+            _ => manthan_permissions::HookPermission::Allow,
+        },
+        reason,
+        hooks,
     }
 }
 
@@ -421,27 +432,15 @@ impl manthan_extensibility::hooks::CommandWrapper for SandboxWrapper {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use manthan_permissions::DenyReason;
 
     #[test]
-    fn a_hook_ask_only_turns_allows_into_prompts() {
-        let allow = PermissionDecision::Allow { rule: None };
-        assert!(matches!(
-            apply_ask(allow.clone(), Some("check")),
-            PermissionDecision::Ask(AskPrompt { reason, .. }) if reason.contains("check")
-        ));
-        assert!(matches!(
-            apply_ask(allow, None),
-            PermissionDecision::Allow { .. }
-        ));
-        let deny = PermissionDecision::Deny(DenyReason {
-            message: "no".into(),
-            rule: None,
-        });
-        assert!(matches!(
-            apply_ask(deny, Some("x")),
-            PermissionDecision::Deny(_)
-        ));
+    fn hook_answers_map_to_engine_verdicts() {
+        let v = verdict(HookPermission::Ask, Some("check".into()), vec!["lint".into()]);
+        assert_eq!(v.permission, manthan_permissions::HookPermission::Ask);
+        assert_eq!(v.reason.as_deref(), Some("check"));
+        assert_eq!(v.hooks, ["lint"]);
+        let v = verdict(HookPermission::Allow, None, Vec::new());
+        assert_eq!(v.permission, manthan_permissions::HookPermission::Allow);
     }
 
     #[test]

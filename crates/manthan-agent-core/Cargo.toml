@@ -30,6 +30,7 @@ manthan-store = { workspace = true }
 manthan-settings = { workspace = true }
 manthan-sandbox = { workspace = true }
 manthan-mcp = { workspace = true }
+base64 = { workspace = true }
 manthan-extensibility = { workspace = true }
 manthan-media = { workspace = true }
 serde = { workspace = true }

@@ -14,7 +14,9 @@ mod events;
 mod history;
 mod hooks;
 mod input;
+pub mod mcp;
 pub mod prompts;
+pub mod sandbox;
 pub mod setup;
 mod skills;
 #[cfg(any(test, feature = "test-util"))]
@@ -150,6 +152,8 @@ impl CoreAgent {
                 resources: Vec::new(),
                 hooks: None,
                 skills: Arc::default(),
+                mcp: None,
+                sandbox: None,
             }),
         }
     }
@@ -211,7 +215,7 @@ impl CoreAgent {
         };
         let id = thread.id;
         let resumed = !replay.items.is_empty() || replay.turns > 0;
-        let inner = Arc::new(Inner {
+        let inner = Arc::new_cyclic(|me| Inner {
             id,
             shared: Arc::clone(&self.shared),
             events: events::Emitter::new(
@@ -228,6 +232,7 @@ impl CoreAgent {
                 running: None,
                 steers: std::collections::VecDeque::new(),
                 approvals: std::collections::HashMap::new(),
+                inputs: std::collections::HashMap::new(),
                 closed: false,
                 works: 0,
             }),
@@ -251,6 +256,7 @@ impl CoreAgent {
                 prompts::system(&options.cwd, &options.project_root),
             ),
             idle: tokio::sync::Notify::new(),
+            mcp: mcp::ThreadMcp::new(me.clone()),
         });
         for warning in warnings {
             inner.warn(warning);
