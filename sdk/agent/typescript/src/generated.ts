@@ -993,16 +993,15 @@ export interface PeerInfo {
 
 /**
  * How much the agent may do without asking. The user switches with Shift+Tab or `/mode`.
- *
- * `auto` needs the OS sandbox and is not available yet.
  * - `plan`: Read-only: the agent researches and proposes a plan; nothing changes until approved.
  * - `default`: Ask as in §11.1 (reads inside the project run, edits/commands/network ask).
  * - `accept-edits`: File edits inside the project run without asking; commands and network still ask.
  * - `bypass`: Never ask. Refused unless `MANTHAN_CLI_ALLOW_BYPASS=1` and the server flag `agent.bypass_mode_allowed` permit it.
+ * - `auto`: Reads, edits inside the writable roots and `bash` run without asking **inside the OS sandbox**; deny and ask rules, the built-in "always ask" list (outward-facing or destructive commands), anything outside the project and MCP tools without an allow rule still ask. Only selectable while the sandbox is available, `[permissions] auto_mode` is on and the server flag `agent.auto_mode_allowed` is not false.
  */
-export type PermissionMode = "plan" | "default" | "accept-edits" | "bypass";
+export type PermissionMode = "plan" | "default" | "accept-edits" | "bypass" | "auto";
 /** Every value of PermissionMode this version knows. */
-export const PERMISSION_MODE_VALUES = ["plan", "default", "accept-edits", "bypass"] as const;
+export const PERMISSION_MODE_VALUES = ["plan", "default", "accept-edits", "bypass", "auto"] as const;
 
 /** Touches nothing outside agent state (todo). */
 export interface PermissionTargetNone {
