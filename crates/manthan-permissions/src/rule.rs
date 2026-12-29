@@ -21,10 +21,49 @@ pub(crate) enum ToolSel {
     Glob,
     /// See [`ToolSel::Glob`].
     Grep,
-    /// `WebFetch`.
+    /// `WebFetch`. Its `domain:` rules cover every tool that reaches a URL.
     WebFetch,
+    /// `WebSearch`: with `domain:`, the search provider's host.
+    WebSearch,
+    /// `Browser`: with `domain:`, the pages browser control navigates to.
+    Browser,
+    /// `mcp__<server>__<tool>`, or `mcp__<server>` (and `mcp__<server>__*`) for every tool of
+    /// the server. Names compare exactly.
+    Mcp {
+        /// Server name.
+        server: String,
+        /// Tool name; `None` = every tool of the server.
+        tool: Option<String>,
+    },
     /// Any other tool, by normalised name.
     Other(String),
+}
+
+/// The rule name for `domain:` rules of a tool that reaches URLs.
+pub(crate) fn url_rule_name(tool: &str) -> &'static str {
+    match normalize_tool(tool).as_str() {
+        "websearch" => "WebSearch",
+        "browser" => "Browser",
+        _ => "WebFetch",
+    }
+}
+
+/// `true` for MCP tool names (`mcp__<server>__<tool>`).
+pub(crate) fn is_mcp_tool(name: &str) -> bool {
+    split_mcp(name).is_some_and(|(_, tool)| tool.is_some())
+}
+
+/// `mcp__server__tool` → (`server`, `Some("tool")`); `mcp__server` → (`server`, `None`).
+fn split_mcp(name: &str) -> Option<(&str, Option<&str>)> {
+    let rest = name.strip_prefix("mcp__")?;
+    let (server, tool) = match rest.split_once("__") {
+        Some((s, t)) => (s, Some(t)),
+        None => (rest, None),
+    };
+    if server.is_empty() || tool.is_some_and(str::is_empty) {
+        return None;
+    }
+    Some((server, tool))
 }
 
 /// Normalises a tool name: lower case, `_` and `-` removed (`web_fetch` = `WebFetch`).
@@ -37,6 +76,12 @@ pub(crate) fn normalize_tool(name: &str) -> String {
 
 impl ToolSel {
     fn from_name(name: &str) -> Self {
+        if let Some((server, tool)) = split_mcp(name) {
+            return Self::Mcp {
+                server: server.to_owned(),
+                tool: tool.filter(|t| *t != "*").map(str::to_owned),
+            };
+        }
         match normalize_tool(name).as_str() {
             "bash" => Self::Bash,
             "read" => Self::Read,
@@ -45,23 +90,42 @@ impl ToolSel {
             "glob" => Self::Glob,
             "grep" => Self::Grep,
             "webfetch" => Self::WebFetch,
+            "websearch" => Self::WebSearch,
+            "browser" => Self::Browser,
             other => Self::Other(other.to_owned()),
         }
     }
 
     /// Does a bare rule of this tool cover a call of `tool`?
     pub(crate) fn covers_tool(&self, tool: &str) -> bool {
+        if let Self::Mcp { server, tool: want } = self {
+            return split_mcp(tool).is_some_and(|(s, t)| {
+                s == server && t.is_some() && (want.is_none() || t == want.as_deref())
+            });
+        }
+        if split_mcp(tool).is_some() {
+            // Only `mcp__...` rules name MCP tools.
+            return false;
+        }
         let t = normalize_tool(tool);
         match self {
+            Self::Mcp { .. } => false,
             Self::Bash => t == "bash",
             Self::Read => t == "read",
-            Self::Edit => t == "edit" || t == "write",
+            Self::Edit => t == "edit" || t == "write" || t == "notebookedit",
             Self::Write => t == "write",
             Self::Glob => t == "glob",
             Self::Grep => t == "grep",
             Self::WebFetch => t == "webfetch",
+            Self::WebSearch => t == "websearch",
+            Self::Browser => t == "browser",
             Self::Other(name) => *name == t,
         }
+    }
+
+    /// Does a `domain:` rule of this tool cover a URL call of `tool`?
+    pub(crate) fn covers_url_tool(&self, tool: &str) -> bool {
+        matches!(self, Self::WebFetch) || self.covers_tool(tool)
     }
 }
 
@@ -121,11 +185,19 @@ impl CompiledRule {
                 (&text[..open], Some(inner))
             }
         };
+        if name.starts_with("mcp__") && split_mcp(name).is_none() {
+            return Err(invalid(
+                "MCP rules are written mcp__<server>__<tool> or mcp__<server>",
+            ));
+        }
         if name.is_empty()
             || !name.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
-            || !name
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+            || !name.chars().all(|c| {
+                c.is_ascii_alphanumeric()
+                    || c == '_'
+                    || c == '-'
+                    || (c == '*' && name.starts_with("mcp__"))
+            })
         {
             return Err(invalid(
                 "a rule starts with a tool name such as Bash, Read or Edit",
@@ -153,11 +225,11 @@ impl CompiledRule {
                             .map_err(|m| invalid(&m))?,
                     )
                 }
-                ToolSel::WebFetch => {
+                ToolSel::WebFetch | ToolSel::WebSearch | ToolSel::Browser => {
                     let Some(host) = s.trim().strip_prefix("domain:") else {
-                        return Err(invalid(
-                            "WebFetch rules are written WebFetch(domain:example.org)",
-                        ));
+                        return Err(invalid(&format!(
+                            "{name} rules are written {name}(domain:example.org)"
+                        )));
                     };
                     let host = host.trim().trim_end_matches('.').to_ascii_lowercase();
                     let (host, subdomains) = match host.strip_prefix("*.") {
@@ -178,7 +250,7 @@ impl CompiledRule {
                     };
                     Spec::Domain { host, subdomains }
                 }
-                ToolSel::Other(_) => {
+                ToolSel::Other(_) | ToolSel::Mcp { .. } => {
                     return Err(invalid(
                         "this tool takes no specifier; write its name alone",
                     ));
@@ -224,7 +296,8 @@ pub(crate) enum Match {
 }
 
 impl CommandPattern {
-    fn parse(spec: &str) -> Result<Self, String> {
+    /// Parses a `Bash(...)` specifier (`npm test`, `npm test:*`).
+    pub(crate) fn parse(spec: &str) -> Result<Self, String> {
         let spec = spec.trim();
         let (body, prefix) = match spec.strip_suffix(":*") {
             Some(b) => (b, true),

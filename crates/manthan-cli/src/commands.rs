@@ -17,7 +17,8 @@ use crate::{CliError, approval, exec, login, sessions, trust, tui};
 
 /// Runs the command; returns the process exit code.
 pub async fn main(cli: Cli, started: Instant) -> i32 {
-    match dispatch(cli, started).await {
+    // Boxed: the command futures are large, and only one runs.
+    match Box::pin(dispatch(cli, started)).await {
         Ok(code) => code,
         // The reader went away (`manthan exec ... | head`): stop quietly, as a program killed
         // by SIGPIPE would (and with its exit code).
@@ -229,6 +230,7 @@ async fn run_tui(ctx: Context, resume: tui::Resume, started: Instant) -> Result<
     let project = Project::current()?;
     let options = tui::TuiOptions {
         cli_rules: ctx.cli_rules(),
+        settings: ctx.global.settings.clone(),
         model: ctx.model()?,
         color: ctx.color(),
         allow_bypass: allow_bypass(),
@@ -272,6 +274,7 @@ async fn run_exec(
         ctx.global.trust_project || trust::state(ctx.home.root(), &project.root)?.trusted();
     let runtime = Runtime::build(RuntimeSpec {
         cli_rules: ctx.cli_rules(),
+        settings: ctx.global.settings.clone(),
         model: ctx.model()?,
         trust_project: trusted,
         allow_bypass: allow_bypass(),

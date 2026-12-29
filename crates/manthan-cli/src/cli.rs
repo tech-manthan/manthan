@@ -50,6 +50,11 @@ pub struct Global {
     /// Deny rule (repeatable).
     #[arg(long = "deny", global = true, value_name = "RULE")]
     pub deny: Vec<String>,
+    /// Extra settings for this run: a settings file, or a JSON object such as
+    /// `'{"permissions": {"deny": ["WebFetch"]}}'`. Above the project and user files, below
+    /// managed settings and server policy.
+    #[arg(long, global = true, value_name = "FILE_OR_JSON")]
+    pub settings: Option<String>,
     /// Set a `config.toml` key for this run, e.g. `--set ui.suggestions=false` (repeatable;
     /// wins over the file and the environment).
     #[arg(long = "set", global = true, value_name = "KEY=VALUE")]
@@ -66,7 +71,7 @@ pub struct Global {
 
 fn parse_mode(text: &str) -> Result<PermissionMode, String> {
     serde_json::from_value(serde_json::Value::String(text.to_owned()))
-        .map_err(|_| format!("{text}: use plan, default, accept-edits or bypass"))
+        .map_err(|_| format!("{text}: use default, accept-edits, plan, auto or bypass"))
 }
 
 /// Subcommands.
@@ -202,6 +207,15 @@ mod tests {
         assert_eq!(task, "fix the test");
         assert_eq!(output, OutputFormat::StreamJson);
         assert!(Cli::try_parse_from(["manthan", "--mode", "yolo"]).is_err());
+        let cli = Cli::parse_from([
+            "manthan",
+            "--mode",
+            "auto",
+            "--settings",
+            r#"{"permissions": {"deny": ["WebFetch"]}}"#,
+        ]);
+        assert_eq!(cli.global.mode, Some(PermissionMode::Auto));
+        assert!(cli.global.settings.unwrap().starts_with('{'));
         let cli = Cli::parse_from(["manthan"]);
         assert!(cli.command.is_none());
     }

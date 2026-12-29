@@ -332,3 +332,139 @@ async fn mentions_of_secrets_are_not_attached() {
     assert!(seen.contains("hello world"), "{seen}");
     finish(run).await;
 }
+
+/// An engine from merged settings layers, as the CLI builds it.
+fn engine_from(
+    f: &Fixture,
+    files: &[(manthan_settings::SettingsSource, &str)],
+    policy: manthan_permissions::EnginePolicy,
+) -> Arc<dyn PermissionEngine> {
+    let opts = LoadOptions {
+        manthan_home: f.home.root().to_path_buf(),
+        project_root: f.repo.clone(),
+        user_home: Some(f.user_home.clone()),
+        allow_bypass: false,
+        inspect_fs: true,
+        trust_project_settings: true,
+    };
+    let merged = manthan_settings::testing::layers(files).merge();
+    Arc::new(RuleEngine::from_settings(opts, &merged, policy).unwrap())
+}
+
+/// Auto mode: local commands and edits run without asking; an outward-facing command asks;
+/// a deny rule still denies.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn auto_mode_runs_local_work_and_asks_for_outward_commands() {
+    let f = fixture();
+    let permissions = engine_from(
+        &f,
+        &[(
+            manthan_settings::SettingsSource::User,
+            r#"{"permissions": {"deny": ["Bash(rm:*)"]}}"#,
+        )],
+        manthan_permissions::EnginePolicy {
+            start_mode: Some(PermissionMode::Auto),
+            auto_mode_enabled: true,
+            sandbox_available: true,
+        },
+    );
+    let run = start(
+        &f,
+        permissions,
+        PermissionMode::Auto,
+        vec![
+            calls(&[("c1", "bash", json!({"command": "touch made.txt"}))]),
+            calls(&[("c2", "read", json!({"path": "src/greeting.txt"}))]),
+            calls(&[(
+                "c3",
+                "edit",
+                json!({"path": "src/greeting.txt", "old_string": "world", "new_string": "auto"}),
+            )]),
+            calls(&[("c4", "bash", json!({"command": "git push origin main"}))]),
+            calls(&[("c5", "bash", json!({"command": "rm -f made.txt"}))]),
+            text("Done."),
+        ],
+        vec![ApprovalDecision::Deny { note: None }],
+    )
+    .await;
+    assert_eq!(turn(&run, input("work")).await, TurnStatus::Completed);
+    let asked = run.approvals.asked();
+    assert_eq!(asked.len(), 1, "{asked:#?}");
+    assert!(
+        asked[0].prompt.reason.contains("outward-facing"),
+        "{asked:#?}"
+    );
+    let items = items(&run).await;
+    assert!(!result_of(&items, "c1").output.is_error);
+    assert!(!result_of(&items, "c3").output.is_error);
+    assert!(result_of(&items, "c4").output.content.contains("denied"));
+    assert!(
+        result_of(&items, "c5")
+            .output
+            .content
+            .contains("Permission denied")
+    );
+    assert!(f.repo.join("made.txt").exists());
+    assert_eq!(greeting(&f.repo), "hello auto\n");
+    finish(run).await;
+}
+
+/// The audit log gets every decision and answer of a turn, without file contents.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_turn_is_written_to_the_audit_log() {
+    use manthan_permissions::audit::{AuditEvent, read_audit};
+    let f = fixture();
+    let path = f.home.root().join("projects/repo/audit.jsonl");
+    let log = Arc::new(manthan_permissions::AuditLog::new(&path));
+    let permissions: Arc<dyn PermissionEngine> = Arc::new(manthan_permissions::Audited::new(
+        engine(
+            &f,
+            CliRules {
+                deny: vec!["Bash(curl:*)".to_owned()],
+                ..CliRules::default()
+            },
+        ),
+        Arc::clone(&log),
+    ));
+    let run = start(
+        &f,
+        permissions,
+        PermissionMode::Default,
+        vec![
+            calls(&[("c1", "bash", json!({"command": "curl https://x.example"}))]),
+            calls(&[(
+                "c2",
+                "write",
+                json!({"path": "new.txt", "content": "TOP SECRET CONTENT"}),
+            )]),
+            text("Done."),
+        ],
+        vec![ApprovalDecision::AllowOnce],
+    )
+    .await;
+    assert_eq!(turn(&run, input("go")).await, TurnStatus::Completed);
+    finish(run).await;
+    assert!(log.last_error().is_none(), "{:?}", log.last_error());
+    let entries = read_audit(&path).unwrap();
+    let seen: Vec<(AuditEvent, &str, &str)> = entries
+        .iter()
+        .map(|e| (e.event, e.tool.as_str(), e.decision.as_str()))
+        .collect();
+    assert!(
+        seen.contains(&(AuditEvent::Decision, "bash", "deny")),
+        "{seen:?}"
+    );
+    assert!(
+        seen.contains(&(AuditEvent::Decision, "write", "ask")),
+        "{seen:?}"
+    );
+    assert!(
+        seen.contains(&(AuditEvent::Answer, "write", "allow_once")),
+        "{seen:?}"
+    );
+    let deny = entries.iter().find(|e| e.decision == "deny").unwrap();
+    assert_eq!(deny.rule.as_deref(), Some("Bash(curl:*)"));
+    assert_eq!(deny.approver.as_deref(), Some("rule"));
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(!text.contains("TOP SECRET CONTENT"), "{text}");
+}

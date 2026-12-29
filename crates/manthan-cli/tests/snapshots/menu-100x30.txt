@@ -23,7 +23,7 @@ Type a task and press Enter. /help lists commands and keys.
 
 
 › /model  [provider/model]  list models or switch
-  /mode   [plan|default|accept-edits|bypass]  show or set the permission mode
+  /mode   [default|accept-edits|plan|auto|bypass]  show or set the permission mode
  ───────────────────────────────────────────────────────────────────────────────────────────────────
  /mo
  ───────────────────────────────────────────────────────────────────────────────────────────────────

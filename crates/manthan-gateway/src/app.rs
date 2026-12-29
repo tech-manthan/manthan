@@ -11,15 +11,15 @@ use tower_http::cors::{AllowOrigin, CorsLayer};
 
 use crate::{
     AppState, admin, admin_catalog as catalog, admin_flags as flags, admin_models as models,
-    auth_routes as auth, connectors, docs, edge, extra_apis, files_api, health, me, messages_api,
-    openapi, orgs, planned, public, reports, responses_api, scim, signin_routes as signin, ui, v1,
-    workers,
+    agent_policy, auth_routes as auth, connectors, docs, edge, extra_apis, files_api, health, me,
+    messages_api, openapi, orgs, planned, public, reports, responses_api, scim,
+    signin_routes as signin, ui, v1, workers,
 };
 
 /// Headers a browser may send cross-origin.
 const ALLOWED_HEADERS: [HeaderName; 9] = [
     header::AUTHORIZATION,
-    // `GET /v1/flags` answers 304 to a matching `If-None-Match`.
+    // `GET /v1/flags` and `GET /v1/agent/policy` answer 304 to a matching `If-None-Match`.
     header::IF_NONE_MATCH,
     header::CONTENT_TYPE,
     HeaderName::from_static("x-csrf-token"),
@@ -78,6 +78,7 @@ pub const ROUTES: &[&str] = &[
     "/v1/models",
     "/v1/models/{model}",
     "/v1/flags",
+    "/v1/agent/policy",
     "/v1/me",
     "/v1/me/preferences",
     "/v1/me/export",
@@ -299,6 +300,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/models", get(v1::models))
         .route("/v1/models/{model}", get(v1::model))
         .route("/v1/flags", get(me::flags))
+        .route("/v1/agent/policy", get(agent_policy::policy))
         .route("/v1/me", get(me::me))
         .route(
             "/v1/me/preferences",

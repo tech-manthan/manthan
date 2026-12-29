@@ -6,6 +6,7 @@ use manthan_agent_protocol::ModelRef;
 use manthan_extensibility::{CommandsConfig, HooksConfig, PluginsConfig, SkillsConfig};
 use manthan_mcp::McpConfig;
 use manthan_media::MediaConfig;
+pub use manthan_permissions::PermissionsConfig;
 use manthan_providers::{ProviderConfig, ReasoningEffort};
 use manthan_sandbox::SandboxConfig;
 use manthan_tools::ToolsConfig;
@@ -54,6 +55,8 @@ pub struct AgentConfig {
     pub media: MediaConfig,
     /// The app-server.
     pub app_server: AppServerConfig,
+    /// Permissions: the audit log and auto mode.
+    pub permissions: PermissionsConfig,
 }
 
 /// `[subagents]`: the subagent tool, background tasks and scheduled runs.
@@ -419,13 +422,16 @@ mod tests {
         assert!(!c.memory.auto_memory && !c.memory.semantic_recall);
         assert!(!c.media.enabled);
         assert!(!c.app_server.enabled);
+        assert!(!c.permissions.auto_mode && c.permissions.audit);
         let on: AgentConfig = serde_json::from_value(serde_json::json!({
             "sandbox": {"enabled": true},
             "mcp": {"enabled": true, "deferred_tools_threshold": 10},
             "app_server": {"enabled": true},
+            "permissions": {"auto_mode": true, "audit": false},
         }))
         .unwrap();
         assert!(on.sandbox.enabled && on.mcp.enabled && on.app_server.enabled);
+        assert!(on.permissions.auto_mode && !on.permissions.audit);
         assert!(
             serde_json::from_value::<AgentConfig>(serde_json::json!({"hooks": {"bogus": 1}}))
                 .is_err()

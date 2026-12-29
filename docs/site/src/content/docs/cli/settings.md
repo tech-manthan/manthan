@@ -49,7 +49,7 @@ color = true                   # NO_COLOR also turns colour off
 suggestions = true             # the / menu and its argument lists
 file_suggestions = true        # @ suggests files
 file_index_limit = 20000       # most files indexed for @
-mode_cycle = true              # Shift+Tab cycles default, accept-edits, plan
+mode_cycle = true              # Shift+Tab cycles default, accept-edits, plan (and auto when allowed)
 save_history = true            # input history per project, never lines that look like secrets
 history_size = 1000
 multiline = true               # Shift+Enter and \ Enter add a line
@@ -76,6 +76,10 @@ websocket = false              # allow --listen ws://127.0.0.1:<port>
 local_socket = true            # allow --listen unix:<path>
 max_threads_per_connection = 16
 max_queued_events = 10000      # messages waiting for a slow client before it is cut off
+
+[permissions]
+audit = true                   # append every permission decision to projects/<project>/audit.jsonl
+auto_mode = false              # auto mode may be chosen (it also needs the OS sandbox)
 ```
 
 What each `[ui]` key does is on [Keyboard and shortcuts](../keyboard/#settings) and
@@ -100,16 +104,33 @@ only.
 
 ## settings.json: permissions per user and project
 
-Three layers, merged in this order:
+Settings come from these layers, highest first:
 
-| File | Scope | Commit it? |
+| Layer | Where | Who writes it |
 |---|---|---|
+| managed settings | `/Library/Application Support/Manthan/managed-settings.json` (macOS), `/etc/manthan/managed-settings.json` (Linux), `%ProgramData%\Manthan\managed-settings.json` (Windows) | the machine's administrator |
+| server policy | the server's `agent.*` flags and `GET /v1/agent/policy`, cached in `~/.manthan/flags.json` and `policy.json` | your organisation |
+| command line | `--settings <file or JSON>`, `--allow`, `--ask`, `--deny`, `--mode` | you, this run |
+| `<project>/.manthan/settings.local.json` | you, this project | not committed (keep it git-ignored) |
+| `<project>/.manthan/settings.json` | the project, shared | committed |
 | `~/.manthan/settings.json` | you, every project | — |
-| `<project>/.manthan/settings.json` | the project, shared | yes |
-| `<project>/.manthan/settings.local.json` | you, this project | no (keep it git-ignored) |
+| plugins | enabled plugins' hooks | plugin authors |
 
-Single values: the later layer wins. Rule lists: merged from all layers, then this session's
-approvals, then `--allow` / `--deny`. Unknown keys are errors.
+Single values: the highest layer that sets one wins (`--mode` always wins for the starting
+mode). Rule lists, hooks and domain lists: merged from all layers, each entry keeping its source.
+Unknown keys are errors, in every layer.
+
+- **Trust.** In a folder you have not trusted, its two `.manthan` files may only tighten: deny
+  and ask rules, `defaultMode` `plan` or `default`, turning the sandbox on, denied domains and
+  refused MCP servers. Everything else they set is ignored, and `/permissions` lists it.
+- **Policy-only keys.** `allowManagedPermissionRulesOnly`, `allowManagedHooksOnly`,
+  `allowedMcpServers` and `deniedMcpServers` count only in managed settings and the server policy;
+  `disableBypassMode` also in your user file. With `allowManagedPermissionRulesOnly` only managed
+  and server rules apply; with `allowManagedHooksOnly` only their hooks run.
+- **Plugins** may only add hooks.
+- `--settings` takes a path (relative to the current folder) or a JSON object:
+  `manthan --settings '{"permissions": {"deny": ["WebFetch"]}}'`.
+  `MANTHAN_CLI_MANAGED_SETTINGS=<path>` reads the managed file from another place.
 
 ```json
 {
@@ -125,7 +146,14 @@ approvals, then `--allow` / `--deny`. Unknown keys are errors.
 }
 ```
 
-`defaultMode` is one of `plan`, `default`, `accept-edits`, `bypass` ([Modes](../modes/)).
+`defaultMode` is one of `plan`, `default`, `accept-edits`, `auto`, `bypass` ([Modes](../modes/)).
+
+| Key | Effect |
+|---|---|
+| `[permissions] audit` | `true` (default): every permission decision goes to the [audit log](../permissions/#audit-log) |
+| `[permissions] auto_mode` | `false` (default): [auto mode](../modes/#auto-mode) cannot be chosen |
+| `sandbox.autoAllowBashIfSandboxed` | shell commands run without asking in `default` and `accept-edits` while the sandbox is available |
+| `sandbox.excludedCommands` | command patterns (`docker:*`) that run outside the sandbox and so always ask in auto mode |
 Rule syntax: [Permissions and rules](../permissions/).
 
 ## Environment variables
@@ -134,6 +162,7 @@ Rule syntax: [Permissions and rules](../permissions/).
 |---|---|
 | `MANTHAN_CLI_HOME` | the CLI's folder (default `~/.manthan`) |
 | `MANTHAN_CLI_ALLOW_BYPASS=1` | permits `bypass` mode |
+| `MANTHAN_CLI_MANAGED_SETTINGS` | the managed settings file to read instead of the one for this OS |
 | `MANTHAN_CLI_*` | any `config.toml` key, `__` between levels: `MANTHAN_CLI_MODEL`, `MANTHAN_CLI_UI__SUGGESTIONS=false` |
 | the names in `api_key_env` | provider API keys |
 | `NO_COLOR` | no colour |

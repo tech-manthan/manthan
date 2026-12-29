@@ -1,5 +1,6 @@
 //! HTTP calls to Manthan Server: the device flow (RFC 8628), refresh, logout, `/v1/me`,
-//! `/v1/models` and `/v1/flags` (`docs/specs/api.md`). Tokens never appear in errors.
+//! `/v1/models`, `/v1/flags` and `/v1/agent/policy` (`docs/specs/api.md`). Tokens never appear
+//! in errors.
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -157,6 +158,22 @@ pub struct FlagsResponse {
     /// Client-visible flags evaluated for the caller.
     #[serde(default)]
     pub flags: BTreeMap<String, serde_json::Value>,
+}
+
+/// `GET /v1/agent/policy`.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PolicyAnswer {
+    /// 304: the cached policy with this etag still holds.
+    NotModified,
+    /// 404: this server has no policy route (an older server); no org policy body.
+    Absent,
+    /// The policy (a settings file as JSON) and its etag.
+    Policy {
+        /// The settings object.
+        body: serde_json::Value,
+        /// Etag for `If-None-Match`.
+        etag: Option<String>,
+    },
 }
 
 /// A client for one server.
@@ -458,5 +475,42 @@ impl ServerClient {
             flags.etag = etag_header;
         }
         Ok(Some(flags))
+    }
+
+    /// `GET /v1/agent/policy`: the org's settings for the agent, evaluated for the caller.
+    pub async fn agent_policy(
+        &self,
+        access_token: &str,
+        etag: Option<&str>,
+    ) -> Result<PolicyAnswer, CliError> {
+        let mut request = self
+            .http
+            .get(self.endpoint("/v1/agent/policy")?)
+            .bearer_auth(access_token);
+        if let Some(etag) = etag {
+            request = request.header(reqwest::header::IF_NONE_MATCH, etag);
+        }
+        let response = request.send().await.map_err(|e| self.unreachable(&e))?;
+        match response.status() {
+            reqwest::StatusCode::NOT_MODIFIED => return Ok(PolicyAnswer::NotModified),
+            reqwest::StatusCode::NOT_FOUND => return Ok(PolicyAnswer::Absent),
+            s if !s.is_success() => return Err(self.api_error("agent policy", response).await),
+            _ => {}
+        }
+        let etag = response
+            .headers()
+            .get(reqwest::header::ETAG)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_owned);
+        let body: serde_json::Value = response
+            .json()
+            .await
+            .map_err(|e| CliError::Server(format!("agent policy: bad answer: {e}")))?;
+        if !body.is_object() {
+            return Err(CliError::Server(
+                "agent policy: bad answer: not a JSON object".into(),
+            ));
+        }
+        Ok(PolicyAnswer::Policy { body, etag })
     }
 }

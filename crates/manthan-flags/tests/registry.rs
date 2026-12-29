@@ -100,7 +100,7 @@ fn catalogue_matches_the_spec() {
         .partition(|k| k.contains("<name>"));
     assert_eq!(fixed, spec_fixed);
     assert_eq!(templates, spec_templates);
-    assert_eq!((fixed.len(), templates.len()), (203, 5));
+    assert_eq!((fixed.len(), templates.len()), (217, 5));
 
     for row in &rows {
         let key = unquote(&row[0]);
@@ -179,6 +179,16 @@ fn no_flag_holds_an_outbound_url() {
         // Plain text on the status page, checked as one short line like the description.
         "ops.status_page.message",
         "models.<name>.allowed_plans",
+        // The agent's policy: names, patterns and text the coding agent reads. The server
+        // stores and serves them and never connects anywhere with them; hosts and marketplace
+        // addresses are compared by the agent, and hook commands run on the person's machine.
+        "agent.sandbox.network_allowlist",
+        "agent.mcp.allowed_servers",
+        "agent.mcp.denied_servers",
+        "agent.plugins.allowed_marketplaces",
+        "agent.media.vision_model",
+        "agent.memory.org_memory",
+        "agent.policy",
     ];
     for def in all() {
         let free = matches!(
