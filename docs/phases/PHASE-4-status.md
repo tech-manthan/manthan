@@ -179,7 +179,7 @@ Items already built before this phase are ticked with their evidence.
 
 ### 4.I More tools (`crates/manthan-tools`; request 370)
 - [x] Web search provider trait and SearXNG backend (`crates/manthan-tools/src/web_search.rs`, Phase 3); `todo` tool (`todo.rs`).
-- [ ] `web_search` tool for the agent (provider from config; the server's when Manthan Server offers it). *(tool done; the server route waits, request 503)*
+- [x] `web_search` tool for the agent (provider from config; the server's when Manthan Server offers it). *(server route `POST /v1/agent/web_search` merged 2026-12-30)*
 - [x] LSP tool: small client (stdio JSON-RPC), server per language from config, diagnostics, definition, references, rename (as an edit with diff).
 - [x] Browser control over CDP (navigate, screenshot, click, type, read text), each navigation domain asks.
 - [ ] Notebook edit tool; `ask_user` tool (→ `input_requested`). *(notebook edit done; `ask_user` waits for the core and terminal parts, requests 501 and 502)*

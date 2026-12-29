@@ -342,7 +342,7 @@ question.
 | `WebFetch(domain:example.org)` | URLs on that host (and subdomains when written `*.example.org`) |
 | `Glob`, `Grep`, `Todo`, ... | every call of that tool |
 
-`Edit(...)` also covers `write`. A path rule matches the normalised absolute path (no `..`); a
+`Edit(...)` also covers `write`, `notebook_edit` and `lsp_rename`; `Read(...)` also covers `lsp`. A path rule matches the normalised absolute path (no `..`); a
 target outside the project and outside `additionalDirectories` never matches a project-relative
 allow rule.
 
