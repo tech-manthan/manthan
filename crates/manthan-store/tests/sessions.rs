@@ -1002,7 +1002,7 @@ fn visible_items_keep_nothing_after_a_rewind_before_the_first_turn() {
     entries.push(rewind(RewindScope::Files));
     assert_eq!(visible_items(&entries).len(), 1);
     entries.push(rewind(RewindScope::Conversation));
-    assert!(visible_items(&entries).is_empty());
+    assert_eq!(visible_items(&entries).len(), 0);
     entries.push(TranscriptEntry::Item {
         item: later.clone(),
     });
