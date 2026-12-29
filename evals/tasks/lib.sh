@@ -55,3 +55,41 @@ expect_output() {
   got="$("$@" 2>/dev/null)" || fail "\`$*\` exited with an error"
   [ "$got" = "$want" ] || fail "\`$*\` printed '$got', expected '$want'"
 }
+
+# A field of what the agent did ($EVAL_RUN, see evals/README.md), printed as JSON-ish text.
+# Usage: run_field compactions | run_field 'tools_used'
+run_field() {
+  python3 -I -c 'import json,sys; v=json.load(open(sys.argv[1])).get(sys.argv[2]); print(json.dumps(v) if isinstance(v,(dict,list)) else ("" if v is None else v))' "$EVAL_RUN" "$1"
+}
+
+# The agent called a tool whose whole name matches the extended regex (e.g. 'mcp__inventory__.*').
+used_tool() {
+  python3 -I -c 'import json,re,sys; t=json.load(open(sys.argv[1])).get("tools_used") or {}; sys.exit(0 if any(re.fullmatch(sys.argv[2], k) and n > 0 for k, n in t.items()) else 1)' "$EVAL_RUN" "$1" ||
+    fail "the agent never called a tool matching $1"
+}
+
+# The context was compacted at least N times (default 1).
+compacted() {
+  local n
+  n="$(run_field compactions)"
+  [ "${n:-0}" -ge "${1:-1}" ] || fail "the context was compacted ${n:-0} times; expected at least ${1:-1}"
+}
+
+# At least N message turns ended (default 1).
+turns_done() {
+  local n
+  n="$(run_field turns)"
+  [ "${n:-0}" -ge "$1" ] || fail "${n:-0} message turns ended; expected $1"
+}
+
+# The reply of message turn N (1-based) matches the extended regex (case-insensitive).
+turn_answer_has() {
+  python3 -I -c 'import json,re,sys; a=json.load(open(sys.argv[1])).get("answers") or []; i=int(sys.argv[2])-1; sys.exit(0 if 0 <= i < len(a) and re.search(sys.argv[3], a[i], re.I) else 1)' "$EVAL_RUN" "$1" "$2" ||
+    fail "the reply of turn $1 does not mention ${3:-/$2/}"
+}
+
+# Hooks of this event (e.g. PreToolUse) ran at least once.
+hook_ran() {
+  python3 -I -c 'import json,sys; h=json.load(open(sys.argv[1])).get("hooks") or {}; sys.exit(0 if h.get(sys.argv[2], 0) > 0 else 1)' "$EVAL_RUN" "$1" ||
+    fail "no $1 hook ran"
+}

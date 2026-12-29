@@ -12,7 +12,7 @@ async fn every_checker_accepts_its_solution_and_rejects_the_rest() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tasks");
     let tasks = load_tasks(&root, &[]).unwrap();
     assert!(tasks.len() >= 20, "the suite has {} tasks", tasks.len());
-    let results = self_check(&tasks, Duration::from_secs(300)).await.unwrap();
+    let results = self_check(&tasks, Duration::from_secs(300), 4).await.unwrap();
     let wrong: Vec<String> = results
         .iter()
         .filter(|r| !r.ok())

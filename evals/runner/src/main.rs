@@ -119,6 +119,9 @@ enum Command {
         /// Show why the checker rejected each case.
         #[arg(long)]
         verbose: bool,
+        /// Checker cases run at the same time.
+        #[arg(long, default_value_t = 4)]
+        jobs: usize,
     },
     /// List the tasks.
     List {
@@ -155,12 +158,13 @@ async fn run(cli: Cli) -> Result<ExitCode, String> {
             tasks,
             check_timeout_secs,
             verbose,
+            jobs,
         } => {
             let list = load_tasks(&tasks.tasks, &tasks.filters).map_err(|e| e.to_string())?;
             if list.is_empty() {
                 return Err("no tasks found".to_owned());
             }
-            let results = self_check(&list, Duration::from_secs(check_timeout_secs))
+            let results = self_check(&list, Duration::from_secs(check_timeout_secs), jobs)
                 .await
                 .map_err(|e| e.to_string())?;
             let mut bad = 0;

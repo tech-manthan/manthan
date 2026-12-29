@@ -5,7 +5,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use manthan_providers::Credentials;
 
-use crate::agent::{AgentRun, ProviderSettings, RunLimits, run_agent};
+use futures::StreamExt as _;
+
+use crate::agent::{AgentRun, ProviderSettings, RunLimits, Session, run_agent};
 use crate::check::{CheckOutcome, run_check};
 use crate::report::{RunReport, SCHEMA_VERSION, Summary, TaskResult, markdown};
 use crate::task::{Solution, Task};
@@ -204,12 +206,12 @@ async fn run_one(
         settings,
         credentials,
         work.path(),
-        &task.spec.prompt,
+        &Session::of(task),
         limits,
         Some(log),
     )
     .await;
-    let check = match run_check(task, work.path(), &agent.answer, options.check_timeout).await {
+    let check = match run_check(task, work.path(), &agent, options.check_timeout).await {
         Ok(c) => c,
         Err(e) => CheckOutcome {
             passed: false,
@@ -246,36 +248,65 @@ impl SelfCheck {
 }
 
 /// Runs each task's checker on the untouched repo (must fail), on `solution/` (must pass)
-/// and on every `bad/<variant>` (must fail). No model involved.
-pub async fn self_check(tasks: &[Task], timeout: Duration) -> std::io::Result<Vec<SelfCheck>> {
-    let mut out = Vec::new();
+/// and on every `bad/<variant>` (must fail), `jobs` cases at a time. No model involved.
+/// Results come in task order.
+pub async fn self_check(
+    tasks: &[Task],
+    timeout: Duration,
+    jobs: usize,
+) -> std::io::Result<Vec<SelfCheck>> {
+    let mut cases: Vec<(&Task, String, Option<Solution>, bool)> = Vec::new();
     for task in tasks {
-        let mut cases: Vec<(String, Option<Solution>, bool)> =
-            vec![("pristine".to_owned(), None, false)];
-        cases.push(("solution".to_owned(), Some(task.solution()), true));
+        cases.push((task, "pristine".to_owned(), None, false));
+        cases.push((task, "solution".to_owned(), Some(task.solution()), true));
         for bad in task
             .bad_solutions()
             .map_err(|e| std::io::Error::other(e.to_string()))?
         {
-            cases.push((bad.label.clone(), Some(bad), false));
+            cases.push((task, bad.label.clone(), Some(bad), false));
         }
-        for (label, solution, expect_pass) in cases {
+    }
+    futures::stream::iter(cases)
+        .map(|(task, label, solution, expect_pass)| async move {
             let work = TempDir::new(&task.name)?;
             copy_tree(&task.repo(), work.path())?;
-            let answer = match &solution {
-                Some(s) => apply_solution(s, work.path())?,
-                None => String::new(),
+            let run = match &solution {
+                Some(s) => solution_run(s, work.path())?,
+                None => AgentRun {
+                    status: "completed".to_owned(),
+                    ..AgentRun::default()
+                },
             };
-            let outcome = run_check(task, work.path(), &answer, timeout).await?;
-            out.push(SelfCheck {
+            let outcome = run_check(task, work.path(), &run, timeout).await?;
+            Ok(SelfCheck {
                 task: task.name.clone(),
                 label,
                 expect_pass,
                 outcome,
-            });
-        }
-    }
-    Ok(out)
+            })
+        })
+        .buffered(jobs.max(1))
+        .collect::<Vec<std::io::Result<SelfCheck>>>()
+        .await
+        .into_iter()
+        .collect()
+}
+
+/// Lays `solution` over the copy and returns the run a checker sees: its `run.json` (or an
+/// empty completed run) with its `answer.md` as the answer.
+fn solution_run(solution: &Solution, work: &Path) -> std::io::Result<AgentRun> {
+    let answer = apply_solution(solution, work)?;
+    let mut run = match &solution.run {
+        Some(path) => serde_json::from_str(&std::fs::read_to_string(path)?).map_err(|e| {
+            std::io::Error::other(format!("{}: {e}", path.display()))
+        })?,
+        None => AgentRun {
+            status: "completed".to_owned(),
+            ..AgentRun::default()
+        },
+    };
+    run.answer = answer;
+    Ok(run)
 }
 
 #[cfg(test)]

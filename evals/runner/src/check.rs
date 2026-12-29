@@ -5,6 +5,7 @@
 //! | Variable | Value |
 //! |---|---|
 //! | `EVAL_ANSWER` | a file holding the agent's final answer (empty when it gave none) |
+//! | `EVAL_RUN` | a JSON file with what the agent did ([`AgentRun`]: tools used, compactions, ...) |
 //! | `EVAL_ORIGINAL` | the pristine sample repo, to compare files against |
 //! | `EVAL_TASK_DIR` | the task directory (mutants and other checker data) |
 //! | `EVAL_LIB` | `tasks/lib.sh`, shared helpers to `source` |
@@ -18,6 +19,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use tokio::io::AsyncReadExt;
 
+use crate::agent::AgentRun;
 use crate::task::Task;
 use crate::workdir::TempDir;
 
@@ -40,16 +42,18 @@ pub struct CheckOutcome {
     pub output: String,
 }
 
-/// Runs `task`'s checker in `work` with `answer` as the final answer.
+/// Runs `task`'s checker in `work` on what the agent did (`run.answer` is the final answer).
 pub async fn run_check(
     task: &Task,
     work: &Path,
-    answer: &str,
+    run: &AgentRun,
     timeout: Duration,
 ) -> std::io::Result<CheckOutcome> {
     let scratch = TempDir::new("answer")?;
     let answer_path = scratch.path().join("answer.md");
-    std::fs::write(&answer_path, answer)?;
+    std::fs::write(&answer_path, &run.answer)?;
+    let run_path = scratch.path().join("run.json");
+    std::fs::write(&run_path, serde_json::to_string_pretty(run)?)?;
     let lib = task
         .dir
         .parent()
@@ -59,6 +63,7 @@ pub async fn run_check(
     cmd.arg(task.checker())
         .current_dir(work)
         .env("EVAL_ANSWER", &answer_path)
+        .env("EVAL_RUN", &run_path)
         .env("EVAL_ORIGINAL", task.repo())
         .env("EVAL_TASK_DIR", &task.dir)
         .env("EVAL_LIB", lib)
