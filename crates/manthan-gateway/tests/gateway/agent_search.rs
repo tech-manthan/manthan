@@ -202,7 +202,7 @@ async fn a_search_goes_through_the_provider_with_the_admin_limits() {
 
 #[tokio::test]
 async fn search_is_not_found_until_both_flags_and_a_provider_are_there() {
-    let (base, fake) = start_fake().await;
+    let (base, searx) = start_fake().await;
     let app = with_provider(&base, Duration::from_secs(5));
     let body = json!({"q": "x", "limit": 5, "safe": 1});
     // Default: provider off, tool off.
@@ -231,13 +231,13 @@ async fn search_is_not_found_until_both_flags_and_a_provider_are_there() {
         StatusCode::NOT_FOUND
     );
     // Both on, but no provider set up on this server.
-    let bare = app_without_provider();
-    turn_on(&bare);
+    let unset = app_without_provider();
+    turn_on(&unset);
     assert_eq!(
-        send(&bare.state, search(Some(KEY), &body)).await.status(),
+        send(&unset.state, search(Some(KEY), &body)).await.status(),
         StatusCode::NOT_FOUND
     );
-    assert!(queries(&fake).is_empty(), "nothing reached the provider");
+    assert_eq!(queries(&searx).len(), 0, "nothing reached the provider");
 }
 
 fn app_without_provider() -> TestApp {
@@ -270,7 +270,7 @@ async fn callers_need_a_key_with_the_inference_scope() {
         error(send(&app.state, search(Some("mk_live_unverified"), &body)).await).await,
         (StatusCode::FORBIDDEN, "email_not_verified".to_owned())
     );
-    assert!(queries(&fake).is_empty());
+    assert_eq!(queries(&fake).len(), 0, "nothing reached the provider");
 }
 
 #[tokio::test]
@@ -302,7 +302,7 @@ async fn bad_queries_are_refused_before_the_provider() {
         let response = send(&app.state, search(Some(KEY), &body)).await;
         assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{body}");
     }
-    assert!(queries(&fake).is_empty());
+    assert_eq!(queries(&fake).len(), 0, "nothing reached the provider");
 }
 
 #[tokio::test]
