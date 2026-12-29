@@ -1,5 +1,5 @@
 ## read
-Read a text file. Returns lines as `<line number>\t<text>` (numbers start at 1; the number and tab are not part of the file). By default the first lines up to a limit are returned; use `offset` (first line, 1-based) and `limit` (number of lines) to page through long files. Very long lines are cut. Binary files are refused, except that when media input is on pictures, PDFs, Word, PowerPoint, Excel and OpenDocument files, notebooks, audio and video are converted: give `pages` ("3-5": pages, slides, rows or cells) or `seconds` ("30-90") to read part of one; a CSV file is read as a table only with `pages`. Paths are relative to the working directory or absolute. When a tool output was too long it was saved and the result names a handle: read it with {"handle": "<handle>", "offset": N}.
+Read a file. Text comes back as `<line number>\t<text>` per line (numbers start at 1; the number and tab are not part of the file). Long files: page with `offset` (first line, 1-based) and `limit` (number of lines). Very long lines are cut. Binary files are refused, except that when media input is on pictures, PDFs, Word, PowerPoint, Excel and OpenDocument files, notebooks, audio and video are converted: give `pages` ("3-5": pages, slides, rows or cells) or `seconds` ("30-90") to read part of one; a CSV file is read as a table only with `pages`. Paths are relative to the working directory or absolute. A cut tool output names a handle: read it with {"handle": "<handle>", "offset": N}.
 
 {
   "properties": {
@@ -55,7 +55,7 @@ Write a whole file: creates it (and missing parent directories) or replaces all 
 }
 
 ## edit
-Replace exact text in a file. `old_string` must match the file exactly, including indentation (tabs or spaces) and line breaks, and must occur exactly once unless `replace_all` is true; include a few surrounding lines to make it unique. Do not include the line-number prefixes that read shows. Read the file first. An empty `old_string` creates a new file (or fills an empty one) with `new_string`.
+Replace exact text in a file. `old_string` must match the file exactly, including indentation and line breaks, and must occur once unless `replace_all` is true; add a nearby line to make it unique. Copy it from read's output without the line-number prefix (the number and the tab). Read the file first. An empty `old_string` creates a new file (or fills an empty one) with `new_string`.
 
 {
   "properties": {
@@ -106,7 +106,7 @@ Find files by name pattern, e.g. `**/*.rs` or `src/**/test_*.py`. A pattern with
 }
 
 ## grep
-Search file contents with a regular expression (Rust regex syntax, like ripgrep). `path` is a file or directory (default: the working directory); `glob` limits which files are searched (`*.rs`, `src/**/*.ts`). Files ignored by .gitignore, hidden files and binary files are skipped. `output_mode`: `content` (default; `path:line:text`, context lines use `-`), `files_with_matches` (paths only) or `count` (matches per file).
+Search file contents with a regular expression (Rust regex syntax, like ripgrep). `path`: a file or directory (default: the working directory). `glob`: which files to search (`*.rs`, `src/**/*.ts`). `output_mode`: `content` (default; `path:line:text`), `files_with_matches` (paths only) or `count` (matches per file). Files ignored by .gitignore, hidden files and binary files are skipped. Example: {"pattern": "fn main", "path": "src", "glob": "*.rs"}.
 
 {
   "properties": {
@@ -155,7 +155,7 @@ Search file contents with a regular expression (Rust regex syntax, like ripgrep)
 }
 
 ## bash
-Run a shell command in a persistent shell: the working directory, exported variables and functions carry over to the next call. Output (stdout and stderr together, colours removed) is returned with the exit code. Commands get no input (stdin is empty), so use non-interactive flags (`-y`, `--no-pager`). Long-running commands are stopped at `timeout_secs` and the shell restarts. Prefer the read, grep, glob and edit tools over cat, grep, find and sed.
+Run a shell command in a persistent shell: the working directory, exported variables and functions carry over to the next call. Returns stdout and stderr together with the exit code. Commands get no input, so use non-interactive flags (`-y`, `--no-pager`). A command still running at `timeout_secs` is stopped and the shell restarts. Use it to build, test and run programs; prefer the read, grep, glob and edit tools over cat, grep, find and sed.
 
 {
   "properties": {

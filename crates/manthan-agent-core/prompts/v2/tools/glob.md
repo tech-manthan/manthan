@@ -1,0 +1,1 @@
+Find files by name pattern, e.g. `**/*.rs` or `src/**/test_*.py`. A pattern without `/` matches file names at any depth (`*.toml`). Files ignored by .gitignore and hidden files are skipped. `path` is the directory to search (default: the working directory). Results are sorted by path.
