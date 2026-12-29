@@ -9,6 +9,7 @@
 
 pub mod ask;
 pub mod bash;
+pub mod browser;
 pub mod code_runner;
 pub mod config;
 pub mod edit;
@@ -174,6 +175,9 @@ pub fn builtin(config: Arc<ToolsConfig>) -> Vec<Arc<dyn Tool>> {
             sessions,
             Arc::clone(&files),
         )));
+    }
+    if config.browser && !config.browser_cdp_url.trim().is_empty() {
+        tools.push(Arc::new(browser::BrowserTool::new()));
     }
     if config.notebook_edit {
         tools.push(Arc::new(notebook::NotebookEditTool::new(files)));

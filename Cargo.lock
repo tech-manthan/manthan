@@ -3125,6 +3125,7 @@ version = "0.0.0"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
+ "futures",
  "globset",
  "grep-matcher",
  "grep-regex",
@@ -3145,6 +3146,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "tokio-tungstenite",
  "tokio-util",
  "url",
  "uuid",
