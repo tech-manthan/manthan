@@ -679,6 +679,8 @@ impl Child {
                 steers: std::collections::VecDeque::new(),
                 approvals: std::collections::HashMap::new(),
                 inputs: std::collections::HashMap::new(),
+                open_inputs: std::collections::HashSet::new(),
+                turn: None,
                 closed: false,
                 works: 0,
                 title: None,
@@ -704,6 +706,7 @@ impl Child {
             system_prompt,
             idle: tokio::sync::Notify::new(),
             mcp: crate::mcp::ThreadMcp::new(me.clone()),
+            questions: Arc::new(crate::questions::ThreadQuestions::new(me.clone())),
             parent: Some(parent.id),
         });
         shared.tasks.register(&inner, Some(parent.id));

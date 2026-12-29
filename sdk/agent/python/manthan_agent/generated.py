@@ -831,6 +831,9 @@ class EventCheckpointCreated(TypedDict):
 class EventRewound(TypedDict):
     """Files, the conversation or both were restored to a checkpoint (`Op::Rewind`)."""
     type: Literal["rewound"]
+    # `true`: restored to the state before the checkpoint's turn (`Op::RewindBefore`),
+    # so the checkpoint itself is gone too.
+    before: NotRequired[bool]
     # The checkpoint restored.
     checkpoint_id: CheckpointId
     # What was restored.
@@ -1254,6 +1257,18 @@ class OpRewind(TypedDict):
     scope: RewindScope
 
 
+class OpRewindBefore(TypedDict):
+    """Restore files, the conversation or both to the state *before* the checkpoint's turn
+    (`Rewind` restores the state after it). On the oldest checkpoint this undoes the first
+    turn it covers, e.g. the session's first turn. Refused while a turn runs.
+    """
+    type: Literal["rewind_before"]
+    # The checkpoint whose turn (and every later one) is undone.
+    checkpoint_id: CheckpointId
+    # What to restore.
+    scope: RewindScope
+
+
 class OpProvideInput(TypedDict):
     """Answer a question from `Event::InputRequested`."""
     type: Literal["provide_input"]
@@ -1290,11 +1305,12 @@ Op = Union[
     OpCompact,
     OpClear,
     OpRewind,
+    OpRewindBefore,
     OpProvideInput,
     OpSetTitle,
     OpKillTask,
 ]
-OP_TYPES: tuple[str, ...] = ("start_turn", "steer", "interrupt", "approve", "set_mode", "set_model", "set_thinking", "compact", "clear", "rewind", "provide_input", "set_title", "kill_task",)
+OP_TYPES: tuple[str, ...] = ("start_turn", "steer", "interrupt", "approve", "set_mode", "set_model", "set_thinking", "compact", "clear", "rewind", "rewind_before", "provide_input", "set_title", "kill_task",)
 
 
 class PermissionTargetNone(TypedDict):

@@ -208,10 +208,11 @@ sections' extra keys through requests.
 | `[plugins]` | `PluginsConfig` (extensibility) | `enabled = false`, `require_signature = true`, `trusted_keys = []` |
 | `[subagents]` | `SubagentsConfig` (core) | `enabled = false`, `max_parallel = 4`, `max_depth = 1`, `max_steps = 100`, `worktrees = true`, `background_tasks = false`, `max_background_tasks = 8`, `scheduled_tasks = false` |
 | `[checkpoints]` | `CheckpointsConfig` (core) | `enabled = false`, `keep = 100`, `max_file_bytes = 10485760` |
-| `[memory]` | `MemoryConfig` (core) | `auto_memory = false`, `index_max_bytes = 25600`, `org_memory = false`, `semantic_recall = false`, `embedding_model` unset |
+| `[memory]` | `MemoryConfig` (core) | `auto_memory = false`, `index_max_bytes = 25600`, `org_memory = false`, `semantic_recall = false`, `embedding_model` unset, `recall_dirs = []` (Markdown folders recall searches besides the memory entries; relative to the project root or absolute), `recall_top_k = 3`, `recall_min_similarity = 30` (percent), `recall_max_files = 200` (request 481) |
 | `[media]` | `MediaConfig` (media) | `enabled = false`, `max_image_side = 1568`, `max_images = 20`, `max_file_bytes = 104857600`, `pdf_default_pages = 20`, `table_default_rows = 200`, `pdfium_library`/`ffmpeg`/`whisper`/`whisper_model` unset, `video_frame_interval_secs = 2.0`, `video_max_frames = 24`, `vision_fallback = false`, `vision_model` unset, `transcription_model` unset (`<provider>/<model>` of a transcription endpoint; else `whisper-cli`), `program_timeout_secs = 300` |
 | `[app_server]` | `AppServerConfig` (core) | `enabled = false`, `websocket = false`, `local_socket = true`, `max_threads_per_connection = 16`, `max_queued_events = 10000` |
-| `[ui]` (4.K adds) | `UiConfig` (core) | each new terminal feature gets a switch, default as the checklist says (pre-approved for 4.K, request 369) |
+| `[context]` (4.F adds, request 481) | `ContextConfig` (core) | `micro_compact_inputs = false` (micro-compaction also shortens long text inside old file-writing tool calls); `[context.models."<provider>/<model>"]` or `[context.models."<model>"]` (`ContextOverrides`, the first match wins): any of `micro_compact_percent`, `compact_percent`, `reserve_output_tokens`, `keep_recent_turns`, `summary_max_tokens` for that model, unset keys from `[context]` |
+| `[ui]` (4.K adds) | `UiConfig` (core) | each new terminal feature gets a switch, default as the checklist says (pre-approved for 4.K, request 369); 4.F adds `rewind_command = true` (`/rewind`, request 481) |
 | `[tools]` (4.I adds) | `ToolsConfig` (tools) | `lsp`, `web_search`, `browser`, `notebook_edit`, `ask_user` switches, all off |
 | `[permissions]` (4.B adds) | `PermissionsConfig` (core) | `audit = true`, `auto_mode = false` |
 

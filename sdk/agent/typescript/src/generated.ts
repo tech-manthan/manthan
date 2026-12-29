@@ -378,6 +378,11 @@ export interface EventCheckpointCreated {
 /** Files, the conversation or both were restored to a checkpoint (`Op::Rewind`). */
 export interface EventRewound {
   type: "rewound";
+  /**
+   * `true`: restored to the state before the checkpoint's turn (`Op::RewindBefore`),
+   * so the checkpoint itself is gone too.
+   */
+  before?: boolean;
   /** The checkpoint restored. */
   checkpoint_id: CheckpointId;
   /** What was restored. */
@@ -942,6 +947,18 @@ export interface OpRewind {
   /** What to restore. */
   scope: RewindScope;
 }
+/**
+ * Restore files, the conversation or both to the state *before* the checkpoint's turn
+ * (`Rewind` restores the state after it). On the oldest checkpoint this undoes the first
+ * turn it covers, e.g. the session's first turn. Refused while a turn runs.
+ */
+export interface OpRewindBefore {
+  type: "rewind_before";
+  /** The checkpoint whose turn (and every later one) is undone. */
+  checkpoint_id: CheckpointId;
+  /** What to restore. */
+  scope: RewindScope;
+}
 /** Answer a question from `Event::InputRequested`. */
 export interface OpProvideInput {
   type: "provide_input";
@@ -978,11 +995,12 @@ export type Op =
   | OpCompact
   | OpClear
   | OpRewind
+  | OpRewindBefore
   | OpProvideInput
   | OpSetTitle
   | OpKillTask;
 /** Every `type` of Op this version knows. */
-export const OP_TYPES = ["start_turn", "steer", "interrupt", "approve", "set_mode", "set_model", "set_thinking", "compact", "clear", "rewind", "provide_input", "set_title", "kill_task"] as const;
+export const OP_TYPES = ["start_turn", "steer", "interrupt", "approve", "set_mode", "set_model", "set_thinking", "compact", "clear", "rewind", "rewind_before", "provide_input", "set_title", "kill_task"] as const;
 
 /**
  * Read or write access to a path.

@@ -984,6 +984,36 @@ fn visible_items_apply_conversation_rewinds_only() {
     assert_eq!(visible_items(&entries).len(), 4);
 }
 
+#[test]
+fn visible_items_keep_nothing_after_a_rewind_before_the_first_turn() {
+    let turn = TurnId::new_v7();
+    let first = user_item(turn, "first");
+    let later = user_item(turn, "after the rewind");
+    let rewind = |scope| TranscriptEntry::Rewound {
+        checkpoint_id: CheckpointId::new_v7(),
+        scope,
+        through_item: manthan_agent_protocol::checkpoint::no_item_kept(),
+        at: UnixMillis(9),
+    };
+    let mut entries = vec![TranscriptEntry::Item {
+        item: first.clone(),
+    }];
+    // A files-only rewind before the first turn keeps the conversation.
+    entries.push(rewind(RewindScope::Files));
+    assert_eq!(visible_items(&entries).len(), 1);
+    entries.push(rewind(RewindScope::Conversation));
+    assert!(visible_items(&entries).is_empty());
+    entries.push(TranscriptEntry::Item {
+        item: later.clone(),
+    });
+    entries.push(rewind(RewindScope::Both));
+    entries.push(TranscriptEntry::Item {
+        item: later.clone(),
+    });
+    let ids: Vec<ItemId> = visible_items(&entries).iter().map(|i| i.id).collect();
+    assert_eq!(ids, vec![later.id]);
+}
+
 #[tokio::test]
 async fn new_transcript_entries_round_trip() {
     let f = fixture().await;

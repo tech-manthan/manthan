@@ -27,3 +27,4 @@
 {"thread_id":"thr_01kd7jw400e008000000000001","seq":26,"at":1766577600026,"event":{"type":"mcp_server_updated","server":{"name":"tracker","scope":"project","state":"ready","tools":12}}}
 {"thread_id":"thr_01kd7jw400e008000000000001","seq":27,"at":1766577600027,"event":{"type":"mcp_server_updated","server":{"name":"docs","scope":"user","state":"needs_auth","tools":0,"message":"sign in with /mcp"}}}
 {"thread_id":"thr_01kd7jw400e008000000000001","seq":28,"at":1766577600028,"event":{"type":"title_changed","title":"Fix the flaky test"}}
+{"thread_id":"thr_01kd7jw400e008000000000001","seq":29,"at":1766577600029,"event":{"type":"rewound","checkpoint_id":"ckpt_01kd7jw410e00800000000000h","scope":"files","before":true}}

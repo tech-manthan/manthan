@@ -919,6 +919,10 @@
         {
           "description": "Files, the conversation or both were restored to a checkpoint (`Op::Rewind`).",
           "properties": {
+            "before": {
+              "description": "`true`: restored to the state before the checkpoint's turn (`Op::RewindBefore`),\nso the checkpoint itself is gone too.",
+              "type": "boolean"
+            },
             "checkpoint_id": {
               "$ref": "#/$defs/CheckpointId",
               "description": "The checkpoint restored."
@@ -2138,6 +2142,29 @@
             },
             "type": {
               "const": "rewind",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "checkpoint_id",
+            "scope"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Restore files, the conversation or both to the state *before* the checkpoint's turn\n(`Rewind` restores the state after it). On the oldest checkpoint this undoes the first\nturn it covers, e.g. the session's first turn. Refused while a turn runs.",
+          "properties": {
+            "checkpoint_id": {
+              "$ref": "#/$defs/CheckpointId",
+              "description": "The checkpoint whose turn (and every later one) is undone."
+            },
+            "scope": {
+              "$ref": "#/$defs/RewindScope",
+              "description": "What to restore."
+            },
+            "type": {
+              "const": "rewind_before",
               "type": "string"
             }
           },

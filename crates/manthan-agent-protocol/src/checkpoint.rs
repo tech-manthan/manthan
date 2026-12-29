@@ -8,6 +8,15 @@ use serde::{Deserialize, Serialize};
 
 use crate::ids::{CheckpointId, ItemId, TurnId};
 
+/// The item id a conversation rewind names when it keeps no item (a rewind before the first
+/// turn): the UUIDv7 of time zero with no random bits, which no real item has.
+#[must_use]
+pub fn no_item_kept() -> ItemId {
+    ItemId::from_uuid(uuid::Uuid::from_u128(
+        0x0000_0000_0000_7000_8000_0000_0000_0000,
+    ))
+}
+
 /// One snapshot.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
