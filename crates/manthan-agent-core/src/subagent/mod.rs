@@ -111,6 +111,37 @@ pub(crate) fn definitions(files: &[AgentDefinition]) -> Vec<Def> {
     defs
 }
 
+/// One agent as `/agents` shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentSummary {
+    /// The name the `task` tool takes.
+    pub name: String,
+    /// When to use it.
+    pub description: String,
+    /// Its tools (`None`: the parent's).
+    pub tools: Option<Vec<String>>,
+    /// `<provider>/<model>`, or `None` for the parent's model.
+    pub model: Option<String>,
+    /// Only reading tools, in plan mode.
+    pub read_only: bool,
+}
+
+/// The agents a session offers: the built-ins, then those from `files` (which replace a
+/// built-in of the same name).
+#[must_use]
+pub fn agent_list(files: &[AgentDefinition]) -> Vec<AgentSummary> {
+    definitions(files)
+        .into_iter()
+        .map(|d| AgentSummary {
+            name: d.name,
+            description: d.description,
+            tools: d.tools,
+            model: d.model.filter(|m| m != "inherit"),
+            read_only: d.read_only,
+        })
+        .collect()
+}
+
 /// What the engine keeps for subagents; each thread level has its own `depth`.
 #[derive(Default)]
 pub(crate) struct Subagents {
@@ -589,6 +620,8 @@ impl Child {
                 mode,
             }) as Arc<dyn PermissionEngine>;
         }
+        // The child's items stay in memory: the parent's transcript records its summary.
+        shared.deps.transcripts = Arc::new(Unrecorded);
         shared.catalog = ToolCatalog::new(tools);
         shared.subagents = Arc::new(Subagents {
             defs: parent.shared.subagents.defs.clone(),
@@ -786,6 +819,27 @@ impl Child {
             }
             _ => Ok((status, summary)),
         }
+    }
+}
+
+/// Transcript store of a subagent's thread: nothing is written.
+struct Unrecorded;
+
+#[async_trait]
+impl manthan_store::TranscriptStore for Unrecorded {
+    async fn append(
+        &self,
+        _thread: ThreadId,
+        _entries: &[manthan_store::TranscriptEntry],
+    ) -> Result<(), manthan_store::StoreError> {
+        Ok(())
+    }
+
+    async fn load(
+        &self,
+        _thread: ThreadId,
+    ) -> Result<Vec<manthan_store::TranscriptEntry>, manthan_store::StoreError> {
+        Ok(Vec::new())
     }
 }
 

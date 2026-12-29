@@ -210,6 +210,10 @@ pub enum Slash {
     Hooks,
     /// `/skills`: skills and custom commands.
     Skills,
+    /// `/tasks [kill <id>]`: background tasks, or stop one.
+    Tasks(Option<String>),
+    /// `/agents`: the agents subagents can use.
+    Agents,
     /// `/plugin [action]`: plugins and marketplaces.
     Plugin(Option<String>),
     /// `/output-style [name]`: list output styles or choose one.
@@ -420,6 +424,18 @@ pub const COMMANDS: &[CommandInfo] = &[
     cmd(Group::Project, "/skills", "", "skills and custom commands"),
     cmd(
         Group::Project,
+        "/tasks",
+        "[kill <id>]",
+        "background commands, subagents and schedules; stop one",
+    ),
+    cmd(
+        Group::Project,
+        "/agents",
+        "",
+        "agents that subagents can use",
+    ),
+    cmd(
+        Group::Project,
         "/plugin",
         "[list|install|enable|disable|update|uninstall|marketplace]",
         "plugins and marketplaces",
@@ -542,6 +558,8 @@ impl Slash {
             "/bug" => Self::Bug,
             "/hooks" => Self::Hooks,
             "/skills" => Self::Skills,
+            "/tasks" => Self::Tasks(arg),
+            "/agents" => Self::Agents,
             "/plugin" | "/plugins" => Self::Plugin(arg),
             "/output-style" => Self::OutputStyle(arg),
             "/quit" | "/exit" => Self::Quit,
@@ -580,6 +598,8 @@ impl Slash {
             Self::Bug => "/bug",
             Self::Hooks => "/hooks",
             Self::Skills => "/skills",
+            Self::Tasks(_) => "/tasks",
+            Self::Agents => "/agents",
             Self::Plugin(_) => "/plugin",
             Self::OutputStyle(_) => "/output-style",
             Self::Quit => "/quit",
@@ -676,6 +696,8 @@ pub struct App {
     pub color: bool,
     /// The plan list.
     pub todos: Vec<TodoItem>,
+    /// Background tasks and running subagents of the session.
+    pub tasks: super::tasks::TaskView,
     /// Building the agent.
     pub starting: bool,
     /// Project root shown in the header.
@@ -818,6 +840,7 @@ impl App {
             show_reasoning,
             color,
             todos: Vec::new(),
+            tasks: super::tasks::TaskView::default(),
             starting: true,
             project,
             call_inputs: HashMap::new(),
@@ -1012,6 +1035,9 @@ impl App {
             Event::ItemDelta { item_id, delta } => self.delta(*item_id, delta),
             Event::ItemCompleted { item } => self.item_completed(item),
             Event::TodosUpdated { todos } => self.todos.clone_from(todos),
+            e @ (Event::TaskUpdated { .. }
+            | Event::SubagentStarted { .. }
+            | Event::SubagentCompleted { .. }) => super::tasks::on_event(self, e),
             Event::TokenUsage {
                 turn_total,
                 context,
