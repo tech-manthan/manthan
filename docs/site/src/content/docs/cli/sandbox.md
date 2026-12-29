@@ -148,6 +148,10 @@ instead`.
 - **Linux with Landlock** cannot keep the protected files read-only inside the project; install
   bubblewrap for that. Before Linux 6.7 it cannot limit connections to the proxy, so allowing
   hosts is refused; before 6.12 it does not stop signals to other processes.
+- **Linux with bubblewrap** keeps the whole `.manthan` folder read-only (not only the settings and
+  MCP files), because bubblewrap cannot protect a file that does not exist yet. If `.manthan` or
+  `.git/hooks` is missing, an empty read-only folder takes its place while a command runs, and the
+  empty folder stays in the project afterwards.
 - **Windows** cannot route the sandbox's network through the proxy: an AppContainer reaches
   loopback only with an administrator's exemption. A policy that allows hosts is refused (no hosts
   means no network, which works). Protected files inside the project and denied files inside a

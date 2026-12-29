@@ -62,7 +62,7 @@ windows-service = { workspace = true }
 
 [dev-dependencies]
 manthan-os = { workspace = true, features = ["test-util"] }
-manthan-cluster = { workspace = true, features = ["valkey-tests"] }
+manthan-cluster = { workspace = true, features = ["test-util"] }
 sqlx = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
 tempfile = { workspace = true }

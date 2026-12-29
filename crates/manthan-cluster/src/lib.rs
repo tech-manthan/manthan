@@ -20,7 +20,7 @@ pub mod rate_limit;
 pub mod s3;
 #[cfg(test)]
 mod s3_tests;
-#[cfg(feature = "valkey-tests")]
+#[cfg(feature = "test-util")]
 pub mod testing;
 pub mod valkey;
 #[cfg(all(test, feature = "valkey-tests"))]

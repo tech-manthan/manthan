@@ -325,6 +325,7 @@ async fn prepare_socket_path(path: &Path) -> Result<(), ListenError> {
 }
 
 #[cfg(not(unix))]
+#[allow(clippy::unused_async)] // same signature as the Unix version, which awaits
 async fn serve_unix(
     _server: AppServer,
     path: &Path,

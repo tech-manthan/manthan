@@ -10,7 +10,7 @@ use std::sync::Arc;
 use common::{Project, run};
 use manthan_sandbox::blocked;
 use manthan_sandbox::testing::RecordingSandbox;
-use manthan_sandbox::{CommandSandbox, NetworkAccess, Sandbox, SandboxMode, SandboxPolicy};
+use manthan_sandbox::{CommandSandbox, Sandbox, SandboxMode, SandboxPolicy};
 use manthan_tools::ToolsConfig;
 use manthan_tools::bash::BashTool;
 use serde_json::json;
@@ -117,7 +117,7 @@ mod seatbelt {
     use super::*;
     use manthan_sandbox::proxy::{HttpEgressProxy, ProxyOptions};
     use manthan_sandbox::seatbelt::Seatbelt;
-    use manthan_sandbox::{EgressProxy, SandboxStatus};
+    use manthan_sandbox::{EgressProxy, NetworkAccess, SandboxStatus};
 
     fn seatbelt() -> Option<Arc<dyn Sandbox>> {
         let sb = Seatbelt::new();
