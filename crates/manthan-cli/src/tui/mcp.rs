@@ -238,6 +238,7 @@ fn describe(config: &McpServerConfig) -> String {
 ///
 /// # Errors
 /// A bad scope or argument, a file that cannot be read or written, a failed sign-in.
+#[allow(clippy::too_many_lines)] // one arm per action
 pub async fn run(
     home: &ManthanHome,
     project: Option<&Project>,
@@ -354,7 +355,7 @@ pub async fn run(
                 return Err(CliError::Config(format!("no MCP server named {name}")));
             };
             let mut out = vec![
-                format!("{name}"),
+                name.clone(),
                 format!("  scope: {}", scope_name(server.scope)),
                 format!("  {}", describe(&server.config)),
             ];

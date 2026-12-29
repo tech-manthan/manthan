@@ -120,6 +120,9 @@ struct Live {
     stale: AtomicBool,
 }
 
+/// An agent tool name with its client and tool.
+type Indexed = (String, Arc<dyn McpClient>, McpTool);
+
 /// A thread's MCP state.
 pub(crate) struct ThreadMcp {
     inner: Weak<Inner>,
@@ -127,7 +130,7 @@ pub(crate) struct ThreadMcp {
     started: AtomicBool,
     loaded: Mutex<BTreeSet<String>>,
     /// Agent tool name → (client, tool), for the current lists.
-    index: Mutex<Vec<(String, Arc<dyn McpClient>, McpTool)>>,
+    index: Mutex<Vec<Indexed>>,
     live: Arc<Live>,
 }
 
@@ -217,6 +220,7 @@ async fn connect(inner: &Inner, setup: &McpSetup, slot: &mut Slot) {
 
 /// Before a turn: connects the servers the first time, tries those waiting for sign-in again,
 /// and refreshes tool lists that changed.
+#[allow(clippy::if_not_else)] // the first call reads in order: connect, then retry
 pub(crate) async fn prepare(inner: &Inner, turn: TurnId) {
     *lock(&inner.mcp.live.turn) = Some(turn);
     let Some(setup) = enabled(inner) else { return };
@@ -910,7 +914,7 @@ pub(crate) fn render(
     }
     let mut content = parts.join("\n");
     if content.is_empty() {
-        content = "(the tool returned nothing)".to_owned();
+        "(the tool returned nothing)".clone_into(&mut content);
     }
     let mut config = (*ctx.config).clone();
     config.max_output_bytes = max_output;
@@ -953,7 +957,7 @@ impl Tool for NotLoaded {
     fn name(&self) -> &str {
         &self.0
     }
-    fn description(&self) -> &str {
+    fn description(&self) -> &'static str {
         "not loaded"
     }
     fn input_schema(&self) -> serde_json::Value {
@@ -998,7 +1002,7 @@ impl Tool for SearchTool {
     fn name(&self) -> &str {
         TOOL_SEARCH
     }
-    fn description(&self) -> &str {
+    fn description(&self) -> &'static str {
         "Loads deferred MCP tools."
     }
     fn input_schema(&self) -> serde_json::Value {
@@ -1103,7 +1107,7 @@ impl Tool for ResourceTool {
     fn name(&self) -> &str {
         RESOURCE_TOOL
     }
-    fn description(&self) -> &str {
+    fn description(&self) -> &'static str {
         "Lists or reads MCP resources."
     }
     fn input_schema(&self) -> serde_json::Value {

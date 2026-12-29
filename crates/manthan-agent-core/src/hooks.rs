@@ -238,7 +238,7 @@ fn verdict(
         permission: match permission {
             HookPermission::Deny => manthan_permissions::HookPermission::Deny,
             HookPermission::Ask => manthan_permissions::HookPermission::Ask,
-            _ => manthan_permissions::HookPermission::Allow,
+            HookPermission::Allow => manthan_permissions::HookPermission::Allow,
         },
         reason,
         hooks,

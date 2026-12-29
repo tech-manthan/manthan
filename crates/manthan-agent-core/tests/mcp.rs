@@ -12,7 +12,6 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use common::*;
-use futures::StreamExt as _;
 use manthan_agent_core::mcp::McpSetup;
 use manthan_agent_core::{Agent, AgentConfig, CoreAgent, ThreadHandle};
 use manthan_agent_protocol::{
@@ -74,7 +73,7 @@ fn server(name: &str) -> ScopedServer {
         config: McpServerConfig::Stdio {
             command: "x".into(),
             args: vec![],
-            env: Default::default(),
+            env: std::collections::BTreeMap::default(),
             cwd: None,
         },
     }
@@ -535,10 +534,10 @@ struct Bash {
 
 #[async_trait]
 impl Tool for Bash {
-    fn name(&self) -> &str {
+    fn name(&self) -> &'static str {
         "bash"
     }
-    fn description(&self) -> &str {
+    fn description(&self) -> &'static str {
         "runs"
     }
     fn input_schema(&self) -> serde_json::Value {
@@ -700,7 +699,6 @@ async fn the_audit_log_gets_the_thread_and_call_ids() {
         .expect("an audit entry");
     assert_eq!(e.thread, Some(thread.id()));
     assert_eq!(e.call_id.as_deref(), Some("call-7"));
-    let _ = events.next();
 }
 
 #[tokio::test]
@@ -733,9 +731,9 @@ async fn media_programs_and_hooks_run_in_the_session_sandbox() {
         cwd: Some("/work/demo".into()),
         writable: Some("/tmp/media-scratch".into()),
     };
-    let wrapped = wrapper.wrap(call).unwrap();
+    let started = wrapper.wrap(call).unwrap();
     assert_eq!(
-        wrapped.writable.as_deref(),
+        started.writable.as_deref(),
         Some(Path::new("/tmp/media-scratch"))
     );
     let calls = recording.calls();
@@ -749,7 +747,7 @@ async fn media_programs_and_hooks_run_in_the_session_sandbox() {
             program: "sh".into(),
             args: vec!["-c".into(), "true".into()],
             cwd: "/work/demo".into(),
-            env: Default::default(),
+            env: std::collections::BTreeMap::default(),
             env_remove: Vec::new(),
             clear_env: false,
         })

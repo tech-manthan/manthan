@@ -982,6 +982,7 @@ pub(crate) fn find_tool(inner: &Inner, name: &str) -> Option<Arc<dyn Tool>> {
 }
 
 /// Runs the calls of one response. Returns `true` when interrupted.
+#[allow(clippy::too_many_lines)] // one step after another of a call
 async fn run_calls(
     inner: &Inner,
     state: &mut ThreadState,
@@ -1212,6 +1213,7 @@ fn summary(tool: &str, target: &PermissionTarget) -> String {
     }
 }
 
+#[allow(clippy::too_many_lines)] // one step after another of a call
 pub(crate) async fn prepare(
     inner: &Inner,
     state: &mut ThreadState,

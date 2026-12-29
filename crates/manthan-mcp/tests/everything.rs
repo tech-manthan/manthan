@@ -2,6 +2,8 @@
 //! The CI job named `mcp` installs a pinned version and sets `MANTHAN_TEST_MCP_EVERYTHING` to
 //! its program; without that variable the test does nothing, so local runs need no Node.
 
+#![allow(clippy::assert_is_empty)] // `assert!(!x.is_empty())` reads plainly
+
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;

@@ -2,6 +2,8 @@
 //! every scope, plugin servers under the `plugin` scope, project servers waiting for approval,
 //! and the switch that keeps MCP off.
 
+#![allow(clippy::too_many_lines)] // a test walks the commands one after another
+
 mod support;
 
 use std::path::Path;
@@ -235,7 +237,7 @@ fn session_servers_cover_every_scope() {
             .iter()
             .any(|s| s.server.name == "shared" && s.reason == SkipReason::NeedsApproval)
     );
-    assert_eq!(setup.roots, [repo.0.clone()]);
+    assert_eq!(setup.roots, std::slice::from_ref(&repo.0));
     assert!(warnings.is_empty(), "{warnings:?}");
 }
 
