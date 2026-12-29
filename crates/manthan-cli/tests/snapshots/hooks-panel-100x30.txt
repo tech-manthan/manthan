@@ -1,0 +1,30 @@
+Hooks
+  hooks.enabled: on
+
+  PreToolUse        Bash           ./check.sh  (~/.manthan/settings.json)
+  Stop              *              npm test  (.manthan/settings.json)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ ───────────────────────────────────────────────────────────────────────────────────────────────────
+ Ask Manthan to do something  (/ commands, @ files, ! shell, /help)
+ ───────────────────────────────────────────────────────────────────────────────────────────────────
+ default  (shift+tab) no model

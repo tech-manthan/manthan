@@ -1,0 +1,30 @@
+Skills and commands
+  skills.enabled: on
+  commands.enabled: on
+
+  Skills (2):
+    pdf-forms                    project              Fill PDF forms.
+    changelog                    user                 Write the changelog.
+
+  Custom commands (2):
+    /fix                         project              Fix an issue
+    /standup                     user                 Write my standup
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ ───────────────────────────────────────────────────────────────────────────────────────────────────
+ Ask Manthan to do something  (/ commands, @ files, ! shell, /help)
+ ───────────────────────────────────────────────────────────────────────────────────────────────────
+ default  (shift+tab) no model
