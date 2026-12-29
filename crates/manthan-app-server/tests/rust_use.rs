@@ -5,7 +5,9 @@ mod support;
 
 use futures::StreamExt as _;
 use manthan_agent_core::{Agent as _, ThreadOptions};
-use manthan_agent_protocol::{Event, Op, PermissionMode, TurnStatus, UserContent, UserInput};
+use manthan_agent_protocol::{
+    Event, ItemDelta, Op, PermissionMode, TurnStatus, UserContent, UserInput,
+};
 use manthan_app_server::jsonrpc::{Message, RequestId};
 use manthan_app_server::testing::pair;
 use manthan_app_server::{AppServer, Connection as _};
@@ -44,11 +46,10 @@ async fn embedding_the_core_directly() {
     let mut answer = String::new();
     while let Some(envelope) = events.next().await {
         match envelope.event {
-            Event::ItemDelta { delta, .. } => {
-                if let manthan_agent_protocol::ItemDelta::Text { text } = delta {
-                    answer.push_str(&text);
-                }
-            }
+            Event::ItemDelta {
+                delta: ItemDelta::Text { text },
+                ..
+            } => answer.push_str(&text),
             Event::TurnCompleted { status, .. } => {
                 assert_eq!(status, TurnStatus::Completed);
                 break;
