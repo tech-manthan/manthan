@@ -43,6 +43,13 @@ bash_max_timeout_secs = 600
 max_output_bytes = 30000       # longer tool output is saved to a file, the model sees head and tail
 web_fetch_max_bytes = 5242880
 
+[sandbox]                      # the OS sandbox for commands, see Sandbox
+enabled = false                # use it at all; settings files cannot turn it on while this is false
+fail_closed = true             # sandbox unavailable: ask before running unconfined (false: run, with a warning)
+linux_mechanism = "auto"       # "auto", "bubblewrap" or "landlock"
+egress_proxy = true            # the local proxy for allowed hosts (false: no network in the sandbox)
+proxy_max_body_bytes = 67108864  # largest plain-HTTP body the proxy relays
+
 [ui]
 show_reasoning = false         # true: keep the model's thinking open after it finishes (Ctrl+O toggles)
 color = true                   # NO_COLOR also turns colour off
@@ -117,6 +124,10 @@ approvals, then `--allow` / `--deny`. Unknown keys are errors.
   "env": { "CARGO_TERM_COLOR": "never" }
 }
 ```
+
+The `sandbox` section (`enabled`, `autoAllowBashIfSandboxed`, `allowUnsandboxedCommands`,
+`excludedCommands`, `writableRoots`, `network.allowedDomains`, `network.deniedDomains`,
+`network.allowLocalBinding`) is described on [Sandbox](../sandbox/#turning-it-on).
 
 `defaultMode` is one of `plan`, `default`, `accept-edits`, `bypass` ([Modes](../modes/)).
 Rule syntax: [Permissions and rules](../permissions/).
