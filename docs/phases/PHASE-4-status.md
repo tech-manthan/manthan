@@ -154,10 +154,10 @@ Items already built before this phase are ticked with their evidence.
 ### 4.F Context, memory, checkpoints (`agent-core`, `crates/manthan-store`; request 367)
 - [x] Auto-compaction at a threshold, `/compact`, `/context` (Phase 2: `agent-core/src/compact.rs`, CLI `/context`).
 - [x] Project and user memory files, `/memory` (Phase 2: `manthan-store/src/memory*.rs`).
-- [ ] Micro-compaction of old tool output; structured summaries; pinned plan/todos; `/compact <instructions>`; per-model thresholds; `PreCompact` hook.
-- [ ] Checkpoints: shadow git per project under the Manthan home, one per turn (files the turn touched), `checkpoint_created`, `Op::Rewind` with scopes, `keep`, `max_file_bytes`.
-- [ ] Memory in full: org memory (flag `agent.memory.org_memory`), directory memory (nearest `MANTHAN.md` when a file below is read), auto-memory directory with index (`auto_memory`, `index_max_bytes`), optional semantic recall via the server's embeddings.
-- [ ] Session title (`Op::SetTitle`, `title_changed`; settles request 147).
+- [x] Micro-compaction of old tool output; structured summaries; pinned plan/todos; `/compact <instructions>`; per-model thresholds; `PreCompact` hook.
+- [x] Checkpoints: shadow git per project under the Manthan home, one per turn (files the turn touched), `checkpoint_created`, `Op::Rewind` with scopes, `keep`, `max_file_bytes`.
+- [x] Memory in full: org memory (flag `agent.memory.org_memory`), directory memory (nearest `MANTHAN.md` when a file below is read), auto-memory directory with index (`auto_memory`, `index_max_bytes`), optional semantic recall via the server's embeddings.
+- [x] Session title (`Op::SetTitle`, `title_changed`; settles request 147).
 - [ ] A 2-hour session eval with repeated compaction (exit criterion 5, with 4.J).
 - Config: `[checkpoints] [memory]` (exist).
 
@@ -233,7 +233,7 @@ Answered by the user on 2026-12-29 ("yes do all these and make proper documentat
 | 4.C MCP | `ws/p4-c-mcp` | Merged 2026-12-29 | client, OAuth, scopes, `manthan mcp`; sandbox, hook and permission glue (requests 379, 384, 387, 395) |
 | 4.D extensibility | `ws/p4-d-extensibility` | Merged 2026-12-29 | hooks, skills, commands, styles, plugins |
 | 4.E subagents | `ws/p4-e-subagents` | Merged 2026-12-29 | task tool, parallel and background runs, worktrees, schedule, `/tasks` |
-| 4.F context + memory | `ws/p4-f-context` | Building (wave 2) | |
+| 4.F context + memory | `ws/p4-f-context` | Merged 2026-12-29 | checkpoints, rewind, titles, org/auto/semantic memory, pinned compaction; the 2-hour eval waits for 4.J |
 | 4.G media | `ws/p4-g-media` | Merged 2026-12-29 | images, PDF, office files, sheets, audio; vision fallback |
 | 4.H app-server + SDKs | `ws/p4-h-app-server` | Merged 2026-12-29 | TypeScript and Python SDKs; Kotlin types not compiled |
 | 4.I tools | `ws/p4-i-tools` | Merged 2026-12-29 | web_search, lsp, lsp_rename, browser, notebook_edit; `ask_user` waits for 4.K |
