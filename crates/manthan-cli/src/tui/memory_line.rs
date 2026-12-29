@@ -79,7 +79,10 @@ mod tests {
         // A file without a final new line gets one first.
         std::fs::write(&path, "# Notes").unwrap();
         append(&root, "second").unwrap();
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "# Notes\n- second\n");
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "# Notes\n- second\n"
+        );
         assert!(append(&root, &"x".repeat(MAX_CHARS + 1)).is_err());
         // A file that cannot be written is an error, not a panic.
         let missing = root.join("no/such/dir");

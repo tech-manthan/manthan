@@ -108,7 +108,9 @@ pub fn lines(list: &[CheckpointRecord], now: UnixMillis) -> Vec<String> {
     out.push(
         "/rewind <n> [files|conversation|both] goes back to the state after that turn".to_owned(),
     );
-    out.push("/rewind first [files|conversation|both] goes back to before the first turn".to_owned());
+    out.push(
+        "/rewind first [files|conversation|both] goes back to before the first turn".to_owned(),
+    );
     out
 }
 

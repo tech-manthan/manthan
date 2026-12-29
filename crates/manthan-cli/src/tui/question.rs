@@ -150,7 +150,10 @@ impl Question {
                 self.selected = (self.selected + 1).min(last);
             }
             KeyCode::Char(c) if c.is_ascii_digit() => {
-                let n = c.to_digit(10).and_then(|d| usize::try_from(d).ok()).unwrap_or(0);
+                let n = c
+                    .to_digit(10)
+                    .and_then(|d| usize::try_from(d).ok())
+                    .unwrap_or(0);
                 if n >= 1 && n <= self.choices().len() {
                     self.selected = n - 1;
                     return self.enter();
@@ -254,10 +257,7 @@ pub fn form_fields(schema: &Value) -> Vec<Field> {
     let mut names: Vec<&String> = props.keys().collect();
     names.sort_by_key(|n| {
         (
-            required
-                .iter()
-                .position(|r| r == n)
-                .unwrap_or(usize::MAX),
+            required.iter().position(|r| r == n).unwrap_or(usize::MAX),
             (*n).clone(),
         )
     });
@@ -449,12 +449,21 @@ mod tests {
     fn choices_pick_by_arrow_and_number() {
         let mut q = Question::new(request(&["sqlite", "postgres"], None));
         assert_eq!(q.key(key(KeyCode::Down), Duration::ZERO), Outcome::Open);
-        assert_eq!(accepted(q.key(key(KeyCode::Enter), Duration::ZERO)), json!("postgres"));
+        assert_eq!(
+            accepted(q.key(key(KeyCode::Enter), Duration::ZERO)),
+            json!("postgres")
+        );
         let mut q = Question::new(request(&["sqlite", "postgres"], None));
-        assert_eq!(accepted(q.key(key(KeyCode::Char('1')), Duration::ZERO)), json!("sqlite"));
+        assert_eq!(
+            accepted(q.key(key(KeyCode::Char('1')), Duration::ZERO)),
+            json!("sqlite")
+        );
         // A number past the list does nothing.
         let mut q = Question::new(request(&["a"], None));
-        assert_eq!(q.key(key(KeyCode::Char('7')), Duration::ZERO), Outcome::Open);
+        assert_eq!(
+            q.key(key(KeyCode::Char('7')), Duration::ZERO),
+            Outcome::Open
+        );
     }
 
     #[test]
@@ -465,7 +474,10 @@ mod tests {
         assert_eq!(q.key(key(KeyCode::Enter), Duration::ZERO), Outcome::Open);
         assert!(q.is_typing());
         typed(&mut q, "duckdb");
-        assert_eq!(accepted(q.key(key(KeyCode::Enter), Duration::ZERO)), json!("duckdb"));
+        assert_eq!(
+            accepted(q.key(key(KeyCode::Enter), Duration::ZERO)),
+            json!("duckdb")
+        );
         // Typing on the list also starts an answer; Esc goes back to the list first.
         let mut q = Question::new(request(&["sqlite"], None));
         typed(&mut q, "x");
@@ -486,13 +498,22 @@ mod tests {
         typed(&mut q, "use  ");
         q.key(key(KeyCode::Backspace), Duration::ZERO);
         typed(&mut q, "it");
-        assert_eq!(accepted(q.key(key(KeyCode::Enter), Duration::ZERO)), json!("use it"));
+        assert_eq!(
+            accepted(q.key(key(KeyCode::Enter), Duration::ZERO)),
+            json!("use it")
+        );
         let mut q = Question::new(request(&[], None));
         q.paste("pasted");
-        assert_eq!(accepted(q.key(key(KeyCode::Enter), Duration::ZERO)), json!("pasted"));
+        assert_eq!(
+            accepted(q.key(key(KeyCode::Enter), Duration::ZERO)),
+            json!("pasted")
+        );
         let mut q = Question::new(request(&[], None));
         assert!(matches!(
-            q.key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL), Duration::ZERO),
+            q.key(
+                KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
+                Duration::ZERO
+            ),
             Outcome::Done(_, InputResponse::Cancel)
         ));
     }
@@ -500,11 +521,20 @@ mod tests {
     #[test]
     fn keys_right_after_it_opens_are_ignored() {
         let mut q = Question::new(request(&["a"], None));
-        assert_eq!(q.key(key(KeyCode::Enter), Duration::from_secs(60)), Outcome::Open);
+        assert_eq!(
+            q.key(key(KeyCode::Enter), Duration::from_secs(60)),
+            Outcome::Open
+        );
         assert_eq!(q.hint.as_deref(), Some(EARLY_KEY_HINT));
-        assert_eq!(q.key(key(KeyCode::Esc), Duration::from_secs(60)), Outcome::Open);
+        assert_eq!(
+            q.key(key(KeyCode::Esc), Duration::from_secs(60)),
+            Outcome::Open
+        );
         // Arrows are not answers and are taken at once.
-        assert_eq!(q.key(key(KeyCode::Down), Duration::from_secs(60)), Outcome::Open);
+        assert_eq!(
+            q.key(key(KeyCode::Down), Duration::from_secs(60)),
+            Outcome::Open
+        );
         assert_eq!(q.selected, 1);
     }
 
@@ -523,7 +553,11 @@ mod tests {
         });
         let mut q = Question::new(request(&[], Some(schema)));
         let names: Vec<&str> = q.fields.iter().map(|f| f.name.as_str()).collect();
-        assert_eq!(names, ["name", "colour", "age", "ok", "ratio"], "required first");
+        assert_eq!(
+            names,
+            ["name", "colour", "age", "ok", "ratio"],
+            "required first"
+        );
         assert_eq!(q.fields[3].choices, ["yes", "no"]);
         // A required field cannot be left empty.
         assert_eq!(q.key(key(KeyCode::Enter), Duration::ZERO), Outcome::Open);
@@ -570,7 +604,10 @@ mod tests {
                 "↑↓ choose · Enter or 1-9 pick · Esc decline"
             ]
         );
-        let mut mcp = request(&[], Some(json!({"properties": {"colour": {"type": "string"}}})));
+        let mut mcp = request(
+            &[],
+            Some(json!({"properties": {"colour": {"type": "string"}}})),
+        );
         mcp.source = InputSource::McpElicitation {
             server: "paint".into(),
         };

@@ -76,9 +76,10 @@ impl Picker {
         for record in list.iter().rev() {
             let c = &record.checkpoint;
             ids.push(c.id);
-            let label = prompts(c.turn_id)
-                .map(|p| first_line(&p, 70))
-                .unwrap_or_else(|| "(a turn of this session)".to_owned());
+            let label = prompts(c.turn_id).map_or_else(
+                || "(a turn of this session)".to_owned(),
+                |p| first_line(&p, 70),
+            );
             let files = match c.files.len() {
                 0 => "no file changes".to_owned(),
                 1 => "1 file".to_owned(),
@@ -197,7 +198,11 @@ pub fn scope_name(scope: RewindScope) -> &'static str {
 
 /// The first line of `text`, at most `max` characters (with an ellipsis when cut).
 fn first_line(text: &str, max: usize) -> String {
-    let line = text.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim();
+    let line = text
+        .lines()
+        .find(|l| !l.trim().is_empty())
+        .unwrap_or("")
+        .trim();
     if line.chars().count() <= max {
         return line.to_owned();
     }
@@ -278,7 +283,10 @@ mod tests {
         let mut p = Picker::rewind(&[], &|_| None, UnixMillis(0));
         assert_eq!(p.key(key(KeyCode::Down)), Choice::Open);
         assert_eq!(p.key(key(KeyCode::Enter)), Choice::Closed);
-        assert_eq!(first_line(&"x".repeat(100), 10), format!("{}…", "x".repeat(9)));
+        assert_eq!(
+            first_line(&"x".repeat(100), 10),
+            format!("{}…", "x".repeat(9))
+        );
         assert_eq!(ago(UnixMillis(0), UnixMillis(5_000)), "0s ago");
         assert_eq!(ago(UnixMillis(90_000_000), UnixMillis(0)), "1d ago");
     }

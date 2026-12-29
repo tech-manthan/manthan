@@ -6,9 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
-use manthan_agent_protocol::{
-    ImageSource, Op, PermissionMode, ThreadId, UnixMillis, UserContent,
-};
+use manthan_agent_protocol::{ImageSource, Op, PermissionMode, ThreadId, UnixMillis, UserContent};
 use manthan_store::ProjectKey;
 
 use super::app::{self, Action, App};
@@ -117,8 +115,7 @@ pub(super) async fn perform(s: &mut Session, app: &mut App, action: Action) {
                     scope,
                 }
             };
-            if let Err(e) = thread.submit(op).await
-            {
+            if let Err(e) = thread.submit(op).await {
                 app.error(e.message);
             }
         }
@@ -131,8 +128,10 @@ pub(super) async fn perform(s: &mut Session, app: &mut App, action: Action) {
             match super::memory_line::append(&s.runtime.project.root, &note) {
                 Ok(path) => app.notice(format!(
                     "added to {} (the agent reads it from the next session)",
-                    path.file_name()
-                        .map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned())
+                    path.file_name().map_or_else(
+                        || path.display().to_string(),
+                        |n| n.to_string_lossy().into_owned()
+                    )
                 )),
                 Err(e) => app.error(e),
             }
@@ -166,7 +165,11 @@ fn read_image(path: &std::path::Path) -> Result<ImageSource, String> {
 }
 
 /// Opens session `id` (the resume picker).
-pub(super) async fn resume(s: &mut Session, app: &mut App, id: ThreadId) -> Result<(), crate::error::CliError> {
+pub(super) async fn resume(
+    s: &mut Session,
+    app: &mut App,
+    id: ThreadId,
+) -> Result<(), crate::error::CliError> {
     if app.running {
         return Err(crate::error::CliError::Config(
             "a turn is running; interrupt it first (Esc)".into(),
@@ -190,7 +193,10 @@ async fn open_rewind(s: &Session, app: &mut App) {
     let now = manthan_protocol::time::Clock::now(&manthan_protocol::time::SystemClock);
     let prompts = app.turn_prompts.clone();
     let picker = Picker::rewind(&list, &|turn| prompts.get(&turn).cloned(), now);
-    app.open_picker(picker, "no checkpoints yet: they are made when the agent changes files");
+    app.open_picker(
+        picker,
+        "no checkpoints yet: they are made when the agent changes files",
+    );
 }
 
 /// `--resume` without an id: the project's sessions as a list.
@@ -258,17 +264,11 @@ fn mcp_login(s: &Session, app: &mut App, name: String) {
         );
         let servers = setup.map(|s| s.servers).unwrap_or_default();
         let shown = tx.clone();
-        let result = super::mcp::sign_in(
-            &home,
-            &servers,
-            &name,
-            Duration::from_secs(300),
-            |url| {
-                let _ = shown.send(Background::Notice(format!(
-                    "open this address to sign in to {name}: {url}"
-                )));
-            },
-        )
+        let result = super::mcp::sign_in(&home, &servers, &name, Duration::from_secs(300), |url| {
+            let _ = shown.send(Background::Notice(format!(
+                "open this address to sign in to {name}: {url}"
+            )));
+        })
         .await;
         let _ = tx.send(match result {
             Ok(line) => Background::Notice(line),
@@ -330,10 +330,7 @@ pub(super) fn tick(s: &mut Session, app: &mut App) -> bool {
         });
     }
     if let Some(command) = s.status_command.clone() {
-        let due = dirty
-            || s
-                .status_ran
-                .is_none_or(|t| t.elapsed() >= command.refresh);
+        let due = dirty || s.status_ran.is_none_or(|t| t.elapsed() >= command.refresh);
         if due && !s.status_running.swap(true, Ordering::SeqCst) {
             s.status_ran = Some(Instant::now());
             let input = status_input(s, app);

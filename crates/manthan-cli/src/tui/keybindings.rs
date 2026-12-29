@@ -20,11 +20,23 @@ use serde::Deserialize;
 
 /// The actions and their default keys.
 pub const ACTIONS: &[(&str, &str, &str)] = &[
-    ("submit", "enter", "send the message, pick the highlighted entry"),
+    (
+        "submit",
+        "enter",
+        "send the message, pick the highlighted entry",
+    ),
     ("newline", "ctrl+j", "a new line in the input"),
-    ("interrupt", "esc", "stop the agent, close a menu, clear the input"),
+    (
+        "interrupt",
+        "esc",
+        "stop the agent, close a menu, clear the input",
+    ),
     ("quit", "ctrl+d", "leave (on an empty input)"),
-    ("toggle_details", "ctrl+o", "show or hide thinking and tool output"),
+    (
+        "toggle_details",
+        "ctrl+o",
+        "show or hide thinking and tool output",
+    ),
     ("toggle_todos", "ctrl+t", "show or hide the plan panel"),
     ("history_search", "ctrl+r", "search the input history"),
     ("history_previous", "up", "the previous input"),
@@ -81,7 +93,12 @@ impl KeyBindings {
         let mut warnings = Vec::new();
         let file: File = match serde_json::from_str(text) {
             Ok(f) => f,
-            Err(e) => return (Self::default(), vec![format!("{origin}: {e}; key bindings not loaded")]),
+            Err(e) => {
+                return (
+                    Self::default(),
+                    vec![format!("{origin}: {e}; key bindings not loaded")],
+                );
+            }
         };
         let mut out = Self::default();
         let mut names: Vec<&String> = file.bindings.keys().collect();
@@ -233,12 +250,27 @@ mod tests {
 
     #[test]
     fn keys_parse() {
-        assert_eq!(parse_key("ctrl+g"), Some((KeyCode::Char('g'), KeyModifiers::CONTROL)));
-        assert_eq!(parse_key(" Alt+Enter "), Some((KeyCode::Enter, KeyModifiers::ALT)));
-        assert_eq!(parse_key("shift+tab"), Some((KeyCode::BackTab, KeyModifiers::SHIFT)));
+        assert_eq!(
+            parse_key("ctrl+g"),
+            Some((KeyCode::Char('g'), KeyModifiers::CONTROL))
+        );
+        assert_eq!(
+            parse_key(" Alt+Enter "),
+            Some((KeyCode::Enter, KeyModifiers::ALT))
+        );
+        assert_eq!(
+            parse_key("shift+tab"),
+            Some((KeyCode::BackTab, KeyModifiers::SHIFT))
+        );
         assert_eq!(parse_key("f2"), Some((KeyCode::F(2), KeyModifiers::NONE)));
-        assert_eq!(parse_key("ctrl++"), Some((KeyCode::Char('+'), KeyModifiers::CONTROL)));
-        assert_eq!(parse_key("shift+a"), Some((KeyCode::Char('a'), KeyModifiers::NONE)));
+        assert_eq!(
+            parse_key("ctrl++"),
+            Some((KeyCode::Char('+'), KeyModifiers::CONTROL))
+        );
+        assert_eq!(
+            parse_key("shift+a"),
+            Some((KeyCode::Char('a'), KeyModifiers::NONE))
+        );
         for bad in ["", "hyper+x", "f13", "ctrl+banana", "ctrl+"] {
             assert_eq!(parse_key(bad), None, "{bad}");
         }
@@ -261,11 +293,20 @@ mod tests {
         let esc = b
             .translate(key(KeyCode::Char('g'), KeyModifiers::CONTROL))
             .unwrap();
-        assert_eq!((esc.code, esc.modifiers), (KeyCode::Esc, KeyModifiers::NONE));
+        assert_eq!(
+            (esc.code, esc.modifiers),
+            (KeyCode::Esc, KeyModifiers::NONE)
+        );
         let o = b.translate(key(KeyCode::F(2), KeyModifiers::NONE)).unwrap();
-        assert_eq!((o.code, o.modifiers), (KeyCode::Char('o'), KeyModifiers::CONTROL));
+        assert_eq!(
+            (o.code, o.modifiers),
+            (KeyCode::Char('o'), KeyModifiers::CONTROL)
+        );
         // Ctrl+O itself is unbound now.
-        assert_eq!(b.translate(key(KeyCode::Char('o'), KeyModifiers::CONTROL)), None);
+        assert_eq!(
+            b.translate(key(KeyCode::Char('o'), KeyModifiers::CONTROL)),
+            None
+        );
         // Other keys pass through, upper-case letters too.
         let a = key(KeyCode::Char('A'), KeyModifiers::SHIFT);
         assert_eq!(b.translate(a), Some(a));
@@ -285,7 +326,10 @@ mod tests {
         );
         assert!(w[0].contains("bound twice"), "{w:?}");
         let missing = std::env::temp_dir().join("manthan-no-such-keybindings.json");
-        assert_eq!(KeyBindings::load(&missing), (KeyBindings::default(), Vec::new()));
+        assert_eq!(
+            KeyBindings::load(&missing),
+            (KeyBindings::default(), Vec::new())
+        );
         assert!(help_lines(&missing).len() > ACTIONS.len());
     }
 }

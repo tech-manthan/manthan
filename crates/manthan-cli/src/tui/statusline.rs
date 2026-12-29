@@ -118,10 +118,15 @@ pub async fn run(command: &str, input: &StatusInput, cwd: &Path) -> Result<Strin
         })?
         .map_err(|e| e.to_string())?;
     if !output.status.success() {
-        return Err(format!("the status line command exited with {}", output.status));
+        return Err(format!(
+            "the status line command exited with {}",
+            output.status
+        ));
     }
     let text = String::from_utf8_lossy(&output.stdout);
-    Ok(clean(text.lines().find(|l| !l.trim().is_empty()).unwrap_or("")))
+    Ok(clean(
+        text.lines().find(|l| !l.trim().is_empty()).unwrap_or(""),
+    ))
 }
 
 #[cfg(unix)]
@@ -195,7 +200,11 @@ pub fn git_branch(root: &Path) -> Option<String> {
         let text = std::fs::read_to_string(&dot_git).ok()?;
         let dir = text.trim().strip_prefix("gitdir:")?.trim();
         let dir = PathBuf::from(dir);
-        if dir.is_absolute() { dir } else { root.join(dir) }
+        if dir.is_absolute() {
+            dir
+        } else {
+            root.join(dir)
+        }
     } else {
         dot_git
     };

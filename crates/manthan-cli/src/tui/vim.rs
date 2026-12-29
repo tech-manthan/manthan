@@ -72,7 +72,10 @@ impl Vim {
                     *cursor = cursor.saturating_sub(1).min(last_index(input));
                     return Outcome::Done;
                 }
-                if matches!(key.code, KeyCode::Char(_) | KeyCode::Backspace | KeyCode::Delete) {
+                if matches!(
+                    key.code,
+                    KeyCode::Char(_) | KeyCode::Backspace | KeyCode::Delete
+                ) {
                     self.snapshot(input, *cursor);
                 }
                 Outcome::Pass(key)
@@ -212,7 +215,13 @@ impl Vim {
     }
 
     /// `op` (`d`, `c`, `y`) with the motion `motion`.
-    fn operator(&mut self, op: char, motion: char, input: &mut String, cursor: &mut usize) -> Outcome {
+    fn operator(
+        &mut self,
+        op: char,
+        motion: char,
+        input: &mut String,
+        cursor: &mut usize,
+    ) -> Outcome {
         let chars: Vec<char> = input.chars().collect();
         let line = line_bounds(&chars, *cursor);
         let range = match motion {
@@ -231,9 +240,10 @@ impl Vim {
                 (start, end)
             }
             // `cw` on a word changes to its end, as `ce` (vim's own rule).
-            'w' if op == 'c' && chars.get(*cursor).is_some_and(|c| !c.is_whitespace()) => {
-                (*cursor, (word_end_here(&chars, *cursor) + 1).min(chars.len()))
-            }
+            'w' if op == 'c' && chars.get(*cursor).is_some_and(|c| !c.is_whitespace()) => (
+                *cursor,
+                (word_end_here(&chars, *cursor) + 1).min(chars.len()),
+            ),
             'w' => (*cursor, next_word(&chars, *cursor).min(line.1.max(*cursor))),
             'e' => (*cursor, (word_end(&chars, *cursor) + 1).min(chars.len())),
             'b' => (previous_word(&chars, *cursor), *cursor),
@@ -278,7 +288,10 @@ fn last_index(input: &str) -> usize {
 /// The start of the line holding `at` and its end (the index of its `\n`, or the length).
 fn line_bounds(chars: &[char], at: usize) -> (usize, usize) {
     let at = at.min(chars.len());
-    let start = chars[..at].iter().rposition(|&c| c == '\n').map_or(0, |i| i + 1);
+    let start = chars[..at]
+        .iter()
+        .rposition(|&c| c == '\n')
+        .map_or(0, |i| i + 1);
     let end = chars[at..]
         .iter()
         .position(|&c| c == '\n')
@@ -514,10 +527,16 @@ mod tests {
     fn modified_keys_and_esc_in_normal_mode_pass() {
         let mut e = Ed::new("x");
         let ctrl = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
-        assert_eq!(e.vim.key(ctrl, &mut e.input, &mut e.cursor), Outcome::Pass(ctrl));
+        assert_eq!(
+            e.vim.key(ctrl, &mut e.input, &mut e.cursor),
+            Outcome::Pass(ctrl)
+        );
         e.keys("⎋");
         let esc = KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE);
-        assert_eq!(e.vim.key(esc, &mut e.input, &mut e.cursor), Outcome::Pass(esc));
+        assert_eq!(
+            e.vim.key(esc, &mut e.input, &mut e.cursor),
+            Outcome::Pass(esc)
+        );
         e.keys("d");
         assert_eq!(e.vim.label(), Some("NORMAL (operator)"));
         e.vim.reset();

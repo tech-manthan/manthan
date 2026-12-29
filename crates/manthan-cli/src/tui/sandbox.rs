@@ -84,14 +84,22 @@ mod tests {
         };
         let r = report(&off, &EffectiveSandbox::default(), None, available.clone());
         let text = lines(&r);
-        assert!(text[0].contains("off ([sandbox] enabled = false"), "{text:?}");
+        assert!(
+            text[0].contains("off ([sandbox] enabled = false"),
+            "{text:?}"
+        );
         assert!(text[1].contains("seatbelt is available"));
         assert!(text.last().unwrap().contains("[sandbox] enabled = true"));
         let on = SandboxConfig {
             enabled: true,
             ..SandboxConfig::default()
         };
-        let r = report(&on, &EffectiveSandbox::default(), None, SandboxStatus::Unavailable { reason: "x".into() });
+        let r = report(
+            &on,
+            &EffectiveSandbox::default(),
+            None,
+            SandboxStatus::Unavailable { reason: "x".into() },
+        );
         assert!(!lines(&r).last().unwrap().contains("Turn it on"));
         assert!(r.allow_unsandboxed, "allowed unless a setting says no");
 
@@ -132,7 +140,10 @@ mod tests {
             },
         );
         let text = lines(&r);
-        assert!(text[0].contains("sandbox.enabled = false in settings"), "{text:?}");
+        assert!(
+            text[0].contains("sandbox.enabled = false in settings"),
+            "{text:?}"
+        );
         assert!(text.iter().any(|l| l.contains("Excluded     docker:*")));
     }
 }

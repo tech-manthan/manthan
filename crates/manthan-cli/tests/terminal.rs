@@ -178,7 +178,11 @@ fn a_question_from_the_agent_is_answered_in_the_terminal() {
     term.send(keys::ENTER);
     term.wait_for("Using the answer.");
     term.wait_idle();
-    assert!(rig.request_text(1).contains("postgres"), "{}", rig.request_text(1));
+    assert!(
+        rig.request_text(1).contains("postgres"),
+        "{}",
+        rig.request_text(1)
+    );
 
     // A free-text question takes typing; Enter sends it.
     send(&term, "anything else?");
@@ -282,8 +286,11 @@ fn a_hash_line_goes_to_the_project_memory() {
     send(&term, "# run the tests with --locked");
     term.wait_for("added to AGENTS.md");
     let memory = rig.file("AGENTS.md").unwrap();
-    assert!(memory.ends_with("- run the tests with --locked\n"), "{memory}");
-    assert!(rig.mock.requests().is_empty());
+    assert!(
+        memory.ends_with("- run the tests with --locked\n"),
+        "{memory}"
+    );
+    assert_eq!(rig.mock.requests().len(), 0);
     // `##` is still a message.
     chat(&term, "## a heading", "Hi.");
     assert_eq!(rig.mock.requests().len(), 1);
@@ -329,7 +336,10 @@ fn tool_output_is_folded_until_ctrl_o() {
         ],
         "[ui]\ncollapse_tool_output = true\n",
     );
-    let lines: String = (1..=12).map(|i| format!("entry number {i}\n")).collect();
+    let lines = (1..=12)
+        .map(|i| format!("entry number {i}\n"))
+        .collect::<Vec<_>>()
+        .concat();
     std::fs::write(rig.project.0.join("list.txt"), lines).unwrap();
     let term = rig.tui();
     chat(&term, "read the list", "Read it.");
@@ -358,7 +368,10 @@ fn the_status_line_shows_the_branch_and_the_command_line() {
     drop(term);
 
     // A command that fails is reported once; the built-in line stays.
-    let rig = Rig::new(vec![Step::text("Hi.")], "[ui]\nstatus_line_command = \"exit 4\"\n");
+    let rig = Rig::new(
+        vec![Step::text("Hi.")],
+        "[ui]\nstatus_line_command = \"exit 4\"\n",
+    );
     let term = rig.tui();
     let text = term.wait_for("status line command exited").text();
     assert!(text.contains("local/tiny"), "{text}");
@@ -374,9 +387,9 @@ fn dragged_files_become_chips_and_mentions() {
     );
     // A one-pixel PNG.
     let png: &[u8] = &[
-        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8,
-        6, 0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 13, 73, 68, 65, 84, 120, 218, 99, 100, 96, 248, 95,
-        15, 0, 2, 135, 1, 128, 235, 71, 186, 146, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6,
+        0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 13, 73, 68, 65, 84, 120, 218, 99, 100, 96, 248, 95, 15,
+        0, 2, 135, 1, 128, 235, 71, 186, 146, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
     ];
     std::fs::write(rig.project.0.join("shot.png"), png).unwrap();
     std::fs::write(rig.project.0.join("notes.md"), "# notes\n").unwrap();
@@ -426,7 +439,11 @@ fn vim_keys_edit_the_input() {
     term.wait_for("fix this bug");
     term.send(keys::ENTER);
     term.wait_for("Done.");
-    assert!(rig.request_text(0).contains("fix this bug"), "{}", rig.request_text(0));
+    assert!(
+        rig.request_text(0).contains("fix this bug"),
+        "{}",
+        rig.request_text(0)
+    );
 }
 
 /// The bindings file maps keys to actions; a bad entry is a warning.
@@ -590,19 +607,27 @@ fn mcp_serve_offers_the_tools() {
         msg.get("id")?;
         loop {
             let mut line = String::new();
-            assert!(stdout.read_line(&mut line).unwrap() > 0, "the server closed");
+            assert!(
+                stdout.read_line(&mut line).unwrap() > 0,
+                "the server closed"
+            );
             let v: Value = serde_json::from_str(&line).unwrap();
             if v.get("id") == msg.get("id") {
                 return Some(v);
             }
         }
     };
-    let init = call(json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
-        "protocolVersion": "2025-06-18", "capabilities": {},
-        "clientInfo": {"name": "test", "version": "1"}
-    }}))
+    let init = call(
+        json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+            "protocolVersion": "2025-06-18", "capabilities": {},
+            "clientInfo": {"name": "test", "version": "1"}
+        }}),
+    )
     .unwrap();
-    assert!(init["result"]["capabilities"]["tools"].is_object(), "{init}");
+    assert!(
+        init["result"]["capabilities"]["tools"].is_object(),
+        "{init}"
+    );
     call(json!({"jsonrpc": "2.0", "method": "notifications/initialized"}));
     let list = call(json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})).unwrap();
     let names: Vec<&str> = list["result"]["tools"]
@@ -615,21 +640,27 @@ fn mcp_serve_offers_the_tools() {
         assert!(names.contains(&want), "{want}: {names:?}");
     }
     assert!(!names.contains(&"todo"), "{names:?}");
-    let read = call(json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {
-        "name": "read", "arguments": {"path": "hello.txt"}
-    }}))
+    let read = call(
+        json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {
+            "name": "read", "arguments": {"path": "hello.txt"}
+        }}),
+    )
     .unwrap();
     assert!(read.to_string().contains("hello from the file"), "{read}");
     // A write would ask in the default mode: refused, since nobody can approve.
-    let write = call(json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {
-        "name": "write", "arguments": {"path": "new.txt", "content": "x"}
-    }}))
+    let write = call(
+        json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {
+            "name": "write", "arguments": {"path": "new.txt", "content": "x"}
+        }}),
+    )
     .unwrap();
     assert!(write.to_string().contains("cannot ask"), "{write}");
     assert!(rig.file("new.txt").is_none());
-    let agent = call(json!({"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {
-        "name": "run_agent", "arguments": {"task": "say something"}
-    }}))
+    let agent = call(
+        json!({"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {
+            "name": "run_agent", "arguments": {"task": "say something"}
+        }}),
+    )
     .unwrap();
     assert!(agent.to_string().contains("The agent's answer."), "{agent}");
     drop(stdin);

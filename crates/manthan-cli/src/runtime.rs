@@ -227,7 +227,10 @@ impl Runtime {
             sandbox.as_ref().map(|(s, _)| s),
             &mut warnings,
         );
-        let mcp_servers = mcp.as_ref().map(crate::tui::mcp::initial_states).unwrap_or_default();
+        let mcp_servers = mcp
+            .as_ref()
+            .map(crate::tui::mcp::initial_states)
+            .unwrap_or_default();
         let mut agent = CoreAgent::new(deps).with_thread_resources(tools.resources);
         // Org memory from the server flag; the agent uses it when `[memory] org_memory` is on.
         if let Some(text) = org_memory {

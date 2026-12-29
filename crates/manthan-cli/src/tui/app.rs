@@ -550,11 +550,27 @@ pub const KEYS: &[(&str, &str)] = &[
 
 /// Keys `/help` lists when their switch is on: the switch and the line.
 pub const SWITCHED_KEYS: &[(&str, &str, &str)] = &[
-    ("double_esc_rewind", "Esc Esc", "rewind to an earlier message (on an empty input)"),
-    ("memory_shortcut", "# note", "add a line to the project memory (AGENTS.md)"),
+    (
+        "double_esc_rewind",
+        "Esc Esc",
+        "rewind to an earlier message (on an empty input)",
+    ),
+    (
+        "memory_shortcut",
+        "# note",
+        "add a line to the project memory (AGENTS.md)",
+    ),
     ("todo_panel", "Ctrl+T", "show or hide the plan panel"),
-    ("paste_images", "Ctrl+V", "paste an image from the clipboard; drag files in"),
-    ("vim_mode", "Esc / i", "vim keys: Esc normal mode, i insert mode"),
+    (
+        "paste_images",
+        "Ctrl+V",
+        "paste an image from the clipboard; drag files in",
+    ),
+    (
+        "vim_mode",
+        "Esc / i",
+        "vim keys: Esc normal mode, i insert mode",
+    ),
 ];
 
 impl Slash {
@@ -1153,6 +1169,7 @@ impl App {
     }
 
     /// Applies one agent event.
+    #[allow(clippy::too_many_lines)] // one arm per event
     pub fn on_event(&mut self, envelope: &EventEnvelope) {
         match &envelope.event {
             Event::ThreadStarted { thread } => {
@@ -1869,7 +1886,8 @@ impl App {
                     vec![Action::Interrupt]
                 } else if self.input.is_empty() {
                     // Two quick presses can arrive as one Alt+Esc.
-                    if key.modifiers.contains(KeyModifiers::ALT) && self.settings.double_esc_rewind {
+                    if key.modifiers.contains(KeyModifiers::ALT) && self.settings.double_esc_rewind
+                    {
                         vec![Action::OpenRewind]
                     } else {
                         self.double_esc()

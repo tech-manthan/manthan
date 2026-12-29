@@ -13,9 +13,9 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use manthan_agent_core::config::UiTheme;
 use manthan_agent_protocol::{
     Checkpoint, CheckpointId, ContextUsage, Event, EventEnvelope, ImageSource, InputRequest,
-    InputRequestId, InputResponse, InputSource, ItemId, McpServerState, McpServerStatus,
-    ModelRef, RewindScope, ThreadId, TodoItem, TodoStatus, ToolCallId, TurnId, TurnStatus,
-    UnixMillis, Usage, UserContent,
+    InputRequestId, InputResponse, InputSource, ItemId, McpServerState, McpServerStatus, ModelRef,
+    RewindScope, ThreadId, TodoItem, TodoStatus, ToolCallId, TurnId, TurnStatus, UnixMillis, Usage,
+    UserContent,
 };
 use manthan_cli::tui::app::{Action, App, Block, ToolBlock};
 use manthan_cli::tui::picker::Picker;
@@ -108,7 +108,11 @@ fn event(event: Event) -> EventEnvelope {
     }
 }
 
-fn question(options: &[&str], schema: Option<serde_json::Value>, source: InputSource) -> InputRequest {
+fn question(
+    options: &[&str],
+    schema: Option<serde_json::Value>,
+    source: InputSource,
+) -> InputRequest {
     InputRequest {
         id: InputRequestId::new_v7(),
         turn_id: TurnId::new_v7(),
@@ -183,7 +187,13 @@ fn an_mcp_form_asks_field_by_field() {
     let actions = app.on_key(ctrl('c'));
     assert!(matches!(
         actions.as_slice(),
-        [Action::Answer { response: InputResponse::Cancel, .. }, Action::Interrupt]
+        [
+            Action::Answer {
+                response: InputResponse::Cancel,
+                ..
+            },
+            Action::Interrupt
+        ]
     ));
     // The core withdrew the other one.
     let id = app.questions[0].request.id;
@@ -215,7 +225,9 @@ fn record(ago_ms: i64, turn: TurnId, files: usize) -> CheckpointRecord {
             turn_id: turn,
             created_at: UnixMillis(100_000_000 - ago_ms),
             through_item: ItemId::new_v7(),
-            files: (0..files).map(|i| PathBuf::from(format!("src/f{i}.rs"))).collect(),
+            files: (0..files)
+                .map(|i| PathBuf::from(format!("src/f{i}.rs")))
+                .collect(),
         },
         commit: None,
     }
@@ -227,11 +239,11 @@ fn esc_esc_opens_the_rewind_list() {
     app.settings.double_esc_rewind = true;
     // Off: Esc on an empty input does nothing.
     let mut off = self::app();
-    assert!(off.on_key(key(KeyCode::Esc)).is_empty());
-    assert!(off.on_key(key(KeyCode::Esc)).is_empty());
+    assert_eq!(off.on_key(key(KeyCode::Esc)), Vec::<Action>::new());
+    assert_eq!(off.on_key(key(KeyCode::Esc)), Vec::<Action>::new());
     assert!(off.status_notice.is_none());
 
-    assert!(app.on_key(key(KeyCode::Esc)).is_empty());
+    assert_eq!(app.on_key(key(KeyCode::Esc)), Vec::<Action>::new());
     assert!(draw(&app, 100, 10).contains("press Esc again"));
     assert_eq!(app.on_key(key(KeyCode::Esc)), [Action::OpenRewind]);
     // Two Escs read as one Alt+Esc open it too.
@@ -240,15 +252,19 @@ fn esc_esc_opens_the_rewind_list() {
         [Action::OpenRewind]
     );
     // A slow second Esc starts over.
-    app.last_esc = Some(Instant::now() - Duration::from_secs(5));
-    assert!(app.on_key(key(KeyCode::Esc)).is_empty());
+    app.last_esc = Instant::now().checked_sub(Duration::from_secs(5));
+    assert_eq!(app.on_key(key(KeyCode::Esc)), Vec::<Action>::new());
 
     let (t1, t2) = (TurnId::new_v7(), TurnId::new_v7());
     let list = [record(600_000, t1, 0), record(4_000, t2, 2)];
     app.turn_prompts.insert(t2, "make the parser faster".into());
     app.turn_prompts.insert(t1, "add a parser".into());
     let prompts = app.turn_prompts.clone();
-    let p = Picker::rewind(&list, &|t| prompts.get(&t).cloned(), UnixMillis(100_000_000));
+    let p = Picker::rewind(
+        &list,
+        &|t| prompts.get(&t).cloned(),
+        UnixMillis(100_000_000),
+    );
     app.open_picker(p, "none");
     snapshot("rewind_picker", &draw(&app, 90, 16));
     app.on_key(key(KeyCode::Tab));
@@ -263,7 +279,10 @@ fn esc_esc_opens_the_rewind_list() {
     );
     assert!(app.picker.is_none());
     // An empty list is a notice, not a list.
-    app.open_picker(Picker::rewind(&[], &|_| None, UnixMillis(0)), "nothing to rewind");
+    app.open_picker(
+        Picker::rewind(&[], &|_| None, UnixMillis(0)),
+        "nothing to rewind",
+    );
     assert!(app.picker.is_none());
     assert!(matches!(app.blocks.last(), Some(Block::Notice(n)) if n == "nothing to rewind"));
 }
@@ -289,7 +308,10 @@ fn the_resume_list() {
         usage: Usage::default(),
         forked_from: None,
     };
-    let list = [meta(Some("fix the login bug"), 60_000), meta(None, 7_200_000)];
+    let list = [
+        meta(Some("fix the login bug"), 60_000),
+        meta(None, 7_200_000),
+    ];
     app.open_picker(Picker::resume(&list, now), "none");
     let screen = draw(&app, 100, 14);
     assert!(screen.contains("Resume a session"), "{screen}");
@@ -297,7 +319,10 @@ fn the_resume_list() {
     assert!(screen.contains("(no title)"), "{screen}");
     assert!(screen.contains("2h ago"), "{screen}");
     app.on_key(key(KeyCode::Down));
-    assert_eq!(app.on_key(key(KeyCode::Enter)), [Action::ResumeSession(list[1].id)]);
+    assert_eq!(
+        app.on_key(key(KeyCode::Enter)),
+        [Action::ResumeSession(list[1].id)]
+    );
     assert_eq!(picker::scope_name(RewindScope::Files), "files only");
 }
 
@@ -321,10 +346,13 @@ fn the_plan_panel() {
     app.on_event(&event(Event::TodosUpdated { todos: todos() }));
     // Off by default: only the status line counts them.
     let off = draw(&app, 80, 14);
-    assert!(!off.contains("Ctrl+T hides") && off.contains("plan 1/3"), "{off}");
+    assert!(
+        !off.contains("Ctrl+T hides") && off.contains("plan 1/3"),
+        "{off}"
+    );
     app.settings.todo_panel = true;
     snapshot("todo_panel", &draw(&app, 80, 14));
-    assert!(app.on_key(ctrl('t')).is_empty());
+    assert_eq!(app.on_key(ctrl('t')), Vec::<Action>::new());
     assert!(!draw(&app, 80, 14).contains("Ctrl+T hides"));
     app.on_key(ctrl('t'));
     // A long list shows the rows around the item in progress.
@@ -340,7 +368,10 @@ fn the_plan_panel() {
         .collect();
     app.on_event(&event(Event::TodosUpdated { todos: long }));
     let screen = draw(&app, 80, 30);
-    assert!(screen.contains("earlier") && screen.contains("▶ step 10"), "{screen}");
+    assert!(
+        screen.contains("earlier") && screen.contains("▶ step 10"),
+        "{screen}"
+    );
     assert!(screen.contains("more"), "{screen}");
 }
 
@@ -350,7 +381,10 @@ fn read_block(lines: usize) -> ToolBlock {
         tool: "read".into(),
         summary: "read notes.txt".into(),
         diff: None,
-        output: (1..=lines).map(|i| format!("line {i}\n")).collect(),
+        output: (1..=lines)
+            .map(|i| format!("line {i}\n"))
+            .collect::<Vec<_>>()
+            .concat(),
         is_error: false,
         done: true,
         lang: None,
@@ -362,12 +396,18 @@ fn folded_tool_output() {
     let mut app = app();
     app.blocks.push(Block::Tool(read_block(12)));
     let open = draw(&app, 80, 16);
-    assert!(open.contains("line 12") && open.contains("… 6 more lines"), "{open}");
+    assert!(
+        open.contains("line 12") && open.contains("… 6 more lines"),
+        "{open}"
+    );
     app.settings.collapse_tool_output = true;
     snapshot("tool_output_folded", &draw(&app, 80, 10));
     app.on_key(ctrl('o'));
     let expanded = draw(&app, 80, 20);
-    assert!(expanded.contains("line 1\n") || expanded.contains("line 1 "), "{expanded}");
+    assert!(
+        expanded.contains("line 1\n") || expanded.contains("line 1 "),
+        "{expanded}"
+    );
     assert!(expanded.contains("line 12"), "{expanded}");
     // Errors are never folded.
     let mut failed = read_block(3);
@@ -423,7 +463,11 @@ fn syntax_colours_in_diffs() {
     let comment = colour_of(&coloured, "// answer");
     assert_ne!(keyword, number);
     assert_ne!(keyword, comment);
-    assert_ne!(colour_of(&coloured, "new()"), keyword, "plain text keeps the diff colour");
+    assert_ne!(
+        colour_of(&coloured, "new()"),
+        keyword,
+        "plain text keeps the diff colour"
+    );
     // The /diff panel colours each file by its own language.
     app.blocks = vec![Block::Diff {
         title: "Uncommitted changes".into(),
@@ -471,14 +515,20 @@ fn the_status_line_parts() {
     snapshot("status_parts", &draw(&app, 120, 6));
     // Narrow: the style, the quota and the branch go first.
     let narrow = draw(&app, 60, 6);
-    assert!(!narrow.contains("explanatory") && narrow.contains("local/tiny"), "{narrow}");
+    assert!(
+        !narrow.contains("explanatory") && narrow.contains("local/tiny"),
+        "{narrow}"
+    );
     // The command's line takes the place of the built-in parts.
     app.status.line = Some("main ✓ 3 files".into());
     app.running = true;
     let custom = draw(&app, 120, 6);
     assert!(custom.contains("main ✓ 3 files"), "{custom}");
     assert!(custom.contains("working…"), "{custom}");
-    assert!(!custom.contains("feature-x") && !custom.contains("local/tiny"), "{custom}");
+    assert!(
+        !custom.contains("feature-x") && !custom.contains("local/tiny"),
+        "{custom}"
+    );
 }
 
 #[test]
@@ -592,7 +642,10 @@ fn dragged_files_become_chips() {
     app.paste(&dir.0.join("shot.png").display().to_string());
     app.on_key(ctrl('u'));
     typed(&mut app, "plain");
-    assert_eq!(app.on_key(key(KeyCode::Enter)), [Action::Send("plain".into())]);
+    assert_eq!(
+        app.on_key(key(KeyCode::Enter)),
+        [Action::Send("plain".into())]
+    );
     // Ordinary text is pasted as it is.
     app.paste("not a file");
     assert_eq!(app.input, "not a file");
@@ -625,7 +678,7 @@ fn long_turns_leave_a_notification() {
     assert!(app.notification.is_none(), "off by default");
     app.settings.notify_after_secs = 5;
     started(&mut app);
-    app.turn_started = Some(Instant::now() - Duration::from_secs(6));
+    app.turn_started = Instant::now().checked_sub(Duration::from_secs(6));
     app.on_event(&event(completed.clone()));
     assert_eq!(
         app.notification.as_deref(),
@@ -647,21 +700,43 @@ fn the_mcp_panel() {
         message: message.map(str::to_owned),
     };
     let initial = vec![
-        status("github", "user", McpServerState::Starting, 0, Some("connects with the first message")),
-        status("docs", "project", McpServerState::Disabled, 0, Some("not approved for this project")),
+        status(
+            "github",
+            "user",
+            McpServerState::Starting,
+            0,
+            Some("connects with the first message"),
+        ),
+        status(
+            "docs",
+            "project",
+            McpServerState::Disabled,
+            0,
+            Some("not approved for this project"),
+        ),
     ];
     let mut app = app();
     app.on_event(&event(Event::McpServerUpdated {
         server: status("github", "user", McpServerState::Ready, 12, None),
     }));
     app.on_event(&event(Event::McpServerUpdated {
-        server: status("linear", "local", McpServerState::NeedsAuth, 0, Some("the server asks for sign-in")),
+        server: status(
+            "linear",
+            "local",
+            McpServerState::NeedsAuth,
+            0,
+            Some("the server asks for sign-in"),
+        ),
     }));
     let lines = mcp::panel_lines(true, &initial, &app.mcp_servers);
     app.panel("MCP servers", lines);
     snapshot("mcp_panel", &draw(&app, 100, 12));
     assert_eq!(
-        mcp::panel_lines(true, &[], &app.mcp_servers.clone().into_iter().take(0).collect()),
+        mcp::panel_lines(
+            true,
+            &[],
+            &app.mcp_servers.clone().into_iter().take(0).collect()
+        ),
         ["No MCP servers. Add one with `manthan mcp add <name> -- <command>`."]
     );
     assert!(mcp::panel_lines(false, &initial, &app.mcp_servers)[0].starts_with("MCP is off"));
@@ -678,8 +753,14 @@ fn help_lists_the_switched_on_keys_and_no_planned_line() {
     };
     let text = lines.join("\n");
     assert!(text.contains("/mcp") && text.contains("/sandbox"), "{text}");
-    assert!(text.contains("Ctrl+T") && text.contains("vim keys"), "{text}");
-    assert!(!text.contains("Esc Esc") && !text.contains("planned"), "{text}");
+    assert!(
+        text.contains("Ctrl+T") && text.contains("vim keys"),
+        "{text}"
+    );
+    assert!(
+        !text.contains("Esc Esc") && !text.contains("planned"),
+        "{text}"
+    );
 }
 
 #[test]

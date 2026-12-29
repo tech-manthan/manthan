@@ -10,8 +10,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use manthan_agent_core::AgentConfig;
-use manthan_agent_protocol::{McpServerState, McpServerStatus};
 use manthan_agent_core::mcp::{McpSetup, SandboxProcessWrapper};
+use manthan_agent_protocol::{McpServerState, McpServerStatus};
 use manthan_extensibility::plugins::PluginMcp;
 use manthan_mcp::oauth::CredentialStore;
 use manthan_mcp::{
@@ -519,14 +519,14 @@ pub fn panel_lines(
             _ => "○",
         };
         let scope = format!("[{}]", s.scope);
-        let mut line = format!("{mark} {:<width$}  {scope:<scope_width$}  {state}", s.name);
+        let mut row = format!("{mark} {:<width$}  {scope:<scope_width$}  {state}", s.name);
         if let Some(m) = &s.message
             && s.state != McpServerState::Ready
         {
-            line.push_str(": ");
-            line.push_str(m);
+            row.push_str(": ");
+            row.push_str(m);
         }
-        lines.push(line);
+        lines.push(row);
     }
     lines.push(String::new());
     if needs_auth.is_empty() {

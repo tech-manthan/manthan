@@ -115,10 +115,7 @@ impl App {
         let vim = self.vim.get_or_insert_with(vim::Vim::default);
         // While a turn runs, Esc in insert mode still interrupts (as without vim mode) when
         // the input is empty: there is nothing to edit.
-        if self.running
-            && key.code == crossterm::event::KeyCode::Esc
-            && self.input.is_empty()
-        {
+        if self.running && key.code == crossterm::event::KeyCode::Esc && self.input.is_empty() {
             return Some(key);
         }
         match vim.key(key, &mut self.input, &mut self.cursor) {
@@ -140,9 +137,7 @@ impl App {
         for f in files {
             match f {
                 Dropped::Image(path) => {
-                    let name = path
-                        .file_name()
-                        .map(|n| n.to_string_lossy().into_owned());
+                    let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
                     let label = images::chip(self.images.len() + 1, name.as_deref());
                     self.images.push((
                         label.clone(),

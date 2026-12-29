@@ -26,16 +26,18 @@ pub fn question_lines(q: &Question, theme: &Theme, width: usize) -> Vec<Line<'st
         .into_iter()
         .map(|(kind, text)| {
             let style = match kind {
-                LineKind::Message => theme.text,
+                LineKind::Message | LineKind::Choice => theme.text,
                 LineKind::Field => theme.heading,
-                LineKind::Choice => theme.text,
                 LineKind::Selected => theme.selected,
                 LineKind::Input => theme.accent,
                 LineKind::Keys => theme.dim,
                 LineKind::Hint => theme.warning,
             };
             if kind == LineKind::Input {
-                return Line::from(vec![Span::styled(text, style), Span::styled("▏", theme.accent)]);
+                return Line::from(vec![
+                    Span::styled(text, style),
+                    Span::styled("▏", theme.accent),
+                ]);
             }
             Line::from(Span::styled(text, style))
         })

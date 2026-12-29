@@ -47,9 +47,7 @@ pub fn lang_for(path: &str) -> Option<Lang> {
         "py" | "pyi" => Lang::Python,
         "js" | "jsx" | "ts" | "tsx" | "mjs" | "cjs" => Lang::Script,
         "go" => Lang::Go,
-        "c" | "h" | "cc" | "cpp" | "hpp" | "java" | "kt" | "kts" | "swift" | "cs" => {
-            Lang::CFamily
-        }
+        "c" | "h" | "cc" | "cpp" | "hpp" | "java" | "kt" | "kts" | "swift" | "cs" => Lang::CFamily,
         "sh" | "bash" | "zsh" => Lang::Shell,
         "rb" => Lang::Ruby,
         "toml" | "yaml" | "yml" | "ini" | "cfg" => Lang::Config,
@@ -66,7 +64,10 @@ pub fn lang_of_diff(diff: &str) -> Option<Lang> {
         let path = l
             .strip_prefix("+++ ")
             .map(|p| p.strip_prefix("b/").unwrap_or(p))
-            .or_else(|| l.strip_prefix("diff --git ").and_then(|r| r.rsplit(' ').next()))?;
+            .or_else(|| {
+                l.strip_prefix("diff --git ")
+                    .and_then(|r| r.rsplit(' ').next())
+            })?;
         lang_for(path.trim())
     })
 }
@@ -74,8 +75,8 @@ pub fn lang_of_diff(diff: &str) -> Option<Lang> {
 const RUST: &[&str] = &[
     "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum", "extern",
     "false", "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut", "pub",
-    "ref", "return", "self", "Self", "static", "struct", "super", "trait", "true", "type", "unsafe",
-    "use", "where", "while",
+    "ref", "return", "self", "Self", "static", "struct", "super", "trait", "true", "type",
+    "unsafe", "use", "where", "while",
 ];
 const PYTHON: &[&str] = &[
     "and", "as", "assert", "async", "await", "break", "class", "continue", "def", "del", "elif",
@@ -84,22 +85,130 @@ const PYTHON: &[&str] = &[
     "while", "with", "yield",
 ];
 const SCRIPT: &[&str] = &[
-    "async", "await", "break", "case", "catch", "class", "const", "continue", "default", "delete",
-    "else", "export", "extends", "false", "finally", "for", "from", "function", "if", "import", "in",
-    "instanceof", "interface", "let", "new", "null", "of", "return", "static", "super", "switch",
-    "this", "throw", "true", "try", "type", "typeof", "undefined", "var", "void", "while", "yield",
+    "async",
+    "await",
+    "break",
+    "case",
+    "catch",
+    "class",
+    "const",
+    "continue",
+    "default",
+    "delete",
+    "else",
+    "export",
+    "extends",
+    "false",
+    "finally",
+    "for",
+    "from",
+    "function",
+    "if",
+    "import",
+    "in",
+    "instanceof",
+    "interface",
+    "let",
+    "new",
+    "null",
+    "of",
+    "return",
+    "static",
+    "super",
+    "switch",
+    "this",
+    "throw",
+    "true",
+    "try",
+    "type",
+    "typeof",
+    "undefined",
+    "var",
+    "void",
+    "while",
+    "yield",
 ];
 const GO: &[&str] = &[
-    "break", "case", "chan", "const", "continue", "default", "defer", "else", "false", "for",
-    "func", "go", "goto", "if", "import", "interface", "map", "nil", "package", "range", "return",
-    "select", "struct", "switch", "true", "type", "var",
+    "break",
+    "case",
+    "chan",
+    "const",
+    "continue",
+    "default",
+    "defer",
+    "else",
+    "false",
+    "for",
+    "func",
+    "go",
+    "goto",
+    "if",
+    "import",
+    "interface",
+    "map",
+    "nil",
+    "package",
+    "range",
+    "return",
+    "select",
+    "struct",
+    "switch",
+    "true",
+    "type",
+    "var",
 ];
 const CFAMILY: &[&str] = &[
-    "auto", "bool", "break", "case", "catch", "char", "class", "const", "continue", "default",
-    "delete", "do", "double", "else", "enum", "extends", "false", "final", "float", "for", "fun",
-    "func", "if", "implements", "import", "int", "interface", "let", "long", "namespace", "new",
-    "null", "nullptr", "override", "package", "private", "protected", "public", "return", "short",
-    "static", "struct", "switch", "this", "throw", "true", "try", "typedef", "val", "var", "void",
+    "auto",
+    "bool",
+    "break",
+    "case",
+    "catch",
+    "char",
+    "class",
+    "const",
+    "continue",
+    "default",
+    "delete",
+    "do",
+    "double",
+    "else",
+    "enum",
+    "extends",
+    "false",
+    "final",
+    "float",
+    "for",
+    "fun",
+    "func",
+    "if",
+    "implements",
+    "import",
+    "int",
+    "interface",
+    "let",
+    "long",
+    "namespace",
+    "new",
+    "null",
+    "nullptr",
+    "override",
+    "package",
+    "private",
+    "protected",
+    "public",
+    "return",
+    "short",
+    "static",
+    "struct",
+    "switch",
+    "this",
+    "throw",
+    "true",
+    "try",
+    "typedef",
+    "val",
+    "var",
+    "void",
     "while",
 ];
 const SHELL: &[&str] = &[
@@ -107,13 +216,13 @@ const SHELL: &[&str] = &[
     "local", "then", "until", "while",
 ];
 const RUBY: &[&str] = &[
-    "begin", "class", "def", "do", "else", "elsif", "end", "ensure", "false", "if", "module", "nil",
-    "require", "rescue", "return", "self", "true", "unless", "until", "while", "yield",
+    "begin", "class", "def", "do", "else", "elsif", "end", "ensure", "false", "if", "module",
+    "nil", "require", "rescue", "return", "self", "true", "unless", "until", "while", "yield",
 ];
 const CONFIG: &[&str] = &["true", "false", "null", "yes", "no"];
 const SQL: &[&str] = &[
-    "and", "as", "by", "create", "delete", "from", "group", "insert", "into", "join", "left", "not",
-    "null", "on", "or", "order", "select", "set", "table", "update", "values", "where",
+    "and", "as", "by", "create", "delete", "from", "group", "insert", "into", "join", "left",
+    "not", "null", "on", "or", "order", "select", "set", "table", "update", "values", "where",
 ];
 const LUA: &[&str] = &[
     "and", "break", "do", "else", "elseif", "end", "false", "for", "function", "if", "in", "local",
@@ -147,7 +256,10 @@ impl Lang {
     }
 
     fn block_comments(self) -> bool {
-        matches!(self, Self::Rust | Self::Script | Self::Go | Self::CFamily | Self::Sql)
+        matches!(
+            self,
+            Self::Rust | Self::Script | Self::Go | Self::CFamily | Self::Sql
+        )
     }
 
     fn case_insensitive(self) -> bool {
@@ -156,7 +268,10 @@ impl Lang {
 
     /// Capitalised words are type names.
     fn types_capitalised(self) -> bool {
-        matches!(self, Self::Rust | Self::Script | Self::Go | Self::CFamily | Self::Python)
+        matches!(
+            self,
+            Self::Rust | Self::Script | Self::Go | Self::CFamily | Self::Python
+        )
     }
 }
 
@@ -181,7 +296,10 @@ pub fn spans(code: &str, lang: Lang, theme: &Theme, base: Style) -> Vec<Span<'st
         let c = chars[i];
         if starts(i, comment) {
             flush(&mut plain, &mut out);
-            out.push(Span::styled(chars[i..].iter().collect::<String>(), theme.comment));
+            out.push(Span::styled(
+                chars[i..].iter().collect::<String>(),
+                theme.comment,
+            ));
             break;
         }
         if lang.block_comments() && starts(i, "/*") {
@@ -189,7 +307,10 @@ pub fn spans(code: &str, lang: Lang, theme: &Theme, base: Style) -> Vec<Span<'st
             let end = (i + 2..chars.len().saturating_sub(1))
                 .find(|&j| chars[j] == '*' && chars[j + 1] == '/')
                 .map_or(chars.len(), |j| j + 2);
-            out.push(Span::styled(chars[i..end].iter().collect::<String>(), theme.comment));
+            out.push(Span::styled(
+                chars[i..end].iter().collect::<String>(),
+                theme.comment,
+            ));
             i = end;
             continue;
         }
@@ -204,7 +325,10 @@ pub fn spans(code: &str, lang: Lang, theme: &Theme, base: Style) -> Vec<Span<'st
                 j += 1;
             }
             let end = (j + 1).min(chars.len());
-            out.push(Span::styled(chars[i..end].iter().collect::<String>(), theme.string));
+            out.push(Span::styled(
+                chars[i..end].iter().collect::<String>(),
+                theme.string,
+            ));
             i = end;
             continue;
         }
@@ -307,7 +431,11 @@ mod tests {
             ]
         );
         // A lifetime is not a string.
-        assert!(parts("fn f<'a>(x: &'a str)", Lang::Rust).iter().all(|(_, k)| *k != "str"));
+        assert!(
+            parts("fn f<'a>(x: &'a str)", Lang::Rust)
+                .iter()
+                .all(|(_, k)| *k != "str")
+        );
     }
 
     #[test]
@@ -337,6 +465,9 @@ mod tests {
         assert_eq!(parts("x = 'abc", Lang::Shell)[1], ("'abc".into(), "str"));
         assert_eq!(parts("a /* b", Lang::Go)[1], ("/* b".into(), "com"));
         assert_eq!(parts("", Lang::Json), Vec::<(String, &str)>::new());
-        assert_eq!(parts("{\"a\": true}", Lang::Json)[1], ("\"a\"".into(), "str"));
+        assert_eq!(
+            parts("{\"a\": true}", Lang::Json)[1],
+            ("\"a\"".into(), "str")
+        );
     }
 }

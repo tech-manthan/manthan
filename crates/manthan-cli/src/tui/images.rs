@@ -77,7 +77,6 @@ fn split_paths(text: &str) -> Option<Vec<String>> {
     while let Some(c) = chars.next() {
         match (quote, c) {
             (Some(q), c) if c == q => quote = None,
-            (Some(_), c) => word.push(c),
             (None, '\'' | '"') => quote = Some(c),
             (None, '\\') => word.push(chars.next()?),
             (None, c) if c.is_whitespace() => {
@@ -85,7 +84,7 @@ fn split_paths(text: &str) -> Option<Vec<String>> {
                     out.push(std::mem::take(&mut word));
                 }
             }
-            (None, c) => word.push(c),
+            (_, c) => word.push(c),
         }
     }
     if quote.is_some() {
@@ -170,7 +169,10 @@ pub async fn clipboard_png() -> Result<Vec<u8>, String> {
     } else {
         &[
             ("wl-paste", &["--no-newline", "--type", "image/png"]),
-            ("xclip", &["-selection", "clipboard", "-t", "image/png", "-o"]),
+            (
+                "xclip",
+                &["-selection", "clipboard", "-t", "image/png", "-o"],
+            ),
         ]
     };
     let mut last = String::from("no clipboard program found");
@@ -193,7 +195,7 @@ pub async fn clipboard_png() -> Result<Vec<u8>, String> {
             }
         };
         if !output.status.success() {
-            last = "the clipboard holds no image".to_owned();
+            "the clipboard holds no image".clone_into(&mut last);
             continue;
         }
         let bytes = if *program == "osascript" {
@@ -263,17 +265,35 @@ mod tests {
         let quoted = format!("'{}' {}", shot.display(), notes.display());
         assert_eq!(
             dropped_files(&quoted, &dir),
-            Some(vec![Dropped::Image(shot.clone()), Dropped::File(notes.clone())])
+            Some(vec![
+                Dropped::Image(shot.clone()),
+                Dropped::File(notes.clone())
+            ])
         );
         let escaped = shot.display().to_string().replace(' ', "\\ ");
-        assert_eq!(dropped_files(&escaped, &dir), Some(vec![Dropped::Image(shot.clone())]));
+        assert_eq!(
+            dropped_files(&escaped, &dir),
+            Some(vec![Dropped::Image(shot.clone())])
+        );
         let url = format!("file://{}", shot.display().to_string().replace(' ', "%20"));
-        assert_eq!(dropped_files(&url, &dir), Some(vec![Dropped::Image(shot.clone())]));
-        assert_eq!(dropped_files("notes.md", &dir), Some(vec![Dropped::File(notes)]));
+        assert_eq!(
+            dropped_files(&url, &dir),
+            Some(vec![Dropped::Image(shot.clone())])
+        );
+        assert_eq!(
+            dropped_files("notes.md", &dir),
+            Some(vec![Dropped::File(notes)])
+        );
         assert_eq!(percent_decode("a%2"), "a%2");
         assert_eq!(percent_decode("%é%41"), "%éA");
         // Ordinary text is not a drag-in.
-        for text in ["fix the bug", "", "notes.md missing.md", "'unclosed", "with space"] {
+        for text in [
+            "fix the bug",
+            "",
+            "notes.md missing.md",
+            "'unclosed",
+            "with space",
+        ] {
             assert_eq!(dropped_files(text, &dir), None, "{text}");
         }
         assert_eq!(image_type(&shot), Some("image/png"));

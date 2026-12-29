@@ -46,7 +46,14 @@ pub fn draw(frame: &mut Frame<'_>, app: &App) {
     };
     let menu = menu_lines(app, &theme, width);
     let menu_height = u16::try_from(menu.len()).unwrap_or(0);
-    let [body, todo_area, prompt_area, menu_area, input_area, status_area] = Layout::vertical([
+    let [
+        body,
+        todo_area,
+        prompt_area,
+        menu_area,
+        input_area,
+        status_area,
+    ] = Layout::vertical([
         Constraint::Min(1),
         Constraint::Length(todo_height),
         Constraint::Length(prompt_height),
@@ -60,7 +67,11 @@ pub fn draw(frame: &mut Frame<'_>, app: &App) {
     if todo_height > 0 {
         frame.render_widget(Clear, todo_area);
         frame.render_widget(
-            Paragraph::new(todos).block(Border::default().borders(Borders::LEFT).border_style(theme.dim)),
+            Paragraph::new(todos).block(
+                Border::default()
+                    .borders(Borders::LEFT)
+                    .border_style(theme.dim),
+            ),
             todo_area,
         );
     }
@@ -1008,7 +1019,9 @@ pub fn status_line(app: &App, theme: &Theme, width: usize) -> Line<'static> {
     let custom = app.status.line.as_ref().map(|l| Span::raw(format!(" {l}")));
     let replaced = custom.is_some();
     let mut parts: Vec<Option<Span<'static>>> = if replaced {
-        vec![cycle, custom, None, None, None, state, hint, None, None, None]
+        vec![
+            cycle, custom, None, None, None, state, hint, None, None, None,
+        ]
     } else {
         vec![
             cycle,

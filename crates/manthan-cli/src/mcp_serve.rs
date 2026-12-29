@@ -11,9 +11,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use futures::StreamExt as _;
 use manthan_agent_core::Agent as _;
-use manthan_agent_protocol::{
-    Event, ItemKind, Op, ThreadId, ToolCallId, UserContent, UserInput,
-};
+use manthan_agent_protocol::{Event, ItemKind, Op, ThreadId, ToolCallId, UserContent, UserInput};
 use manthan_mcp::serve::{ServeBackend, ServedResult, ServedTool};
 use manthan_permissions::{PermissionDecision, PermissionRequest};
 use manthan_store::ProjectKey;
@@ -80,7 +78,12 @@ impl CliBackend {
         }
     }
 
-    async fn run_tool(&self, tool: &Arc<dyn Tool>, input: Value, cancel: CancellationToken) -> ServedResult {
+    async fn run_tool(
+        &self,
+        tool: &Arc<dyn Tool>,
+        input: Value,
+        cancel: CancellationToken,
+    ) -> ServedResult {
         let ctx = self.context(cancel);
         let target = match tool.permission_target(&input, &ctx) {
             Ok(t) => t,
