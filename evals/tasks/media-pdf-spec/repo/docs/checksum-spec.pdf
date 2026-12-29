@@ -1,0 +1,43 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [5 0 R 7 0 R] /Count 2 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+4 0 obj
+<< /Length 344 >>
+stream
+BT /F1 11 Tf 14 TL 56 780 Td (Record checksum, version 3) ' () ' (1. Purpose) ' (Each record carries a short checksum of its bytes.) ' () ' (2. Definition) ' (Number the bytes of the record from 1 \(the first byte is position 1\).) ' (Multiply each byte value \(0-255\) by its position and add the products.) ' (Take the sum modulo 65521.) ' ET
+endstream
+endobj
+5 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents 4 0 R >>
+endobj
+6 0 obj
+<< /Length 246 >>
+stream
+BT /F1 11 Tf 14 TL 56 780 Td (3. Output) ' (Write the result as hexadecimal with upper-case letters,) ' (padded with zeros on the left to at least 4 digits \(e.g. 00FF\).) ' () ' (4. Notes) ' (Version 2 numbered bytes from 0. Do not use it.) ' ET
+endstream
+endobj
+7 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents 6 0 R >>
+endobj
+xref
+0 8
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000121 00000 n 
+0000000191 00000 n 
+0000000586 00000 n 
+0000000712 00000 n 
+0000001009 00000 n 
+trailer
+<< /Size 8 /Root 1 0 R >>
+startxref
+1135
+%%EOF

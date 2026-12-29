@@ -1,0 +1,6 @@
+  prompt = "According to the roadmap deck docs/roadmap.pptx, in which quarter does offline mode ship, and who owns it? The owner is only in the speaker notes. Do not change any file."
+  category = "media"
+  language = "text"
+
+[config.media]
+enabled = true

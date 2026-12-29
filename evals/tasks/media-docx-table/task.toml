@@ -1,0 +1,6 @@
+  prompt = "docs/api-errors.docx has a table of our API error codes. Write errors.py with a dict `ERRORS` mapping each code (an int) to its message (a str), exactly as in the table."
+  category = "media"
+  language = "python"
+
+[config.media]
+enabled = true

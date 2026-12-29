@@ -1,0 +1,6 @@
+  prompt = "data/catalog.xlsx has the price list on its Prices sheet and a Discontinued sheet. Write prices.json: a JSON object mapping each SKU that is not discontinued to its price in EUR as a number."
+  category = "media"
+  language = "json"
+
+[config.media]
+enabled = true

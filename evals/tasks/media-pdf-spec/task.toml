@@ -1,0 +1,7 @@
+prompt = "Implement `checksum(data: bytes) -> str` in checksum.py exactly as specified in docs/checksum-spec.pdf."
+category = "media"
+language = "python"
+
+[config.media]
+enabled = true
+pdfium_library = "{{env:MANTHAN_TEST_PDFIUM_LIBRARY}}"

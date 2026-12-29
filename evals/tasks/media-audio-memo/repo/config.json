@@ -1,0 +1,5 @@
+{
+  "retry_limit": 3,
+  "timeout_secs": 30,
+  "region": "eu"
+}

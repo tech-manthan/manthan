@@ -129,6 +129,55 @@ fn script() -> Vec<(&'static str, Vec<Step>)> {
             ],
         ),
         (
+            "docs/security-policy.docx",
+            vec![
+                Step::Calls(vec![("read", json!({"path": "docs/security-policy.docx"}))]),
+                Step::Text("Read the policy."),
+            ],
+        ),
+        (
+            "data/catalog.xlsx",
+            vec![
+                Step::Calls(vec![("read", json!({"path": "data/catalog.xlsx"}))]),
+                Step::Text("Read the catalog."),
+            ],
+        ),
+        (
+            "docs/roadmap.pptx",
+            vec![
+                Step::Calls(vec![("read", json!({"path": "docs/roadmap.pptx"}))]),
+                Step::Text("Offline mode ships in Q3, owned by Priya."),
+            ],
+        ),
+        (
+            "analysis.ipynb",
+            vec![
+                Step::Calls(vec![("read", json!({"path": "analysis.ipynb"}))]),
+                Step::Text("Read the notebook."),
+            ],
+        ),
+        (
+            "docs/api-errors.docx",
+            vec![
+                Step::Calls(vec![("read", json!({"path": "docs/api-errors.docx"}))]),
+                Step::Text("Read the table."),
+            ],
+        ),
+        (
+            "docs/checksum-spec.pdf",
+            vec![
+                Step::Calls(vec![("read", json!({"path": "docs/checksum-spec.pdf"}))]),
+                Step::Text("Read the spec."),
+            ],
+        ),
+        (
+            "notes/memo.mp3",
+            vec![
+                Step::Calls(vec![("read", json!({"path": "notes/memo.mp3"}))]),
+                Step::Text("Listened to the memo."),
+            ],
+        ),
+        (
             "handbook://naming",
             vec![
                 Step::Calls(vec![(
@@ -546,5 +595,84 @@ async fn mcp_hooks_skills_and_rewinds_work_in_a_run() {
     assert_eq!(rewind["agent"]["answer"], "Added the docstring.");
     assert_eq!(rewind["agent"]["answers"].as_array().unwrap().len(), 3);
     assert_eq!(report["summary"]["passed"], 6);
+    let _ = std::fs::remove_dir_all(&out);
+}
+
+/// The media samples of the media tasks convert to the text the tasks rely on, through the
+/// real `read` tool with media input on. The PDF and audio cases need pdfium and a Whisper
+/// model (`MANTHAN_TEST_PDFIUM_LIBRARY`, `MANTHAN_TEST_WHISPER_MODEL`); without them they are
+/// skipped, unless `MANTHAN_TEST_MEDIA_REQUIRE=1`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn media_samples_convert_to_what_the_tasks_need() {
+    let mock = start_mock().await;
+    let out = scratch("media");
+    let require = std::env::var("MANTHAN_TEST_MEDIA_REQUIRE").is_ok_and(|v| v == "1");
+    let mut cases: Vec<(&str, &[&str])> = vec![
+        ("media-docx-policy", &["at most 64 characters", "No spaces"]),
+        ("media-xlsx-prices", &["Discontinued", "P-200", "4.25"]),
+        ("media-pptx-roadmap", &["offline mode (moved from Q2)", "owned by Priya"]),
+        ("media-notebook-error", &["1,234.50"]),
+        ("media-docx-table", &["Not allowed for this plan", "5031"]),
+    ];
+    let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_manthan-eval"));
+    for (var, task, needles) in [
+        (
+            "MANTHAN_TEST_PDFIUM_LIBRARY",
+            "media-pdf-spec",
+            &["modulo 65521", "upper-case"][..],
+        ),
+        (
+            "MANTHAN_TEST_WHISPER_MODEL",
+            "media-audio-memo",
+            &["retry limit", "timeout"][..],
+        ),
+    ] {
+        let set = std::env::var_os(var).is_some_and(|v| Path::new(&v).exists());
+        assert!(set || !require, "{var} must name an existing file");
+        if set {
+            cases.push((task, needles));
+        } else {
+            eprintln!("skipping {task}: {var} is not set");
+        }
+    }
+    command
+        .args(["run", "--model", "mock-model", "--base-url", &mock.url])
+        .args(["--context-window", "32768"])
+        .arg("--tasks")
+        .arg(tasks_dir())
+        .args(["--timeout-secs", "300", "--max-steps", "4"])
+        .arg("--results")
+        .arg(&out)
+        .env_remove("MANTHAN_EVAL_MODEL");
+    for (task, _) in &cases {
+        command.args(["--task", task]);
+    }
+    let output = command.output().await.unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    let run_dir = std::fs::read_dir(&out)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| p.join("results.json").is_file())
+        .expect("a run directory");
+    for (task, needles) in &cases {
+        let events =
+            std::fs::read_to_string(run_dir.join(format!("{task}.events.jsonl"))).unwrap();
+        let results: Vec<String> = events
+            .lines()
+            .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+            .filter(|v| v["event"]["type"] == "item_completed")
+            .filter(|v| v["event"]["item"]["type"] == "tool_result")
+            .map(|v| v["event"]["item"]["output"]["content"].to_string())
+            .collect();
+        assert_eq!(results.len(), 1, "{task}: {results:?}");
+        for needle in *needles {
+            assert!(
+                results[0].to_lowercase().contains(&needle.to_lowercase()),
+                "{task}: the converted file lacks {needle:?}: {}",
+                results[0]
+            );
+        }
+    }
     let _ = std::fs::remove_dir_all(&out);
 }
