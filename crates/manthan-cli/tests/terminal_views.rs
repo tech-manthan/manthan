@@ -538,6 +538,9 @@ fn vim_mode() {
     typed(&mut app, "fix the bug");
     app.on_key(key(KeyCode::Esc));
     snapshot("vim_normal", &draw(&app, 60, 6));
+    // Esc again keeps the text.
+    app.on_key(key(KeyCode::Esc));
+    assert_eq!(app.input, "fix the bug");
     typed(&mut app, "0dw");
     assert_eq!(app.input, "the bug");
     typed(&mut app, "A!");

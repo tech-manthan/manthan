@@ -120,6 +120,14 @@ impl App {
         }
         match vim.key(key, &mut self.input, &mut self.cursor) {
             vim::Outcome::Done => None,
+            // Esc in normal mode keeps the text (without vim keys Esc clears the input).
+            vim::Outcome::Pass(key)
+                if key.code == crossterm::event::KeyCode::Esc
+                    && !self.running
+                    && !self.input.is_empty() =>
+            {
+                None
+            }
             vim::Outcome::Pass(key) => Some(key),
         }
     }
