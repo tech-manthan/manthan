@@ -142,7 +142,9 @@ async fn end(
         inner.warn(format!("could not write the end of the turn: {e}"));
     }
     let items = &state.items[turn.first_item.min(state.items.len())..];
-    if let Err(e) = inner.deps().sessions.index(inner.id, items).await {
+    if inner.parent.is_some() {
+        // A subagent's turn is part of its parent's call, not searchable on its own.
+    } else if let Err(e) = inner.deps().sessions.index(inner.id, items).await {
         inner.warn(format!("could not index the turn for search: {e}"));
     }
     inner
@@ -203,20 +205,43 @@ async fn record_user(
             content: user.content.clone(),
         },
     );
-    let attachments = input::expand_mentions(
+    let hook = inner
+        .shared
+        .media
+        .as_ref()
+        .map(crate::media::MediaService::hook);
+    let mut images = Vec::new();
+    let mut attachments = input::expand_mentions(
         &user.content,
         &inner.cwd,
         &inner.project_root,
         inner.deps().permissions.as_ref(),
         inner.shared.tools_config.max_output_bytes,
+        hook.as_deref(),
+        &mut images,
     )
     .await;
-    let mut attachments = attachments;
+    if let Some(service) = &inner.shared.media {
+        let permissions = inner.deps().permissions.as_ref();
+        let (texts, more) = crate::media::user_media(
+            service,
+            &user.content,
+            &inner.cwd,
+            |p| input::may_read(p, &inner.project_root, permissions),
+            &CancellationToken::new(),
+        )
+        .await;
+        attachments.extend(texts);
+        images.extend(more);
+    }
     attachments.extend(crate::hooks::take_context(state));
     attachments.extend(crate::checkpoint::take_note(state));
     attachments.extend(crate::memory::recall(inner, state, &user.content).await);
     if !attachments.is_empty() {
         state.mentions.insert(item.id, attachments);
+    }
+    if !images.is_empty() {
+        state.media.user_images.insert(item.id, images);
     }
     let title = input::title_of(&user.content);
     record(inner, state, item).await?;
@@ -360,6 +385,15 @@ pub(crate) fn request(
         tools: &inner.shared.catalog.specs,
         items: &state.items,
         mentions: &state.mentions,
+        images: inner
+            .shared
+            .media
+            .as_ref()
+            .map(|m| crate::media::ImagePlan {
+                vision: caps.vision,
+                max_images: m.max_images(),
+                state: &state.media,
+            }),
         micro_through: state.micro_through,
         micro_inputs: inner.deps().config.context.micro_compact_inputs,
         max_output_tokens: cfg.max_output_tokens.map(|m| m.min(caps.max_output_tokens)),
@@ -422,6 +456,11 @@ async fn body(
             return Ok(TurnStatus::Interrupted);
         }
         let caps = capabilities(state, provider.as_ref(), &turn.model).await?;
+        if let Some(media) = &inner.shared.media
+            && !caps.vision
+        {
+            crate::media::describe_pending(media, &state.items, &mut state.media, cancel).await;
+        }
         let mut compacted = false;
         let mut attempt = 0;
         let retries = stream_retries(inner, &turn.model);
@@ -498,7 +537,8 @@ async fn body(
                 inner.warn("the model hit its output limit; the answer may be cut off");
             }
             if inner.control().steers.is_empty() {
-                if let Some(reason) = crate::hooks::stop(inner, state, false).await {
+                if let Some(reason) = crate::hooks::stop(inner, state, inner.parent.is_some()).await
+                {
                     record_user(inner, state, turn, crate::hooks::stop_instruction(&reason))
                         .await?;
                     continue;
@@ -890,6 +930,7 @@ fn model_error(text: impl Into<String>) -> ToolOutput {
         content: text.into(),
         is_error: true,
         truncation: None,
+        images: Vec::new(),
     }
 }
 
@@ -920,6 +961,11 @@ pub(crate) fn context_for(
         todos: Arc::clone(&state.todos),
         config: Arc::clone(&inner.shared.tools_config),
         sandbox: None,
+        media: inner
+            .shared
+            .media
+            .as_ref()
+            .map(crate::media::MediaService::hook),
     }
 }
 
@@ -1097,6 +1143,7 @@ async fn execute(
                     content: String::new(),
                     is_error: false,
                     truncation: None,
+                    images: Vec::new(),
                 },
                 duration_ms: 0,
             }),

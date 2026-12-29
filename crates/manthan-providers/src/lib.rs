@@ -25,6 +25,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use futures::stream::BoxStream;
 
+pub use caps::IMAGE_TOKENS;
 pub use chat::{
     CachePoint, ChatRequest, ContentBlock, Message, ProviderEvent, ReasoningEffort, Role,
     StopReason, ToolChoice,
@@ -119,6 +120,55 @@ pub trait ModelProvider: Send + Sync + 'static {
             self.name()
         )))
     }
+
+    /// Transcribes audio (`POST /audio/transcriptions` on Manthan Server, OpenAI and
+    /// compatible servers). Providers without such an endpoint answer
+    /// [`ProviderError::Unsupported`].
+    async fn transcribe(
+        &self,
+        request: TranscriptionRequest,
+    ) -> Result<Transcription, ProviderError> {
+        let _ = request;
+        Err(ProviderError::Unsupported(format!(
+            "provider {} cannot transcribe audio",
+            self.name()
+        )))
+    }
+}
+
+/// Audio to transcribe.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TranscriptionRequest {
+    /// Model id as the provider names it (a model with the transcription capability).
+    pub model: String,
+    /// File name sent with the audio (its extension tells some servers the format).
+    pub file_name: String,
+    /// The audio bytes.
+    pub audio: Vec<u8>,
+    /// ISO 639-1 language (`None`: the server detects it).
+    pub language: Option<String>,
+}
+
+/// A transcript with timed segments when the server gives them.
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
+pub struct Transcription {
+    /// The whole text.
+    #[serde(default)]
+    pub text: String,
+    /// Timed segments.
+    #[serde(default)]
+    pub segments: Vec<TranscriptionSegment>,
+}
+
+/// One timed piece of a transcript.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct TranscriptionSegment {
+    /// Start, in seconds.
+    pub start: f64,
+    /// End, in seconds.
+    pub end: f64,
+    /// Text.
+    pub text: String,
 }
 
 /// Builds the provider configured as `[providers.<name>]`.

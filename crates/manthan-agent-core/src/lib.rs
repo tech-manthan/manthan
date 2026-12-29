@@ -15,10 +15,13 @@ mod events;
 mod history;
 mod hooks;
 mod input;
+mod media;
 pub mod memory;
 pub mod prompts;
 pub mod setup;
 mod skills;
+pub mod subagent;
+mod tasks;
 #[cfg(any(test, feature = "test-util"))]
 pub mod testing;
 mod thread;
@@ -147,6 +150,8 @@ impl CoreAgent {
         let mut tools = deps.tools.clone();
         tools.extend(memory::tools(&deps.config, &deps.home));
         let catalog = ToolCatalog::new(tools);
+        let media =
+            media::MediaService::new(&deps.config, deps.home.root(), &deps.providers).map(Arc::new);
         Self {
             shared: Arc::new(Shared {
                 deps,
@@ -156,6 +161,9 @@ impl CoreAgent {
                 hooks: None,
                 skills: Arc::default(),
                 org_memory: None,
+                media,
+                subagents: Arc::default(),
+                tasks: Arc::default(),
             }),
         }
     }
@@ -251,6 +259,7 @@ impl CoreAgent {
                 memory,
                 loaded_dirs: Vec::new(),
                 mentions: std::collections::HashMap::new(),
+                media: media::MediaState::default(),
                 micro_through: None,
                 todos: Arc::new(std::sync::Mutex::new(replay.todos)),
                 caps: std::collections::HashMap::new(),
@@ -269,7 +278,9 @@ impl CoreAgent {
                 prompts::system(&options.cwd, &options.project_root),
             ),
             idle: tokio::sync::Notify::new(),
+            parent: None,
         });
+        self.shared.tasks.register(&inner, None);
         for warning in warnings {
             inner.warn(warning);
         }

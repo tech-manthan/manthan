@@ -38,6 +38,12 @@ pub struct MediaConfig {
     /// The vision model, `<provider>/<model>` (`None`: no fallback; images are refused with a
     /// note).
     pub vision_model: Option<String>,
+    /// Audio and video transcripts through a provider's transcription endpoint (Manthan
+    /// Server, OpenAI or a compatible server), `<provider>/<model>`. Used when `whisper` is
+    /// unset; `None`: only whisper.cpp transcribes.
+    pub transcription_model: Option<String>,
+    /// Longest run of one external program (ffmpeg, whisper.cpp), in seconds.
+    pub program_timeout_secs: u64,
 }
 
 impl Default for MediaConfig {
@@ -57,6 +63,8 @@ impl Default for MediaConfig {
             video_max_frames: 24,
             vision_fallback: false,
             vision_model: None,
+            transcription_model: None,
+            program_timeout_secs: 300,
         }
     }
 }

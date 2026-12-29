@@ -15,6 +15,7 @@ pub fn ok(content: impl Into<String>) -> ToolOutput {
         content: content.into(),
         is_error: false,
         truncation: None,
+        images: Vec::new(),
     }
 }
 
@@ -24,6 +25,7 @@ pub fn model_error(content: impl Into<String>) -> ToolOutput {
         content: content.into(),
         is_error: true,
         truncation: None,
+        images: Vec::new(),
     }
 }
 
@@ -61,6 +63,7 @@ pub fn finish(content: String, is_error: bool, ctx: &ToolContext) -> Result<Tool
             content,
             is_error,
             truncation: None,
+            images: Vec::new(),
         });
     }
     let handle = spill(&content, ctx)?;
@@ -69,6 +72,7 @@ pub fn finish(content: String, is_error: bool, ctx: &ToolContext) -> Result<Tool
         content: shown,
         is_error,
         truncation: Some(truncation),
+        images: Vec::new(),
     })
 }
 

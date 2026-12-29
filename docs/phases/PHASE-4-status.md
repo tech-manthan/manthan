@@ -230,10 +230,10 @@ Answered by the user on 2026-12-29 ("yes do all these and make proper documentat
 | 4.0 contract | `ws/p4-0-contract` | Merged 2026-12-29 | specs, ADRs, crates, requests 360–373; `just check` 1,664 passed |
 | 4.A sandbox | `ws/p4-a-sandbox` | Merged 2026-12-29 | 104 sandbox tests; Linux code first compiled in CI |
 | 4.B permissions + settings | `ws/p4-b-permissions` | Merged 2026-12-29 | auto mode, settings layers, audit log, policy route |
-| 4.C MCP | — | Waiting (wave 2) | |
+| 4.C MCP | `ws/p4-c-mcp` | Building (wave 2) | also the sandbox, hook and permission glue (requests 379, 384, 387, 395) |
 | 4.D extensibility | `ws/p4-d-extensibility` | Merged 2026-12-29 | hooks, skills, commands, styles, plugins |
-| 4.E subagents | — | Waiting (wave 2) | |
-| 4.F context + memory | — | Waiting (wave 2) | |
+| 4.E subagents | `ws/p4-e-subagents` | Building (wave 2) | |
+| 4.F context + memory | `ws/p4-f-context` | Building (wave 2) | |
 | 4.G media | `ws/p4-g-media` | Building (wave 2) | |
 | 4.H app-server + SDKs | `ws/p4-h-app-server` | Merged 2026-12-29 | TypeScript and Python SDKs; Kotlin types not compiled |
 | 4.I tools | — | Waiting (wave 3) | |

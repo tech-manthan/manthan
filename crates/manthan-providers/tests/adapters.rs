@@ -1240,3 +1240,157 @@ async fn connection_failures_name_the_server_and_the_cause() {
     assert!(text.to_lowercase().contains("refused"), "{text}");
     assert!(!text.contains("/v1"), "{text}");
 }
+
+// ---- Images and transcription ------------------------------------------------------------
+
+fn with_image() -> manthan_providers::ChatRequest {
+    let mut req = request("vision-x");
+    req.messages[0].content.push(ContentBlock::Image {
+        media_type: "image/png".into(),
+        data: "iVBORw0K".into(),
+    });
+    req.messages[0].content.push(ContentBlock::Text {
+        text: "after the picture".into(),
+    });
+    req
+}
+
+#[tokio::test]
+async fn openai_format_sends_images_as_data_url_parts_in_order() {
+    let server = MockServer::start(vec![Reply::sse(&protocol_fixture(
+        "openai/chat_stream.sse",
+    ))])
+    .await;
+    let provider = build(
+        "p",
+        &config("openai-compatible", &server, json!({})),
+        &key("k"),
+    )
+    .unwrap();
+    ok(collect(provider.as_ref(), with_image()).await.unwrap());
+    let body = &server.requests()[0].body;
+    assert_eq!(
+        body["messages"][1],
+        json!({"role": "user", "content": [
+            {"type": "text", "text": "What is the weather in Pune?"},
+            {"type": "image_url", "image_url": {"url": "data:image/png;base64,iVBORw0K"}},
+            {"type": "text", "text": "after the picture"},
+        ]})
+    );
+}
+
+#[tokio::test]
+async fn anthropic_sends_base64_image_blocks() {
+    let server = MockServer::start(vec![Reply::sse(&fixture("anthropic/stream_text.sse"))]).await;
+    let provider = build(
+        "a",
+        &config("anthropic", &server, json!({})),
+        &key("sk-ant"),
+    )
+    .unwrap();
+    ok(collect(provider.as_ref(), with_image()).await.unwrap());
+    let body = &server.requests()[0].body;
+    let content = &body["messages"][0]["content"];
+    assert_eq!(
+        content[1],
+        json!({"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "iVBORw0K"}})
+    );
+    assert_eq!(content[2]["text"], "after the picture");
+}
+
+#[tokio::test]
+async fn token_estimates_count_images_by_size_not_base64() {
+    let server = MockServer::start(vec![]).await;
+    let provider = build("o", &config("openai", &server, json!({})), &key("k")).unwrap();
+    let mut req = request("gpt-x");
+    let before = provider.count_tokens(&req).await.unwrap().tokens;
+    req.messages[0].content.push(ContentBlock::Image {
+        media_type: "image/png".into(),
+        data: "A".repeat(4_000_000),
+    });
+    let after = provider.count_tokens(&req).await.unwrap().tokens;
+    assert_eq!(after - before, manthan_providers::IMAGE_TOKENS as u64);
+}
+
+#[tokio::test]
+async fn transcription_posts_a_form_and_reads_segments() {
+    let server = MockServer::start(vec![Reply::json(
+        200,
+        r#"{"text":"hello there","language":"en","duration":2.0,"segments":[{"id":0,"start":0.0,"end":1.5,"text":"hello there"}]}"#,
+    )])
+    .await;
+    let provider = build(
+        "m",
+        &config("manthan-server", &server, json!({})),
+        &key("mk-123"),
+    )
+    .unwrap();
+    let audio = b"RIFF\0\0\0\0WAVEfmt binary \r\n--not-a-boundary".to_vec();
+    let t = provider
+        .transcribe(manthan_providers::TranscriptionRequest {
+            model: "asr".into(),
+            file_name: "clip.wav".into(),
+            audio: audio.clone(),
+            language: Some("en".into()),
+        })
+        .await
+        .unwrap();
+    assert_eq!(t.text, "hello there");
+    assert_eq!(t.segments.len(), 1);
+    assert!((t.segments[0].end - 1.5).abs() < 1e-9);
+    let sent = &server.requests()[0];
+    assert_eq!(
+        (sent.method.as_str(), sent.path.as_str()),
+        ("POST", "/v1/audio/transcriptions")
+    );
+    assert_eq!(sent.headers["authorization"], "Bearer mk-123");
+    let ct = &sent.headers["content-type"];
+    let boundary = ct.strip_prefix("multipart/form-data; boundary=").unwrap();
+    let raw = String::from_utf8_lossy(&sent.raw);
+    assert!(raw.contains("name=\"model\"\r\n\r\nasr\r\n"), "{raw}");
+    assert!(
+        raw.contains("name=\"response_format\"\r\n\r\nverbose_json"),
+        "{raw}"
+    );
+    assert!(raw.contains("name=\"language\"\r\n\r\nen"), "{raw}");
+    assert!(raw.contains("filename=\"clip.wav\""), "{raw}");
+    assert!(raw.ends_with(&format!("--{boundary}--\r\n")), "{raw}");
+    assert!(
+        sent.raw.windows(audio.len()).any(|w| w == audio.as_slice()),
+        "the audio is sent unchanged"
+    );
+}
+
+#[tokio::test]
+async fn transcription_errors_map_and_anthropic_has_none() {
+    let server = MockServer::start(vec![
+        Reply::json(
+            403,
+            r#"{"error":{"message":"off","type":"feature_disabled","code":"feature_disabled"}}"#,
+        ),
+        Reply::json(200, "not json"),
+    ])
+    .await;
+    let provider = build(
+        "m",
+        &config("manthan-server", &server, json!({})),
+        &key("mk"),
+    )
+    .unwrap();
+    let req = manthan_providers::TranscriptionRequest {
+        model: "asr".into(),
+        file_name: "a.mp3".into(),
+        audio: vec![1, 2, 3],
+        language: None,
+    };
+    assert!(provider.transcribe(req.clone()).await.is_err());
+    assert!(matches!(
+        provider.transcribe(req.clone()).await,
+        Err(ProviderError::Protocol(_))
+    ));
+    let anthropic = build("a", &config("anthropic", &server, json!({})), &key("sk")).unwrap();
+    assert!(matches!(
+        anthropic.transcribe(req).await,
+        Err(ProviderError::Unsupported(_))
+    ));
+}

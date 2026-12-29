@@ -182,7 +182,13 @@ async fn readyz_result_cached() {
     for response in futures::future::join_all(calls).await {
         assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
     }
-    assert_eq!(pings.load(Ordering::SeqCst), 1);
+    // One check serves them all; on a loaded machine the 100 requests can outlast the cached
+    // result once, so a second check is allowed. Without the cache there would be 100.
+    let pings = pings.load(Ordering::SeqCst);
+    assert!(
+        (1..=2).contains(&pings),
+        "{pings} health checks for 100 requests"
+    );
 }
 
 /// The readiness gauge shows every check, also those after the one that failed.

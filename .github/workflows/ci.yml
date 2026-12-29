@@ -487,3 +487,46 @@ jobs:
       - name: bash tool in the sandbox
         if: runner.os != 'Windows'
         run: cargo test -p manthan-tools --locked --test bash_sandbox
+
+  # The media converters against the real pdfium library and ffmpeg: a missing one fails the
+  # run instead of skipping (MANTHAN_TEST_MEDIA_REQUIRE). The Whisper test skips here: it needs
+  # a 148 MB model and runs locally (docs/ops/agent-test-setup.md).
+  media:
+    name: media (pdfium, ffmpeg)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PDFIUM_RELEASE: chromium/8230
+      PDFIUM_SHA256: c6574db9540041abed514ec5ab51a764a281b9c36bee764b81397ac39ead63a8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+        with:
+          cache: false
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: install ffmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          ffmpeg -version | head -n 1
+
+      - name: install pdfium
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/pdfium.tgz" \
+            "https://github.com/bblanchon/pdfium-binaries/releases/download/${PDFIUM_RELEASE}/pdfium-linux-x64.tgz"
+          echo "${PDFIUM_SHA256}  $RUNNER_TEMP/pdfium.tgz" | sha256sum --check --strict
+          mkdir -p "$RUNNER_TEMP/pdfium"
+          tar -xzf "$RUNNER_TEMP/pdfium.tgz" -C "$RUNNER_TEMP/pdfium"
+          echo "MANTHAN_TEST_PDFIUM_LIBRARY=$RUNNER_TEMP/pdfium/lib/libpdfium.so" >> "$GITHUB_ENV"
+
+      - name: test
+        env:
+          MANTHAN_TEST_MEDIA_REQUIRE: "1"
+        run: cargo test -p manthan-media --locked

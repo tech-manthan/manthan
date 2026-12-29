@@ -2,10 +2,20 @@
 //!
 //! Contract: `docs/specs/agent-extensions.md` § Media.
 
+pub mod audio;
 pub mod config;
 pub mod detect;
+pub mod images;
+pub mod notebook;
+pub mod office;
+pub mod pdf;
+mod pipeline;
+pub mod program;
+pub mod sheet;
+pub mod table;
 #[cfg(any(test, feature = "test-util"))]
 pub mod testing;
+pub mod video;
 
 use std::path::Path;
 
@@ -13,8 +23,11 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
+pub use audio::{Segment, Transcriber, Transcript};
 pub use config::MediaConfig;
 pub use detect::{MediaKind, detect};
+pub use pipeline::{Pipeline, ToolStatus};
+pub use program::{CommandWrapper, ProgramCall};
 
 /// What the model can receive.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -87,6 +100,9 @@ pub enum MediaError {
     /// Cancelled.
     #[error("cancelled")]
     Cancelled,
+    /// An external program failed, timed out or was not allowed to run.
+    #[error("{0}")]
+    Failed(String),
 }
 
 /// Converts files. Blocking work runs in `spawn_blocking`; external programs are killed on
@@ -109,15 +125,4 @@ pub trait VisionFallback: Send + Sync + 'static {
     /// A detailed description with any text in the image (OCR).
     async fn describe(&self, image: &Part, cancel: CancellationToken)
     -> Result<String, MediaError>;
-}
-
-/// The libraries the converters will use (ADR-0027), held until then.
-mod reserved_deps {
-    use base64 as _;
-    use calamine as _;
-    use image as _;
-    use pdfium_render as _;
-    use quick_xml as _;
-    use tokio as _;
-    use zip as _;
 }

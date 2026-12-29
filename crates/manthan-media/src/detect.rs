@@ -64,6 +64,35 @@ pub fn detect(path: &Path, head: &[u8]) -> MediaKind {
     if head.starts_with(b"%PDF-") {
         return MediaKind::Pdf;
     }
+    let ext_of = |p: &Path| {
+        p.extension()
+            .and_then(|e| e.to_str())
+            .map(str::to_ascii_lowercase)
+            .unwrap_or_default()
+    };
+    if head.len() >= 12 && &head[..4] == b"RIFF" && &head[8..12] == b"WAVE"
+        || head.starts_with(b"ID3")
+        || head.starts_with(b"fLaC")
+        || head.starts_with(b"OggS")
+    {
+        return MediaKind::Audio;
+    }
+    if head.len() >= 12 && &head[4..8] == b"ftyp" {
+        // MP4 family: audio-only brands are m4a; the rest go by extension, then video.
+        let brand = &head[8..12];
+        return if brand == b"M4A " || ext_of(path) == "m4a" {
+            MediaKind::Audio
+        } else {
+            MediaKind::Video
+        };
+    }
+    if head.starts_with(&[0x1a, 0x45, 0xdf, 0xa3]) {
+        return if ext_of(path) == "weba" {
+            MediaKind::Audio
+        } else {
+            MediaKind::Video
+        };
+    }
     let ext = path
         .extension()
         .and_then(|e| e.to_str())
@@ -75,7 +104,9 @@ pub fn detect(path: &Path, head: &[u8]) -> MediaKind {
         "xlsx" | "xlsm" | "xls" | "ods" => MediaKind::Xlsx,
         "csv" | "tsv" => MediaKind::Csv,
         "ipynb" => MediaKind::Notebook,
-        "mp3" | "wav" | "m4a" | "ogg" | "flac" => MediaKind::Audio,
+        "mp3" | "wav" | "m4a" | "ogg" | "oga" | "opus" | "flac" | "aac" | "weba" => {
+            MediaKind::Audio
+        }
         "mp4" | "mov" | "webm" | "mkv" => MediaKind::Video,
         _ => MediaKind::Other,
     }
@@ -103,5 +134,23 @@ mod tests {
         assert_eq!(detect(Path::new("n.ipynb"), b"{"), MediaKind::Notebook);
         assert_eq!(detect(Path::new("main.rs"), b"fn main"), MediaKind::Other);
         assert!(MediaKind::Gif.is_image() && !MediaKind::Pdf.is_image());
+        assert_eq!(
+            detect(Path::new("x"), b"RIFF\0\0\0\0WAVEfmt "),
+            MediaKind::Audio
+        );
+        assert_eq!(detect(Path::new("x"), b"ID3\x04"), MediaKind::Audio);
+        assert_eq!(
+            detect(Path::new("x"), b"\0\0\0\x20ftypisom"),
+            MediaKind::Video
+        );
+        assert_eq!(
+            detect(Path::new("x"), b"\0\0\0\x20ftypM4A "),
+            MediaKind::Audio
+        );
+        assert_eq!(
+            detect(Path::new("clip.webm"), b"\x1a\x45\xdf\xa3"),
+            MediaKind::Video
+        );
+        assert_eq!(detect(Path::new("song.opus"), b"xx"), MediaKind::Audio);
     }
 }

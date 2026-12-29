@@ -126,6 +126,7 @@ pub(crate) fn missing_result(
                 content: text.to_owned(),
                 is_error: true,
                 truncation: None,
+                images: Vec::new(),
             },
             duration_ms: 0,
         }),

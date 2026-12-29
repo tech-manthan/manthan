@@ -1247,6 +1247,29 @@
         }
       ]
     },
+    "ImagePart": {
+      "description": "An image ready to send to a model: already resized to the media limits.",
+      "properties": {
+        "data": {
+          "description": "Standard base64 with padding.",
+          "type": "string"
+        },
+        "label": {
+          "description": "What it shows, for people and for text-only models (\"page 3\", \"frame at 00:42\").",
+          "type": "string"
+        },
+        "media_type": {
+          "description": "`image/png` or `image/jpeg` (also `image/gif`, `image/webp` from other sources).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "media_type",
+        "data",
+        "label"
+      ],
+      "type": "object"
+    },
     "ImageSource": {
       "description": "Where an image comes from.",
       "oneOf": [
@@ -2986,6 +3009,13 @@
         "content": {
           "description": "Text for the model (already truncated: head + tail + \"N lines omitted …\").",
           "type": "string"
+        },
+        "images": {
+          "description": "Images for the model, in order after `content` (a `read` of a picture or a PDF page,\nan MCP image result). `content` names each one as `[Image: <label>]`. A model without\nvision gets a text description or a note instead.",
+          "items": {
+            "$ref": "#/$defs/ImagePart"
+          },
+          "type": "array"
         },
         "is_error": {
           "default": false,

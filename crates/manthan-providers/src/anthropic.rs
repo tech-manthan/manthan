@@ -340,6 +340,10 @@ fn block(block: &ContentBlock) -> Option<Value> {
         ContentBlock::ToolUse { id, name, input } => {
             json!({"type": "tool_use", "id": id.0, "name": name, "input": input})
         }
+        ContentBlock::Image { media_type, data } => json!({
+            "type": "image",
+            "source": {"type": "base64", "media_type": media_type, "data": data},
+        }),
         ContentBlock::ToolResult {
             id,
             content,

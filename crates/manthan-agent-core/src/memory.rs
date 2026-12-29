@@ -182,6 +182,7 @@ fn ok(text: impl Into<String>) -> ToolOutput {
         content: text.into(),
         is_error: false,
         truncation: None,
+        images: Vec::new(),
     }
 }
 
@@ -190,6 +191,7 @@ fn refuse(text: impl Into<String>) -> ToolOutput {
         content: text.into(),
         is_error: true,
         truncation: None,
+        images: Vec::new(),
     }
 }
 

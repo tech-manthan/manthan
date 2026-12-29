@@ -3,9 +3,11 @@
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use manthan_agent_protocol::{PathAccess, PermissionTarget, ToolKind, UserContent};
+use manthan_agent_protocol::{ImagePart, PathAccess, PermissionTarget, ToolKind, UserContent};
 use manthan_permissions::{PermissionDecision, PermissionEngine, PermissionRequest};
+use manthan_tools::media::{MediaFailure, MediaHook, MediaRange};
 use tokio::io::AsyncReadExt as _;
+use tokio_util::sync::CancellationToken;
 
 /// Most directory entries listed for a mentioned directory.
 const MAX_LISTING: usize = 200;
@@ -68,6 +70,8 @@ pub(crate) async fn expand_mentions(
     project_root: &Path,
     permissions: &dyn PermissionEngine,
     max_bytes: u64,
+    media: Option<&dyn MediaHook>,
+    images: &mut Vec<ImagePart>,
 ) -> Vec<String> {
     let mut out = Vec::new();
     for part in content {
@@ -93,9 +97,79 @@ pub(crate) async fn expand_mentions(
             ));
             continue;
         }
+        if let Some(media) = media
+            && let Some(text) = media_mention(&path, media, images).await
+        {
+            out.push(text);
+            continue;
+        }
         out.push(read_mention(&path, max_bytes).await);
     }
     out
+}
+
+/// Whether the user may read `path`, as a `read` of it would be checked.
+pub(crate) fn may_read(
+    path: &Path,
+    project_root: &Path,
+    permissions: &dyn PermissionEngine,
+) -> Result<(), String> {
+    let request = PermissionRequest {
+        tool: "read".to_owned(),
+        kind: ToolKind::Read,
+        target: PermissionTarget::Paths {
+            paths: vec![path.to_owned()],
+            access: PathAccess::Read,
+        },
+        input: serde_json::json!({ "path": path }),
+        project_root: project_root.to_owned(),
+    };
+    match permissions.check(&request) {
+        PermissionDecision::Deny(reason) => Err(reason.message),
+        _ => Ok(()),
+    }
+}
+
+/// A mentioned media file converted; `None` when it is not one.
+async fn media_mention(
+    path: &Path,
+    media: &dyn MediaHook,
+    images: &mut Vec<ImagePart>,
+) -> Option<String> {
+    let mut head = Vec::new();
+    let file = tokio::fs::File::open(path).await.ok()?;
+    if !tokio::fs::metadata(path).await.ok()?.is_file() {
+        return None;
+    }
+    file.take(64).read_to_end(&mut head).await.ok()?;
+    if !media.converts(path, &head, false) {
+        return None;
+    }
+    let shown = path.display();
+    Some(
+        match media
+            .convert_file(path, MediaRange::default(), CancellationToken::new())
+            .await
+        {
+            Ok(out) => {
+                images.extend(out.images);
+                let note = out
+                    .omitted
+                    .map(|o| format!("\n[Not included: {o}]"))
+                    .unwrap_or_default();
+                format!(
+                    "<file path=\"{shown}\">\n{}{note}\n</file>",
+                    out.text.trim_end()
+                )
+            }
+            Err(MediaFailure::Cancelled) => {
+                format!("<mention path=\"{shown}\">Not attached: cancelled</mention>")
+            }
+            Err(MediaFailure::Message(m)) => {
+                format!("<mention path=\"{shown}\">Not attached: {m}</mention>")
+            }
+        },
+    )
 }
 
 async fn read_mention(path: &Path, max_bytes: u64) -> String {

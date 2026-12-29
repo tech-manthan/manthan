@@ -104,6 +104,13 @@ impl Runtime {
         let flags = FlagsCache::load(home.root(), config.server.url.as_ref());
         flags.apply(&mut config);
         let (org_flags, mut warnings) = flags.org_flags();
+        // The organisation's vision model is a default: a local `media.vision_model` wins.
+        if config.media.vision_model.is_none() {
+            config
+                .media
+                .vision_model
+                .clone_from(&org_flags.media_vision_model);
+        }
         let settings = load_settings(
             &home,
             &config,
