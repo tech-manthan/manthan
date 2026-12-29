@@ -1,0 +1,3 @@
+prompt = "The tests in tests/ fail for paging.py. Fix the two bugs in paging.py; do not change the tests."
+category = "fix-test"
+language = "python"

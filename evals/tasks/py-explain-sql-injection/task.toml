@@ -1,0 +1,3 @@
+prompt = "A security review flagged `find_user` in users_db.py. Explain what the vulnerability is, show an input that exploits it, and say how to fix it. Do not change any file."
+category = "explain"
+language = "python"
