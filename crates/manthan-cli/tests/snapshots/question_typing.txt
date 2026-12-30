@@ -1,0 +1,16 @@
+Manthan  /work/project
+Type a task and press Enter. /help lists commands and keys.
+
+
+┌ The agent asks ──────────────────────────────────────────────────────────────┐
+│Which database should the service use?                                        │
+│  1. sqlite                                                                   │
+│  2. postgres                                                                 │
+│  3. type an answer                                                           │
+│answer: mysql▏                                                                │
+│Enter send · Esc back to the choices                                          │
+└──────────────────────────────────────────────────────────────────────────────┘
+ ───────────────────────────────────────────────────────────────────────────────
+ answer the question above; Esc declines
+ ───────────────────────────────────────────────────────────────────────────────
+ default  (shift+tab) local/tiny  waiting for your answer

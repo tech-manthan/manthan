@@ -386,6 +386,59 @@ pub struct UiConfig {
     pub rewind_command: bool,
     /// The `/login` and `/logout` commands.
     pub login_command: bool,
+    /// The `/mcp` command (MCP server states, sign-in).
+    pub mcp_command: bool,
+    /// The `/sandbox` command (the OS sandbox of the session).
+    pub sandbox_command: bool,
+    /// Esc twice on an empty input opens the checkpoint picker (checkpoints need
+    /// `[checkpoints] enabled`).
+    pub double_esc_rewind: bool,
+    /// A message that starts with `#` adds its text as a line to the project memory file
+    /// (`AGENTS.md`) instead of going to the model.
+    pub memory_shortcut: bool,
+    /// A live panel with the plan (the agent's todo list) above the input; Ctrl+T hides it.
+    pub todo_panel: bool,
+    /// Tool output is folded to one line under each call; Ctrl+O shows it in full (with the
+    /// thinking).
+    pub collapse_tool_output: bool,
+    /// Syntax colours in diffs, chosen by the file's extension.
+    pub syntax_highlight: bool,
+    /// The project's git branch in the status line.
+    pub status_git_branch: bool,
+    /// What is left of the plan's quota in the status line (read from the server at start and
+    /// after each turn).
+    pub status_quota: bool,
+    /// A shell command whose first output line is shown as the status line; it gets the
+    /// session state as JSON on standard input. Empty: the built-in status line. The settings
+    /// key `statusLine` wins.
+    pub status_line_command: String,
+    /// Run the status line command at most this often, in milliseconds.
+    pub status_line_refresh_ms: u64,
+    /// Images: Ctrl+V pastes an image from the clipboard, and a pasted or dragged-in image
+    /// path becomes an image chip; another dragged-in file becomes an `@` mention.
+    pub paste_images: bool,
+    /// Vim keys in the input (Esc to normal mode, `i` to insert).
+    pub vim_mode: bool,
+    /// Read key bindings from `keybindings.json` in the Manthan home.
+    pub keybindings: bool,
+    /// Colours: `dark`, `light` or `high-contrast`.
+    pub theme: UiTheme,
+    /// When a turn that took at least this many seconds ends, ring the terminal bell and send
+    /// a desktop notification through the terminal. `0`: never.
+    pub notify_after_secs: u64,
+}
+
+/// `ui.theme`: the colour set of the terminal UI.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum UiTheme {
+    /// Light text on a dark background.
+    #[default]
+    Dark,
+    /// Dark text on a light background.
+    Light,
+    /// Strong colours and no dim text.
+    HighContrast,
 }
 
 impl Default for UiConfig {
@@ -417,6 +470,22 @@ impl Default for UiConfig {
             rename_command: true,
             rewind_command: true,
             login_command: true,
+            mcp_command: true,
+            sandbox_command: true,
+            double_esc_rewind: false,
+            memory_shortcut: false,
+            todo_panel: false,
+            collapse_tool_output: false,
+            syntax_highlight: false,
+            status_git_branch: false,
+            status_quota: false,
+            status_line_command: String::new(),
+            status_line_refresh_ms: 1000,
+            paste_images: false,
+            vim_mode: false,
+            keybindings: false,
+            theme: UiTheme::Dark,
+            notify_after_secs: 0,
         }
     }
 }
@@ -465,6 +534,22 @@ mod tests {
         assert!(!c.media.enabled);
         assert!(!c.app_server.enabled);
         assert!(!c.permissions.auto_mode && c.permissions.audit);
+        let ui = &c.ui;
+        assert!(
+            !ui.double_esc_rewind
+                && !ui.memory_shortcut
+                && !ui.todo_panel
+                && !ui.collapse_tool_output
+                && !ui.syntax_highlight
+                && !ui.status_git_branch
+                && !ui.status_quota
+                && ui.status_line_command.is_empty()
+                && !ui.paste_images
+                && !ui.vim_mode
+                && !ui.keybindings
+                && ui.notify_after_secs == 0
+        );
+        assert_eq!(ui.theme, UiTheme::Dark);
         let on: AgentConfig = serde_json::from_value(serde_json::json!({
             "sandbox": {"enabled": true},
             "mcp": {"enabled": true, "deferred_tools_threshold": 10},

@@ -32,6 +32,7 @@ pub fn tool_summary(tool: &str, input: &Value) -> String {
         }),
         "web_fetch" => field(input, &["url"]).map(str::to_owned),
         "todo" => Some("plan updated".to_owned()),
+        "ask_user" => field(input, &["question"]).map(|q| format!("\"{q}\"")),
         _ => None,
     }
     .unwrap_or_else(|| {

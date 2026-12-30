@@ -136,6 +136,22 @@ memory_command = true          # /memory
 rename_command = true          # /rename
 rewind_command = true          # /rewind
 login_command = true           # /login, /logout
+mcp_command = true             # /mcp, /mcp login <server>
+sandbox_command = true         # /sandbox
+double_esc_rewind = false      # Esc twice on an empty input opens the rewind list
+memory_shortcut = false        # "# note" adds the note to AGENTS.md instead of sending it
+todo_panel = false             # the plan list above the input (Ctrl+T hides it)
+collapse_tool_output = false   # fold tool output to a line count (Ctrl+O opens it)
+syntax_highlight = false       # colour the code in diffs by its language
+status_git_branch = false      # the git branch in the status line
+status_quota = false           # what is left of the plan's daily tokens (needs `manthan login`)
+status_line_command = ""       # a command whose first output line replaces the status line
+status_line_refresh_ms = 1000  # run it at most this often (and after each turn)
+paste_images = false           # drag in files and Ctrl+V images (images need [media] enabled)
+vim_mode = false               # vim keys in the input
+keybindings = false            # read ~/.manthan/keybindings.json
+theme = "dark"                 # dark, light or high-contrast
+notify_after_secs = 0          # bell and desktop notification after a turn this long; 0: never
 
 [app_server]
 enabled = false                # allow `manthan app-server` (see App-server and SDKs)

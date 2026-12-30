@@ -163,6 +163,7 @@ pub fn protected(sb: &Arc<dyn Sandbox>) {
 }
 
 /// Renaming the protected directories away (to plant new ones) fails.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))] // only the Seatbelt suite runs it
 pub fn protected_dirs(sb: &Arc<dyn Sandbox>) {
     let f = Fixture::new();
     let p = f.policy();

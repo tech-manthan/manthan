@@ -45,13 +45,13 @@ return {0, string.format('%.17g', (cost - left) / refill)}
 
 /// KEYS[1] counter; ARGV amount, ttl ms (set at the first write only), the largest value.
 const ADD: &str = r"
-local ok, v = pcall(redis.call, 'INCRBY', KEYS[1], ARGV[1])
+local ok = pcall(redis.call, 'INCRBY', KEYS[1], ARGV[1])
 if not ok then
   redis.call('SET', KEYS[1], ARGV[3], 'KEEPTTL')
-  v = tonumber(ARGV[3])
 end
 if redis.call('PTTL', KEYS[1]) < 0 then redis.call('PEXPIRE', KEYS[1], ARGV[2]) end
-return v
+-- The stored string, not a Lua number: Lua numbers are doubles and lose large totals.
+return redis.call('GET', KEYS[1])
 ";
 
 /// KEYS[1] slot set; ARGV holder, limit, lease ms. 1 = granted.

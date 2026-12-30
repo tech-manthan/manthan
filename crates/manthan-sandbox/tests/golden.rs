@@ -91,6 +91,7 @@ fn seatbelt_profiles() {
 }
 
 #[test]
+#[cfg(unix)] // the expected arguments hold Unix paths
 fn bubblewrap_arguments() {
     for (i, p) in policies().iter().enumerate() {
         if p.mode == SandboxMode::Off {
@@ -109,6 +110,7 @@ fn bubblewrap_arguments() {
             } else {
                 vec![PathBuf::from(ROOT).join(".git/hooks")]
             },
+            sealed: Vec::new(),
             writable,
             deny_read: p.deny_read.iter().map(|d| (d.clone(), true)).collect(),
             private_tmp: p.allow_temp,

@@ -736,6 +736,7 @@ async fn set_executable(path: &Path, executable: bool) -> std::io::Result<()> {
 }
 
 #[cfg(not(unix))]
+#[allow(clippy::unused_async)] // same signature as the Unix version, which awaits
 async fn set_executable(_path: &Path, _executable: bool) -> std::io::Result<()> {
     Ok(())
 }

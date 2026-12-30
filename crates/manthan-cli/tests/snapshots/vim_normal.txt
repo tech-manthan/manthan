@@ -1,0 +1,6 @@
+Manthan  /work/project
+Type a task and press Enter. /help lists commands and keys.
+  NORMAL ───────────────────────────────────────────────────
+ fix the bug
+ ───────────────────────────────────────────────────────────
+ default  (shift+tab) local/tiny

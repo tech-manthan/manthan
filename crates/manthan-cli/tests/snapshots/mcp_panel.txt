@@ -1,0 +1,12 @@
+MCP servers
+  ○ docs    [project]  disabled: not approved for this project
+  ● github  [user]     ready, 12 tools
+  ! linear  [local]    needs sign-in: the server asks for sign-in
+
+  Sign in with /mcp login linear (opens the address to visit).
+
+
+ ───────────────────────────────────────────────────────────────────────────────────────────────────
+ Ask Manthan to do something  (/ commands, @ files, ! shell, /help)
+ ───────────────────────────────────────────────────────────────────────────────────────────────────
+ default  (shift+tab) local/tiny

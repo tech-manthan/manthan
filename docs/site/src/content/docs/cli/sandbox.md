@@ -134,6 +134,10 @@ and `nice` are looked through, so a dangerous command cannot hide inside another
 
 ## Checking it
 
+`/sandbox` shows the sandbox of the running session: whether commands are confined, the
+mechanism, the folders commands may write, the network rule and its proxy, the hosts the proxy
+refused so far, and the sandbox settings (`[ui] sandbox_command = false` switches it off).
+
 `/doctor` has a `sandbox` line: off, on with the mechanism, or on but not available with the cause
 and what to change. For example, on Linux without bubblewrap and with an old kernel it says
 `on but not available: Linux 5.4 is older than 5.13, which Landlock needs; install bubblewrap
@@ -144,6 +148,10 @@ instead`.
 - **Linux with Landlock** cannot keep the protected files read-only inside the project; install
   bubblewrap for that. Before Linux 6.7 it cannot limit connections to the proxy, so allowing
   hosts is refused; before 6.12 it does not stop signals to other processes.
+- **Linux with bubblewrap** keeps the whole `.manthan` folder read-only (not only the settings and
+  MCP files), because bubblewrap cannot protect a file that does not exist yet. If `.manthan` or
+  `.git/hooks` is missing, an empty read-only folder takes its place while a command runs, and the
+  empty folder stays in the project afterwards.
 - **Windows** cannot route the sandbox's network through the proxy: an AppContainer reaches
   loopback only with an administrator's exemption. A policy that allows hosts is refused (no hosts
   means no network, which works). Protected files inside the project and denied files inside a

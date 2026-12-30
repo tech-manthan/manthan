@@ -28,8 +28,12 @@ pub struct BwrapPlan {
     pub helper: PathBuf,
     /// Writable directories (resolved; empty in `read_only`).
     pub writable: Vec<PathBuf>,
-    /// Protected entries that exist inside the writable roots.
+    /// Protected entries that exist inside the writable roots (bound read-only).
     pub protected: Vec<PathBuf>,
+    /// Protected directories that do not exist yet: an empty read-only `tmpfs` takes their
+    /// place, so a command cannot create them and plant files inside (bubblewrap can only make
+    /// existing paths read-only). Leaves an empty directory behind on the host.
+    pub sealed: Vec<PathBuf>,
     /// Denied paths that exist, each with whether it is a directory.
     pub deny_read: Vec<(PathBuf, bool)>,
     /// A private writable `/tmp`.
@@ -92,6 +96,9 @@ pub fn arguments(plan: &BwrapPlan, policy: &SandboxPolicy, command: &CommandSpec
     for p in &plan.protected {
         a.extend(["--ro-bind".to_owned(), s(p), s(p)]);
     }
+    for p in &plan.sealed {
+        a.extend(["--tmpfs".to_owned(), s(p), "--remount-ro".to_owned(), s(p)]);
+    }
     for (p, dir) in &plan.deny_read {
         if *dir {
             a.extend(["--tmpfs".to_owned(), s(p), "--remount-ro".to_owned(), s(p)]);
@@ -133,10 +140,11 @@ pub fn plan_for(
     policy::validate(policy)?;
     let writable = policy::effective_writable(policy);
     let mut protected = Vec::new();
+    let mut sealed = Vec::new();
     for root in &writable {
-        for entry in PROTECTED {
-            protected.extend(existing_matches(root, entry));
-        }
+        let (ro, missing) = protected_paths(root);
+        protected.extend(ro);
+        sealed.extend(missing);
     }
     let mut deny_read = Vec::new();
     for d in &policy.deny_read {
@@ -171,10 +179,52 @@ pub fn plan_for(
         helper,
         writable,
         protected,
+        sealed,
         deny_read,
         private_tmp: policy.allow_temp,
         network,
     })
+}
+
+/// The read-only binds and the sealed directories for one writable root.
+///
+/// An entry with a `*` (for example `.manthan/settings*.json`) can name files that do not exist
+/// yet, and bubblewrap cannot make a missing file read-only, so the directory that holds it is
+/// bound read-only as a whole. A protected directory that is missing while its parent exists is
+/// sealed. A root that does not exist yields nothing.
+#[must_use]
+pub fn protected_paths(root: &Path) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    let mut ro: Vec<PathBuf> = Vec::new();
+    let mut sealed: Vec<PathBuf> = Vec::new();
+    if !root.is_dir() {
+        return (ro, sealed);
+    }
+    for entry in PROTECTED {
+        let trimmed = entry.trim_end_matches('/');
+        let (dir, name) = trimmed.rsplit_once('/').unwrap_or(("", trimmed));
+        let parent = root.join(dir);
+        if name.contains('*') {
+            if parent.is_dir() {
+                ro.push(parent);
+            } else if parent.parent().is_some_and(Path::is_dir) {
+                sealed.push(parent);
+            }
+        } else if entry.ends_with('/') {
+            let p = root.join(trimmed);
+            if p.exists() {
+                ro.push(p);
+            } else if parent.is_dir() {
+                sealed.push(p);
+            }
+        } else {
+            ro.extend(existing_matches(root, entry));
+        }
+    }
+    ro.sort();
+    ro.dedup();
+    sealed.sort();
+    sealed.dedup();
+    (ro, sealed)
 }
 
 /// Existing paths under `root` matching one [`PROTECTED`] entry.
@@ -339,6 +389,41 @@ impl Sandbox for Bubblewrap {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn protected_paths_cover_files_that_do_not_exist_yet() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        // Nothing there: `.manthan` is sealed; no `.git`, so nothing for its entries.
+        assert_eq!(
+            protected_paths(root),
+            (Vec::new(), vec![root.join(".manthan")])
+        );
+        std::fs::create_dir_all(root.join(".manthan")).unwrap();
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        std::fs::write(root.join(".git/config"), "").unwrap();
+        // `.manthan` read-only as a whole, `.git/hooks` sealed, `.git/config` read-only.
+        assert_eq!(
+            protected_paths(root),
+            (
+                vec![root.join(".git/config"), root.join(".manthan")],
+                vec![root.join(".git/hooks")]
+            )
+        );
+        std::fs::create_dir_all(root.join(".git/hooks")).unwrap();
+        assert_eq!(
+            protected_paths(root).0,
+            vec![
+                root.join(".git/config"),
+                root.join(".git/hooks"),
+                root.join(".manthan")
+            ]
+        );
+        assert_eq!(
+            protected_paths(&root.join("missing")),
+            (Vec::new(), Vec::new())
+        );
+    }
 
     #[test]
     fn protected_matches_only_what_exists() {
