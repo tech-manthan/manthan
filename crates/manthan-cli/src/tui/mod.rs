@@ -263,6 +263,8 @@ struct Session {
     account_busy: Arc<std::sync::atomic::AtomicBool>,
     /// The `/thinking` level chosen in this run, applied to every thread it opens.
     thinking: Option<ThinkingLevel>,
+    /// The output style chosen with `/output-style` in this session, if any.
+    output_style: Option<String>,
     /// The status line command, when one is set.
     status_command: Option<statusline::StatusCommand>,
     /// When the status line command last started, and whether it still runs.
@@ -332,6 +334,11 @@ impl Session {
                 .submit(Op::SetThinking {
                     level: self.thinking,
                 })
+                .await?;
+        }
+        if let Some(name) = &self.output_style {
+            thread
+                .submit(Op::SetOutputStyle { name: name.clone() })
                 .await?;
         }
         app.thread = Some(thread.id());
@@ -501,6 +508,7 @@ pub async fn run_loop<B: Backend>(
                 sets: config_sets,
                 account_busy: Arc::default(),
                 thinking: None,
+                output_style: None,
                 status_command: None,
                 status_ran: None,
                 status_running: Arc::default(),
@@ -736,7 +744,7 @@ async fn set_mode(s: &mut Session, app: &mut App, mode: PermissionMode) {
 }
 
 /// `/hooks`, `/skills`, `/plugin`, `/output-style`.
-async fn extensions_command(s: &Session, app: &mut App, cmd: Slash) {
+async fn extensions_command(s: &mut Session, app: &mut App, cmd: Slash) {
     match cmd {
         Slash::Hooks => app.panel(
             "Hooks",
@@ -759,9 +767,23 @@ async fn extensions_command(s: &Session, app: &mut App, cmd: Slash) {
         }
         Slash::OutputStyle(Some(name)) => {
             match extensions::choose_style(&s.runtime.extensions, &s.runtime.project.root, &name) {
-                Ok(name) => app.notice(format!(
-                    "output style {name} saved in .manthan/settings.local.json; it applies from the next session"
-                )),
+                Ok(name) => {
+                    s.output_style = Some(name.clone());
+                    match &s.thread {
+                        Some(thread) => {
+                            if let Err(e) = thread
+                                .submit(Op::SetOutputStyle { name: name.clone() })
+                                .await
+                            {
+                                app.error(e.message);
+                            }
+                        }
+                        None => app.set_output_style(&name),
+                    }
+                    app.notice(format!(
+                        "output style {name} from the next reply; saved in .manthan/settings.local.json"
+                    ));
+                }
                 Err(e) => app.error(e.to_string()),
             }
         }

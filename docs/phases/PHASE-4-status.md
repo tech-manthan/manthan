@@ -201,7 +201,7 @@ Items already built before this phase are ticked with their evidence.
 - [x] Configurable status line (`statusLine` command; model, context, quota, git branch).
 - [x] Paste images and large text as chips; drag in files (with 4.G).
 - [x] Vim mode, keybindings file, themes (light, dark, high contrast), notification when a long turn ends.
-- [ ] Output styles in the TUI, `--continue` (last session of this project) and `--resume` for the TUI. *(`--continue`/`--resume` done; the style in use is shown, but switching takes effect from the next session: needs core support)*
+- [x] Output styles in the TUI, `--continue` (last session of this project) and `--resume` for the TUI. *(`/output-style` switches from the next reply through the `set_output_style` op; subagents keep the style they started with)*
 - [x] Remove the "planned" line from `/help` once each item lands.
 
 ### 4.V Verification

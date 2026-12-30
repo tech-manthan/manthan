@@ -282,9 +282,12 @@ impl CoreAgent {
             cwd: options.cwd.clone(),
             project_root: options.project_root.clone(),
             spill_dir: deps.home.outputs_dir(&project).join(id.to_string()),
-            system_prompt: skills::system_prompt(
-                &self.shared,
-                prompts::system(&options.cwd, &options.project_root),
+            system_prompt: std::sync::Mutex::new(
+                skills::system_prompt(
+                    &self.shared,
+                    prompts::system(&options.cwd, &options.project_root),
+                )
+                .into(),
             ),
             idle: tokio::sync::Notify::new(),
             mcp: mcp::ThreadMcp::new(me.clone()),

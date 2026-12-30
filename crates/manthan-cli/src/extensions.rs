@@ -227,6 +227,7 @@ pub fn load(
             skills: found_skills.items,
             commands: found_commands.items,
             style,
+            styles: found_styles.items.clone(),
         },
         styles: found_styles.items,
         agents: agents(config, &places, &mut warnings),

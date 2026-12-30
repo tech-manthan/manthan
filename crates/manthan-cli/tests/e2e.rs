@@ -386,6 +386,46 @@ fn the_status_line_fits_narrow_terminals() {
     }
 }
 
+/// `/output-style` used to apply only from the next session; now the next reply already
+/// uses the chosen style, and the status line shows it.
+#[test]
+fn an_output_style_chosen_mid_session_applies_to_the_next_reply() {
+    let rig = Rig::new(vec![Step::text("first"), Step::text("second")]);
+    let term = rig.tui(&[], 100, 30);
+    ask(&term, "hello");
+    term.wait_for("first");
+    term.type_text("/output-style concise");
+    term.send(keys::ENTER);
+    term.wait_for("output style concise from the next reply");
+    ask(&term, "again");
+    term.wait_for("second");
+    let systems: Vec<String> = rig
+        .mock
+        .requests()
+        .iter()
+        .map(|r| {
+            r["messages"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|m| m["role"] == "system")
+                .map(|m| m["content"].as_str().unwrap_or_default().to_owned())
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
+        .collect();
+    assert_eq!(systems.len(), 2, "{systems:?}");
+    assert!(!systems[0].contains("# Output style:"), "{}", systems[0]);
+    assert!(
+        systems[1].contains("# Output style: concise"),
+        "{}",
+        systems[1]
+    );
+    let saved =
+        std::fs::read_to_string(rig.project.0.join(".manthan/settings.local.json")).unwrap();
+    assert!(saved.contains("\"outputStyle\": \"concise\""), "{saved}");
+}
+
 /// Letters typed into the input just as an approval question opened answered it: `s` gave a
 /// session-wide rule. Keys are taken only once the keyboard was quiet for a moment.
 #[test]

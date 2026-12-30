@@ -745,6 +745,7 @@ fn skill_set(dir: &Path) -> SkillSet {
         skills: skills::discover(&places).items,
         commands: commands::discover(&places).items,
         style: styles::find(&found_styles, "pirate").cloned(),
+        styles: found_styles,
     }
 }
 
@@ -754,6 +755,76 @@ fn options_in(dir: &Path) -> ThreadOptions {
         project_root: dir.to_path_buf(),
         ..options()
     }
+}
+
+#[tokio::test]
+async fn the_output_style_can_change_between_turns() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = std::fs::canonicalize(tmp.path()).unwrap();
+    let provider = Arc::new(ScriptedProvider::new(
+        "fake",
+        [text("arr"), text("short"), text("plain")],
+    ));
+    let (deps, _) = deps(
+        provider.clone(),
+        vec![],
+        Arc::new(RuleLog::default()),
+        Arc::new(ScriptedApprovalUi::new([])),
+        test_config(),
+    );
+    let agent = CoreAgent::new(deps).with_skills(skill_set(&dir));
+    let mut s = session(&agent, provider.clone(), options_in(&dir)).await;
+    s.turn("one").await;
+
+    s.thread
+        .submit(Op::SetOutputStyle {
+            name: "concise".into(),
+        })
+        .await
+        .unwrap();
+    let changed = s.turn("two").await;
+    assert!(changed.iter().any(|e| matches!(
+        &e.event,
+        Event::OutputStyleChanged { name } if name == "concise"
+    )));
+    s.thread
+        .submit(Op::SetOutputStyle {
+            name: "default".into(),
+        })
+        .await
+        .unwrap();
+    s.turn("three").await;
+
+    let err = s
+        .thread
+        .submit(Op::SetOutputStyle {
+            name: "nope".into(),
+        })
+        .await
+        .unwrap_err();
+    assert!(
+        err.message.contains("no output style named nope"),
+        "{err:?}"
+    );
+
+    let systems: Vec<String> = provider
+        .requests()
+        .iter()
+        .map(|r| r.system.join("\n"))
+        .collect();
+    assert!(
+        systems[0].contains("# Output style: pirate\n"),
+        "{}",
+        systems[0]
+    );
+    assert!(
+        systems[1].contains("# Output style: concise\n"),
+        "{}",
+        systems[1]
+    );
+    assert!(!systems[1].contains("pirate"), "{}", systems[1]);
+    assert!(!systems[2].contains("# Output style:"), "{}", systems[2]);
+    s.thread.shutdown().await.unwrap();
 }
 
 #[tokio::test]
@@ -988,6 +1059,7 @@ async fn a_marketplace_plugin_brings_a_working_skill_command_and_hook() {
         skills: skills::discover(&places).items,
         commands: commands::discover(&places).items,
         style: None,
+        styles: Vec::new(),
     };
     assert_eq!(
         set.skills[0].source,

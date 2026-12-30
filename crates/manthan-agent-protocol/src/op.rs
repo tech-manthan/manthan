@@ -73,6 +73,12 @@ pub enum Op {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         level: Option<ThinkingLevel>,
     },
+    /// Change the output style for following turns (`/output-style`): one of the styles the
+    /// session knows, `default` for none.
+    SetOutputStyle {
+        /// The style's name.
+        name: String,
+    },
     /// Compact the context now (`/compact`), optionally with instructions for the summary.
     Compact {
         /// Extra instructions for the summary.

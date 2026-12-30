@@ -117,7 +117,8 @@ pub(crate) struct Inner {
     pub cwd: PathBuf,
     pub project_root: PathBuf,
     pub spill_dir: PathBuf,
-    pub system_prompt: String,
+    /// The system prompt; `Op::SetOutputStyle` replaces it between turns.
+    pub system_prompt: std::sync::Mutex<Arc<str>>,
     /// Notified when work ends and none follows (`Control::running` became `None`).
     pub idle: tokio::sync::Notify,
     pub mcp: crate::mcp::ThreadMcp,
@@ -221,6 +222,43 @@ impl Inner {
         };
         self.control().reasoning = effort;
         self.events.emit(Event::ThinkingChanged { level });
+    }
+
+    /// The system prompt for the next model call.
+    pub(crate) fn system_prompt(&self) -> Arc<str> {
+        Arc::clone(
+            &self
+                .system_prompt
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        )
+    }
+
+    fn set_output_style(&self, name: &str) -> Result<(), AgentError> {
+        if self.parent.is_some() {
+            return Err(error(
+                AgentErrorCode::Config,
+                "a subagent keeps the output style it started with",
+            ));
+        }
+        let Some(style) = crate::skills::find_style(&self.shared, name) else {
+            return Err(error(
+                AgentErrorCode::Config,
+                format!("no output style named {name}"),
+            ));
+        };
+        let prompt = crate::skills::system_prompt_with(
+            &self.shared,
+            crate::prompts::system(&self.cwd, &self.project_root),
+            Some(&style),
+        );
+        *self
+            .system_prompt
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = prompt.into();
+        self.events
+            .emit(Event::OutputStyleChanged { name: style.name });
+        Ok(())
     }
 
     async fn set_model(&self, model: ModelRef) -> Result<(), AgentError> {
@@ -411,6 +449,7 @@ impl ThreadHandle for CoreThread {
                 inner.set_thinking(level);
                 Ok(())
             }
+            Op::SetOutputStyle { name } => inner.set_output_style(&name),
             Op::Compact { instructions } => {
                 let mut control = inner.control();
                 if control.running.is_some() {

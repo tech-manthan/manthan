@@ -1035,6 +1035,12 @@ impl App {
         self.refresh_menu();
     }
 
+    /// Shows `name` as the output style in use (`default`: none).
+    pub fn set_output_style(&mut self, name: &str) {
+        self.output_style = Some(name.to_owned()).filter(|n| n != "default");
+        self.status_dirty = true;
+    }
+
     /// Adds a notice line.
     pub fn notice(&mut self, text: impl Into<String>) {
         self.blocks.push(Block::Notice(text.into()));
@@ -1239,6 +1245,7 @@ impl App {
                 self.notice(super::rewind::done(*scope, *before));
             }
             Event::TitleChanged { title } => self.retitle(title),
+            Event::OutputStyleChanged { name } => self.set_output_style(name),
             Event::ThinkingChanged { level } => {
                 self.notice(format!("thinking: {}", thinking_name(*level)));
             }

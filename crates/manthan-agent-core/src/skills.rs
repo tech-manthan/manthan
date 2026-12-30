@@ -40,6 +40,8 @@ pub struct SkillSet {
     pub commands: Vec<SlashCommand>,
     /// The output style (`outputStyle`); `None` or one with an empty prompt changes nothing.
     pub style: Option<OutputStyle>,
+    /// Every output style a thread may switch to with `Op::SetOutputStyle`.
+    pub styles: Vec<OutputStyle>,
 }
 
 impl CoreAgent {
@@ -89,11 +91,32 @@ impl Default for Skills {
     }
 }
 
-/// The system prompt with the output style and the skill listing.
+/// The system prompt with the session's output style and the skill listing.
 pub(crate) fn system_prompt(shared: &Shared, base: String) -> String {
+    system_prompt_with(shared, base, shared.skills.set.style.as_ref())
+}
+
+/// The output style named `name` among those the session knows (`default`: none).
+pub(crate) fn find_style(shared: &Shared, name: &str) -> Option<OutputStyle> {
+    let set = &shared.skills.set;
+    manthan_extensibility::styles::find(&set.styles, name)
+        .or_else(|| set.style.as_ref().filter(|s| s.name == name))
+        .cloned()
+        .or_else(|| {
+            manthan_extensibility::styles::find(&manthan_extensibility::styles::builtin(), name)
+                .cloned()
+        })
+}
+
+/// The system prompt with `style` and the skill listing.
+pub(crate) fn system_prompt_with(
+    shared: &Shared,
+    base: String,
+    style: Option<&OutputStyle>,
+) -> String {
     let mut prompt = base;
     let set = &shared.skills.set;
-    if let Some(style) = &set.style
+    if let Some(style) = style
         && !style.prompt.trim().is_empty()
     {
         let _ = write!(

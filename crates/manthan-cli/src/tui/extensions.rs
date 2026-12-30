@@ -180,7 +180,7 @@ pub fn styles_panel(ext: &Extensions) -> Vec<String> {
         })
         .collect();
     lines.push(String::new());
-    lines.push("Choose one with /output-style <name> (it applies from the next session).".into());
+    lines.push("Choose one with /output-style <name> (it applies from the next reply).".into());
     lines
 }
 

@@ -102,7 +102,7 @@ Client to server, requests (`params` → `result`):
 | `turn/start` | `TurnInputParams {thread_id, input}` | `Ack` | `Op::StartTurn` |
 | `turn/steer` | `TurnInputParams` | `Ack` | `Op::Steer` |
 | `turn/interrupt` | `ThreadIdParams` | `Ack` | `Op::Interrupt` |
-| `thread/op` | `ThreadOpParams {thread_id, op}` | `Ack` | any `Op` (`set_mode`, `set_model`, `set_thinking`, `compact`, `clear`, `approve`, `rewind`, `provide_input`, `set_title`, `kill_task`, …) |
+| `thread/op` | `ThreadOpParams {thread_id, op}` | `Ack` | any `Op` (`set_mode`, `set_model`, `set_thinking`, `set_output_style`, `compact`, `clear`, `approve`, `rewind`, `provide_input`, `set_title`, `kill_task`, …) |
 | `shutdown` | `{}` | `Ack` | shuts every open thread |
 
 Client to server, notifications: `initialized`; `$/cancelRequest {id}` (cancels a pending

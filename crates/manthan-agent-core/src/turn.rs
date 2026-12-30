@@ -388,9 +388,10 @@ pub(crate) fn request(
 ) -> ChatRequest {
     let cfg = &inner.deps().config.agent;
     let tools = crate::mcp::specs(inner, &inner.shared.catalog.specs);
+    let system_prompt = inner.system_prompt();
     context::build(&ContextInput {
         model: &model.model,
-        system_prompt: &inner.system_prompt,
+        system_prompt: &system_prompt,
         memory: &state.memory,
         tools: &tools,
         items: &state.items,

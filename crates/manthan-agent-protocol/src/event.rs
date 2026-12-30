@@ -115,6 +115,11 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         level: Option<crate::op::ThinkingLevel>,
     },
+    /// The output style for following turns changed (`default`: none).
+    OutputStyleChanged {
+        /// The style's name.
+        name: String,
+    },
     /// A non-fatal problem worth showing (retrying after 429, memory file unreadable, ...).
     Warning {
         /// Message.

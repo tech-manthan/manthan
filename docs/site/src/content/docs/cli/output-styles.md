@@ -16,7 +16,8 @@ built in:
 
 Choose one with `outputStyle` in a [settings file](../settings/), or with `/output-style <name>`,
 which writes it to `<project>/.manthan/settings.local.json`. `/output-style` lists the styles
-with the current one marked. A new style applies from the next session. The style in use is shown in the status line
+with the current one marked. A style chosen with `/output-style` applies from the next reply in the
+same session (a subagent keeps the style it started with). The style in use is shown in the status line
 (`style explanatory`).
 
 ## Your own styles

@@ -703,7 +703,7 @@ impl Child {
             cwd,
             project_root: root,
             spill_dir,
-            system_prompt,
+            system_prompt: std::sync::Mutex::new(system_prompt.into()),
             idle: tokio::sync::Notify::new(),
             mcp: crate::mcp::ThreadMcp::new(me.clone()),
             questions: Arc::new(crate::questions::ThreadQuestions::new(me.clone())),

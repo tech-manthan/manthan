@@ -107,7 +107,7 @@ is not attached). The attached text lives in memory only: after `resume_thread` 
 and has no gaps. Kinds: `thread_started`, `turn_started`, `item_started`, `item_delta` (`text`,
 `reasoning`, `tool_input`, `tool_output`), `item_completed`, `approval_requested`, `todos_updated`,
 `token_usage {last, turn_total, context {used_tokens, limit_tokens, exact}}`, `compacted`,
-`mode_changed`, `model_changed`, `warning`, `turn_completed {status, usage, error?}`. Per item:
+`mode_changed`, `model_changed`, `output_style_changed {name}`, `warning`, `turn_completed {status, usage, error?}`. Per item:
 `item_started`, deltas, `item_completed` (non-streamed items may send only `item_completed`).
 Every turn ends with exactly one `turn_completed`. `manthan exec --output stream-json` prints one
 envelope per line. `manthan exec` exits `2` when the turn failed with `provider_auth` (a login or
@@ -115,7 +115,7 @@ API key the provider rejected), the same as for a missing login; the error ends 
 step (`run manthan login to sign in again`, `check the API key in <VAR>`, or set `api_key_env`).
 
 **Ops** (client to thread): `start_turn {input}`, `steer {input}`, `interrupt`, `approve
-{approval_id, decision}`, `set_mode`, `set_model`, `compact {instructions?}`, `clear`.
+{approval_id, decision}`, `set_mode`, `set_model`, `set_output_style {name}`, `compact {instructions?}`, `clear`.
 
 **Shared tool vocabulary**: `ToolSpec {name, description, input_schema}`; `ToolKind` = `read`,
 `edit`, `execute`, `network`, `internal`; `PermissionTarget` = `none`, `paths {paths, access:
