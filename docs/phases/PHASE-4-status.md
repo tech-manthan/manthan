@@ -104,8 +104,8 @@ Items already built before this phase are ticked with their evidence.
 
 ### 4.A Sandbox + auto mode (`crates/manthan-sandbox`; requests 363, 364)
 - [x] macOS `Seatbelt`: profile generator per `SandboxPolicy` (deny default, `deny_read`, roots, temp, proxy port only); golden tests of generated profiles; real-run tests.
-- [ ] Linux `Bubblewrap`: argument builder, detection (bwrap on `PATH` and user namespaces usable), network bridge to the proxy. *(built; first compiled by the CI `sandbox` job)*
-- [ ] Linux `Landlock` + seccomp: hidden `manthan sandbox-exec` re-exec; ABI detection; kernel < 5.13 → `Unavailable`. *(built; first compiled by the CI `sandbox` job)*
+- [x] Linux `Bubblewrap`: argument builder, detection (bwrap on `PATH` and user namespaces usable), network bridge to the proxy. *(the CI `sandbox (ubuntu-latest)` job runs the escape tests and passes since 2026-12-30)*
+- [x] Linux `Landlock` + seccomp: hidden `manthan sandbox-exec` re-exec; ABI detection; kernel < 5.13 → `Unavailable`. *(the CI `sandbox (ubuntu-latest)` job runs the escape tests and passes since 2026-12-30)*
 - [x] Windows `AppContainer` + restricted token + Job Object via `manthan-os`; CI only.
 - [x] `detect(&SandboxConfig)` per OS replacing `Unsupported`; `linux_mechanism`, `fail_closed`.
 - [x] Egress proxy (`EgressProxy`): CONNECT and plain HTTP, `DomainAllowList`, refused-host log, body cap `proxy_max_body_bytes`, update without restart; `HTTP(S)_PROXY`/`NO_PROXY` set in the sandboxed env.
