@@ -50,7 +50,7 @@ pub(crate) async fn run(
     state: &mut ThreadState,
     work: Work,
     cancel: &CancellationToken,
-) {
+) -> Event {
     crate::hooks::before_work(inner, state).await;
     let model = inner.control().model.clone();
     let mut turn = TurnCtx {
@@ -116,16 +116,19 @@ pub(crate) async fn run(
     if is_turn {
         crate::checkpoint::after_turn(inner, state, &turn).await;
     }
-    end(inner, state, &turn, status, err).await;
+    end(inner, state, &turn, status, err).await
 }
 
+/// Records the end of the turn and returns its `TurnCompleted` event. The caller sends it once
+/// the thread no longer counts the turn as running, so a client that reacts to the event at
+/// once (a rewind, a compaction) is not refused.
 async fn end(
     inner: &Inner,
     state: &mut ThreadState,
     turn: &TurnCtx,
     status: TurnStatus,
     err: Option<AgentError>,
-) {
+) -> Event {
     let at = inner.deps().clock.now();
     if let Err(e) = inner
         .deps()
@@ -161,12 +164,12 @@ async fn end(
         })
         .await;
     state.thread.updated_at = at;
-    inner.events.emit(Event::TurnCompleted {
+    Event::TurnCompleted {
         turn_id: turn.id,
         status,
         usage: turn.usage,
         error: err,
-    });
+    }
 }
 
 pub(crate) fn new_item(inner: &Inner, turn: &TurnCtx, kind: ItemKind) -> Item {

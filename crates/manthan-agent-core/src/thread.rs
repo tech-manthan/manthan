@@ -161,22 +161,29 @@ impl Inner {
         let inner = Arc::clone(self);
         tokio::spawn(async move {
             let mut state = inner.state.lock().await;
-            crate::turn::run(&inner, &mut state, work, &cancel).await;
-            inner.finish();
+            let completed = crate::turn::run(&inner, &mut state, work, &cancel).await;
+            inner.finish(Some(completed));
             drop(state);
         });
     }
 
-    /// Ends the running work: starts a turn with messages queued meanwhile, else goes idle.
-    fn finish(self: &Arc<Self>) {
+    /// Ends the running work and sends its `completed` event, if any: starts a turn with messages queued
+    /// meanwhile, else goes idle (before the event goes out, so a client may act on it at once).
+    fn finish(self: &Arc<Self>, completed: Option<Event>) {
         let mut control = self.control();
         control.approvals.clear();
         control.inputs.clear();
         if !control.closed && !control.steers.is_empty() {
+            if let Some(event) = completed {
+                self.events.emit(event);
+            }
             let input = merge(control.steers.drain(..));
             self.start(&mut control, Work::Turn(input));
         } else {
             control.running = None;
+            if let Some(event) = completed {
+                self.events.emit(event);
+            }
             self.idle.notify_waiters();
             if !control.closed {
                 crate::hooks::watch_idle(self, control.works);
@@ -299,7 +306,7 @@ impl Inner {
             let mut state = self.state.lock().await;
             crate::checkpoint::rewind(self, &mut state, checkpoint_id, scope, before).await
         };
-        self.finish();
+        self.finish(None);
         result
     }
 

@@ -784,8 +784,9 @@ impl Child {
                 text: self.prompt.clone(),
             }],
         };
-        crate::turn::run(&child, &mut self.state, Work::Turn(input), &cancel).await;
+        let completed = crate::turn::run(&child, &mut self.state, Work::Turn(input), &cancel).await;
         child.control().running = None;
+        child.events.emit(completed);
         child.control().closed = true;
         let status = tokio::time::timeout(std::time::Duration::from_secs(5), forward)
             .await

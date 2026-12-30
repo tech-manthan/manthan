@@ -390,14 +390,18 @@ fn the_status_line_fits_narrow_terminals() {
 /// session-wide rule. Keys are taken only once the keyboard was quiet for a moment.
 #[test]
 fn keys_typed_as_a_question_opens_do_not_answer_it() {
-    let rig = Rig::new(vec![
-        Step::tool(
-            "call_w",
-            "write",
-            &json!({"path": "new.txt", "content": "one\n"}),
-        ),
-        Step::text("Done after the tool."),
-    ]);
+    // A long delay, so the keys below arrive inside it even on a slow machine.
+    let rig = Rig::with_config(
+        vec![
+            Step::tool(
+                "call_w",
+                "write",
+                &json!({"path": "new.txt", "content": "one\n"}),
+            ),
+            Step::text("Done after the tool."),
+        ],
+        "\n[ui]\napproval_key_delay_ms = 3000\n",
+    );
     let term = rig.tui(&[], 100, 30);
     term.type_text("write a file");
     term.send(keys::ENTER);
@@ -412,7 +416,7 @@ fn keys_typed_as_a_question_opens_do_not_answer_it() {
     assert!(screen.text().contains("Allow write?"), "{}", screen.text());
     assert!(!rig.project.0.join("new.txt").exists());
     // A deliberate answer after a pause counts.
-    past_the_key_delay();
+    std::thread::sleep(Duration::from_millis(3300));
     term.send("n");
     term.wait_for("Done after the tool.");
     let text = term.wait_idle().text();

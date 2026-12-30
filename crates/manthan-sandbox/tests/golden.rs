@@ -5,9 +5,12 @@
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
+#[cfg(unix)]
+use manthan_sandbox::CommandSpec;
+#[cfg(unix)]
 use manthan_sandbox::bwrap::{self, BwrapNetwork, BwrapPlan};
 use manthan_sandbox::seatbelt::{self, Network, ProfileInput};
-use manthan_sandbox::{CommandSpec, NetworkAccess, SandboxMode, SandboxPolicy};
+use manthan_sandbox::{NetworkAccess, SandboxMode, SandboxPolicy};
 
 const FIXTURES: &str =
     include_str!("../../manthan-agent-protocol/tests/fixtures/sandbox-policies.json");
