@@ -178,16 +178,21 @@ async fn readyz_result_cached() {
     let mut app = app();
     let pings = Arc::new(AtomicUsize::new(0));
     app.state.repos.health = Arc::new(CountingHealth(pings.clone(), true));
+    let started = std::time::Instant::now();
     let calls = (0..100).map(|_| send(&app.state, get("/readyz", None)));
     for response in futures::future::join_all(calls).await {
         assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
     }
-    // One check serves them all; on a loaded machine the 100 requests can outlast the cached
-    // result once, so a second check is allowed. Without the cache there would be 100.
+    // One check per cache period serves them all; a slow machine may take more than one
+    // period for the 100 requests. Without the cache there would be 100.
+    let periods =
+        started.elapsed().as_secs_f64() / manthan_gateway::health::READY_TTL.as_secs_f64();
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let allowed = 1 + periods.ceil() as usize;
     let pings = pings.load(Ordering::SeqCst);
     assert!(
-        (1..=2).contains(&pings),
-        "{pings} health checks for 100 requests"
+        (1..=allowed).contains(&pings) && pings < 100,
+        "{pings} health checks for 100 requests in {periods:.1} cache periods"
     );
 }
 

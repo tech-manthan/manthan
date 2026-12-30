@@ -196,17 +196,7 @@ pub fn load(
         warnings.push(e.to_string());
     }
     if !trusted {
-        // An untrusted project's files may not loosen the rules.
-        for skill in &mut found_skills.items {
-            if skill.source == Source::Project {
-                skill.meta.allowed_tools.clear();
-            }
-        }
-        for cmd in &mut found_commands.items {
-            if cmd.source == Source::Project {
-                cmd.meta.allowed_tools.clear();
-            }
-        }
+        drop_project_allowed_tools(&mut found_skills.items, &mut found_commands.items);
     }
     let style = match &settings.output_style {
         Some(name) => {
@@ -297,5 +287,23 @@ impl Extensions {
                 (format!("/{}", c.qualified_name()), detail, !hint.is_empty())
             })
             .collect()
+    }
+}
+
+/// An untrusted project's skills and commands may not loosen the rules: their
+/// `allowed-tools` are dropped.
+fn drop_project_allowed_tools(
+    skills: &mut [manthan_extensibility::skills::Skill],
+    commands: &mut [manthan_extensibility::commands::SlashCommand],
+) {
+    for skill in skills {
+        if skill.source == Source::Project {
+            skill.meta.allowed_tools.clear();
+        }
+    }
+    for cmd in commands {
+        if cmd.source == Source::Project {
+            cmd.meta.allowed_tools.clear();
+        }
     }
 }

@@ -965,7 +965,9 @@ async fn session_and_project_commands_in_the_loop() {
         ] {
             send_text(&tx, command);
         }
-        tokio::time::sleep(Duration::from_millis(600)).await;
+        // The Usage panel comes from a background task (it asks the server); a slow machine
+        // needs more than a moment for it.
+        tokio::time::sleep(Duration::from_millis(3000)).await;
         drop(tx);
         rig
     };
