@@ -72,8 +72,11 @@ pub async fn run_check(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .process_group(0);
+        .kill_on_drop(true);
+    // Its own process group, so a timeout can stop everything it started (cargo, test
+    // binaries). Elsewhere, killing the checker itself (`kill_on_drop`) is what we can do.
+    #[cfg(unix)]
+    cmd.process_group(0);
     for name in SCRUBBED_ENV {
         cmd.env_remove(name);
     }
@@ -93,9 +96,12 @@ pub async fn run_check(
         Ok::<_, std::io::Error>((status, out))
     };
     let Ok(result) = tokio::time::timeout(timeout, collect).await else {
+        #[cfg(unix)]
         if let Some(pid) = pid {
             kill_group(pid);
         }
+        #[cfg(not(unix))]
+        let _ = pid;
         return Ok(CheckOutcome {
             passed: false,
             exit_code: None,
@@ -113,6 +119,7 @@ pub async fn run_check(
 }
 
 /// Kills the checker's whole process group (cargo, test binaries, ...).
+#[cfg(unix)]
 fn kill_group(pid: u32) {
     let _ = std::process::Command::new("kill")
         .args(["-KILL", "--", &format!("-{pid}")])

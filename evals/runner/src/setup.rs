@@ -221,6 +221,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn home_files_are_copied_with_placeholders_and_modes() {
         use std::os::unix::fs::PermissionsExt as _;
         let src = TempDir::new("home-src").unwrap();
