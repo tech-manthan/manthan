@@ -167,7 +167,9 @@ fn a_question_from_the_agent_is_answered_in_the_terminal() {
     );
     let term = rig.tui();
     send(&term, "set up storage");
-    let screen = term.wait_for("Which database?");
+    // The tool-call line shows the question first; wait for the question box itself.
+    term.wait_for("type an answer");
+    let screen = term.wait_for("waiting for your answer");
     let text = screen.text();
     assert!(text.contains("The agent asks"), "{text}");
     assert!(text.contains("› 1. sqlite"), "{text}");
@@ -187,6 +189,7 @@ fn a_question_from_the_agent_is_answered_in_the_terminal() {
     // A free-text question takes typing; Enter sends it.
     send(&term, "anything else?");
     term.wait_for("Any notes?");
+    term.wait_for("waiting for your answer");
     term.type_text("use WAL mode");
     term.wait_for("answer: use WAL mode");
     term.send(keys::ENTER);
@@ -197,6 +200,7 @@ fn a_question_from_the_agent_is_answered_in_the_terminal() {
     // Esc declines.
     send(&term, "and then?");
     term.wait_for("Go on?");
+    term.wait_for("waiting for your answer");
     term.send(keys::ESC);
     term.wait_for("Stopped asking.");
     term.wait_idle();
