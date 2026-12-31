@@ -48,6 +48,8 @@ pub struct ProviderSettings {
     pub context_window: Option<u64>,
     /// Output-token cap per model call.
     pub max_output_tokens: Option<u64>,
+    /// Agent settings laid over the defaults for every task (`--agent-config`).
+    pub agent_config: Option<toml::Table>,
 }
 
 impl ProviderSettings {
@@ -212,7 +214,10 @@ pub fn session_config(
     if let Some(window) = session.context_window {
         settings.context_window = Some(settings.context_window.map_or(window, |w| w.min(window)));
     }
-    let config = eval_config(&settings, max_steps);
+    let mut config = eval_config(&settings, max_steps);
+    if let Some(table) = &settings.agent_config {
+        config = apply_config(&config, table)?;
+    }
     match &session.config {
         Some(table) => apply_config(&config, &fill.fill_table(table)?),
         None => Ok(config),
@@ -638,6 +643,7 @@ mod tests {
             api_key_env: Some("SOME_KEY_VAR".to_owned()),
             context_window: Some(8192),
             max_output_tokens: None,
+            agent_config: None,
         }
     }
 
@@ -703,6 +709,37 @@ mod tests {
             config.providers[PROVIDER_NAME].models["some-model"].context_window,
             Some(8192)
         );
+    }
+
+    #[test]
+    fn the_run_config_goes_under_the_tasks_own() {
+        let fill = Placeholders {
+            task_dir: "/suite/t".into(),
+            tasks_dir: "/suite".into(),
+            work: "/w".into(),
+            home: "/h".into(),
+        };
+        let mut session = Session {
+            steps: vec![Step::Prompt("x".into())],
+            config: None,
+            home: None,
+            context_window: None,
+            task_dir: "/suite/t".into(),
+            tasks_dir: "/suite".into(),
+        };
+        let mut run = settings();
+        run.agent_config = Some(
+            toml::from_str("[context]\nreasoning_last_step_only = true\ncompact_percent = 70\n")
+                .unwrap(),
+        );
+        let config = session_config(&run, 5, &session, &fill).unwrap();
+        assert!(config.context.reasoning_last_step_only);
+        assert_eq!(config.context.compact_percent, 70);
+
+        session.config = Some(toml::from_str("[context]\ncompact_percent = 50\n").unwrap());
+        let config = session_config(&run, 5, &session, &fill).unwrap();
+        assert!(config.context.reasoning_last_step_only);
+        assert_eq!(config.context.compact_percent, 50);
     }
 
     #[test]

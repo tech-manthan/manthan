@@ -110,6 +110,10 @@ struct RunArgs {
     /// Also run tasks marked `slow` (sessions that take hours).
     #[arg(long)]
     slow: bool,
+    /// A TOML file of agent settings (`[context]`, `[agent]`, ...) laid over the defaults for
+    /// every task; a task's own `[config]` goes on top.
+    #[arg(long, value_name = "FILE")]
+    agent_config: Option<PathBuf>,
 }
 
 #[derive(Subcommand)]
@@ -311,6 +315,17 @@ fn report_cmd(args: ReportArgs) -> Result<ExitCode, String> {
     Ok(ExitCode::SUCCESS)
 }
 
+/// Reads `--agent-config` and checks that it fits the agent's config.
+fn read_agent_config(path: &std::path::Path) -> Result<toml::Table, String> {
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| format!("--agent-config {}: {e}", path.display()))?;
+    let table: toml::Table =
+        toml::from_str(&text).map_err(|e| format!("--agent-config {}: {e}", path.display()))?;
+    manthan_evals::setup::apply_config(&manthan_agent_core::AgentConfig::default(), &table)
+        .map_err(|e| format!("--agent-config {}: {e}", path.display()))?;
+    Ok(table)
+}
+
 async fn run_suite_cmd(args: RunArgs) -> Result<ExitCode, String> {
     let RunArgs {
         model,
@@ -329,7 +344,11 @@ async fn run_suite_cmd(args: RunArgs) -> Result<ExitCode, String> {
         label,
         keep,
         slow,
+        agent_config,
     } = args;
+    let agent_config = agent_config
+        .map(|path| read_agent_config(&path))
+        .transpose()?;
     let mut list = load_tasks(&tasks.tasks, &tasks.filters).map_err(|e| e.to_string())?;
     let before = list.len();
     list.retain(|t| slow || !t.spec.slow);
@@ -349,6 +368,7 @@ async fn run_suite_cmd(args: RunArgs) -> Result<ExitCode, String> {
         api_key_env,
         context_window,
         max_output_tokens,
+        agent_config,
     };
     let credentials =
         Credentials::from_env(&settings.provider_config()).map_err(|e| e.to_string())?;

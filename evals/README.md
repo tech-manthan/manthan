@@ -82,6 +82,7 @@ Other options (`evals/run.sh run --help`):
 | `--baselines-dir DIR` | `evals/baselines` | where baselines go |
 | `--keep` | off | keep each task's repo copy and print its path |
 | `--slow` | off | also run tasks marked `slow = true` (the two-hour session) |
+| `--agent-config FILE` | none | a TOML file of agent settings (`[context]`, `[agent]`, ...) laid over the defaults for every task, under each task's own `[config]` |
 
 ### Where results go
 
