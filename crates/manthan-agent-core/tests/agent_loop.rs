@@ -1144,3 +1144,68 @@ async fn bad_options_are_config_errors() {
     let _ = Duration::ZERO;
     let _: Option<&dyn PermissionEngine> = None;
 }
+
+/// A thinking model that spends the summary call on reasoning alone is asked once more, told
+/// to write at once, and gets twice the summary cap to think in.
+#[tokio::test]
+async fn a_summary_that_is_only_reasoning_is_asked_for_again() {
+    let only_reasoning: manthan_providers::testing::ScriptedResponse = Ok(vec![
+        Ok(ProviderEvent::ReasoningDelta {
+            text: "Let me think about what to keep...".to_owned(),
+        }),
+        Ok(ProviderEvent::Usage { usage: usage() }),
+        Ok(ProviderEvent::Stop {
+            reason: StopReason::MaxTokens,
+        }),
+    ]);
+    let provider = Arc::new(
+        ScriptedProvider::new(
+            "fake",
+            [
+                text("first answer"),
+                only_reasoning,
+                text("## Goal\nAnswer questions."),
+            ],
+        )
+        .with_capabilities(manthan_providers::ModelCapabilities {
+            reasoning: true,
+            ..ScriptedProvider::default_capabilities()
+        }),
+    );
+    let (deps, _) = deps(
+        provider.clone(),
+        Vec::new(),
+        allow(),
+        no_answers(),
+        test_config(),
+    );
+    let thread = CoreAgent::new(deps).start_thread(options()).await.unwrap();
+    let mut events = thread.subscribe();
+    thread
+        .submit(Op::StartTurn {
+            input: input("hello"),
+        })
+        .await
+        .unwrap();
+    until_done(&mut events).await;
+    thread
+        .submit(Op::Compact { instructions: None })
+        .await
+        .unwrap();
+    let compact = until_done(&mut events).await;
+    assert!(
+        compact
+            .iter()
+            .any(|e| matches!(e.event, Event::Compacted { .. })),
+        "{compact:?}"
+    );
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 3);
+    let cap = test_config().context.summary_max_tokens * 2;
+    assert_eq!(
+        requests[1].max_output_tokens,
+        Some(cap.min(ScriptedProvider::default_capabilities().max_output_tokens))
+    );
+    assert!(!seen(&requests[1]).contains("without thinking first"));
+    assert!(seen(&requests[2]).contains("without thinking first"));
+}

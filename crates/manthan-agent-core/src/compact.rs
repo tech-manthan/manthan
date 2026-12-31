@@ -78,10 +78,21 @@ pub(crate) fn budget(caps: &ModelCapabilities, cfg: &ContextConfig) -> u64 {
         .saturating_sub(cfg.reserve_output_tokens.min(caps.context_window / 2))
 }
 
+/// The summary call's output cap. A reasoning model spends part of it thinking before it
+/// writes, so it gets the same again for that, within the model's own output cap.
+fn summary_cap(caps: &ModelCapabilities, cfg: &ContextConfig) -> u64 {
+    let cap = if caps.reasoning {
+        cfg.summary_max_tokens.saturating_mul(2)
+    } else {
+        cfg.summary_max_tokens
+    };
+    cap.min(caps.max_output_tokens)
+}
+
 /// Characters of conversation the summariser reads at most (about three per token).
 fn room(caps: &ModelCapabilities, cfg: &ContextConfig) -> usize {
     let room = budget(caps, cfg)
-        .saturating_sub(cfg.summary_max_tokens)
+        .saturating_sub(summary_cap(caps, cfg))
         .saturating_mul(3);
     usize::try_from(room).unwrap_or(usize::MAX).max(4_000)
 }
@@ -451,6 +462,10 @@ fn without_pinned(text: &str) -> String {
     out.trim_end().to_owned()
 }
 
+/// Added to the summary request when the first answer was all reasoning and no text.
+const RETRY_NOTE: &str = "\n\nYour last answer was only reasoning, with no summary. Write the \
+                          summary now, at once, without thinking first.";
+
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 async fn summarize(
     inner: &Inner,
@@ -498,41 +513,56 @@ async fn summarize(
     if let Some(extra) = instructions.filter(|s| !s.trim().is_empty()) {
         let _ = write!(prompt, "\n\nAlso: {extra}");
     }
-    let request = ChatRequest {
-        model: turn.model.model.clone(),
-        system: vec![prompts::compact().to_owned()],
-        messages: vec![Message {
-            role: Role::User,
-            content: vec![ContentBlock::Text { text: prompt }],
-        }],
-        tools: Vec::new(),
-        tool_choice: ToolChoice::Auto,
-        max_output_tokens: Some(cfg.summary_max_tokens.min(caps.max_output_tokens)),
-        temperature: None,
-        reasoning: None,
-        cache_points: Vec::new(),
-    };
-    let stream = tokio::select! {
-        biased;
-        () = cancel.cancelled() => return Ok(Outcome::Interrupted),
-        s = provider.stream_chat(request) => s,
-    };
-    let mut stream = match stream {
-        Ok(s) => s,
-        Err(e) => return Ok(Outcome::Failed(e)),
-    };
     let mut summary = String::new();
-    loop {
-        let next = tokio::select! {
+    // A reasoning model can spend the whole cap thinking and write nothing: then it is asked
+    // once more, told to write the summary at once.
+    for attempt in 0..2 {
+        if attempt == 1 {
+            prompt.push_str(RETRY_NOTE);
+        }
+        let request = ChatRequest {
+            model: turn.model.model.clone(),
+            system: vec![prompts::compact().to_owned()],
+            messages: vec![Message {
+                role: Role::User,
+                content: vec![ContentBlock::Text {
+                    text: prompt.clone(),
+                }],
+            }],
+            tools: Vec::new(),
+            tool_choice: ToolChoice::Auto,
+            max_output_tokens: Some(summary_cap(caps, cfg)),
+            temperature: None,
+            reasoning: None,
+            cache_points: Vec::new(),
+        };
+        let stream = tokio::select! {
             biased;
             () = cancel.cancelled() => return Ok(Outcome::Interrupted),
-            n = stream.next() => n,
+            s = provider.stream_chat(request) => s,
         };
-        match next {
-            None => break,
-            Some(Ok(ProviderEvent::TextDelta { text })) => summary.push_str(&text),
-            Some(Ok(_)) => {}
-            Some(Err(e)) => return Ok(Outcome::Failed(e)),
+        let mut stream = match stream {
+            Ok(s) => s,
+            Err(e) => return Ok(Outcome::Failed(e)),
+        };
+        let mut reasoned = false;
+        summary.clear();
+        loop {
+            let next = tokio::select! {
+                biased;
+                () = cancel.cancelled() => return Ok(Outcome::Interrupted),
+                n = stream.next() => n,
+            };
+            match next {
+                None => break,
+                Some(Ok(ProviderEvent::TextDelta { text })) => summary.push_str(&text),
+                Some(Ok(ProviderEvent::ReasoningDelta { .. })) => reasoned = true,
+                Some(Ok(_)) => {}
+                Some(Err(e)) => return Ok(Outcome::Failed(e)),
+            }
+        }
+        if !summary.trim().is_empty() || !reasoned {
+            break;
         }
     }
     if summary.trim().is_empty() {

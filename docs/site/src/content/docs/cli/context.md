@@ -24,6 +24,17 @@ shows the share.
    files changed, state, next steps) and the model sees the summary instead. The
    [PreCompact hook](../hooks/) runs first.
 
+A model that reasons before it answers (a thinking model) gets twice `summary_max_tokens` for
+the summary call, within its own output cap. If it still answers with reasoning only, it is
+asked once more to write the summary at once.
+
+## Reasoning from earlier steps
+
+A thinking model's reasoning is sent back with the later calls of the same turn. In a small
+window that old reasoning can crowd out the next answer. With
+`reasoning_last_step_only = true` only the latest step's reasoning goes back; the earlier steps
+keep their text, tool calls and results. Off by default.
+
 `/compact [instructions]` compacts everything now; the instructions say what to keep
 (`/compact keep the API notes`). `/clear` forgets the conversation. The transcript on disk always
 keeps everything.
@@ -50,6 +61,7 @@ reserve_output_tokens = 4096
 keep_recent_turns = 2
 summary_max_tokens = 2048
 micro_compact_inputs = false
+reasoning_last_step_only = false
 
 # A small window can compact earlier and keep fewer turns.
 [context.models."local/qwen3-4b"]

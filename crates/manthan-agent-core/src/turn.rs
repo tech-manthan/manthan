@@ -407,6 +407,7 @@ pub(crate) fn request(
             }),
         micro_through: state.micro_through,
         micro_inputs: inner.deps().config.context.micro_compact_inputs,
+        reasoning_last_step_only: inner.deps().config.context.reasoning_last_step_only,
         max_output_tokens: cfg.max_output_tokens.map(|m| m.min(caps.max_output_tokens)),
         reasoning: if caps.reasoning {
             inner.control().reasoning

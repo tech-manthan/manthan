@@ -40,6 +40,8 @@ pub(crate) struct ContextInput<'a> {
     pub micro_through: Option<ItemId>,
     /// Micro-compaction also shortens long strings in the inputs of those tool calls.
     pub micro_inputs: bool,
+    /// Reasoning goes in only for the latest model step (the last run of assistant items).
+    pub reasoning_last_step_only: bool,
     /// Output cap.
     pub max_output_tokens: Option<u64>,
     /// Reasoning effort.
@@ -181,6 +183,11 @@ pub(crate) fn build(input: &ContextInput<'_>) -> ChatRequest {
         messages: Vec::new(),
     };
     let mut cache_points = vec![CachePoint::Tools, CachePoint::System];
+    let last_step = if input.reasoning_last_step_only {
+        last_step_start(input.items)
+    } else {
+        0
+    };
     let ranks = input.images.as_ref().map(|plan| {
         let live: Vec<&Item> = input.items[start..].iter().collect();
         crate::media::ranks(&live, plan.state)
@@ -216,6 +223,7 @@ pub(crate) fn build(input: &ContextInput<'_>) -> ChatRequest {
             ItemKind::AssistantText { text } if !text.is_empty() => {
                 b.push(Role::Assistant, ContentBlock::Text { text: text.clone() });
             }
+            ItemKind::Reasoning { .. } if pos < last_step => {}
             ItemKind::Reasoning { text, signature } => b.push(
                 Role::Assistant,
                 ContentBlock::Reasoning {
@@ -288,6 +296,30 @@ pub(crate) fn build(input: &ContextInput<'_>) -> ChatRequest {
         reasoning: input.reasoning,
         cache_points,
     }
+}
+
+/// Where the latest model step starts: the first item of the last run of assistant items
+/// (reasoning, text, tool calls), back to the tool result or user message before it.
+fn last_step_start(items: &[Item]) -> usize {
+    let is_assistant = |item: &Item| {
+        matches!(
+            item.kind,
+            ItemKind::Reasoning { .. } | ItemKind::AssistantText { .. } | ItemKind::ToolCall(_)
+        )
+    };
+    let Some(end) = items.iter().rposition(is_assistant) else {
+        return 0;
+    };
+    // A step ends where the model's output was answered: a tool result or a user message.
+    items[..end]
+        .iter()
+        .rposition(|item| {
+            matches!(
+                item.kind,
+                ItemKind::ToolResult(_) | ItemKind::UserMessage { .. }
+            )
+        })
+        .map_or(0, |p| p + 1)
 }
 
 /// Every `tool_use` gets its `tool_result` first thing in the next user message (providers
@@ -447,6 +479,10 @@ mod tests {
     }
 
     fn request(items: &[Item], micro: Option<ItemId>) -> ChatRequest {
+        request_with(items, micro, false)
+    }
+
+    fn request_with(items: &[Item], micro: Option<ItemId>, last_reasoning: bool) -> ChatRequest {
         build(&ContextInput {
             model: "m",
             system_prompt: "sys",
@@ -461,9 +497,62 @@ mod tests {
             images: None,
             micro_through: micro,
             micro_inputs: false,
+            reasoning_last_step_only: last_reasoning,
             max_output_tokens: None,
             reasoning: None,
         })
+    }
+
+    fn reasoning(t: TurnId, text: &str) -> Item {
+        item(
+            t,
+            ItemKind::Reasoning {
+                text: text.to_owned(),
+                signature: None,
+            },
+        )
+    }
+
+    fn reasoning_texts(request: &ChatRequest) -> Vec<String> {
+        request
+            .messages
+            .iter()
+            .flat_map(|m| &m.content)
+            .filter_map(|b| match b {
+                ContentBlock::Reasoning { text, .. } => Some(text.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn only_the_latest_steps_reasoning_is_sent_when_asked() {
+        let t = TurnId::new_v7();
+        let items = vec![
+            user(t, "fix it"),
+            reasoning(t, "first thoughts"),
+            call(t, "c1"),
+            result(t, "c1", "file"),
+            reasoning(t, "second thoughts"),
+            call(t, "c2"),
+            result(t, "c2", "edited"),
+        ];
+        assert_eq!(
+            reasoning_texts(&request_with(&items, None, false)),
+            ["first thoughts", "second thoughts"]
+        );
+        let trimmed = request_with(&items, None, true);
+        assert_eq!(reasoning_texts(&trimmed), ["second thoughts"]);
+        // The earlier step keeps its tool call and result.
+        let calls = trimmed
+            .messages
+            .iter()
+            .flat_map(|m| &m.content)
+            .filter(|b| matches!(b, ContentBlock::ToolUse { .. }))
+            .count();
+        assert_eq!(calls, 2);
+        // No assistant items at all: nothing to trim.
+        assert_eq!(last_step_start(&items[..1]), 0);
     }
 
     #[test]

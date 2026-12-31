@@ -283,6 +283,10 @@ pub struct ContextConfig {
     /// Micro-compaction also shortens long text inside old file-writing tool calls (the
     /// content of a `write`, the strings of an `edit`). Off by default.
     pub micro_compact_inputs: bool,
+    /// Send only the latest model step's reasoning back to the model; earlier steps of the
+    /// turn keep their text and tool calls but lose their reasoning. Helps thinking models in
+    /// a small window, whose old reasoning would crowd out the next answer. Off by default.
+    pub reasoning_last_step_only: bool,
     /// Thresholds per model, keyed `<provider>/<model>` or `<model>` (the first wins): a
     /// small window can compact earlier and keep fewer turns than a large one.
     pub models: BTreeMap<String, ContextOverrides>,
@@ -300,6 +304,7 @@ impl Default for ContextConfig {
             summary_max_tokens: 2_048,
             directory_memory: true,
             micro_compact_inputs: false,
+            reasoning_last_step_only: false,
             models: BTreeMap::new(),
         }
     }

@@ -39,6 +39,7 @@ max_import_depth = 5
 keep_recent_turns = 2          # recent turns never compacted
 summary_max_tokens = 2048
 micro_compact_inputs = false   # also shorten long text in old file-writing tool calls
+reasoning_last_step_only = false  # send only the latest step's reasoning back to the model
 
 [context.models."local/small-model"]   # per model: any of the five thresholds above
 compact_percent = 70
