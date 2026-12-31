@@ -187,7 +187,7 @@ Items already built before this phase are ticked with their evidence.
 
 ### 4.J Evals and prompt tuning (`evals/`; request 373)
 - [x] 22 tasks and the runner; baseline 12/22 with qwen3-4b (Phase 2 report).
-- [ ] 100+ tasks: multi-file refactors, tool-heavy, long sessions with compaction, MCP, hooks/skills, media.
+- [x] 100+ tasks: multi-file refactors, tool-heavy, long sessions with compaction, MCP, hooks/skills, media. *(102 tasks in `evals/tasks/`)*
 - [ ] Prompt and tool-description tuning per model family; pass rate per commit recorded in `evals/baselines/`.
 - [ ] Improvement over the Phase 2 baseline on the same model (exit criterion 7).
 
