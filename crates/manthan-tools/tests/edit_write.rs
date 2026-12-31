@@ -67,6 +67,11 @@ async fn edit_golden_cases() {
             json!({"path": "f.rs", "old_string": "     2\tbeta", "new_string": "gamma"}),
         ),
         (
+            "edit_close_match",
+            Some(b"'use strict';\n\nconst text = process.argv[2] ?? '';\nconsole.log(count(text));\n"),
+            json!({"path": "f.rs", "old_string": "const text = process.argv[2] ?? ''\nconsole.log(count(text));", "new_string": "x"}),
+        ),
+        (
             "edit_not_found",
             Some(b"alpha\nbeta\n"),
             json!({"path": "f.rs", "old_string": "delta", "new_string": "gamma"}),

@@ -1,0 +1,12 @@
+input: {"new_string":"x","old_string":"const text = process.argv[2] ?? ''\nconsole.log(count(text));","path":"f.rs"}
+is_error: true
+---
+old_string was not found in f.rs. The closest text is at lines 3-4. The first difference is in line 3. It reads, exactly:
+const text = process.argv[2] ?? '';
+console.log(count(text));
+Copy old_string from this text.
+--- file after ---
+'use strict';
+
+const text = process.argv[2] ?? '';
+console.log(count(text));

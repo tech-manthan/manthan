@@ -104,6 +104,62 @@ fn loose_match(content: &str, old: &str) -> Option<usize> {
         .map(|i| i + 1)
 }
 
+/// Similarity of two lines, 0 to 100: the share of characters an edit distance keeps.
+fn line_similarity(a: &str, b: &str) -> u32 {
+    let a: Vec<char> = a.trim().chars().collect();
+    let b: Vec<char> = b.trim().chars().collect();
+    let longest = a.len().max(b.len());
+    if longest == 0 {
+        return 100;
+    }
+    if longest > 400 {
+        return u32::from(a == b) * 100;
+    }
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.iter().enumerate() {
+        let mut prev = row[0];
+        row[0] = i + 1;
+        for (j, cb) in b.iter().enumerate() {
+            let here = row[j + 1];
+            row[j + 1] = if ca == cb {
+                prev
+            } else {
+                1 + prev.min(row[j]).min(row[j + 1])
+            };
+            prev = here;
+        }
+    }
+    let kept = longest - row[b.len()].min(longest);
+    u32::try_from(kept * 100 / longest).unwrap_or(0)
+}
+
+/// The block of `content` most like `old` (same number of lines), as `(first line, lines)`,
+/// when it is close enough to be the text the model meant.
+fn closest_block<'a>(content: &'a str, old: &str) -> Option<(usize, Vec<&'a str>)> {
+    let want: Vec<&str> = old.lines().collect();
+    let have: Vec<&str> = content.lines().collect();
+    if want.is_empty() || want.len() > 40 || want.len() > have.len() {
+        return None;
+    }
+    if have.len().saturating_mul(want.len()) > 200_000 {
+        return None;
+    }
+    let mut best: Option<(u32, usize)> = None;
+    for start in 0..=have.len() - want.len() {
+        let total: u32 = want
+            .iter()
+            .zip(&have[start..start + want.len()])
+            .map(|(w, h)| line_similarity(w, h))
+            .sum();
+        let score = total / u32::try_from(want.len()).unwrap_or(1);
+        if best.is_none_or(|(s, _)| score > s) {
+            best = Some((score, start));
+        }
+    }
+    let (score, start) = best?;
+    (score >= 70).then(|| (start + 1, have[start..start + want.len()].to_vec()))
+}
+
 /// Applies the replacement, or returns a message the model can act on.
 pub(crate) fn apply(
     content: &str,
@@ -139,6 +195,21 @@ pub(crate) fn apply(
                 msg,
                 " Lines {line}-{end} match when indentation and trailing spaces are ignored, so \
                  the whitespace differs (tabs vs spaces?). Read those lines and copy them exactly."
+            );
+        } else if let Some((line, block)) = closest_block(content, old) {
+            let end = line + block.len() - 1;
+            let differs = old
+                .lines()
+                .zip(&block)
+                .position(|(w, h)| w != *h)
+                .map_or(String::new(), |i| {
+                    format!(" The first difference is in line {}.", line + i)
+                });
+            let _ = write!(
+                msg,
+                " The closest text is at lines {line}-{end}.{differs} It reads, exactly:\n{}\n\
+                 Copy old_string from this text.",
+                block.join("\n")
             );
         } else {
             msg.push_str(
