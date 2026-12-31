@@ -1,0 +1,3 @@
+prompt = "Each module under errors/ defines error codes as (code, meaning) pairs. Write ERRORS.md: a Markdown table with the header row `| Code | Meaning |`, then one row per defined code, sorted by code, like `| E101 | user not found |`. Codes only mentioned in comments do not count. Do not change other files."
+category = "search"
+language = "python"

@@ -9,24 +9,24 @@
 use std::path::Path;
 
 /// The prompt version in use (directory under `prompts/`).
-pub const VERSION: &str = "v1";
+pub const VERSION: &str = "v2";
 
-const SYSTEM: &str = include_str!("../prompts/v1/system.md");
-const COMPACT: &str = include_str!("../prompts/v1/compact.md");
+const SYSTEM: &str = include_str!("../prompts/v2/system.md");
+const COMPACT: &str = include_str!("../prompts/v2/compact.md");
 
 /// Tool descriptions by tool name. A tool without a file keeps its own description.
 const TOOLS: &[(&str, &str)] = &[
-    ("read", include_str!("../prompts/v1/tools/read.md")),
-    ("write", include_str!("../prompts/v1/tools/write.md")),
-    ("edit", include_str!("../prompts/v1/tools/edit.md")),
-    ("glob", include_str!("../prompts/v1/tools/glob.md")),
-    ("grep", include_str!("../prompts/v1/tools/grep.md")),
-    ("bash", include_str!("../prompts/v1/tools/bash.md")),
+    ("read", include_str!("../prompts/v2/tools/read.md")),
+    ("write", include_str!("../prompts/v2/tools/write.md")),
+    ("edit", include_str!("../prompts/v2/tools/edit.md")),
+    ("glob", include_str!("../prompts/v2/tools/glob.md")),
+    ("grep", include_str!("../prompts/v2/tools/grep.md")),
+    ("bash", include_str!("../prompts/v2/tools/bash.md")),
     (
         "web_fetch",
-        include_str!("../prompts/v1/tools/web_fetch.md"),
+        include_str!("../prompts/v2/tools/web_fetch.md"),
     ),
-    ("todo", include_str!("../prompts/v1/tools/todo.md")),
+    ("todo", include_str!("../prompts/v2/tools/todo.md")),
 ];
 
 /// The system prompt for a thread. Depends only on values fixed for the thread's life.
@@ -81,5 +81,22 @@ mod tests {
         }
         assert!(tool_description("nope").is_none());
         assert!(compact().contains("## Files changed"));
+    }
+
+    /// The built-in tools carry the same descriptions, so a tool used without this crate's
+    /// prompts (or a new switch such as media input) tells the model the same thing.
+    #[test]
+    fn tool_descriptions_match_the_builtin_tools() {
+        let tools =
+            manthan_tools::builtin(std::sync::Arc::new(manthan_tools::ToolsConfig::default()));
+        let mut checked = 0;
+        for tool in tools {
+            let spec = tool.spec();
+            if let Some(text) = tool_description(&spec.name) {
+                assert_eq!(text, spec.description, "{}", spec.name);
+                checked += 1;
+            }
+        }
+        assert_eq!(checked, TOOLS.len());
     }
 }

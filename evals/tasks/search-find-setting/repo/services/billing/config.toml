@@ -1,0 +1,5 @@
+# Settings of the billing service
+[billing]
+pool_size = 10
+timeout_ms = 2106
+log_level = "info"

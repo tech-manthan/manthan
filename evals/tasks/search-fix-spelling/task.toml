@@ -1,0 +1,3 @@
+prompt = "\"receive\" is misspelled as \"recieve\" (and \"Recieve\") in several files of this project: code comments, strings and docs. Fix every occurrence. The tests in tests/ check one of the strings and must pass; do not change the tests."
+category = "search"
+language = "python"

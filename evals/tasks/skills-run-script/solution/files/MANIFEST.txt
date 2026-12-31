@@ -1,0 +1,3 @@
+170a4c398983 19 app.css
+b35afea0ca06 20 app.js
+0f8c1f7e4efb 42 img/logo.svg

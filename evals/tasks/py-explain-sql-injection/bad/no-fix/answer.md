@@ -1,0 +1,1 @@
+It is SQL injection: an attacker can send `' OR '1'='1`.

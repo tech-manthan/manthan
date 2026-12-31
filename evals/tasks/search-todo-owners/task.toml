@@ -1,0 +1,3 @@
+prompt = "Comments like `# TODO(name): ...` in the Python files under src/ assign work to people. Count them per person and write owners.txt with one line per person, sorted by name, formatted `name: count`. Only `TODO(name)` comments in src/ count. Do not change other files."
+category = "search"
+language = "python"

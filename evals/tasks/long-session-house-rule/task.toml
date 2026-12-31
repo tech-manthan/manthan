@@ -1,0 +1,16 @@
+prompt = "A house rule for this whole session: every function you add must have a docstring whose first word is `Returns`, and must have type hints on all parameters and the return value. Please confirm, then read geometry.py."
+category = "long-session"
+language = "python"
+timeout_secs = 1500
+
+[[turns]]
+prompt = "Read docs/review-notes.md and tell me which entry mentions the rounding bug."
+
+[[turns]]
+prompt = "Add `circle_perimeter(r)` to geometry.py."
+
+[[turns]]
+prompt = "Read docs/meeting-log.md and tell me who asked for the square helpers."
+
+[[turns]]
+prompt = "Add `square_area(side)` and `square_diagonal(side)` to geometry.py."

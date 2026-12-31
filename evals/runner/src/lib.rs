@@ -8,6 +8,7 @@
 pub mod agent;
 pub mod check;
 pub mod report;
+pub mod setup;
 pub mod suite;
 pub mod task;
 pub mod workdir;

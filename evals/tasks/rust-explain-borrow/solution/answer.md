@@ -1,0 +1,1 @@
+`first` is a shared (immutable) borrow of `names`, and it is still used in `println!` after `names.push(...)`. `push` needs a mutable borrow of `names` while the shared one is alive (the vector may reallocate, which would leave `first` dangling), so the borrow checker rejects it. Fix: clone the first name (`let first = names[0].clone();`) or print/use `first` before the push.

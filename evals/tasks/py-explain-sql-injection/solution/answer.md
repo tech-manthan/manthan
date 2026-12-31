@@ -1,0 +1,1 @@
+This is **SQL injection**: `name` is pasted into the SQL text. The input `' OR '1'='1` makes the query `... WHERE name = '' OR '1'='1'` and returns every user. Fix: use a parameterized query with a placeholder, `db.execute("SELECT id, name, email FROM users WHERE name = ?", (name,))`.

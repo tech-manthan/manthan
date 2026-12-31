@@ -8,10 +8,13 @@
 //!   check.sh         exit 0 = solved (run in the copy, see `check`)
 //!   solution/        a known-good solution: `files/` laid over the repo, `answer.md` as reply
 //!   bad/<variant>/   known-bad solutions, same layout; the checker must reject each
+//!   home/            optional: files laid over the throwaway Manthan home (settings.json,
+//!                    mcp.json, skills/, ...), placeholders filled (see [`Placeholders`])
 //! ```
 
 use std::path::{Path, PathBuf};
 
+use manthan_agent_protocol::RewindScope;
 use serde::{Deserialize, Serialize};
 
 /// What kind of work a task asks for (for grouping in the report).
@@ -36,6 +39,22 @@ pub enum Category {
     Inspect,
     /// Create or change a config file.
     Config,
+    /// Change code across several files without changing what it does.
+    Refactor,
+    /// Find things across many files (many tool calls).
+    Search,
+    /// Several turns in one session, long enough to need compaction.
+    LongSession,
+    /// Use the tools of an MCP server.
+    Mcp,
+    /// Work with hooks that check or change what the agent does.
+    Hooks,
+    /// Find and follow a skill.
+    Skills,
+    /// Read media files (documents, sheets, slides, notebooks, PDFs, audio).
+    Media,
+    /// Several turns with a rewind to a checkpoint in between.
+    Rewind,
 }
 
 impl Category {
@@ -51,12 +70,88 @@ impl Category {
             Self::Explain => "explain",
             Self::Inspect => "inspect",
             Self::Config => "config",
+            Self::Refactor => "refactor",
+            Self::Search => "search",
+            Self::LongSession => "long-session",
+            Self::Mcp => "mcp",
+            Self::Hooks => "hooks",
+            Self::Skills => "skills",
+            Self::Media => "media",
+            Self::Rewind => "rewind",
         }
     }
+
+    /// Every category, in report order.
+    pub const ALL: [Self; 17] = [
+        Self::FixTest,
+        Self::FixBuild,
+        Self::Rename,
+        Self::AddFlag,
+        Self::Implement,
+        Self::WriteTest,
+        Self::Explain,
+        Self::Inspect,
+        Self::Config,
+        Self::Refactor,
+        Self::Search,
+        Self::LongSession,
+        Self::Mcp,
+        Self::Hooks,
+        Self::Skills,
+        Self::Media,
+        Self::Rewind,
+    ];
+}
+
+/// One later step of a session, after the first `prompt` (`[[turns]]` in `task.toml`).
+/// Exactly one of the fields is set.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TurnFile {
+    /// Send another message.
+    #[serde(default)]
+    pub prompt: Option<String>,
+    /// Restore a checkpoint, as `/rewind` does.
+    #[serde(default)]
+    pub rewind: Option<RewindFile>,
+}
+
+/// `rewind = { turn = 1, scope = "files", before = false }`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RewindFile {
+    /// The message turn (1 = the first `prompt`) whose checkpoint is restored.
+    pub turn: u32,
+    /// Files, conversation or both (default both).
+    #[serde(default = "both")]
+    pub scope: RewindScope,
+    /// Restore the state before that turn instead of after it.
+    #[serde(default)]
+    pub before: bool,
+}
+
+fn both() -> RewindScope {
+    RewindScope::Both
+}
+
+/// One step of a task's session, in order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Step {
+    /// A user message (a turn).
+    Prompt(String),
+    /// A rewind to the checkpoint of message turn `turn` (1-based).
+    Rewind {
+        /// Message turn.
+        turn: u32,
+        /// What to restore.
+        scope: RewindScope,
+        /// Before the turn instead of after it.
+        before: bool,
+    },
 }
 
 /// `task.toml`.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TaskFile {
     /// What the agent is told (the whole user message).
@@ -68,13 +163,84 @@ pub struct TaskFile {
     /// Wall-clock limit for the agent, in seconds (the checker has its own).
     #[serde(default)]
     pub timeout_secs: Option<u64>,
-    /// Most model calls for this task.
+    /// Most model calls for this task (per turn).
     #[serde(default)]
     pub max_steps: Option<u32>,
+    /// The model's context window for this task, when smaller than the run's (to make a long
+    /// session compact).
+    #[serde(default)]
+    pub context_window: Option<u64>,
+    /// More steps after `prompt`: messages and rewinds.
+    #[serde(default)]
+    pub turns: Vec<TurnFile>,
+    /// Laid over the agent's `config.toml` for this task (`[config.mcp] enabled = true`, ...);
+    /// string values may hold placeholders (see [`Placeholders`]).
+    #[serde(default)]
+    pub config: Option<toml::Table>,
+    /// A task that takes hours (a very long session): `manthan-eval run` skips it unless
+    /// `--slow` is given. `check-tasks` always checks it.
+    #[serde(default)]
+    pub slow: bool,
+}
+
+impl TaskFile {
+    /// The session's steps: the first prompt, then `turns` in order.
+    pub fn steps(&self) -> Vec<Step> {
+        let mut out = vec![Step::Prompt(self.prompt.clone())];
+        for turn in &self.turns {
+            if let Some(p) = &turn.prompt {
+                out.push(Step::Prompt(p.clone()));
+            } else if let Some(r) = turn.rewind {
+                out.push(Step::Rewind {
+                    turn: r.turn,
+                    scope: r.scope,
+                    before: r.before,
+                });
+            }
+        }
+        out
+    }
+
+    /// Problems `load_task` refuses.
+    fn problems(&self) -> Option<String> {
+        if self.prompt.trim().is_empty() {
+            return Some("`prompt` is empty".to_owned());
+        }
+        if self.timeout_secs == Some(0)
+            || self.max_steps == Some(0)
+            || self.context_window == Some(0)
+        {
+            return Some(
+                "`timeout_secs`, `max_steps` and `context_window` must be positive".to_owned(),
+            );
+        }
+        let mut prompts = 1;
+        for (n, turn) in self.turns.iter().enumerate() {
+            let n = n + 1;
+            match (&turn.prompt, &turn.rewind) {
+                (Some(p), None) if p.trim().is_empty() => {
+                    return Some(format!("turns[{n}]: `prompt` is empty"));
+                }
+                (Some(_), None) => prompts += 1,
+                (None, Some(r)) if r.turn == 0 || r.turn > prompts => {
+                    return Some(format!(
+                        "turns[{n}]: `rewind.turn` must name an earlier message turn (1 to {prompts})"
+                    ));
+                }
+                (None, Some(_)) => {}
+                _ => {
+                    return Some(format!(
+                        "turns[{n}]: set exactly one of `prompt` and `rewind`"
+                    ));
+                }
+            }
+        }
+        None
+    }
 }
 
 /// A loaded task.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Task {
     /// Directory name, the task's id.
     pub name: String,
@@ -88,6 +254,17 @@ impl Task {
     /// The pristine sample repo.
     pub fn repo(&self) -> PathBuf {
         self.dir.join("repo")
+    }
+
+    /// Files for the throwaway Manthan home, if the task has any.
+    pub fn home(&self) -> Option<PathBuf> {
+        let dir = self.dir.join("home");
+        dir.is_dir().then_some(dir)
+    }
+
+    /// The suite directory the task is in.
+    pub fn suite_dir(&self) -> PathBuf {
+        self.dir.parent().map(Path::to_path_buf).unwrap_or_default()
     }
 
     /// The checker script.
@@ -128,6 +305,9 @@ pub struct Solution {
     pub answer: Option<PathBuf>,
     /// `delete.txt`: repo-relative paths removed from the copy, one per line.
     pub delete: Option<PathBuf>,
+    /// `run.json`: what the agent did (tools used, compactions, ...), as the checker sees it in
+    /// `EVAL_RUN`; an empty record when absent.
+    pub run: Option<PathBuf>,
 }
 
 impl Solution {
@@ -138,6 +318,7 @@ impl Solution {
             files: some(dir.join("files")),
             answer: some(dir.join("answer.md")),
             delete: some(dir.join("delete.txt")),
+            run: some(dir.join("run.json")),
         }
     }
 }
@@ -197,11 +378,8 @@ pub fn load_task(dir: &Path) -> Result<Task, TaskError> {
         path: path.clone(),
         message: message.to_owned(),
     };
-    if spec.prompt.trim().is_empty() {
-        return Err(invalid("`prompt` is empty"));
-    }
-    if spec.timeout_secs == Some(0) || spec.max_steps == Some(0) {
-        return Err(invalid("`timeout_secs` and `max_steps` must be positive"));
+    if let Some(problem) = spec.problems() {
+        return Err(invalid(&problem));
     }
     if !dir.join("repo").is_dir() {
         return Err(invalid("no `repo/` directory next to task.toml"));
@@ -269,18 +447,68 @@ mod tests {
     }
 
     #[test]
+    fn sessions_list_their_steps_in_order() {
+        let spec = parse(
+            "prompt = \"one\"\ncategory = \"rewind\"\nlanguage = \"py\"\n\
+             [[turns]]\nprompt = \"two\"\n\
+             [[turns]]\nrewind = { turn = 1, scope = \"files\" }\n\
+             [[turns]]\nrewind = { turn = 2, before = true }\n\
+             [[turns]]\nprompt = \"three\"\n\
+             [config.checkpoints]\nenabled = true\n",
+        )
+        .unwrap();
+        assert_eq!(spec.problems(), None);
+        assert_eq!(
+            spec.steps(),
+            vec![
+                Step::Prompt("one".into()),
+                Step::Prompt("two".into()),
+                Step::Rewind {
+                    turn: 1,
+                    scope: RewindScope::Files,
+                    before: false
+                },
+                Step::Rewind {
+                    turn: 2,
+                    scope: RewindScope::Both,
+                    before: true
+                },
+                Step::Prompt("three".into()),
+            ]
+        );
+        assert!(spec.config.is_some());
+    }
+
+    #[test]
+    fn bad_sessions_are_refused_with_the_reason() {
+        let head = "prompt = \"one\"\ncategory = \"rewind\"\nlanguage = \"py\"\n";
+        let cases = [
+            ("[[turns]]\nrewind = { turn = 2 }\n", "earlier message turn"),
+            ("[[turns]]\nrewind = { turn = 0 }\n", "earlier message turn"),
+            ("[[turns]]\nprompt = \" \"\n", "`prompt` is empty"),
+            ("[[turns]]\n", "exactly one"),
+            (
+                "[[turns]]\nprompt = \"x\"\nrewind = { turn = 1 }\n",
+                "exactly one",
+            ),
+            ("context_window = 0\n", "must be positive"),
+        ];
+        for (tail, want) in cases {
+            let spec = parse(&format!("{head}{tail}")).unwrap();
+            let problem = spec.problems().unwrap_or_default();
+            assert!(problem.contains(want), "{tail}: {problem}");
+        }
+        assert!(
+            parse(&format!(
+                "{head}[[turns]]\nrewind = {{ turn = 1, scope = \"all\" }}\n"
+            ))
+            .is_err()
+        );
+    }
+
+    #[test]
     fn every_category_name_round_trips() {
-        for c in [
-            Category::FixTest,
-            Category::FixBuild,
-            Category::Rename,
-            Category::AddFlag,
-            Category::Implement,
-            Category::WriteTest,
-            Category::Explain,
-            Category::Inspect,
-            Category::Config,
-        ] {
+        for c in Category::ALL {
             let text = format!(
                 "prompt = \"x\"\ncategory = \"{}\"\nlanguage = \"x\"",
                 c.as_str()

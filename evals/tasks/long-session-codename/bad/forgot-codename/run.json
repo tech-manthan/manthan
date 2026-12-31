@@ -1,0 +1,6 @@
+{"status": "completed", "turns": 5, "compactions": 2, "answers": [
+ "Currency conversion is in `src/shop/money.py` (`convert`).",
+ "Added `to_cents` to money.py.",
+ "Refunds go back to the original payment method within 14 days; store credit only on request.",
+ "The rate-cache component keeps exchange rates for 15 minutes.",
+ "Wrote RELEASE."]}

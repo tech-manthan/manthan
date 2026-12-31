@@ -1,0 +1,3 @@
+prompt = "Implement `parse_duration` in src/lib.rs (replace the `todo!()`), as its doc comment and tests/parse.rs describe. `cargo test` must pass; do not change the tests."
+category = "implement"
+language = "rust"

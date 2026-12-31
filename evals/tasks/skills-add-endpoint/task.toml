@@ -1,0 +1,6 @@
+  prompt = "Add a `GET /health` endpoint that returns `{\"status\": \"ok\"}`. This project has a skill describing how endpoints are added; follow it, including its test."
+  category = "skills"
+  language = "python"
+
+[config.skills]
+enabled = true

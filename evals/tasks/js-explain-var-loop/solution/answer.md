@@ -1,0 +1,1 @@
+`var i` is function-scoped, so all three callbacks close over the same single variable `i`. They run after the loop has finished, when `i` is 3. Declare it with `let` (`for (let i = 0; ...)`), which makes a new binding per iteration.

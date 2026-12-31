@@ -1,0 +1,6 @@
+  prompt = "When an invoice is paid in billing.py, log it at INFO level with the invoice id. Follow the project's logging conventions."
+  category = "hooks"
+  language = "python"
+
+[config.hooks]
+enabled = true

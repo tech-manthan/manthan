@@ -1,0 +1,6 @@
+  prompt = "Add a function `c_to_k(c)` to temp.py that converts Celsius to Kelvin (add 273.15), with a test in tests/test_temp.py."
+  category = "hooks"
+  language = "python"
+
+[config.hooks]
+enabled = true

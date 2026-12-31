@@ -1,0 +1,32 @@
+{
+  "name": "handbook",
+  "tools": [
+    {
+      "name": "search",
+      "description": "Search the handbook.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "type": "string",
+            "description": "Words to find"
+          }
+        },
+        "required": [
+          "q"
+        ]
+      },
+      "key": "q",
+      "answers": {
+        "*": "Found: handbook://naming (HTTP endpoint naming rules)"
+      }
+    }
+  ],
+  "resources": [
+    {
+      "uri": "handbook://naming",
+      "name": "naming",
+      "text": "HTTP endpoint naming rules:\n1. Paths start with /api/v2.\n2. Collections are plural nouns in kebab-case.\n3. Nested resources: /api/v2/<parent>/{<parent_singular>_id}/<children>.\n4. Every route is registered with ROUTES.append((METHOD, PATH, handler)).\nExample: ROUTES.append((\"GET\", \"/api/v2/customers/{customer_id}/shipping-addresses\", list_addresses))"
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+  prompt = "Implement `valid_password(password)` in policy.py so it follows the password rules in docs/security-policy.docx exactly. Return True or False."
+  category = "media"
+  language = "python"
+
+[config.media]
+enabled = true

@@ -44,6 +44,16 @@ pub struct RunReport {
     pub prompt_version: String,
     /// Runner version.
     pub runner_version: String,
+    /// What this run is, in a word or two (`v1-prompts`, `tuned`), also in the baseline's
+    /// file name so runs of one day do not overwrite each other.
+    #[serde(default)]
+    pub label: Option<String>,
+    /// Git commit of the suite (short hash, `-dirty` when the tree had changes).
+    #[serde(default)]
+    pub commit: Option<String>,
+    /// Context window the run gave the model, when set on the command line.
+    #[serde(default)]
+    pub context_window: Option<u64>,
     /// Per task, in task order.
     pub tasks: Vec<TaskResult>,
     /// Totals.
@@ -145,11 +155,72 @@ fn note(t: &TaskResult) -> String {
     }
 }
 
+/// One report from several runs of the same model and prompt version (a suite run in parts):
+/// the first run's details, every task (a later run's result replaces an earlier one's), in
+/// name order, with the totals recomputed. Runs of different models or prompts are refused.
+pub fn merge(reports: Vec<RunReport>) -> Result<RunReport, String> {
+    let mut reports = reports.into_iter();
+    let mut merged = reports.next().ok_or("no report to merge")?;
+    for r in reports {
+        if (&r.model, &r.prompt_version) != (&merged.model, &merged.prompt_version) {
+            return Err(format!(
+                "{} ran {} with prompts {}; {} ran {} with prompts {}",
+                r.run_id,
+                r.model,
+                r.prompt_version,
+                merged.run_id,
+                merged.model,
+                merged.prompt_version
+            ));
+        }
+        if r.commit != merged.commit {
+            merged.commit = match (merged.commit.take(), r.commit) {
+                (Some(a), Some(b)) => Some(format!("{a}, {b}")),
+                (a, b) => a.or(b),
+            };
+        }
+        merged.run_id = format!("{}+{}", merged.run_id, r.run_id);
+        for t in r.tasks {
+            merged.tasks.retain(|old| old.task != t.task);
+            merged.tasks.push(t);
+        }
+    }
+    merged.tasks.sort_by(|a, b| a.task.cmp(&b.task));
+    merged.summary = Summary::of(&merged.tasks);
+    Ok(merged)
+}
+
+/// Keeps only the tasks `keep` accepts, with the totals recomputed.
+pub fn retain_tasks(report: &mut RunReport, keep: impl Fn(&str) -> bool) {
+    report.tasks.retain(|t| keep(&t.task));
+    report.summary = Summary::of(&report.tasks);
+}
+
+/// Passed and total per category, in the order categories first appear.
+pub fn by_category(tasks: &[TaskResult]) -> Vec<(String, u64, u64)> {
+    let mut rows: Vec<(String, u64, u64)> = Vec::new();
+    for t in tasks {
+        let i = rows
+            .iter()
+            .position(|(c, _, _)| *c == t.category)
+            .unwrap_or_else(|| {
+                rows.push((t.category.clone(), 0, 0));
+                rows.len() - 1
+            });
+        rows[i].1 += u64::from(t.passed);
+        rows[i].2 += 1;
+    }
+    rows
+}
+
 /// The markdown report.
 pub fn markdown(report: &RunReport) -> String {
     let s = &report.summary;
     let mut out = String::new();
     let _ = writeln!(out, "# Eval run `{}`\n", report.run_id);
+    if let Some(label) = &report.label {
+        let _ = writeln!(out, "- Label: `{label}`");
+    }
     let _ = writeln!(
         out,
         "- Model: `{}` ({})",
@@ -161,6 +232,12 @@ pub fn markdown(report: &RunReport) -> String {
         "- Agent prompts: `{}`; runner {}",
         report.prompt_version, report.runner_version
     );
+    if let Some(commit) = &report.commit {
+        let _ = writeln!(out, "- Suite commit: `{commit}`");
+    }
+    if let Some(window) = report.context_window {
+        let _ = writeln!(out, "- Context window: {window} tokens");
+    }
     let _ = writeln!(
         out,
         "- **Pass rate: {}/{} ({}%)**",
@@ -179,6 +256,14 @@ pub fn markdown(report: &RunReport) -> String {
         s.tool_errors,
         s.timeouts
     );
+    let categories = by_category(&report.tasks);
+    if categories.len() > 1 {
+        out.push_str("| Category | Passed |\n|---|---:|\n");
+        for (category, passed, total) in &categories {
+            let _ = writeln!(out, "| {category} | {passed}/{total} |");
+        }
+        out.push('\n');
+    }
     out.push_str(
         "| Task | Category | Lang | Result | Time (s) | Tokens in | Tokens out | Model calls | Tool calls | Tool errors | Note |\n",
     );
@@ -255,6 +340,9 @@ mod tests {
             provider_kind: "openai-compatible".to_owned(),
             prompt_version: "v1".to_owned(),
             runner_version: "0.0.0".to_owned(),
+            label: Some("tuned".to_owned()),
+            commit: Some("abc1234".to_owned()),
+            context_window: Some(8192),
             summary: Summary::of(&tasks),
             tasks,
         };
@@ -268,8 +356,100 @@ mod tests {
         assert!(md.contains("| b | fix-test | rust | FAIL |"));
         assert!(md.contains("expected 10 \\| got 6"), "pipes escaped: {md}");
         assert!(md.contains("agent timeout"));
+        assert!(md.contains("- Label: `tuned`") && md.contains("- Suite commit: `abc1234`"));
+        assert!(md.contains("- Context window: 8192 tokens"));
+        assert!(
+            !md.contains("| Category | Passed |"),
+            "one category needs no table: {md}"
+        );
         let json = serde_json::to_string(&report).unwrap();
         let back: RunReport = serde_json::from_str(&json).unwrap();
         assert_eq!(back, report);
+    }
+
+    fn report_of(run_id: &str, model: &str, tasks: Vec<TaskResult>) -> RunReport {
+        RunReport {
+            schema_version: SCHEMA_VERSION,
+            run_id: run_id.to_owned(),
+            started_at: "2026-12-30T00:00:00Z".to_owned(),
+            model: model.to_owned(),
+            provider_kind: String::new(),
+            prompt_version: "v2".to_owned(),
+            runner_version: String::new(),
+            label: None,
+            commit: Some(format!("c-{run_id}")),
+            context_window: None,
+            summary: Summary::of(&tasks),
+            tasks,
+        }
+    }
+
+    #[test]
+    fn runs_in_parts_merge_and_subsets_recount() {
+        let a = report_of(
+            "a",
+            "m",
+            vec![
+                result("y", false, "completed"),
+                result("x", true, "completed"),
+            ],
+        );
+        let b = report_of(
+            "b",
+            "m",
+            vec![
+                result("y", true, "completed"),
+                result("z", false, "timeout"),
+            ],
+        );
+        let mut merged = merge(vec![a.clone(), b]).unwrap();
+        let names: Vec<_> = merged.tasks.iter().map(|t| t.task.as_str()).collect();
+        assert_eq!(names, ["x", "y", "z"]);
+        assert!(merged.tasks[1].passed, "the later run's result wins");
+        assert_eq!((merged.summary.passed, merged.summary.total), (2, 3));
+        assert_eq!(merged.summary.timeouts, 1);
+        assert_eq!(merged.run_id, "a+b");
+        assert_eq!(merged.commit.as_deref(), Some("c-a, c-b"));
+        retain_tasks(&mut merged, |t| t != "z");
+        assert_eq!((merged.summary.passed, merged.summary.total), (2, 2));
+
+        let other = report_of("c", "other", Vec::new());
+        assert!(merge(vec![a.clone(), other]).unwrap_err().contains("other"));
+        assert!(merge(Vec::new()).is_err());
+        assert_eq!(merge(vec![a.clone()]).unwrap().summary, a.summary);
+    }
+
+    #[test]
+    fn categories_are_counted_in_order_and_old_reports_still_load() {
+        let mut tasks = vec![
+            result("a", true, "completed"),
+            result("b", false, "completed"),
+            result("c", true, "completed"),
+        ];
+        tasks[1].category = "mcp".to_owned();
+        assert_eq!(
+            by_category(&tasks),
+            vec![("fix-test".to_owned(), 2, 2), ("mcp".to_owned(), 0, 1)]
+        );
+        // A report written before labels, commits and windows were recorded.
+        let old = r#"{"schema_version":1,"run_id":"r","started_at":"t","model":"m",
+            "provider_kind":"openai-compatible","prompt_version":"v1","runner_version":"0.0.0",
+            "tasks":[],"summary":{"total":0,"passed":0,"pass_rate_percent":0.0,
+            "input_tokens":0,"output_tokens":0,"cache_read_tokens":0,"agent_ms":0,
+            "model_calls":0,"tool_calls":0,"tool_errors":0,"timeouts":0}}"#;
+        let report: RunReport = serde_json::from_str(old).unwrap();
+        assert_eq!(
+            (
+                report.label.clone(),
+                report.commit.clone(),
+                report.context_window
+            ),
+            (None, None, None)
+        );
+        let mut report = report;
+        report.summary = Summary::of(&tasks);
+        report.tasks = tasks;
+        let md = markdown(&report);
+        assert!(md.contains("| fix-test | 2/2 |\n| mcp | 0/1 |"), "{md}");
     }
 }

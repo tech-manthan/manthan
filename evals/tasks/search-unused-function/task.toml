@@ -1,0 +1,3 @@
+prompt = "One function defined under pkg/ is never called anywhere in the project. Which one? Give its name and file. Do not change any file."
+category = "search"
+language = "python"

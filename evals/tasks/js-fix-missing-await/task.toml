@@ -1,0 +1,3 @@
+prompt = "The tests for src/users.js fail. Find and fix the bugs in src/users.js; do not change the tests."
+category = "fix-test"
+language = "javascript"

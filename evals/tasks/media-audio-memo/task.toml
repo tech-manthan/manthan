@@ -1,0 +1,8 @@
+prompt = "The team lead left a voice memo, notes/memo.mp3, with changes for config.json. Listen to it (read the file) and make exactly the changes it asks for."
+category = "media"
+language = "json"
+timeout_secs = 900
+
+[config.media]
+enabled = true
+whisper_model = "{{env:MANTHAN_TEST_WHISPER_MODEL}}"

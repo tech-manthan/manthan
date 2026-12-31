@@ -1,0 +1,6 @@
+{
+  "name": "people",
+  "private": true,
+  "type": "commonjs",
+  "scripts": { "test": "node --test" }
+}

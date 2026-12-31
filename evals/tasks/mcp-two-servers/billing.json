@@ -1,0 +1,28 @@
+{
+  "name": "billing",
+  "tools": [
+    {
+      "name": "plan_for",
+      "description": "Billing plan of an account, by email.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "description": "Account email"
+          }
+        },
+        "required": [
+          "email"
+        ]
+      },
+      "key": "email",
+      "answers": {
+        "ann@example.test": "team",
+        "bo@example.test": "free",
+        "cy@example.test": "enterprise",
+        "*": "ERROR: no account"
+      }
+    }
+  ]
+}

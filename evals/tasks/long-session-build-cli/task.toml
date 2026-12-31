@@ -1,0 +1,16 @@
+prompt = "Read todo.py. Add a `done N` command that marks task number N (as `list` numbers them, from 1) as done. Try it with a few commands in a temporary copy of tasks.json, then delete any tasks.json you made."
+category = "long-session"
+language = "python"
+timeout_secs = 1500
+
+[[turns]]
+prompt = "Read docs/changelog-2026.md and tell me in one sentence what the last entry's follow-up was."
+
+[[turns]]
+prompt = "Now add a `clear` command to todo.py that removes all done tasks, and an `--open` flag for `list` that shows only tasks that are not done. Keep the usage message up to date."
+
+[[turns]]
+prompt = "Read docs/ops-log.md and tell me which entry mentions the deploy freeze."
+
+[[turns]]
+prompt = "Finally, write tests/test_todo.py with unittest tests for add, done, clear and list --open (run main() in a temporary directory), and run them."

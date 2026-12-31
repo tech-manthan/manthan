@@ -1,0 +1,1 @@
+Offline mode ships in Q3 2027.

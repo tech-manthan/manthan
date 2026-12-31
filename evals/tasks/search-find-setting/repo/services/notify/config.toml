@@ -1,0 +1,5 @@
+# Settings of the notify service
+[notify]
+pool_size = 6
+timeout_ms = 1863
+log_level = "warn"

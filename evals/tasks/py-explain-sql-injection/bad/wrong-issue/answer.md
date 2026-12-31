@@ -1,0 +1,1 @@
+The connection is never closed, which leaks file handles. Use a `with` block.

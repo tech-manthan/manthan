@@ -1,0 +1,28 @@
+{
+  "name": "flags",
+  "tools": [
+    {
+      "name": "flag_value",
+      "description": "Current production value of one feature flag.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Flag name"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "key": "name",
+      "answers": {
+        "new_checkout": "new_checkout = true (since 2026-11-02)",
+        "dark_mode": "dark_mode = false",
+        "beta_search": "beta_search = true",
+        "*": "ERROR: unknown flag"
+      }
+    }
+  ]
+}

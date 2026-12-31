@@ -1,0 +1,16 @@
+  prompt = "Add a line `- call the plumber` to the end of the list in notes.md. Use the edit tool."
+  category = "rewind"
+  language = "markdown"
+
+  [[turns]]
+  prompt = "Add a line `- renew passport` to the end of the list in notes.md. Use the edit tool."
+
+  # Only the conversation goes back to after the first turn; notes.md keeps both lines.
+  [[turns]]
+  rewind = { turn = 1, scope = "conversation" }
+
+  [[turns]]
+  prompt = "Add a line `- water the plants` to the end of the list in notes.md, keeping every line that is there now. Use the edit tool."
+
+[config.checkpoints]
+enabled = true

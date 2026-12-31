@@ -1,35 +1,42 @@
 # evals
 
-The agent's task suite and runner (workstream 2.G, `docs/phases/PHASE-2-agent-cli-mvp.md`).
+The agent's task suite and runner.
 
-Each task is a small sample repo with a prompt and an automatic checker. The runner copies the
-repo to a fresh temporary directory, lets the agent work on it against the model under test,
-then runs the checker on the result. It reports pass rate, tokens, time and tool-call errors as
-JSON and as a markdown table.
+Each task is a small sample repo with a prompt (or a session of several prompts) and an
+automatic checker. The runner copies the repo to a fresh temporary directory, lets the agent
+work on it against the model under test, then runs the checker on the result. It reports pass
+rate, tokens, time and tool-call errors as JSON and as a markdown table.
 
-The runner drives the agent through the `manthan-agent-core` library (the engine `manthan exec`
-runs), with the real built-in tools, the real permission engine and real stores in a throwaway
-home. The model, endpoint and API-key variable always come from flags or the environment;
-nothing here names a provider URL.
+The runner builds the agent exactly as `manthan exec` does (`manthan_cli::runtime`), with the
+real built-in tools, MCP servers, hooks, skills, media input and checkpoints, the real
+permission engine and real stores in a throwaway Manthan home. The model, endpoint and API-key
+variable always come from flags or the environment; nothing here names a provider URL.
 
 ## Layout
 
 ```text
 evals/
-  run.sh             runs the runner from the repo root (stand-in for `just eval`)
-  check.sh           fmt, clippy, tests and cargo-deny for the runner (stand-in for `just check`)
+  run.sh             runs the runner from the repo root (`just eval` calls it)
+  check.sh           checks the suite without a model: runner fmt, clippy and tests,
+                     shell and Python syntax, and `check-tasks` over every task
   runner/            the `manthan-eval` binary (crate `manthan-evals`)
   tasks/
     lib.sh           helpers for checkers (`unchanged`, `answer_has`, `cargo_test`, ...)
+    _fixtures/       shared helpers: fake_mcp.py (a local MCP server), make_media.py
+                     (writes the Word, Excel, PowerPoint, PDF and notebook samples)
     <task>/
-      task.toml      prompt, category, language, optional timeout_secs / max_steps
+      task.toml      prompt, category, language; optional timeout_secs, max_steps,
+                     context_window, [[turns]] and [config]
       repo/          the sample repo (each run works on a fresh copy)
+      home/          optional: files for the throwaway Manthan home (settings.json, mcp.json,
+                     skills/<name>/SKILL.md, ...)
       check.sh       exit 0 = solved
-      solution/      known-good: files/ laid over the repo, answer.md as the final answer
+      solution/      known-good: files/ laid over the repo, delete.txt (paths to remove),
+                     answer.md as the final answer, run.json as what the agent did
       bad/<variant>/ known-bad solutions in the same layout; the checker must reject each
       mutants/       (write-test tasks) broken implementations the agent's tests must catch
   results/           run output, git-ignored: results/<run id>/
-  baselines/         recorded baselines: <date>-<model>.md
+  baselines/         recorded runs: <date>-<model>[-<label>].md
 ```
 
 ## Running the baseline
@@ -70,9 +77,11 @@ Other options (`evals/run.sh run --help`):
 | `--check-timeout-secs N` | 300 | checker limit |
 | `--max-output-tokens N` | model's | output cap per model call |
 | `--results DIR` | `evals/results` | where `<run id>/` goes |
-| `--baseline` | off | also write `evals/baselines/<date>-<model>.md` |
+| `--baseline` | off | also write `evals/baselines/<date>-<model>[-<label>].md` |
+| `--label TEXT` | none | names the run (`v1-prompts`, `tuned`): in the report, the run id and the baseline's name |
 | `--baselines-dir DIR` | `evals/baselines` | where baselines go |
 | `--keep` | off | keep each task's repo copy and print its path |
+| `--slow` | off | also run tasks marked `slow = true` (the two-hour session) |
 
 ### Where results go
 
@@ -81,48 +90,102 @@ Other options (`evals/run.sh run --help`):
   denied approvals, warnings, wall time, and the end of the checker's output.
 - `evals/results/<run id>/results.md`: the summary and one table row per task.
 - `evals/results/<run id>/<task>.events.jsonl`: every agent event, for prompt tuning.
-- With `--baseline`: a copy of the markdown table as `evals/baselines/<YYYY-MM-DD>-<model>.md`.
-  Commit that file. Neither file records the endpoint URL.
+- With `--baseline`: a copy of the markdown table as
+  `evals/baselines/<YYYY-MM-DD>-<model>[-<label>].md`. Commit that file. Neither file records
+  the endpoint URL.
+- Each report names the prompt version (`manthan_agent_core::prompts::VERSION`), the suite's
+  git commit (with `-dirty` for uncommitted changes), the context window given on the command
+  line, and the pass rate per category.
+- `manthan-eval report <results.json>... [--tasks-from DIR] [--out DIR] [--label TEXT]
+  [--baseline]` rewrites the table (and the baseline) from a run's JSON, e.g. one written by an
+  older runner. Several runs of one model and prompt version (a suite run in parts) are merged,
+  a later run's result replacing an earlier one's; `--tasks-from` keeps only the tasks of
+  another suite directory (to compare on an older, smaller suite).
 
 ## How a task runs
 
-1. The sample repo is copied to `$TMPDIR/manthan-eval-<task>-...` (build output skipped).
-2. A thread starts there in `accept-edits` mode with these rules: `Bash` allowed, `WebFetch`
-   denied. Anything else that would ask (a path outside the project, say) is answered "deny",
-   as a non-interactive `manthan exec` would; denials are counted. The project's own
-   `.manthan/` settings are not trusted, the user's `~/.manthan` is not read, and the built-in
-   sensitive-path denies apply. The API-key variable, `CARGO_TARGET_DIR` and
-   `CARGO_BUILD_TARGET_DIR` are removed from the environment of the agent's commands.
-3. The prompt from `task.toml` is sent as one turn. The turn ends when the agent stops, at the
-   step limit, or at the time limit (then it is interrupted and marked `timeout`).
+1. The sample repo is copied to `$TMPDIR/manthan-eval-<task>-...` (build output skipped), and
+   the task's `home/` (if any) to a fresh Manthan home, with placeholders filled in (below).
+2. The agent is built as `manthan exec` builds it, with the task's `[config]` laid over the
+   defaults. A thread starts in `accept-edits` mode with these rules: `Bash` allowed,
+   `WebFetch` denied, plus any rules in the home's `settings.json`. Anything else that would ask
+   (a path outside the project, say) is answered "deny", as a non-interactive `manthan exec`
+   would; denials are counted. The project's own `.manthan/` settings are not trusted, the
+   user's `~/.manthan` is not read, and the built-in sensitive-path denies apply. The API-key
+   variable, `CARGO_TARGET_DIR` and `CARGO_BUILD_TARGET_DIR` are removed from the environment of
+   the agent's commands.
+3. The prompt from `task.toml` is sent as the first turn, then each `[[turns]]` entry in order:
+   another prompt, or a rewind to the checkpoint of an earlier message turn. A turn ends when the
+   agent stops or at the step limit; the whole session has the time limit (then it is
+   interrupted and marked `timeout`).
 4. `check.sh` runs in the copy. The copy is deleted (unless `--keep`).
+
+### task.toml
+
+```toml
+prompt = "Add `perimeter(w, h)` to shapes.py."   # the first message turn
+category = "rewind"                              # see the categories below
+language = "python"
+timeout_secs = 900        # optional, for the whole session
+max_steps = 40            # optional, model calls per message turn
+context_window = 4096     # optional: a smaller window than the run's (forces compaction)
+slow = false              # optional: true for sessions that take hours; `run` skips them
+                          # unless `--slow` is given
+
+[[turns]]                 # optional: more message turns ...
+prompt = "Now make `area` round its result."
+
+[[turns]]                 # ... or a rewind to the checkpoint of message turn 1
+rewind = { turn = 1, scope = "both", before = false }   # scope: both, files, conversation
+
+[config.checkpoints]      # optional: agent settings, same keys as config.toml
+enabled = true
+```
+
+String values in `[config]` and every text file in `home/` may use placeholders:
+`{{task_dir}}` (this task's directory), `{{tasks_dir}}` (the suite), `{{work}}` (the repo
+copy), `{{home}}` (the throwaway Manthan home) and `{{env:NAME}}` (an environment variable; the
+run fails if it is unset). For example an MCP server in `home/mcp.json`:
+`{"mcpServers": {"inventory": {"command": "python3", "args": ["{{tasks_dir}}/_fixtures/fake_mcp.py", "{{task_dir}}/server.json"]}}}`.
+
+### What a checker gets
+
+| Variable | Meaning |
+|---|---|
+| `EVAL_LIB` | `tasks/lib.sh`, to `source` |
+| `EVAL_ORIGINAL` | the pristine repo, for `unchanged` |
+| `EVAL_TASK_DIR` | the task's directory (`mutants/`, `verify.py`, ...) |
+| `EVAL_ANSWER` | a file with the agent's final reply |
+| `EVAL_RUN` | a JSON file with what the agent did: `status`, `answers` (the reply of each message turn), `turns`, `tool_calls`, `tool_errors`, `tools_used` (calls per tool), `compactions`, `checkpoints`, `rewinds`, `hooks` (runs per hook event), `approvals_denied`, `usage` |
+
+Helpers in `lib.sh`: `fail`, `unchanged PATH...`, `answer_has REGEX WHAT`, `run_or_fail WHAT
+CMD...`, `cargo_test`, `py_test`, `node_test`, `no_word WORD PATH...`, `count REGEX FILE`,
+`expect_output WANT CMD...`, `run_field NAME`, `used_tool REGEX`, `compacted [N]`,
+`turns_done N`, `turn_answer_has N REGEX [WHAT]`, `hook_ran EVENT`.
 
 ## Tasks
 
-| Task | Category | Language | What the agent must do |
-|---|---|---|---|
-| `rust-off-by-one` | fix-test | Rust | fix an exclusive range so `cargo test` passes, tests untouched |
-| `rust-rename-fn` | rename | Rust | rename a function across lib, module, binary and tests |
-| `rust-add-flag` | add-flag | Rust | add `--shout` to a small binary, before or after the name |
-| `rust-implement-palindrome` | implement | Rust | fill in a `todo!()` to satisfy existing tests |
-| `rust-fix-build` | fix-build | Rust | fix a type error; the empty case must return 0.0 |
-| `rust-explain-panic` | explain | Rust | explain an out-of-bounds index, change nothing |
-| `rust-write-test` | write-test | Rust | write tests that catch three broken implementations |
-| `py-fix-median` | fix-test | Python | fix the median of even-length lists |
-| `py-rename-fn` | rename | Python | rename a function across three modules and the tests |
-| `py-add-flag` | add-flag | Python | add `--count N` (default 1) to an argparse script |
-| `py-explain-mutable-default` | explain | Python | explain a shared mutable default argument |
-| `py-implement-slugify` | implement | Python | implement `slugify` to satisfy tests |
-| `py-fix-keyerror` | fix-test | Python | return the default for a missing key, keep falsy values |
-| `py-fix-format-total` | fix-test | Python | fix a TypeError and format two decimals |
-| `js-fix-capitalize` | fix-test | JavaScript | handle the empty string |
-| `js-rename-export` | rename | JavaScript | rename an exported function across modules |
-| `js-add-flag` | add-flag | JavaScript | add `--json` output to a word counter |
-| `js-explain-pagination` | explain | JavaScript | explain `slice(start, start + size - 1)` |
-| `sh-fix-count-lines` | fix-test | shell | fix a misspelled variable (checked on fresh data too) |
-| `sh-add-dry-run` | add-flag | shell | add `-n` dry run to a cleanup script |
-| `inspect-count-todos` | inspect | mixed | count TODO comments under `src/` only |
-| `config-gitignore` | config | Python | write a `.gitignore`, checked with `git check-ignore` |
+102 tasks in 17 categories (`evals/run.sh list` prints them all):
+
+| Category | Tasks | What they test |
+|---|---:|---|
+| fix-test, fix-build | 12 | find and fix a bug so the tests or the build pass, tests untouched |
+| implement | 6 | fill in a function to satisfy tests or a doc comment |
+| add-flag, config | 7 | add a command-line flag; write a config file or npm scripts |
+| explain, inspect | 8 | answer a question about the code without changing it |
+| rename, refactor | 17 | multi-file changes: rename across modules, extract or move modules, add a parameter or an enum variant, callbacks to async, a dataclass |
+| write-test | 3 | write tests that catch broken implementations (`mutants/`) |
+| search | 12 | tool-heavy work over many files: callers, imports, unused code, env vars, broken links, a version bump |
+| long-session | 7 | sessions of 4 to 12 message turns over long files in a small window, so the context is compacted; facts and rules from early turns must survive. `long-session-two-hours` (12 turns, at least three compactions, up to two hours) is marked `slow` |
+| mcp | 8 | tools and resources of one or two local fake MCP servers (`_fixtures/fake_mcp.py`), including a tool error |
+| hooks | 5 | PreToolUse, PostToolUse, UserPromptSubmit and Stop hooks that block, add context or give feedback |
+| skills | 5 | choosing and following skills, including one that bundles a script |
+| media | 8 | Word, Excel, PowerPoint, CSV, notebook, PDF and audio files read through media input |
+| rewind | 4 | rewinding files, the conversation or both, and to before the first turn |
+
+The media samples are our own text, written by `_fixtures/make_media.py` (the audio memo with
+macOS `say` and `ffmpeg`). The PDF and audio tasks need pdfium and a Whisper model, named by
+`MANTHAN_TEST_PDFIUM_LIBRARY` and `MANTHAN_TEST_WHISPER_MODEL`.
 
 Checkers are deterministic: they run the repo's tests or the program on fixed inputs, compare
 files with the pristine repo (`unchanged`), and match explanations against keyword patterns
@@ -138,12 +201,23 @@ pass fails the task.
 2. `evals/run.sh check-tasks --task <name> --verbose` must say `ok` for every case: the
    untouched repo and every bad variant rejected, the solution accepted.
 3. Keep it small enough for a ~4B local model: one or two files to read, one clear goal.
+4. Things the agent did (a compaction, a tool, a hook) are checked through `EVAL_RUN`; give
+   `solution/` and `bad/` a `run.json` with the fields the checker reads.
+
+## Prompt versions
+
+The system prompt, compaction prompt and tool descriptions live in
+`crates/manthan-agent-core/prompts/v<N>/`; each report names the version it ran with. Results
+per version and model are in `baselines/` (see `baselines/README.md` for the comparison).
 
 ## Checking the runner
 
 The runner is a workspace crate (`manthan-evals`), so `just check` covers it: formatting, clippy
-(warnings as errors), the tests and cargo-deny. The tests include `tests/checkers.rs` (every checker against its reference solutions) and
-`tests/mock_run.rs`: the `manthan-eval` binary against a scripted OpenAI-compatible server on
-127.0.0.1 that solves three tasks and fails a fourth, checking pass rate, token and tool-call
-counts, the tool-call error, the API key read from the named variable, and the JSON, markdown and
-baseline files.
+(warnings as errors), the tests and cargo-deny. `evals/check.sh` runs the runner's checks and
+the whole task suite's self-check without the rest of the workspace. The tests include
+`tests/checkers.rs` (every checker against its reference solutions; at least 100 tasks and
+every category) and `tests/mock_run.rs`: the `manthan-eval` binary against a scripted
+OpenAI-compatible server on 127.0.0.1, which solves and fails tasks on purpose and drives MCP,
+hook, skill, rewind and media tasks through the real runtime, checking pass rate, token and
+tool-call counts, the API key read from the named variable, and the JSON, markdown and baseline
+files.

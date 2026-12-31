@@ -1,0 +1,16 @@
+  prompt = "In greet.py, make `greet` add an exclamation mark at the end. Use the edit tool."
+  category = "rewind"
+  language = "python"
+
+  [[turns]]
+  prompt = "Also make `greet` put the name in upper case. Use the edit tool."
+
+  # Files go back to how they were after the first turn; the conversation stays.
+  [[turns]]
+  rewind = { turn = 1, scope = "files" }
+
+  [[turns]]
+  prompt = "I restored greet.py from a checkpoint. What exactly does greet(\"Ann\") return now? Check the file, then answer with just the string."
+
+[config.checkpoints]
+enabled = true

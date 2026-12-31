@@ -1,0 +1,5 @@
+# Settings of the mail service
+[mail]
+pool_size = 15
+timeout_ms = 2887
+log_level = "warn"

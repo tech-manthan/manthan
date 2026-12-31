@@ -1,0 +1,6 @@
+prompt = "Add an entry to CHANGELOG.md for version 1.4.0, released 2026-12-01: we added CSV export of reports, and fixed the crash when a report has no rows. Follow this project's changelog skill."
+category = "skills"
+language = "markdown"
+
+[config.skills]
+enabled = true

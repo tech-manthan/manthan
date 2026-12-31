@@ -1,0 +1,6 @@
+  prompt = "Write models.py with a Python `@dataclass` named `Customer` whose fields match the columns of the `customers` table, in the same order and with matching Python types (int, str, bool, float). Get the columns with the `describe_table` tool of the `db` MCP server."
+  category = "mcp"
+  language = "python"
+
+[config.mcp]
+enabled = true

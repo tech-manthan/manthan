@@ -1,0 +1,3 @@
+prompt = "accounts.py repeats the same email check and clean-up in `signup`, `change_email` and `invite`. Extract it into one function `normalize_email(email)` that returns the trimmed, lower-cased address or raises ValueError, and use it in all three. The tests in tests/ must pass; do not change them."
+category = "refactor"
+language = "python"

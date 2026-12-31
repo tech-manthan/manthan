@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "tracker": {
+      "command": "python3",
+      "args": [
+        "{{tasks_dir}}/_fixtures/fake_mcp.py",
+        "{{task_dir}}/tracker.json"
+      ]
+    }
+  }
+}

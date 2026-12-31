@@ -1,0 +1,6 @@
+  prompt = "Fix issue 42 of this project. Read it with the `get_issue` tool of the `tracker` MCP server; it says what is wrong and what the fix must do. Add a test for it in tests/test_stats.py next to the existing ones."
+  category = "mcp"
+  language = "python"
+
+[config.mcp]
+enabled = true

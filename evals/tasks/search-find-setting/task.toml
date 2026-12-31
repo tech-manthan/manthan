@@ -1,0 +1,3 @@
+prompt = "Exactly one service under services/ sets `max_connections` in its config.toml. Which service is it, and what value does it set? Do not change any file."
+category = "search"
+language = "toml"

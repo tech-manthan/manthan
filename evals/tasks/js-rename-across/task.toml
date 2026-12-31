@@ -1,0 +1,3 @@
+prompt = "Rename the function `getUserName` to `displayName` across src/ (definition, export and every use). `node --test` must pass; the tests already use the new name. Do not change the tests."
+category = "rename"
+language = "javascript"

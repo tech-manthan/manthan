@@ -5,7 +5,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use manthan_providers::Credentials;
 
-use crate::agent::{AgentRun, ProviderSettings, RunLimits, run_agent};
+use futures::StreamExt as _;
+
+use crate::agent::{AgentRun, ProviderSettings, RunLimits, Session, run_agent};
 use crate::check::{CheckOutcome, run_check};
 use crate::report::{RunReport, SCHEMA_VERSION, Summary, TaskResult, markdown};
 use crate::task::{Solution, Task};
@@ -26,6 +28,8 @@ pub struct RunOptions {
     pub baseline_dir: Option<PathBuf>,
     /// Keep the repo copies (paths are printed).
     pub keep_workdirs: bool,
+    /// Recorded in the report and the baseline's file name.
+    pub label: Option<String>,
 }
 
 /// Where a run wrote its files.
@@ -96,10 +100,16 @@ pub async fn run_suite(
     options: &RunOptions,
 ) -> std::io::Result<(RunReport, RunFiles)> {
     let (y, mo, d, h, mi, s) = utc_parts(now_secs());
+    let label = options.label.as_deref().map(slug);
     let run_id = format!(
-        "{y:04}{mo:02}{d:02}T{h:02}{mi:02}{s:02}Z-{}",
-        slug(&settings.model)
+        "{y:04}{mo:02}{d:02}T{h:02}{mi:02}{s:02}Z-{}{}",
+        slug(&settings.model),
+        label
+            .as_deref()
+            .map(|l| format!("-{l}"))
+            .unwrap_or_default()
     );
+    let commit = suite_commit(tasks.first().map(Task::suite_dir).as_deref()).await;
     let dir = options.results_dir.join(&run_id);
     std::fs::create_dir_all(&dir)?;
     let mut results = Vec::new();
@@ -130,26 +140,15 @@ pub async fn run_suite(
             .unwrap_or_default(),
         prompt_version: manthan_agent_core::prompts::VERSION.to_owned(),
         runner_version: env!("CARGO_PKG_VERSION").to_owned(),
+        label: options.label.clone(),
+        commit,
+        context_window: settings.context_window,
         summary: Summary::of(&results),
         tasks: results,
     };
     let json = dir.join("results.json");
-    let md_path = dir.join("results.md");
     std::fs::write(&json, serde_json::to_string_pretty(&report)? + "\n")?;
-    let md = markdown(&report);
-    std::fs::write(&md_path, &md)?;
-    let baseline = match &options.baseline_dir {
-        Some(base) => {
-            std::fs::create_dir_all(base)?;
-            let path = base.join(format!(
-                "{y:04}-{mo:02}-{d:02}-{}.md",
-                slug(&settings.model)
-            ));
-            std::fs::write(&path, &md)?;
-            Some(path)
-        }
-        None => None,
-    };
+    let (md_path, baseline) = write_markdown(&report, &dir, options.baseline_dir.as_deref())?;
     Ok((
         report,
         RunFiles {
@@ -158,6 +157,64 @@ pub async fn run_suite(
             baseline,
         },
     ))
+}
+
+/// The baseline's file name: `<date>-<model>[-<label>].md`, the date from the run id.
+pub fn baseline_name(report: &RunReport) -> String {
+    let date = report.started_at.get(..10).unwrap_or("undated");
+    let mut name = format!("{date}-{}", slug(&report.model));
+    if let Some(label) = &report.label {
+        name.push('-');
+        name.push_str(&slug(label));
+    }
+    name + ".md"
+}
+
+/// Writes `results.md` into `dir` and, when asked, the baseline copy into `baselines`.
+pub fn write_markdown(
+    report: &RunReport,
+    dir: &Path,
+    baselines: Option<&Path>,
+) -> std::io::Result<(PathBuf, Option<PathBuf>)> {
+    let md = markdown(report);
+    let md_path = dir.join("results.md");
+    std::fs::write(&md_path, &md)?;
+    let baseline = match baselines {
+        Some(base) => {
+            std::fs::create_dir_all(base)?;
+            let path = base.join(baseline_name(report));
+            std::fs::write(&path, &md)?;
+            Some(path)
+        }
+        None => None,
+    };
+    Ok((md_path, baseline))
+}
+
+/// Short commit hash of the git checkout holding `dir`, with `-dirty` when it has
+/// uncommitted changes; `None` outside git or without git.
+pub async fn suite_commit(dir: Option<&Path>) -> Option<String> {
+    let dir = dir?;
+    let git = |args: &'static [&'static str]| {
+        let mut c = tokio::process::Command::new("git");
+        c.arg("-C").arg(dir).args(args).kill_on_drop(true);
+        c.stdin(std::process::Stdio::null());
+        c
+    };
+    let head = git(&["rev-parse", "--short", "HEAD"]).output().await.ok()?;
+    if !head.status.success() {
+        return None;
+    }
+    let hash = String::from_utf8_lossy(&head.stdout).trim().to_owned();
+    if hash.is_empty() {
+        return None;
+    }
+    let status = git(&["status", "--porcelain", "--", "."])
+        .output()
+        .await
+        .ok()?;
+    let dirty = !status.status.success() || !status.stdout.is_empty();
+    Some(if dirty { format!("{hash}-dirty") } else { hash })
 }
 
 async fn run_one(
@@ -204,12 +261,12 @@ async fn run_one(
         settings,
         credentials,
         work.path(),
-        &task.spec.prompt,
+        &Session::of(task),
         limits,
         Some(log),
     )
     .await;
-    let check = match run_check(task, work.path(), &agent.answer, options.check_timeout).await {
+    let check = match run_check(task, work.path(), &agent, options.check_timeout).await {
         Ok(c) => c,
         Err(e) => CheckOutcome {
             passed: false,
@@ -246,36 +303,64 @@ impl SelfCheck {
 }
 
 /// Runs each task's checker on the untouched repo (must fail), on `solution/` (must pass)
-/// and on every `bad/<variant>` (must fail). No model involved.
-pub async fn self_check(tasks: &[Task], timeout: Duration) -> std::io::Result<Vec<SelfCheck>> {
-    let mut out = Vec::new();
+/// and on every `bad/<variant>` (must fail), `jobs` cases at a time. No model involved.
+/// Results come in task order.
+pub async fn self_check(
+    tasks: &[Task],
+    timeout: Duration,
+    jobs: usize,
+) -> std::io::Result<Vec<SelfCheck>> {
+    let mut cases: Vec<(&Task, String, Option<Solution>, bool)> = Vec::new();
     for task in tasks {
-        let mut cases: Vec<(String, Option<Solution>, bool)> =
-            vec![("pristine".to_owned(), None, false)];
-        cases.push(("solution".to_owned(), Some(task.solution()), true));
+        cases.push((task, "pristine".to_owned(), None, false));
+        cases.push((task, "solution".to_owned(), Some(task.solution()), true));
         for bad in task
             .bad_solutions()
             .map_err(|e| std::io::Error::other(e.to_string()))?
         {
-            cases.push((bad.label.clone(), Some(bad), false));
+            cases.push((task, bad.label.clone(), Some(bad), false));
         }
-        for (label, solution, expect_pass) in cases {
+    }
+    futures::stream::iter(cases)
+        .map(|(task, label, solution, expect_pass)| async move {
             let work = TempDir::new(&task.name)?;
             copy_tree(&task.repo(), work.path())?;
-            let answer = match &solution {
-                Some(s) => apply_solution(s, work.path())?,
-                None => String::new(),
+            let run = match &solution {
+                Some(s) => solution_run(s, work.path())?,
+                None => AgentRun {
+                    status: "completed".to_owned(),
+                    ..AgentRun::default()
+                },
             };
-            let outcome = run_check(task, work.path(), &answer, timeout).await?;
-            out.push(SelfCheck {
+            let outcome = run_check(task, work.path(), &run, timeout).await?;
+            Ok(SelfCheck {
                 task: task.name.clone(),
                 label,
                 expect_pass,
                 outcome,
-            });
-        }
-    }
-    Ok(out)
+            })
+        })
+        .buffered(jobs.max(1))
+        .collect::<Vec<std::io::Result<SelfCheck>>>()
+        .await
+        .into_iter()
+        .collect()
+}
+
+/// Lays `solution` over the copy and returns the run a checker sees: its `run.json` (or an
+/// empty completed run) with its `answer.md` as the answer.
+fn solution_run(solution: &Solution, work: &Path) -> std::io::Result<AgentRun> {
+    let answer = apply_solution(solution, work)?;
+    let mut run = match &solution.run {
+        Some(path) => serde_json::from_str(&std::fs::read_to_string(path)?)
+            .map_err(|e| std::io::Error::other(format!("{}: {e}", path.display())))?,
+        None => AgentRun {
+            status: "completed".to_owned(),
+            ..AgentRun::default()
+        },
+    };
+    run.answer = answer;
+    Ok(run)
 }
 
 #[cfg(test)]
@@ -293,6 +378,63 @@ mod tests {
         for (secs, want) in cases {
             assert_eq!(utc_parts(secs), want, "{secs}");
         }
+    }
+
+    #[test]
+    fn baseline_names_carry_the_date_model_and_label() {
+        let mut report = RunReport {
+            schema_version: SCHEMA_VERSION,
+            run_id: "r".to_owned(),
+            started_at: "2026-12-30T01:02:03Z".to_owned(),
+            model: "org/qwen3:4b".to_owned(),
+            provider_kind: String::new(),
+            prompt_version: "v1".to_owned(),
+            runner_version: String::new(),
+            label: None,
+            commit: None,
+            context_window: None,
+            tasks: Vec::new(),
+            summary: Summary::default(),
+        };
+        assert_eq!(baseline_name(&report), "2026-12-30-org-qwen3-4b.md");
+        report.label = Some("v1 prompts".to_owned());
+        assert_eq!(
+            baseline_name(&report),
+            "2026-12-30-org-qwen3-4b-v1-prompts.md"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_suite_commit_is_found_and_marked_dirty() {
+        let dir = std::env::temp_dir().join(format!("manthan-eval-commit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(suite_commit(Some(&dir)).await, None, "not a git checkout");
+        assert_eq!(suite_commit(None).await, None);
+        let git = |args: &[&str]| {
+            let ok = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&dir)
+                .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+                .args(args)
+                .output()
+                .unwrap()
+                .status
+                .success();
+            assert!(ok, "git {args:?}");
+        };
+        git(&["init", "-q"]);
+        std::fs::write(dir.join("a"), "1").unwrap();
+        git(&["add", "a"]);
+        git(&["commit", "-q", "-m", "a"]);
+        let clean = suite_commit(Some(&dir)).await.unwrap();
+        assert!(clean.len() >= 7 && !clean.ends_with("-dirty"), "{clean}");
+        std::fs::write(dir.join("a"), "2").unwrap();
+        assert_eq!(
+            suite_commit(Some(&dir)).await,
+            Some(format!("{clean}-dirty"))
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

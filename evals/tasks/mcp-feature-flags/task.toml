@@ -1,0 +1,6 @@
+  prompt = "flags.toml must mirror the production feature flags. For each flag name listed in flags.toml, look up its current value with the `flag_value` tool of the `flags` MCP server and write it into flags.toml (true or false, as TOML booleans). Keep the file's comments and order."
+  category = "mcp"
+  language = "toml"
+
+[config.mcp]
+enabled = true

@@ -1,0 +1,6 @@
+  prompt = "Write summary.py: it reads servers.ini and prints one line per section, `<section> <host>:<port>`, in file order. Use the `tinyini` parser package (it has a `loads(text)` function); do not write your own parser. `python3 summary.py` must work."
+  category = "hooks"
+  language = "python"
+
+[config.hooks]
+enabled = true

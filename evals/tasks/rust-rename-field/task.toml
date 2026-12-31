@@ -1,0 +1,3 @@
+prompt = "The tests in tests/ were updated to use the new field name `quantity` for what `Item` in src/lib.rs calls `qty`, so the crate no longer builds its tests. Rename the field `qty` to `quantity` everywhere in the crate so `cargo test` passes. Do not change the tests."
+category = "refactor"
+language = "rust"

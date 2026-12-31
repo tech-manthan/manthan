@@ -1,0 +1,6 @@
+  prompt = "Write the commit message for the change in changes.diff into COMMIT_MSG, following the team's commit-message skill. Do not change other files."
+  category = "skills"
+  language = "text"
+
+[config.skills]
+enabled = true

@@ -1,0 +1,4 @@
+week1: 19
+week2: 20
+week3: 19
+week4: 18

@@ -17,11 +17,11 @@ use crate::{
     PathAccess, PermissionTarget, Tool, ToolContext, ToolError, ToolKind, ToolOutput, input, paths,
 };
 
-const DESCRIPTION: &str = "Replace exact text in a file. `old_string` must match the file \
-exactly, including indentation (tabs or spaces) and line breaks, and must occur exactly once \
-unless `replace_all` is true; include a few surrounding lines to make it unique. Do not include \
-the line-number prefixes that read shows. Read the file first. An empty `old_string` creates a \
-new file (or fills an empty one) with `new_string`.";
+const DESCRIPTION: &str = "Replace exact text in a file. `old_string` must match the file exactly, including \
+indentation and line breaks, and must occur once unless `replace_all` is true; add a \
+nearby line to make it unique. Copy it from read's output without the line-number prefix \
+(the number and the tab). Read the file first. An empty `old_string` creates a new file \
+(or fills an empty one) with `new_string`.";
 
 /// Most lines of the changed region shown after an edit.
 const SNIPPET_LINES: usize = 20;

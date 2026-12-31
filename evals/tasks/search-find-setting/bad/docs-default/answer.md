@@ -1,0 +1,1 @@
+All services use the default `max_connections` of 10 (docs/tuning.md).

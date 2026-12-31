@@ -5,14 +5,23 @@ use std::path::Path;
 use std::time::Duration;
 
 use manthan_evals::suite::self_check;
-use manthan_evals::task::load_tasks;
+use manthan_evals::task::{Category, load_tasks};
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn every_checker_accepts_its_solution_and_rejects_the_rest() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tasks");
     let tasks = load_tasks(&root, &[]).unwrap();
-    assert!(tasks.len() >= 20, "the suite has {} tasks", tasks.len());
-    let results = self_check(&tasks, Duration::from_secs(300)).await.unwrap();
+    assert!(tasks.len() >= 100, "the suite has {} tasks", tasks.len());
+    for category in Category::ALL {
+        assert!(
+            tasks.iter().any(|t| t.spec.category == category),
+            "no task in category {}",
+            category.as_str()
+        );
+    }
+    let results = self_check(&tasks, Duration::from_secs(300), 4)
+        .await
+        .unwrap();
     let wrong: Vec<String> = results
         .iter()
         .filter(|r| !r.ok())

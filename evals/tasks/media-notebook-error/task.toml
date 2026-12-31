@@ -1,0 +1,6 @@
+  prompt = "The notebook analysis.ipynb stopped with an error from our code in money.py. Read the notebook's outputs to see what input broke it, and fix `parse_amount` so that kind of amount works. Keep the existing behaviour for plain amounts."
+  category = "media"
+  language = "python"
+
+[config.media]
+enabled = true

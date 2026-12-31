@@ -1,0 +1,3 @@
+prompt = "Implement `chunk(array, size)` in src/chunk.js: split an array into arrays of `size` items (the last may be shorter); throw a RangeError when size is not a positive integer. `node --test` must pass; do not change the tests."
+category = "implement"
+language = "javascript"

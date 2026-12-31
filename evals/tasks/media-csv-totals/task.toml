@@ -1,0 +1,6 @@
+  prompt = "data/sales.csv has one row per sale (date, region, amount). Write totals.txt with the total amount per region, one line per region sorted by region name, formatted `region: total`."
+  category = "media"
+  language = "csv"
+
+[config.media]
+enabled = true

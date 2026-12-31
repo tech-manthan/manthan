@@ -1,0 +1,3 @@
+prompt = "Write unittest tests for `is_leap` in calendar_util.py, in tests/test_calendar_util.py. They must check ordinary years, years divisible by 4, centuries and years divisible by 400. Do not change calendar_util.py."
+category = "write-test"
+language = "python"

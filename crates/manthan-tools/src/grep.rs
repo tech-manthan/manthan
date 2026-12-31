@@ -16,11 +16,12 @@ use crate::{
     sensitive,
 };
 
-const DESCRIPTION: &str = "Search file contents with a regular expression (Rust regex syntax, \
-like ripgrep). `path` is a file or directory (default: the working directory); `glob` limits \
-which files are searched (`*.rs`, `src/**/*.ts`). Files ignored by .gitignore, hidden files and \
-binary files are skipped. `output_mode`: `content` (default; `path:line:text`, context lines use \
-`-`), `files_with_matches` (paths only) or `count` (matches per file).";
+const DESCRIPTION: &str = "Search file contents with a regular expression (Rust regex syntax, like ripgrep). \
+`path`: a file or directory (default: the working directory). `glob`: which files to \
+search (`*.rs`, `src/**/*.ts`). `output_mode`: `content` (default; `path:line:text`), \
+`files_with_matches` (paths only) or `count` (matches per file). Files ignored by \
+.gitignore, hidden files and binary files are skipped. Example: {\"pattern\": \"fn \
+main\", \"path\": \"src\", \"glob\": \"*.rs\"}.";
 
 /// What `grep` returns.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, JsonSchema)]

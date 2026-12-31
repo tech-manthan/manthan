@@ -1,0 +1,6 @@
+# Production feature flags, mirrored by hand.
+[flags]
+new_checkout = "true"
+# Off until the redesign ships.
+dark_mode = "false"
+beta_search = "true"

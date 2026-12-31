@@ -1,0 +1,12 @@
+{
+  "name": "inventory",
+  "tools": [
+    {
+      "name": "stock_level",
+      "description": "Units in stock for one product SKU.",
+      "inputSchema": {"type": "object", "properties": {"sku": {"type": "string", "description": "Product SKU, e.g. KB-104"}}, "required": ["sku"]},
+      "key": "sku",
+      "answers": {"KB-104": "KB-104: 37 units in stock (warehouse North)", "MS-220": "MS-220: 0 units in stock (back-ordered)", "HD-007": "HD-007: 512 units in stock (warehouse South)", "*": "ERROR: unknown SKU"}
+    }
+  ]
+}

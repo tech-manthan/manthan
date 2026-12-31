@@ -1,0 +1,6 @@
+  prompt = "prices.json lists product prices in EUR. Add a `usd` price to every product: get today's EUR to USD rate with the `rate` tool of the `fx` MCP server (pair `EUR/USD`), multiply, and round to 2 decimals. Keep the existing fields."
+  category = "mcp"
+  language = "json"
+
+[config.mcp]
+enabled = true

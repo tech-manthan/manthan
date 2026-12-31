@@ -18,15 +18,15 @@ use crate::{
 /// Bytes looked at for a NUL byte to call a file binary.
 const BINARY_SNIFF_BYTES: usize = 8192;
 
-const DESCRIPTION: &str = "Read a text file. Returns lines as `<line number>\\t<text>` (numbers \
-start at 1; the number and tab are not part of the file). By default the first lines up to a \
-limit are returned; use `offset` (first line, 1-based) and `limit` (number of lines) to page \
-through long files. Very long lines are cut. Binary files are refused, except that when media input is on pictures, PDFs, Word, \
-PowerPoint, Excel and OpenDocument files, notebooks, audio and video are converted: give `pages` \
-(\"3-5\": pages, slides, rows or cells) or `seconds` (\"30-90\") to read part of one; a CSV \
-file is read as a table only with `pages`. Paths are relative to the \
-working directory or absolute. When a tool output was too long it was saved and the result names \
-a handle: read it with {\"handle\": \"<handle>\", \"offset\": N}.";
+const DESCRIPTION: &str = "Read a file. Text comes back as `<line number>\\t<text>` per line (numbers start at 1; \
+the number and tab are not part of the file). Long files: page with `offset` (first \
+line, 1-based) and `limit` (number of lines). Very long lines are cut. Binary files are \
+refused, except that when media input is on pictures, PDFs, Word, PowerPoint, Excel and \
+OpenDocument files, notebooks, audio and video are converted: give `pages` (\"3-5\": \
+pages, slides, rows or cells) or `seconds` (\"30-90\") to read part of one; a CSV file \
+is read as a table only with `pages`. Paths are relative to the working directory or \
+absolute. A cut tool output names a handle: read it with {\"handle\": \"<handle>\", \
+\"offset\": N}.";
 
 /// Input of `read`.
 #[derive(Debug, Deserialize, JsonSchema)]

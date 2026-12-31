@@ -1,0 +1,26 @@
+{
+  "name": "db",
+  "tools": [
+    {
+      "name": "describe_table",
+      "description": "Columns of a database table: name, SQL type, nullability.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "table": {
+            "type": "string",
+            "description": "Table name"
+          }
+        },
+        "required": [
+          "table"
+        ]
+      },
+      "key": "table",
+      "answers": {
+        "customers": "customers:\n  id        INTEGER  NOT NULL\n  email     TEXT     NOT NULL\n  full_name TEXT     NOT NULL\n  is_active BOOLEAN  NOT NULL\n  balance   REAL     NOT NULL",
+        "*": "ERROR: no such table"
+      }
+    }
+  ]
+}

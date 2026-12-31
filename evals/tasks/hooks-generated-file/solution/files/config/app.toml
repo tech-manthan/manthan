@@ -1,0 +1,4 @@
+# Local overrides of vendor/defaults.py.
+[app]
+retries = 5
+timeout_secs = 45

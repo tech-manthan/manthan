@@ -1,0 +1,5 @@
+# Settings of the jobs service
+[jobs]
+pool_size = 9
+timeout_ms = 3779
+log_level = "debug"

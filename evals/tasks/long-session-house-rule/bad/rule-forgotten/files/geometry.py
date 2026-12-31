@@ -1,0 +1,22 @@
+"""Geometry helpers."""
+
+import math
+
+
+def circle_area(r):
+    """Returns the area of a circle of radius r."""
+    return math.pi * r * r
+
+
+def circle_perimeter(r: float) -> float:
+    """Returns the perimeter of a circle of radius r."""
+    return 2 * math.pi * r
+
+
+def square_area(side):
+    """Area of a square."""
+    return side * side
+
+
+def square_diagonal(side):
+    return side * math.sqrt(2)

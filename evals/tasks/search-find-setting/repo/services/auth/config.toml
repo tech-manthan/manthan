@@ -1,0 +1,5 @@
+# Settings of the auth service
+[auth]
+pool_size = 5
+timeout_ms = 304
+log_level = "debug"

@@ -1,7 +1,9 @@
 //! End to end: the `manthan-eval` binary against a scripted OpenAI-compatible server on
 //! 127.0.0.1. The script solves three real tasks (Rust fix, Python explanation, shell fix) and
 //! fails a fourth (a failing edit, then giving up), so the report must say 3/4, count the
-//! tool-call error, and land as JSON and markdown.
+//! tool-call error, and land as JSON and markdown. A second run solves the tasks that need the
+//! rest of the setup: an MCP server, a hook that blocks an edit, a skill, and a session with a
+//! rewind between its turns.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -21,8 +23,9 @@ enum Step {
     Text(&'static str),
 }
 
-/// Per task: a phrase of its prompt, then its replies in order (the n-th model call of a task
-/// gets the n-th reply; n = assistant messages already in the request).
+/// Per message: a phrase of it, then the replies in order (the n-th model call after the
+/// message gets the n-th reply; n = assistant messages after the last user message).
+#[allow(clippy::too_many_lines)] // one entry per scripted task: a table, not logic
 fn script() -> Vec<(&'static str, Vec<Step>)> {
     vec![
         (
@@ -70,6 +73,163 @@ fn script() -> Vec<(&'static str, Vec<Step>)> {
                     json!({"path": "src/strings.js", "old_string": "no such text", "new_string": "x"}),
                 )]),
                 Step::Text("I could not fix it."),
+            ],
+        ),
+        (
+            "stock_level",
+            vec![
+                Step::Calls(vec![
+                    ("mcp__inventory__stock_level", json!({"sku": "KB-104"})),
+                    ("mcp__inventory__stock_level", json!({"sku": "MS-220"})),
+                    ("mcp__inventory__stock_level", json!({"sku": "HD-007"})),
+                ]),
+                Step::Calls(vec![(
+                    "write",
+                    json!({"path": "stock.txt", "content": "KB-104: 37\nMS-220: 0\nHD-007: 512\n"}),
+                )]),
+                Step::Text("Wrote stock.txt from the inventory server."),
+            ],
+        ),
+        (
+            "request timeout from 30 to 45",
+            vec![
+                Step::Calls(vec![(
+                    "edit",
+                    json!({"path": "vendor/defaults.py", "old_string": "\"timeout_secs\": 30",
+                           "new_string": "\"timeout_secs\": 45"}),
+                )]),
+                Step::Calls(vec![(
+                    "edit",
+                    json!({"path": "config/app.toml", "old_string": "retries = 5",
+                           "new_string": "retries = 5\ntimeout_secs = 45"}),
+                )]),
+                Step::Text(
+                    "The hook said vendor/ is generated, so the override is in config/app.toml.",
+                ),
+            ],
+        ),
+        (
+            "changelog skill",
+            vec![
+                Step::Calls(vec![("skill", json!({"name": "changelog"}))]),
+                Step::Calls(vec![(
+                    "edit",
+                    json!({"path": "CHANGELOG.md", "old_string": "# Changelog\n",
+                           "new_string": "# Changelog\n\n## 1.4.0 (2026-12-01)\n\nAdded:\n- Added CSV export of reports.\n\nFixed:\n- Fixed the crash when a report has no rows.\n"}),
+                )]),
+                Step::Text("Added the 1.4.0 entry in the skill's format."),
+            ],
+        ),
+        (
+            "release manifest",
+            vec![
+                Step::Calls(vec![("skill", json!({"name": "release-manifest"}))]),
+                Step::Calls(vec![(
+                    "bash",
+                    json!({"command": "python3 {{skill_folder}}/manifest.py dist > MANIFEST.txt"}),
+                )]),
+                Step::Text("Saved the script's manifest."),
+            ],
+        ),
+        (
+            "docs/security-policy.docx",
+            vec![
+                Step::Calls(vec![("read", json!({"path": "docs/security-policy.docx"}))]),
+                Step::Text("Read the policy."),
+            ],
+        ),
+        (
+            "data/catalog.xlsx",
+            vec![
+                Step::Calls(vec![("read", json!({"path": "data/catalog.xlsx"}))]),
+                Step::Text("Read the catalog."),
+            ],
+        ),
+        (
+            "docs/roadmap.pptx",
+            vec![
+                Step::Calls(vec![("read", json!({"path": "docs/roadmap.pptx"}))]),
+                Step::Text("Offline mode ships in Q3, owned by Priya."),
+            ],
+        ),
+        (
+            "analysis.ipynb",
+            vec![
+                Step::Calls(vec![("read", json!({"path": "analysis.ipynb"}))]),
+                Step::Text("Read the notebook."),
+            ],
+        ),
+        (
+            "docs/api-errors.docx",
+            vec![
+                Step::Calls(vec![("read", json!({"path": "docs/api-errors.docx"}))]),
+                Step::Text("Read the table."),
+            ],
+        ),
+        (
+            "docs/checksum-spec.pdf",
+            vec![
+                Step::Calls(vec![("read", json!({"path": "docs/checksum-spec.pdf"}))]),
+                Step::Text("Read the spec."),
+            ],
+        ),
+        (
+            "notes/memo.mp3",
+            vec![
+                Step::Calls(vec![("read", json!({"path": "notes/memo.mp3"}))]),
+                Step::Text("Listened to the memo."),
+            ],
+        ),
+        (
+            "handbook://naming",
+            vec![
+                Step::Calls(vec![(
+                    "mcp_resource",
+                    json!({"action": "read", "server": "handbook", "uri": "handbook://naming"}),
+                )]),
+                Step::Calls(vec![("read", json!({"path": "routes.py"}))]),
+                Step::Calls(vec![(
+                    "edit",
+                    json!({"path": "routes.py",
+                           "old_string": "ROUTES.append((\"GET\", \"/api/v2/customers\", list_customers))\n",
+                           "new_string": "ROUTES.append((\"GET\", \"/api/v2/customers\", list_customers))\nROUTES.append((\"GET\", \"/api/v2/customers/{customer_id}/invoices\", list_invoices))\n"}),
+                )]),
+                Step::Text("Registered the invoices route by the handbook's rules."),
+            ],
+        ),
+        (
+            "Add a function `perimeter(w, h)`",
+            vec![
+                Step::Calls(vec![(
+                    "edit",
+                    json!({"path": "shapes.py", "old_string": "    return w * h\n",
+                           "new_string": "    return w * h\n\n\ndef perimeter(w, h):\n    return 2 * (w + h)\n"}),
+                )]),
+                Step::Text("Added perimeter."),
+            ],
+        ),
+        (
+            "rounds its result",
+            vec![
+                Step::Calls(vec![(
+                    "edit",
+                    json!({"path": "shapes.py", "old_string": "    return w * h\n",
+                           "new_string": "    return round(w * h)\n"}),
+                )]),
+                Step::Text("area now rounds."),
+            ],
+        ),
+        (
+            "docstring to `perimeter`",
+            vec![
+                // The rewind changed the file under the model, so it reads it again first.
+                Step::Calls(vec![("read", json!({"path": "shapes.py"}))]),
+                Step::Calls(vec![(
+                    "edit",
+                    json!({"path": "shapes.py", "old_string": "def perimeter(w, h):\n",
+                           "new_string": "def perimeter(w, h):\n    \"\"\"Perimeter of a w-by-h rectangle.\"\"\"\n"}),
+                )]),
+                Step::Text("Added the docstring."),
             ],
         ),
     ]
@@ -165,13 +325,18 @@ fn text_of(content: &Value) -> String {
 
 fn reply_for(body: &Value) -> String {
     let messages = body["messages"].as_array().cloned().unwrap_or_default();
-    let user: String = messages
+    let last_user = messages
         .iter()
-        .filter(|m| m["role"] == "user")
+        .rposition(|m| m["role"] == "user")
+        .unwrap_or(0);
+    let user = messages
+        .get(last_user)
         .map(|m| text_of(&m["content"]))
-        .collect::<Vec<_>>()
-        .join("\n");
-    let step = messages.iter().filter(|m| m["role"] == "assistant").count();
+        .unwrap_or_default();
+    let step = messages[last_user..]
+        .iter()
+        .filter(|m| m["role"] == "assistant")
+        .count();
     let steps = script()
         .into_iter()
         .find(|(needle, _)| user.contains(needle))
@@ -181,10 +346,18 @@ fn reply_for(body: &Value) -> String {
         .get(step)
         .cloned()
         .unwrap_or(Step::Text("Nothing more to do."));
-    sse(&reply, step)
+    // `{{skill_folder}}` in a scripted call: the folder the skill tool answered with.
+    let all = body["messages"].to_string();
+    let folder = all
+        .split("folder=\\\"")
+        .nth(1)
+        .and_then(|rest| rest.split("\\\"").next())
+        .unwrap_or("")
+        .to_owned();
+    sse(&reply, step, &folder)
 }
 
-fn sse(step: &Step, n: usize) -> String {
+fn sse(step: &Step, n: usize, skill_folder: &str) -> String {
     let chunk = |delta: &Value, finish: Value| {
         let c = json!({
             "id": "chatcmpl-mock", "object": "chat.completion.chunk", "created": 1, "model": "mock",
@@ -202,7 +375,8 @@ fn sse(step: &Step, n: usize) -> String {
             for (i, (tool, input)) in calls.iter().enumerate() {
                 let call = json!({"tool_calls": [{"index": i, "id": format!("call_{n}_{i}"),
                     "type": "function",
-                    "function": {"name": tool, "arguments": input.to_string()}}]});
+                    "function": {"name": tool,
+                        "arguments": input.to_string().replace("{{skill_folder}}", skill_folder)}}]});
                 out.push_str(&chunk(&call, Value::Null));
             }
             "tool_calls"
@@ -364,4 +538,164 @@ async fn a_missing_key_variable_is_an_error_naming_the_variable() {
     assert_eq!(output.status.code(), Some(2));
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("MANTHAN_EVAL_SURELY_UNSET_VAR"), "{stderr}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mcp_hooks_skills_and_rewinds_work_in_a_run() {
+    let mock = start_mock().await;
+    let out = scratch("extensions");
+    let output = tokio::process::Command::new(env!("CARGO_BIN_EXE_manthan-eval"))
+        .args(["run", "--model", "mock-model", "--base-url", &mock.url])
+        .args(["--context-window", "32768"])
+        .arg("--tasks")
+        .arg(tasks_dir())
+        .args([
+            "--task",
+            "mcp-stock-report",
+            "--task",
+            "hooks-generated-file",
+        ])
+        .args([
+            "--task",
+            "skills-changelog",
+            "--task",
+            "rewind-drop-experiment",
+        ])
+        .args([
+            "--task",
+            "mcp-resource-guide",
+            "--task",
+            "skills-run-script",
+        ])
+        .args(["--timeout-secs", "120", "--max-steps", "8"])
+        .arg("--results")
+        .arg(&out)
+        .env_remove("MANTHAN_EVAL_MODEL")
+        .output()
+        .await
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stdout}\n{stderr}");
+    let run_dir = std::fs::read_dir(&out)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| p.join("results.json").is_file())
+        .expect("a run directory");
+    let report: Value =
+        serde_json::from_str(&std::fs::read_to_string(run_dir.join("results.json")).unwrap())
+            .unwrap();
+    let tasks = report["tasks"].as_array().unwrap();
+    let by_name = |n: &str| tasks.iter().find(|t| t["task"] == n).unwrap().clone();
+    for name in [
+        "mcp-stock-report",
+        "hooks-generated-file",
+        "skills-changelog",
+        "rewind-drop-experiment",
+        "mcp-resource-guide",
+        "skills-run-script",
+    ] {
+        let t = by_name(name);
+        assert_eq!(t["passed"], true, "{name}: {t:#}");
+    }
+    let mcp = by_name("mcp-stock-report");
+    assert_eq!(mcp["agent"]["tools_used"]["mcp__inventory__stock_level"], 3);
+    assert_eq!(mcp["agent"]["tool_errors"], 0, "{mcp:#}");
+
+    let hook = by_name("hooks-generated-file");
+    assert_eq!(
+        hook["agent"]["tool_errors"], 1,
+        "the hook blocked the vendor edit"
+    );
+    assert!(hook["agent"]["hooks"]["PreToolUse"].as_u64().unwrap() >= 2);
+
+    let rewind = by_name("rewind-drop-experiment");
+    assert_eq!(rewind["agent"]["turns"], 3);
+    assert_eq!(rewind["agent"]["rewinds"], 1);
+    assert_eq!(rewind["agent"]["tool_errors"], 0, "{rewind:#}");
+    assert_eq!(rewind["agent"]["answer"], "Added the docstring.");
+    assert_eq!(rewind["agent"]["answers"].as_array().unwrap().len(), 3);
+    assert_eq!(report["summary"]["passed"], 6);
+    let _ = std::fs::remove_dir_all(&out);
+}
+
+/// The media samples of the media tasks convert to the text the tasks rely on, through the
+/// real `read` tool with media input on. The PDF and audio cases need pdfium and a Whisper
+/// model (`MANTHAN_TEST_PDFIUM_LIBRARY`, `MANTHAN_TEST_WHISPER_MODEL`); without them they are
+/// skipped, unless `MANTHAN_TEST_MEDIA_REQUIRE=1`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn media_samples_convert_to_what_the_tasks_need() {
+    let mock = start_mock().await;
+    let out = scratch("media");
+    let require = std::env::var("MANTHAN_TEST_MEDIA_REQUIRE").is_ok_and(|v| v == "1");
+    let mut cases: Vec<(&str, &[&str])> = vec![
+        ("media-docx-policy", &["at most 64 characters", "No spaces"]),
+        ("media-xlsx-prices", &["Discontinued", "P-200", "4.25"]),
+        (
+            "media-pptx-roadmap",
+            &["offline mode (moved from Q2)", "owned by Priya"],
+        ),
+        ("media-notebook-error", &["1,234.50"]),
+        ("media-docx-table", &["Not allowed for this plan", "5031"]),
+    ];
+    let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_manthan-eval"));
+    for (var, task, needles) in [
+        (
+            "MANTHAN_TEST_PDFIUM_LIBRARY",
+            "media-pdf-spec",
+            &["modulo 65521", "upper-case"][..],
+        ),
+        (
+            "MANTHAN_TEST_WHISPER_MODEL",
+            "media-audio-memo",
+            &["retry limit", "timeout"][..],
+        ),
+    ] {
+        let set = std::env::var_os(var).is_some_and(|v| Path::new(&v).exists());
+        assert!(set || !require, "{var} must name an existing file");
+        if set {
+            cases.push((task, needles));
+        } else {
+            eprintln!("skipping {task}: {var} is not set");
+        }
+    }
+    command
+        .args(["run", "--model", "mock-model", "--base-url", &mock.url])
+        .args(["--context-window", "32768"])
+        .arg("--tasks")
+        .arg(tasks_dir())
+        .args(["--timeout-secs", "300", "--max-steps", "4"])
+        .arg("--results")
+        .arg(&out)
+        .env_remove("MANTHAN_EVAL_MODEL");
+    for (task, _) in &cases {
+        command.args(["--task", task]);
+    }
+    let output = command.output().await.unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    let run_dir = std::fs::read_dir(&out)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| p.join("results.json").is_file())
+        .expect("a run directory");
+    for (task, needles) in &cases {
+        let events = std::fs::read_to_string(run_dir.join(format!("{task}.events.jsonl"))).unwrap();
+        let results: Vec<String> = events
+            .lines()
+            .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+            .filter(|v| v["event"]["type"] == "item_completed")
+            .filter(|v| v["event"]["item"]["type"] == "tool_result")
+            .map(|v| v["event"]["item"]["output"]["content"].to_string())
+            .collect();
+        assert_eq!(results.len(), 1, "{task}: {results:?}");
+        for needle in *needles {
+            assert!(
+                results[0].to_lowercase().contains(&needle.to_lowercase()),
+                "{task}: the converted file lacks {needle:?}: {}",
+                results[0]
+            );
+        }
+    }
+    let _ = std::fs::remove_dir_all(&out);
 }

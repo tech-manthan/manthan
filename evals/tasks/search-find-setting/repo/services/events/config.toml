@@ -1,0 +1,5 @@
+# Settings of the events service
+[events]
+pool_size = 15
+timeout_ms = 360
+log_level = "info"

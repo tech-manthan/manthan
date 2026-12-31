@@ -1,0 +1,3 @@
+prompt = "Implement `std::fmt::Display` for `Money` in src/lib.rs so it prints like `12.05 EUR` (two decimals, from the cents; negative amounts as `-3.50 EUR`). `cargo test` must pass; do not change the tests."
+category = "implement"
+language = "rust"

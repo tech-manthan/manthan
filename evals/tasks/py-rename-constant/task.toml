@@ -1,0 +1,3 @@
+prompt = "Rename the setting `MAX_RETRIES` in net/settings.py to `RETRY_LIMIT`, everywhere it is used, including the README. The tests in tests/ must pass; do not change them."
+category = "rename"
+language = "python"

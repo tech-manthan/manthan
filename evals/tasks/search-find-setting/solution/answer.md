@@ -1,0 +1,1 @@
+The **ledger** service sets `max_connections = 48` in `services/ledger/config.toml`.

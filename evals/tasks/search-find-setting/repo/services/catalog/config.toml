@@ -1,0 +1,5 @@
+# Settings of the catalog service
+[catalog]
+pool_size = 6
+timeout_ms = 939
+log_level = "debug"

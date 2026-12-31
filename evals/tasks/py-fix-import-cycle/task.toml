@@ -1,0 +1,3 @@
+prompt = "`python3 -c 'import shop.orders'` fails with an ImportError caused by a circular import between shop/orders.py and shop/customers.py. Fix it without changing what the functions do. The tests in tests/ must pass; do not change them."
+category = "fix-build"
+language = "python"

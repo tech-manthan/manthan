@@ -1,0 +1,1 @@
+Offline mode ships in Q2 2027, owned by Priya.

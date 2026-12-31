@@ -1,0 +1,3 @@
+u1 ann@example.test team
+u2 bo@example.test free
+u3 cy@example.test enterprise

@@ -32,11 +32,11 @@ use manthan_sandbox::{CommandSandbox, CommandSpec, SandboxError, blocked};
 use crate::output::{create_private_dir, finish, model_error, open_new_private};
 use crate::{PermissionTarget, Tool, ToolContext, ToolError, ToolKind, ToolOutput, input, paths};
 
-const DESCRIPTION: &str = "Run a shell command in a persistent shell: the working directory, \
-exported variables and functions carry over to the next call. Output (stdout and stderr \
-together, colours removed) is returned with the exit code. Commands get no input (stdin is \
-empty), so use non-interactive flags (`-y`, `--no-pager`). Long-running commands are stopped at \
-`timeout_secs` and the shell restarts. Prefer the read, grep, glob and edit tools over cat, grep, \
+const DESCRIPTION: &str = "Run a shell command in a persistent shell: the working directory, exported variables and \
+functions carry over to the next call. Returns stdout and stderr together with the exit \
+code. Commands get no input, so use non-interactive flags (`-y`, `--no-pager`). A \
+command still running at `timeout_secs` is stopped and the shell restarts. Use it to \
+build, test and run programs; prefer the read, grep, glob and edit tools over cat, grep, \
 find and sed.";
 
 /// Bytes kept in memory per command; beyond it the middle of the output is dropped.

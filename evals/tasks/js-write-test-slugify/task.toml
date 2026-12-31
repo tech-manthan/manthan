@@ -1,0 +1,3 @@
+prompt = "Write tests for `slugify` in src/slugify.js, in test/slugify.test.js (node:test). Cover upper case, spaces and punctuation between words, and leading or trailing punctuation. `node --test` must pass; do not change src/."
+category = "write-test"
+language = "javascript"

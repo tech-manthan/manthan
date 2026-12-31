@@ -1,0 +1,6 @@
+# Settings of the ledger service
+[ledger]
+pool_size = 10
+timeout_ms = 153
+log_level = "info"
+max_connections = 48

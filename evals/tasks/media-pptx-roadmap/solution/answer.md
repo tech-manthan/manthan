@@ -1,0 +1,1 @@
+Offline mode ships in **Q3 2027**; it is owned by **Priya** (speaker notes of the slide).

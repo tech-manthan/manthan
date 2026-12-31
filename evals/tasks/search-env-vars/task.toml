@@ -1,0 +1,3 @@
+prompt = "List every environment variable the code under app/ reads (through os.environ or os.getenv, in any form). Write them to env.txt, one name per line, sorted. Only variables app/ actually reads count, not ones in comments, strings or tests. Do not change other files."
+category = "search"
+language = "python"

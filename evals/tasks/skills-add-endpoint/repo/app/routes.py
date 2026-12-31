@@ -1,0 +1,3 @@
+ROUTES = [
+    ("GET", "/version", "version"),
+]

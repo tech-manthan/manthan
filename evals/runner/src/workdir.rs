@@ -146,6 +146,7 @@ mod tests {
             files: Some(sol.path().join("files")),
             answer: Some(sol.path().join("answer.md")),
             delete: Some(sol.path().join("delete.txt")),
+            run: None,
         };
         assert_eq!(apply_solution(&solution, dst.path()).unwrap(), "because");
         assert_eq!(
@@ -165,6 +166,7 @@ mod tests {
                 files: None,
                 answer: None,
                 delete: Some(sol.path().join("delete.txt")),
+                run: None,
             };
             assert!(apply_solution(&solution, sol.path()).is_err(), "{bad}");
         }

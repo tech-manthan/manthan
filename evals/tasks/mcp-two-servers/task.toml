@@ -1,0 +1,6 @@
+  prompt = "Write plans.txt with one line per user id in ids.txt, formatted `<id> <email> <plan>`. Get each user's email from the `users` MCP server (`email_of`), then the plan for that email from the `billing` MCP server (`plan_for`)."
+  category = "mcp"
+  language = "text"
+
+[config.mcp]
+enabled = true

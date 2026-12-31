@@ -1,0 +1,3 @@
+prompt = "`cargo build` fails for this crate. Explain why the borrow checker rejects src/main.rs and what change would fix it. Do not change any file."
+category = "explain"
+language = "rust"

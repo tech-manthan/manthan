@@ -1,0 +1,3 @@
+prompt = "Which source file under src/ has the most lines, and how many lines does it have? Do not change any file."
+category = "inspect"
+language = "mixed"

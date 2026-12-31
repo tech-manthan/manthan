@@ -1,0 +1,3 @@
+# Local overrides of vendor/defaults.py.
+[app]
+retries = 5
