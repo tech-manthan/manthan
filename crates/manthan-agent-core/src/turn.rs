@@ -6,7 +6,7 @@
 //! the items streamed so far, gives every tool call without a result one, and ends the turn
 //! `interrupted`, so the transcript is consistent for the next turn and for resume.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError};
@@ -620,6 +620,8 @@ struct Open {
     reasoning: Option<OpenReasoning>,
     calls: BTreeMap<u32, OpenCall>,
     done: Vec<ToolCall>,
+    /// The argument names of each tool in the request, for repairing run-on arguments.
+    params: HashMap<String, Vec<String>>,
 }
 
 impl Open {
@@ -663,11 +665,16 @@ impl Open {
         let Some(c) = self.calls.remove(&index) else {
             return Ok(());
         };
-        let input = if c.json.trim().is_empty() {
+        let mut input = if c.json.trim().is_empty() {
             serde_json::json!({})
         } else {
             serde_json::from_str(&c.json).unwrap_or(serde_json::Value::String(c.json))
         };
+        if let Some(params) = self.params.get(&c.name)
+            && crate::args::repair(&mut input, params)
+        {
+            tracing::debug!(tool = %c.name, "split run-on tool-call arguments");
+        }
         let call = ToolCall {
             call_id: c.call_id,
             tool: c.name,
@@ -743,6 +750,11 @@ async fn stream(
     request: ChatRequest,
     cancel: &CancellationToken,
 ) -> Result<Step, AgentError> {
+    let params = request
+        .tools
+        .iter()
+        .map(|t| (t.name.clone(), crate::args::params(&t.input_schema)))
+        .collect();
     let started = tokio::select! {
         biased;
         () = cancel.cancelled() => return Ok(Step::Interrupted),
@@ -758,7 +770,10 @@ async fn stream(
             });
         }
     };
-    let mut open = Open::default();
+    let mut open = Open {
+        params,
+        ..Open::default()
+    };
     let mut shown = false;
     let mut usage = Usage::default();
     let mut stop = None;

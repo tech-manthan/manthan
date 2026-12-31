@@ -1209,3 +1209,65 @@ async fn a_summary_that_is_only_reasoning_is_asked_for_again() {
     assert!(!seen(&requests[1]).contains("without thinking first"));
     assert!(seen(&requests[2]).contains("without thinking first"));
 }
+
+/// A model that closes a string argument with the wrong quote, so the next arguments end up
+/// inside it, gets its call split back into arguments before the tool runs and before the
+/// call is recorded (so it does not copy the broken call next time).
+#[tokio::test]
+async fn run_on_tool_arguments_are_split_before_the_tool_runs() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("src")).unwrap();
+    std::fs::write(dir.path().join("src/a.rs"), "// TODO one\n// TODO two\n").unwrap();
+    let provider = Arc::new(ScriptedProvider::new(
+        "fake",
+        [
+            calls(&[(
+                "g1",
+                "grep",
+                json!({"pattern": "TODO", "path": "src\", \"output_mode\": \"count\""}),
+            )]),
+            text("two"),
+        ],
+    ));
+    let tools: Vec<Arc<dyn Tool>> = vec![Arc::new(manthan_tools::grep::GrepTool)];
+    let (deps, _) = deps(
+        provider.clone(),
+        tools,
+        allow(),
+        no_answers(),
+        test_config(),
+    );
+    let mut opts = options();
+    opts.cwd = dir.path().to_path_buf();
+    opts.project_root = dir.path().to_path_buf();
+    let thread = CoreAgent::new(deps).start_thread(opts).await.unwrap();
+    let mut events = thread.subscribe();
+    thread
+        .submit(Op::StartTurn {
+            input: input("how many TODOs in src?"),
+        })
+        .await
+        .unwrap();
+    let done = until_done(&mut events).await;
+    let items = items_of(&done);
+    let call = items
+        .iter()
+        .find_map(|i| match &i.kind {
+            ItemKind::ToolCall(c) => Some(c.input.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(
+        call,
+        json!({"pattern": "TODO", "path": "src", "output_mode": "count"})
+    );
+    let result = items
+        .iter()
+        .find_map(|i| match &i.kind {
+            ItemKind::ToolResult(r) => Some(r.output.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert!(!result.is_error, "{}", result.content);
+    assert!(result.content.contains('2'), "{}", result.content);
+}

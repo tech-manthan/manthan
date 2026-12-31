@@ -7,6 +7,7 @@
 //!
 //! Contract: `docs/specs/agent-interfaces.md` § Agent core.
 
+mod args;
 mod checkpoint;
 mod compact;
 pub mod config;
