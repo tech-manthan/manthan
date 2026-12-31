@@ -23,6 +23,8 @@ credentials*.json
 
 # Models and data
 models/
+# Eval tasks may have source folders named models (a Python package, say).
+!evals/tasks/**/models/
 /data/
 *.gguf
 
