@@ -839,6 +839,24 @@
           "type": "object"
         },
         {
+          "description": "The output style for following turns changed (`default`: none).",
+          "properties": {
+            "name": {
+              "description": "The style's name.",
+              "type": "string"
+            },
+            "type": {
+              "const": "output_style_changed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "name"
+          ],
+          "type": "object"
+        },
+        {
           "description": "A non-fatal problem worth showing (retrying after 429, memory file unreadable, ...).",
           "properties": {
             "message": {
@@ -2093,6 +2111,24 @@
           },
           "required": [
             "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Change the output style for following turns (`/output-style`): one of the styles the\nsession knows, `default` for none.",
+          "properties": {
+            "name": {
+              "description": "The style's name.",
+              "type": "string"
+            },
+            "type": {
+              "const": "set_output_style",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "name"
           ],
           "type": "object"
         },

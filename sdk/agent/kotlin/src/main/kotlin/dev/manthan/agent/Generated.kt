@@ -424,6 +424,14 @@ data class EventThinkingChanged(
     @SerialName("level") val level: ThinkingLevel? = null,
 ) : Event
 
+/** The output style for following turns changed (`default`: none). */
+@Serializable
+@SerialName("output_style_changed")
+data class EventOutputStyleChanged(
+    /** The style's name. */
+    @SerialName("name") val name: String,
+) : Event
+
 /** A non-fatal problem worth showing (retrying after 429, memory file unreadable, ...). */
 @Serializable
 @SerialName("warning")
@@ -1148,6 +1156,17 @@ data class OpSetModel(
 data class OpSetThinking(
     /** New level. */
     @SerialName("level") val level: ThinkingLevel? = null,
+) : Op
+
+/**
+ * Change the output style for following turns (`/output-style`): one of the styles the
+ * session knows, `default` for none.
+ */
+@Serializable
+@SerialName("set_output_style")
+data class OpSetOutputStyle(
+    /** The style's name. */
+    @SerialName("name") val name: String,
 ) : Op
 
 /** Compact the context now (`/compact`), optionally with instructions for the summary. */

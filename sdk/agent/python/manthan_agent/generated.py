@@ -797,6 +797,13 @@ class EventThinkingChanged(TypedDict):
     level: NotRequired[ThinkingLevel | None]
 
 
+class EventOutputStyleChanged(TypedDict):
+    """The output style for following turns changed (`default`: none)."""
+    type: Literal["output_style_changed"]
+    # The style's name.
+    name: str
+
+
 class EventWarning(TypedDict):
     """A non-fatal problem worth showing (retrying after 429, memory file unreadable, ...)."""
     type: Literal["warning"]
@@ -923,6 +930,7 @@ Event = Union[
     EventModeChanged,
     EventModelChanged,
     EventThinkingChanged,
+    EventOutputStyleChanged,
     EventWarning,
     EventHookCompleted,
     EventCheckpointCreated,
@@ -936,7 +944,7 @@ Event = Union[
     EventTitleChanged,
     EventTurnCompleted,
 ]
-EVENT_TYPES: tuple[str, ...] = ("thread_started", "turn_started", "item_started", "item_delta", "item_completed", "approval_requested", "todos_updated", "token_usage", "compacted", "mode_changed", "model_changed", "thinking_changed", "warning", "hook_completed", "checkpoint_created", "rewound", "input_requested", "input_resolved", "subagent_started", "subagent_completed", "task_updated", "mcp_server_updated", "title_changed", "turn_completed",)
+EVENT_TYPES: tuple[str, ...] = ("thread_started", "turn_started", "item_started", "item_delta", "item_completed", "approval_requested", "todos_updated", "token_usage", "compacted", "mode_changed", "model_changed", "thinking_changed", "output_style_changed", "warning", "hook_completed", "checkpoint_created", "rewound", "input_requested", "input_resolved", "subagent_started", "subagent_completed", "task_updated", "mcp_server_updated", "title_changed", "turn_completed",)
 
 
 class ImageSourcePath(TypedDict):
@@ -1234,6 +1242,15 @@ class OpSetThinking(TypedDict):
     level: NotRequired[ThinkingLevel | None]
 
 
+class OpSetOutputStyle(TypedDict):
+    """Change the output style for following turns (`/output-style`): one of the styles the
+    session knows, `default` for none.
+    """
+    type: Literal["set_output_style"]
+    # The style's name.
+    name: str
+
+
 class OpCompact(TypedDict):
     """Compact the context now (`/compact`), optionally with instructions for the summary."""
     type: Literal["compact"]
@@ -1302,6 +1319,7 @@ Op = Union[
     OpSetMode,
     OpSetModel,
     OpSetThinking,
+    OpSetOutputStyle,
     OpCompact,
     OpClear,
     OpRewind,
@@ -1310,7 +1328,7 @@ Op = Union[
     OpSetTitle,
     OpKillTask,
 ]
-OP_TYPES: tuple[str, ...] = ("start_turn", "steer", "interrupt", "approve", "set_mode", "set_model", "set_thinking", "compact", "clear", "rewind", "rewind_before", "provide_input", "set_title", "kill_task",)
+OP_TYPES: tuple[str, ...] = ("start_turn", "steer", "interrupt", "approve", "set_mode", "set_model", "set_thinking", "set_output_style", "compact", "clear", "rewind", "rewind_before", "provide_input", "set_title", "kill_task",)
 
 
 class PermissionTargetNone(TypedDict):

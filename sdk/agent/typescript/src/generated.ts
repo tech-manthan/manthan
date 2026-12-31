@@ -346,6 +346,12 @@ export interface EventThinkingChanged {
   /** New level. */
   level?: ThinkingLevel | null;
 }
+/** The output style for following turns changed (`default`: none). */
+export interface EventOutputStyleChanged {
+  type: "output_style_changed";
+  /** The style's name. */
+  name: string;
+}
 /** A non-fatal problem worth showing (retrying after 429, memory file unreadable, ...). */
 export interface EventWarning {
   type: "warning";
@@ -467,6 +473,7 @@ export type Event =
   | EventModeChanged
   | EventModelChanged
   | EventThinkingChanged
+  | EventOutputStyleChanged
   | EventWarning
   | EventHookCompleted
   | EventCheckpointCreated
@@ -480,7 +487,7 @@ export type Event =
   | EventTitleChanged
   | EventTurnCompleted;
 /** Every `type` of Event this version knows. */
-export const EVENT_TYPES = ["thread_started", "turn_started", "item_started", "item_delta", "item_completed", "approval_requested", "todos_updated", "token_usage", "compacted", "mode_changed", "model_changed", "thinking_changed", "warning", "hook_completed", "checkpoint_created", "rewound", "input_requested", "input_resolved", "subagent_started", "subagent_completed", "task_updated", "mcp_server_updated", "title_changed", "turn_completed"] as const;
+export const EVENT_TYPES = ["thread_started", "turn_started", "item_started", "item_delta", "item_completed", "approval_requested", "todos_updated", "token_usage", "compacted", "mode_changed", "model_changed", "thinking_changed", "output_style_changed", "warning", "hook_completed", "checkpoint_created", "rewound", "input_requested", "input_resolved", "subagent_started", "subagent_completed", "task_updated", "mcp_server_updated", "title_changed", "turn_completed"] as const;
 
 /** An event with its thread, sequence number and time. */
 export interface EventEnvelope {
@@ -926,6 +933,15 @@ export interface OpSetThinking {
   /** New level. */
   level?: ThinkingLevel | null;
 }
+/**
+ * Change the output style for following turns (`/output-style`): one of the styles the
+ * session knows, `default` for none.
+ */
+export interface OpSetOutputStyle {
+  type: "set_output_style";
+  /** The style's name. */
+  name: string;
+}
 /** Compact the context now (`/compact`), optionally with instructions for the summary. */
 export interface OpCompact {
   type: "compact";
@@ -992,6 +1008,7 @@ export type Op =
   | OpSetMode
   | OpSetModel
   | OpSetThinking
+  | OpSetOutputStyle
   | OpCompact
   | OpClear
   | OpRewind
@@ -1000,7 +1017,7 @@ export type Op =
   | OpSetTitle
   | OpKillTask;
 /** Every `type` of Op this version knows. */
-export const OP_TYPES = ["start_turn", "steer", "interrupt", "approve", "set_mode", "set_model", "set_thinking", "compact", "clear", "rewind", "rewind_before", "provide_input", "set_title", "kill_task"] as const;
+export const OP_TYPES = ["start_turn", "steer", "interrupt", "approve", "set_mode", "set_model", "set_thinking", "set_output_style", "compact", "clear", "rewind", "rewind_before", "provide_input", "set_title", "kill_task"] as const;
 
 /**
  * Read or write access to a path.
