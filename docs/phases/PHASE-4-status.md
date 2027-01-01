@@ -170,7 +170,7 @@ Items already built before this phase are ticked with their evidence.
 
 ### 4.H App-server and SDKs (`crates/manthan-app-server`, `sdk/agent/`; requests 362, 371)
 - [x] Dispatcher over `Agent`: every method in the spec, server requests for approvals and questions, opt-out events, backpressure, `$/cancelRequest`.
-- [ ] Transports: stdio, WebSocket (loopback, bearer token file), unix socket / named pipe (owner-only). *(named pipes wait for a `manthan-os` helper: request 377)*
+- [ ] Transports: stdio, WebSocket (loopback, bearer token file), unix socket / named pipe (owner-only). *(named pipe built on `ws/p4-h-named-pipe` (request 377): owner-only DACL, remote clients rejected, first-instance flag; its tests run on Windows only and wait for the Windows CI job)*
 - [x] `manthan app-server` subcommand (`--listen`).
 - [x] JSON Schema via schemars (`schema` feature), generator for TypeScript, Kotlin, Python; committed outputs; `just app-server-schema-check` in `just check`; compatibility test against the released schema.
 - [x] TypeScript SDK driving a full turn in a test (exit criterion 6); Python SDK; README for Rust use of `manthan-agent-core`.

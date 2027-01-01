@@ -1,5 +1,5 @@
 //! The transports end to end: line framing with bad input, the loopback WebSocket listener
-//! with its bearer token, and the owner-only unix socket.
+//! with its bearer token, the owner-only unix socket and the owner-only Windows named pipe.
 
 mod support;
 
@@ -277,8 +277,9 @@ async fn unix_socket_is_owner_only() {
     task.await.unwrap().unwrap();
 }
 
+#[cfg(not(windows))]
 #[tokio::test]
-async fn named_pipes_are_refused_until_they_can_be_owner_only() {
+async fn named_pipes_are_refused_off_windows() {
     let h = Harness::new(Options::default());
     let result = listen::serve(
         h.server.clone(),
@@ -290,8 +291,81 @@ async fn named_pipes_are_refused_until_they_can_be_owner_only() {
         |_| {},
     )
     .await;
+    let Err(ListenError::Unsupported(message)) = result else {
+        panic!("{result:?}");
+    };
     assert!(
-        matches!(result, Err(ListenError::Unsupported(_))),
-        "{result:?}"
+        message.starts_with("pipe:manthan-test: named pipes are Windows only"),
+        "{message}"
     );
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn named_pipe_is_owner_only() {
+    use tokio::net::windows::named_pipe::ClientOptions;
+
+    async fn open(path: &str) -> tokio::net::windows::named_pipe::NamedPipeClient {
+        // ERROR_PIPE_BUSY: every instance is taken for a moment; the server makes another.
+        for _ in 0..100 {
+            match ClientOptions::new().open(path) {
+                Ok(client) => return client,
+                Err(e) if e.raw_os_error() == Some(231) => {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+                Err(e) => panic!("{path}: {e}"),
+            }
+        }
+        panic!("{path}: still busy");
+    }
+
+    let h = Harness::new(Options::default());
+    let name = format!("manthan-app-server-test-{}", std::process::id());
+    let path = manthan_os::pipe::pipe_path(&name);
+    let (address, stop, task) =
+        start(&h, Listen::Pipe(name.clone()), h.cwd().join("unused.token")).await;
+    assert_eq!(address, format!("pipe:{name}"));
+
+    // Two clients at once, each with a JSON-RPC round trip.
+    let mut clients = Vec::new();
+    for _ in 0..2 {
+        let client = open(&path).await;
+        let sids = manthan_os::pipe::granted_sids(&client).unwrap();
+        assert_eq!(sids, [manthan_os::pipe::current_user_sid().unwrap()]);
+        let (r, w) = tokio::io::split(client);
+        let mut conn = LineConnection::new(r, w);
+        conn.send(&serde_json::from_value(init()).unwrap())
+            .await
+            .unwrap();
+        let answer = tokio::time::timeout(Duration::from_secs(10), conn.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(matches!(answer, Message::Response { .. }), "{answer:?}");
+        conn.send(&Message::notification(names::INITIALIZED, json!({})))
+            .await
+            .unwrap();
+        clients.push(conn);
+    }
+
+    // A second server on the same name is refused.
+    let again = listen::serve(
+        h.server.clone(),
+        &Listen::Pipe(name.clone()),
+        &ListenOptions {
+            token_path: h.cwd().join("unused.token"),
+            stop: CancellationToken::new(),
+        },
+        |_| {},
+    )
+    .await;
+    assert!(matches!(again, Err(ListenError::PipeInUse(_))), "{again:?}");
+
+    stop.cancel();
+    tokio::time::timeout(Duration::from_secs(10), task)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    drop(clients);
 }

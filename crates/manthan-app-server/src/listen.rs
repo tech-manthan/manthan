@@ -5,8 +5,8 @@
 //!   WebSocket clients that send `Authorization: Bearer <token>`. The token is new at every
 //!   start and is written to a private file (`<home>/run/app-server.token`, mode 0600).
 //! - `unix:<path>`: a unix socket, mode 0600, in a directory only the user can open.
-//! - `pipe:<name>`: a Windows named pipe; refused until owner-only pipe security is
-//!   available (see [`ListenError::Unsupported`]).
+//! - `pipe:<name>`: on Windows, the named pipe `\\.\pipe\<name>`, whose DACL grants the
+//!   current user alone, for local clients only; refused elsewhere.
 //!
 //! Every listener but stdio prints `{"listening": "<address>"}` once it accepts connections.
 
@@ -60,6 +60,9 @@ pub enum ListenError {
     /// Another server answers on the socket path.
     #[error("{0}: another app-server is listening there")]
     InUse(PathBuf),
+    /// Another process already has a pipe with this name.
+    #[error("pipe:{0}: another process already has a pipe with this name")]
+    PipeInUse(String),
     /// Not available on this OS (yet).
     #[error("{0}")]
     Unsupported(String),
@@ -112,11 +115,7 @@ impl FromStr for Listen {
             return Ok(Self::Unix(PathBuf::from(path)));
         }
         if let Some(name) = text.strip_prefix("pipe:") {
-            let ok = !name.is_empty()
-                && name
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
-            if !ok {
+            if !manthan_os::pipe::valid_pipe_name(name) {
                 return Err(ListenError::BadAddress(text.to_owned()));
             }
             return Ok(Self::Pipe(name.to_owned()));
@@ -152,10 +151,7 @@ pub async fn serve(
         }
         Listen::WebSocket(addr) => serve_websocket(server, *addr, options, ready).await,
         Listen::Unix(path) => serve_unix(server, path, options, ready).await,
-        Listen::Pipe(name) => Err(ListenError::Unsupported(format!(
-            "pipe:{name}: named pipes need an owner-only security descriptor, which this build \
-             cannot set yet; use stdio"
-        ))),
+        Listen::Pipe(name) => serve_pipe(server, name, options, ready).await,
     }
 }
 
@@ -338,6 +334,67 @@ async fn serve_unix(
     )))
 }
 
+/// Serves the named pipe `\\.\pipe\<name>`: one instance waits for the next client while the
+/// connected ones are served, each as a line connection like the unix socket.
+#[cfg(windows)]
+async fn serve_pipe(
+    server: AppServer,
+    name: &str,
+    options: &ListenOptions,
+    ready: impl FnOnce(String) + Send,
+) -> Result<(), ListenError> {
+    let path = manthan_os::pipe::pipe_path(name);
+    let mut waiting = manthan_os::pipe::create_private_pipe(&path, true).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::PermissionDenied {
+            ListenError::PipeInUse(name.to_owned())
+        } else {
+            io(format!("creating {path}"))(e)
+        }
+    })?;
+    ready(listening_line(&format!("pipe:{name}")));
+    let mut connections = tokio::task::JoinSet::new();
+    let result = loop {
+        tokio::select! {
+            () = options.stop.cancelled() => break Ok(()),
+            connected = waiting.connect() => {
+                if let Err(e) = connected {
+                    break Err(io("accepting a connection")(e));
+                }
+                // The next instance exists before this one is handed over, so a client never
+                // finds the name missing.
+                let next = match manthan_os::pipe::create_private_pipe(&path, false) {
+                    Ok(next) => next,
+                    Err(e) => break Err(io(format!("creating {path}"))(e)),
+                };
+                let stream = std::mem::replace(&mut waiting, next);
+                let server = server.clone();
+                let (read, write) = tokio::io::split(stream);
+                connections.spawn(async move {
+                    server.serve_connection(LineConnection::new(read, write)).await;
+                });
+            }
+            Some(_) = connections.join_next(), if !connections.is_empty() => {}
+        }
+    };
+    connections.abort_all();
+    server.close_all().await;
+    result
+}
+
+#[cfg(not(windows))]
+#[allow(clippy::unused_async)] // same signature as the Windows version, which awaits
+async fn serve_pipe(
+    _server: AppServer,
+    name: &str,
+    _options: &ListenOptions,
+    _ready: impl FnOnce(String) + Send,
+) -> Result<(), ListenError> {
+    Err(ListenError::Unsupported(format!(
+        "pipe:{name}: named pipes are Windows only; use unix:<path>, ws://127.0.0.1:<port> or \
+         stdio"
+    )))
+}
+
 /// A WebSocket connection: one JSON-RPC message per text frame. A reader task hands frames
 /// over, so `recv` is cancel-safe. A binary frame ends the connection.
 pub struct WsConnection {
@@ -443,6 +500,9 @@ mod tests {
             "unix:",
             "pipe:",
             "pipe:a/b",
+            r"pipe:a\b",
+            "pipe:a b",
+            "pipe:..\\x",
         ] {
             assert!(
                 matches!(bad.parse::<Listen>(), Err(ListenError::BadAddress(_))),

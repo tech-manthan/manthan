@@ -28,6 +28,7 @@ enabled = true
 manthan app-server                            # stdio (the default)
 manthan app-server --listen ws://127.0.0.1:0  # WebSocket on loopback; port 0 picks a free one
 manthan app-server --listen unix:/path/to/dir/app.sock
+manthan app-server --listen pipe:manthan-app  # Windows: the named pipe \\.\pipe\manthan-app
 ```
 
 | `--listen` | Switch | Who can connect |
@@ -35,11 +36,12 @@ manthan app-server --listen unix:/path/to/dir/app.sock
 | `stdio` | `enabled` | the process that started it: one message per line on stdin and stdout |
 | `ws://127.0.0.1:<port>` | `websocket = true` as well | local clients sending `Authorization: Bearer <token>`; the token is in `~/.manthan/run/app-server.token`, readable by you only, new on every start and deleted on exit |
 | `unix:<path>` | `local_socket = true` (the default) | you: the socket file is `0600` and its directory must be readable by you only (it is created that way if missing) |
+| `pipe:<name>` (Windows) | `local_socket = true` (the default) | you: the pipe `\\.\pipe\<name>` grants access to your account only, refuses clients on other machines, and cannot start if another process already has a pipe of that name. Names use letters, digits, `-`, `_` and `.` |
 
 The WebSocket listener accepts loopback addresses only (`127.0.0.1`, `[::1]`, `localhost`).
-Named pipes on Windows (`pipe:<name>`) are not available yet; use stdio there.
+`unix:` is for macOS and Linux and `pipe:` for Windows; each is refused with a message on the other.
 
-For the WebSocket and unix-socket listeners, the first line on stdout says where it listens,
+For the WebSocket, unix-socket and named-pipe listeners, the first line on stdout says where it listens,
 `{"listening":"ws://127.0.0.1:52811"}`, so a parent process can read the port. With stdio,
 stdout carries protocol messages only. Logs go to stderr. Ctrl+C or `SIGTERM` closes every
 thread and exits with 0; with stdio, the end of input does the same.
@@ -103,7 +105,7 @@ use `manthan-agent-core` directly; `sdk/agent/README.md` shows how.
 [app_server]
 enabled = false                  # allow `manthan app-server` at all
 websocket = false                # allow --listen ws://127.0.0.1:<port>
-local_socket = true              # allow --listen unix:<path>
+local_socket = true              # allow --listen unix:<path> and pipe:<name>
 max_threads_per_connection = 16  # open threads per connection
 max_queued_events = 10000        # messages waiting for a slow client before it is disconnected
 ```

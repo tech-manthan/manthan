@@ -33,7 +33,7 @@ what each piece is for and how it behaves. Changing a method or payload needs a 
 |---|---|---|---|
 | stdio | `manthan app-server` (default `--listen stdio`) | one JSON message per line on stdin/stdout, UTF-8, `\n` | the parent process |
 | WebSocket | `--listen ws://127.0.0.1:0` (`[app_server] websocket = true`) | one message per text frame; binary frames close the connection | loopback clients sending `Authorization: Bearer <token>`, the token read from `<home>/run/app-server.token` (created 0600 per start) |
-| Local socket | `--listen unix:<path>` on macOS/Linux, `--listen pipe:<name>` on Windows (`[app_server] local_socket = true`) | one message per line | the same user: the socket file is created 0600 in an owner-only directory; the pipe gets an owner-only DACL through `manthan-os` |
+| Local socket | `--listen unix:<path>` on macOS/Linux, `--listen pipe:<name>` on Windows (`[app_server] local_socket = true`) | one message per line | the same user: the socket file is created 0600 in an owner-only directory; the pipe `\\.\pipe\<name>` is created through `manthan-os` with a DACL granting the current user's SID alone, `PIPE_REJECT_REMOTE_CLIENTS`, and `FILE_FLAG_FIRST_PIPE_INSTANCE` on the first instance (a name another process holds is refused: `ListenError::PipeInUse`); each is refused with `Unsupported` on the other OS |
 
 - Logs go to stderr (stdio) or `manthan.log`; stdout carries protocol messages only.
 - A message longer than 16 MiB (`MAX_MESSAGE_BYTES`) closes the connection after a
