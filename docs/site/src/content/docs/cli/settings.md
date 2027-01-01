@@ -157,7 +157,7 @@ notify_after_secs = 0          # bell and desktop notification after a turn this
 [app_server]
 enabled = false                # allow `manthan app-server` (see App-server and SDKs)
 websocket = false              # allow --listen ws://127.0.0.1:<port>
-local_socket = true            # allow --listen unix:<path>
+local_socket = true            # allow --listen unix:<path> and pipe:<name>
 max_threads_per_connection = 16
 max_queued_events = 10000      # messages waiting for a slow client before it is cut off
 
