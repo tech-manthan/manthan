@@ -50,6 +50,43 @@ pub(crate) fn private_dacl(user_sid: &str, dir: bool) -> String {
         })
 }
 
+/// The protected DACL of a named pipe: full access for `user_sid` and nobody else, not even
+/// SYSTEM or Administrators (they can still take ownership, as with any object).
+pub(crate) fn user_only_dacl(user_sid: &str) -> String {
+    format!("D:P(A;;GA;;;{user_sid})")
+}
+
+/// The SIDs that the allow entries of `dacl` (SDDL with a `D:` part) name, aliases resolved as
+/// in [`others_with_access`] (an unknown alias is kept as written), each once. `None` when the
+/// text has no DACL or an entry cannot be read, or the DACL is missing (everyone has access).
+pub(crate) fn granted_sids(dacl: &str, os: &dyn Fn(&str) -> Option<String>) -> Option<Vec<String>> {
+    let body = &dacl[dacl.find("D:")? + 2..];
+    let flags_end = body.find('(').unwrap_or(body.len());
+    if body[..flags_end].contains("NO_ACCESS_CONTROL") {
+        return None;
+    }
+    let mut sids = Vec::new();
+    let mut rest = &body[flags_end..];
+    while let Some(open) = rest.find('(') {
+        let close = rest[open..].find(')')?;
+        let ace = &rest[open + 1..open + close];
+        rest = &rest[open + close + 1..];
+        let fields: Vec<&str> = ace.split(';').collect();
+        if fields.len() < 6 {
+            return None;
+        }
+        let kind = fields[0];
+        if kind.ends_with('D') || matches!(kind, "AU" | "AL" | "ML" | "OU" | "OL") {
+            continue;
+        }
+        let sid = resolve(fields[5], os).unwrap_or_else(|| fields[5].to_owned());
+        if !sids.contains(&sid) {
+            sids.push(sid);
+        }
+    }
+    Some(sids)
+}
+
 /// A DACL that lets everyone read, for tests that check the server tightens it again.
 #[cfg(any(test, feature = "test-util"))]
 pub(crate) fn loose_dacl(user_sid: &str) -> String {
@@ -183,5 +220,28 @@ mod tests {
         assert_eq!(others("D:P", ME), NONE);
         let with_sacl = format!("D:P(A;;FA;;;{ME})S:(AU;SA;FA;;;WD)");
         assert_eq!(others(&with_sacl, ME), NONE);
+    }
+
+    #[test]
+    fn the_pipe_dacl_grants_the_user_alone() {
+        let dacl = user_only_dacl(ME);
+        assert_eq!(dacl, format!("D:P(A;;GA;;;{ME})"));
+        let os = |_: &str| None;
+        assert_eq!(granted_sids(&dacl, &os), Some(vec![ME.to_owned()]));
+        // What Windows prints back after mapping the generic right.
+        let printed = format!("D:P(A;;FA;;;{ME})(D;;FA;;;WD)");
+        assert_eq!(granted_sids(&printed, &os), Some(vec![ME.to_owned()]));
+        assert_eq!(
+            granted_sids("D:(A;;FA;;;SY)(A;;FR;;;WD)(A;;FA;;;DA)", &os),
+            Some(vec![
+                "S-1-5-18".to_owned(),
+                "S-1-1-0".to_owned(),
+                "DA".to_owned()
+            ])
+        );
+        assert_eq!(granted_sids("D:NO_ACCESS_CONTROL", &os), None);
+        assert_eq!(granted_sids("O:BA", &os), None);
+        assert_eq!(granted_sids("D:(A;;FA", &os), None);
+        assert_eq!(granted_sids("D:P", &os), Some(vec![]));
     }
 }

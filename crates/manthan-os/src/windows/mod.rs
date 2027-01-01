@@ -1,5 +1,5 @@
-//! Windows: owner-only DACLs, free disk space, file identity, memory size and Job Objects, through
-//! `windows-sys`.
+//! Windows: owner-only DACLs and named pipes, free disk space, file identity, memory size and Job
+//! Objects, through `windows-sys`.
 //!
 //! This is the only module in the workspace with `unsafe` code (README.md, ADR-0017). Every block
 //! is one Win32 call (or reads memory such a call just returned), with the reason it is sound next
@@ -9,6 +9,7 @@
 
 pub(crate) mod app_container;
 pub(crate) mod job;
+pub(crate) mod pipe;
 
 use std::ffi::OsStr;
 use std::fs::{File, OpenOptions};
