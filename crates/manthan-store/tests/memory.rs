@@ -47,6 +47,7 @@ impl Fixture {
     }
 }
 
+#[cfg(unix)] // only the symlink test uses it
 fn only(files: &[MemoryFile]) -> &str {
     assert_eq!(files.len(), 1, "{files:#?}");
     &files[0].content
