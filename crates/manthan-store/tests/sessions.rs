@@ -1,7 +1,7 @@
 //! Session index and transcripts on disk: round trips, resume, fork, search, crash safety,
 //! concurrent appends and file permissions. Every test uses its own temporary home.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use manthan_agent_protocol::{
@@ -317,6 +317,7 @@ async fn transcripts_round_trip_and_resume_in_a_new_process() {
 #[tokio::test]
 async fn database_transcripts_and_directories_are_owner_only() {
     use std::os::unix::fs::PermissionsExt as _;
+    use std::path::Path;
     let f = fixture().await;
     let (id, _) = f.session_with_turns(1, &[("a", "b")]).await;
     let transcript = f.transcripts.path_of(id).await.unwrap().unwrap();
