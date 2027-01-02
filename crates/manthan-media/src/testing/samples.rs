@@ -10,7 +10,7 @@ use std::io::{Cursor, Write as _};
 
 use image::{DynamicImage, ImageFormat, Rgb, RgbImage, Rgba, RgbaImage};
 use zip::write::SimpleFileOptions;
-use zip::{CompressionMethod, DateTime, ZipWriter};
+use zip::{CompressionMethod, DateTime, System, ZipWriter};
 
 /// Every sample built here: file name and bytes.
 #[must_use]
@@ -96,9 +96,12 @@ fn zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
         } else {
             CompressionMethod::Deflated
         };
+        // The same bytes on every platform: the zip crate marks entries as made on DOS when
+        // it runs on Windows unless told otherwise.
         let options = SimpleFileOptions::default()
             .compression_method(method)
-            .last_modified_time(DateTime::default());
+            .last_modified_time(DateTime::default())
+            .system(System::Unix);
         // Writing to memory does not fail.
         let _ = zip.start_file(*name, options);
         let _ = zip.write_all(data);
