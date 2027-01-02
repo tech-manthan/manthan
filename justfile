@@ -85,6 +85,19 @@ site:
 site-check:
     cd web/site && npm ci --ignore-scripts && npm run ci
 
+# The end-to-end test uses MANTHAN_BIN or target/debug/manthan when there is one; the VS Code
+# integration tests are left to CI (they download VS Code).
+# VS Code extension checks: source lint, typecheck, vitest, packing test, licences.
+vscode-check:
+    cd extensions/vscode && npm ci --ignore-scripts --no-audit --no-fund && npm run ci
+
+# Writes extensions/vscode/dist-vsix/; see extensions/vscode/scripts/pack.mjs for --binaries and
+# --universal. Publishes nothing. Example: --target darwin-arm64 --binary target/release/manthan
+# Pack the VS Code extension with a manthan binary for one platform.
+vscode-pack *ARGS:
+    cd extensions/vscode && npm ci --ignore-scripts --no-audit --no-fund
+    node extensions/vscode/scripts/pack.mjs {{ARGS}}
+
 # Regenerate the reference pages (flags, settings, HTTP API) from the code. `just test` fails
 # while they are stale (test `docs_reference_is_current`).
 docs-gen:

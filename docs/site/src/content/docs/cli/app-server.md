@@ -14,6 +14,7 @@ the first release.
 threads, run turns, stream every event and answer approvals: editor extensions, scripts and the
 SDKs in `sdk/agent` of the repository. It uses the same configuration, providers, permission
 rules and sessions as the interactive CLI.
+The [VS Code extension](/docs/cli/vscode/) is built on it.
 
 It is off by default. Switch it on in `~/.manthan/config.toml`:
 

@@ -15,6 +15,9 @@
 #            lint and template (`just deploy-check`)
 #   web      the admin SPA (web/admin): source lint, svelte-check, vitest, build + bundle check, licences
 #   chat     the web chat (web/chat): the same checks
+#   vscode   the VS Code extension (extensions/vscode): source lint, typecheck, vitest (with the
+#            end-to-end test against the real `manthan app-server`), packing .vsix files, licences,
+#            then the @vscode/test-electron integration tests under xvfb
 #   docs     the documentation site (docs/site): source check, build + dist check, links, licences
 #   site     the product website (web/site): source check, build, dist check, links, licences
 #   actionlint  lints the workflow files themselves
@@ -358,6 +361,53 @@ jobs:
       # Source lint, typecheck, vitest, build into web/chat/dist with the bundle check, licences.
       - name: ci
         run: npm run ci
+
+  vscode:
+    name: VS Code extension (extensions/vscode)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: extensions/vscode
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+        with:
+          cache: false
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: extensions/vscode/package-lock.json
+
+      # The end-to-end test drives this binary (required here, skipped locally without one).
+      - name: build manthan
+        working-directory: .
+        run: cargo build -q -p manthan-cli
+
+      # No install scripts run (esbuild finds its platform package without its postinstall).
+      - name: install
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      # Source lint, typecheck, vitest, build + packing test, licences.
+      - name: ci
+        env:
+          MANTHAN_BIN: ${{ github.workspace }}/target/debug/manthan
+          MANTHAN_E2E_REQUIRED: "1"
+        run: npm run ci
+
+      # Downloads the current stable VS Code into .vscode-test/ and runs the suite inside it,
+      # against the stand-in app-server in test/integration/fake-manthan.mjs.
+      - name: integration tests (VS Code, xvfb)
+        run: xvfb-run -a npm run test:integration
 
   docs:
     name: docs site (docs/site)
