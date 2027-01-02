@@ -462,6 +462,7 @@ pub async fn run_loop<B: Backend>(
         allow_bypass: options.allow_bypass,
         approvals: Arc::clone(&ui),
         providers: options.providers,
+        mcp_servers: Vec::new(),
     })
     .await;
     app.starting = false;

@@ -201,6 +201,48 @@ pub fn session_setup(
     })
 }
 
+/// Adds the MCP servers an editor sent (ACP `session/new`) to a session's servers: each must
+/// pass the allow and deny lists; one with the name of a configured server replaces it. A
+/// server the lists refuse is shown as disabled with the reason.
+pub fn add_client_servers(
+    setup: &mut McpSetup,
+    servers: Vec<manthan_mcp::ScopedServer>,
+    settings: &EffectiveSettings,
+    trusted: bool,
+) {
+    merge_client_servers(
+        &mut setup.servers,
+        &mut setup.skipped,
+        servers,
+        &policy(settings, trusted),
+    );
+}
+
+fn merge_client_servers(
+    servers: &mut Vec<manthan_mcp::ScopedServer>,
+    skipped: &mut Vec<manthan_mcp::SkippedServer>,
+    client: Vec<manthan_mcp::ScopedServer>,
+    policy: &ServerPolicy,
+) {
+    for server in client {
+        let refused = policy.denied.contains(&server.name)
+            || policy
+                .allowed
+                .as_ref()
+                .is_some_and(|a| !a.is_empty() && !a.contains(&server.name));
+        servers.retain(|s| s.name != server.name);
+        skipped.retain(|s| s.server.name != server.name);
+        if refused {
+            skipped.push(manthan_mcp::SkippedServer {
+                server,
+                reason: manthan_mcp::load::SkipReason::NotAllowed,
+            });
+        } else {
+            servers.push(server);
+        }
+    }
+}
+
 fn scope_of(text: &str) -> Result<McpScope, CliError> {
     match text {
         "user" => Ok(McpScope::User),
@@ -538,4 +580,72 @@ pub fn panel_lines(
         ));
     }
     lines
+}
+
+#[cfg(test)]
+mod client_server_tests {
+    use super::*;
+    use manthan_mcp::ScopedServer;
+
+    fn server(name: &str, command: &str) -> ScopedServer {
+        ScopedServer {
+            name: name.to_owned(),
+            scope: McpScope::Local,
+            config: McpServerConfig::Stdio {
+                command: command.to_owned(),
+                args: Vec::new(),
+                env: BTreeMap::new(),
+                cwd: None,
+            },
+        }
+    }
+
+    #[test]
+    fn editor_servers_obey_the_lists_and_replace_by_name() {
+        let mut servers = vec![server("docs", "configured"), server("git", "configured")];
+        let mut skipped = Vec::new();
+        let policy = ServerPolicy {
+            denied: vec!["evil".to_owned()],
+            ..ServerPolicy::default()
+        };
+        merge_client_servers(
+            &mut servers,
+            &mut skipped,
+            vec![
+                server("docs", "from-editor"),
+                server("evil", "x"),
+                server("new", "y"),
+            ],
+            &policy,
+        );
+        let names: Vec<(&str, &McpServerConfig)> = servers
+            .iter()
+            .map(|s| (s.name.as_str(), &s.config))
+            .collect();
+        assert_eq!(names.len(), 3);
+        assert_eq!(names[0].0, "git");
+        assert!(
+            matches!(names[1], ("docs", McpServerConfig::Stdio { command, .. }) if command == "from-editor")
+        );
+        assert_eq!(names[2].0, "new");
+        assert_eq!(skipped.len(), 1);
+        assert_eq!(skipped[0].server.name, "evil");
+        assert_eq!(skipped[0].reason, manthan_mcp::load::SkipReason::NotAllowed);
+
+        let mut servers = Vec::new();
+        let mut skipped = Vec::new();
+        let only = ServerPolicy {
+            allowed: Some(vec!["fs".to_owned()]),
+            ..ServerPolicy::default()
+        };
+        merge_client_servers(
+            &mut servers,
+            &mut skipped,
+            vec![server("fs", "a"), server("other", "b")],
+            &only,
+        );
+        assert_eq!(servers.len(), 1);
+        assert_eq!(servers[0].name, "fs");
+        assert_eq!(skipped[0].server.name, "other");
+    }
 }

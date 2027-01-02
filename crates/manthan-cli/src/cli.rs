@@ -143,6 +143,9 @@ pub enum Command {
         #[arg(long, default_value = "stdio")]
         listen: String,
     },
+    /// Serve the agent over the Agent Client Protocol on stdio, for Zed, JetBrains IDEs and
+    /// Neovim or Emacs plugins (the editor starts it).
+    Acp,
     /// Plugins and marketplaces: install, switch on and off, update, sign.
     Plugin {
         /// What to do.

@@ -2444,6 +2444,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "manthan-acp"
+version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "futures",
+ "manthan-agent-core",
+ "manthan-agent-protocol",
+ "manthan-app-server",
+ "manthan-mcp",
+ "manthan-permissions",
+ "manthan-protocol",
+ "manthan-providers",
+ "manthan-store",
+ "manthan-tools",
+ "pretty_assertions",
+ "serde",
+ "serde_json",
+ "serde_path_to_error",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
 name = "manthan-agent-core"
 version = "0.0.0"
 dependencies = [
@@ -2627,6 +2652,7 @@ dependencies = [
  "figment",
  "futures",
  "ignore",
+ "manthan-acp",
  "manthan-agent-core",
  "manthan-agent-protocol",
  "manthan-app-server",
