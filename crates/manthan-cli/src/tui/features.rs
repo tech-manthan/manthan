@@ -211,6 +211,14 @@ impl App {
 
 /// `path` relative to `cwd` when it is below it.
 fn relative(path: &Path, cwd: &Path) -> String {
-    path.strip_prefix(cwd)
-        .map_or_else(|_| path.display().to_string(), |p| p.display().to_string())
+    // `/` between the names on every platform, as in the `@` suggestions.
+    path.strip_prefix(cwd).map_or_else(
+        |_| path.display().to_string(),
+        |p| {
+            p.components()
+                .map(|c| c.as_os_str().to_string_lossy())
+                .collect::<Vec<_>>()
+                .join("/")
+        },
+    )
 }

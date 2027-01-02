@@ -68,7 +68,8 @@ pub fn dropped_files(text: &str, cwd: &Path) -> Option<Vec<Dropped>> {
 }
 
 /// Splits a drag-in into its paths: words separated by spaces or new lines, `'…'` and `"…"`
-/// quoting, `\` escaping. `None` when a quote is not closed.
+/// quoting, `\` escaping (not on Windows, where `\` separates the folders of a path and
+/// terminals quote a path with spaces instead). `None` when a quote is not closed.
 fn split_paths(text: &str) -> Option<Vec<String>> {
     let mut out = Vec::new();
     let mut word = String::new();
@@ -78,7 +79,7 @@ fn split_paths(text: &str) -> Option<Vec<String>> {
         match (quote, c) {
             (Some(q), c) if c == q => quote = None,
             (None, '\'' | '"') => quote = Some(c),
-            (None, '\\') => word.push(chars.next()?),
+            (None, '\\') if !cfg!(windows) => word.push(chars.next()?),
             (None, c) if c.is_whitespace() => {
                 if !word.is_empty() {
                     out.push(std::mem::take(&mut word));
@@ -270,11 +271,14 @@ mod tests {
                 Dropped::File(notes.clone())
             ])
         );
-        let escaped = shot.display().to_string().replace(' ', "\\ ");
-        assert_eq!(
-            dropped_files(&escaped, &dir),
-            Some(vec![Dropped::Image(shot.clone())])
-        );
+        // Unix terminals escape spaces; on Windows `\\` is the path separator.
+        if cfg!(unix) {
+            let escaped = shot.display().to_string().replace(' ', "\\ ");
+            assert_eq!(
+                dropped_files(&escaped, &dir),
+                Some(vec![Dropped::Image(shot.clone())])
+            );
+        }
         let url = format!("file://{}", shot.display().to_string().replace(' ', "%20"));
         assert_eq!(
             dropped_files(&url, &dir),
