@@ -326,13 +326,20 @@ impl FsPluginStore {
 
     async fn git(&self, args: &[&str], cwd: Option<&Path>) -> Result<(), ExtensionError> {
         let mut cmd = tokio::process::Command::new(&self.git);
-        cmd.args(["-c", "protocol.ext.allow=never"])
-            .args(args)
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::piped())
-            .kill_on_drop(true);
+        // Files come out byte for byte as committed: the signature covers those bytes, and
+        // Git for Windows turns line endings into CRLF by default.
+        cmd.args([
+            "-c",
+            "protocol.ext.allow=never",
+            "-c",
+            "core.autocrlf=false",
+        ])
+        .args(args)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true);
         if let Some(cwd) = cwd {
             cmd.current_dir(cwd);
         }
