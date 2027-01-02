@@ -17,6 +17,7 @@ These files are the contracts the Phase 1 and Phase 2 workstreams build against.
 | [app-server.md](app-server.md) | Phase 4: JSON-RPC app-server: transports, lifecycle, methods, server requests, errors, versioning, schema and SDK generation | 4.0 |
 | [agent-settings.md](agent-settings.md) | Phase 4: settings hierarchy and sources, permissions v1 and auto mode, sandbox policy per OS, new `config.toml` sections, `agent.*` server flags | 4.0 |
 | [agent-extensions.md](agent-extensions.md) | Phase 4: hooks, skills, slash commands, custom agents, plugins and marketplaces, output styles, MCP config and client, media | 4.0 |
+| [acp.md](acp.md) | Phase 5: the ACP adapter (`manthan acp`): pinned protocol version, capabilities, the mapping of every ACP method, update and type to the agent's ops, events and items, permissions, modes and config options, client MCP servers, what is not supported | 5.B |
 | [test-models.md](test-models.md) | Chosen test models for the 16 GB M4, measured speeds, `llama-server` flags we rely on | 0.E |
 
 Rust wire types for api/streaming/errors live in `crates/manthan-protocol`, with round-trip tests against real OpenAI-format samples in `crates/manthan-protocol/tests/fixtures/`.
