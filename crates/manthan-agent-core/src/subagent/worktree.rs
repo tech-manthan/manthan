@@ -64,10 +64,19 @@ pub(crate) async fn create(
 }
 
 impl Worktree {
-    /// The folder in the worktree matching `dir` of the original checkout.
+    /// The folder in the worktree matching `dir` of the original checkout. `dir` and the
+    /// repository may be spelled differently (on Windows git prints `C:/x` for `C:\x`, or a long
+    /// name for a short one), so both are compared resolved when they differ as written.
     pub(crate) fn map(&self, dir: &Path) -> PathBuf {
-        dir.strip_prefix(&self.repo)
-            .map_or_else(|_| self.path.clone(), |rel| self.path.join(rel))
+        let rel = dir
+            .strip_prefix(&self.repo)
+            .map(Path::to_path_buf)
+            .or_else(|_| {
+                resolved(dir)
+                    .strip_prefix(resolved(&self.repo))
+                    .map(Path::to_path_buf)
+            });
+        rel.map_or_else(|_| self.path.clone(), |rel| self.path.join(rel))
     }
 
     /// Removes the worktree and its branch when nothing changed (no edits, no commits);
@@ -87,6 +96,25 @@ impl Worktree {
     /// The commit the worktree started from.
     pub(crate) async fn head(&self) -> Result<String, String> {
         git(&self.path, &["rev-parse", "HEAD"]).await
+    }
+}
+
+/// `path` with its longest existing part resolved (links, short names); the rest, which
+/// does not exist yet, is added back as written.
+fn resolved(path: &Path) -> PathBuf {
+    let mut missing = Vec::new();
+    let mut existing = path;
+    loop {
+        if let Ok(real) = std::fs::canonicalize(existing) {
+            return missing.iter().rev().fold(real, |out, name| out.join(name));
+        }
+        match (existing.parent(), existing.file_name()) {
+            (Some(parent), Some(name)) => {
+                missing.push(name);
+                existing = parent;
+            }
+            _ => return path.to_path_buf(),
+        }
     }
 }
 

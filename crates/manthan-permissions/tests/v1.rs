@@ -270,7 +270,8 @@ fn auto_mode_runs_local_commands_and_asks_for_outward_ones() {
 
     // Writes to the temporary directory are fine; a tree there may be deleted.
     let tmp = std::env::temp_dir().join("manthan-auto-test");
-    let t = tmp.display();
+    // In a shell command `\` is an escape: a Windows path goes with `/` separators.
+    let t = tmp.display().to_string().replace('\\', "/");
     table(
         &e,
         &[

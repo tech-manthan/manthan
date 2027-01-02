@@ -70,13 +70,14 @@ impl Shadow {
 
     /// [`Shadow::open`] with another `git` program (tests use a missing one).
     pub(crate) async fn open_with(dir: &Path, git: OsString) -> Result<Self, ShadowError> {
+        let dir = without_verbatim_prefix(dir);
         let shadow = Self {
-            dir: dir.to_owned(),
+            dir: dir.clone(),
             git,
         };
         if !dir.join("HEAD").is_file() {
             let mut cmd = shadow.command(false);
-            cmd.arg("init").arg("--bare").arg("--quiet").arg(dir);
+            cmd.arg("init").arg("--bare").arg("--quiet").arg(&dir);
             shadow.output(cmd, "init", None).await?;
         }
         Ok(shadow)
@@ -265,6 +266,15 @@ impl Shadow {
     pub(crate) async fn prune(&self) -> Result<(), ShadowError> {
         self.run(&["prune", "--expire=2.hours.ago"], None).await?;
         Ok(())
+    }
+}
+
+/// `dir` without the `\\?\` prefix Windows gives resolved paths (a home under a resolved
+/// temporary folder has it), which git on Windows does not take in every command.
+fn without_verbatim_prefix(dir: &Path) -> PathBuf {
+    match dir.to_str().and_then(|s| s.strip_prefix(r"\\?\")) {
+        Some(rest) if cfg!(windows) && rest.as_bytes().get(1) == Some(&b':') => PathBuf::from(rest),
+        _ => dir.to_owned(),
     }
 }
 

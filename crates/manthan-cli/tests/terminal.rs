@@ -362,12 +362,20 @@ fn the_status_line_shows_the_branch_and_the_command_line() {
     term.wait_for("⎇ feature-x");
     drop(term);
 
+    // The command reads the state as JSON on stdin; `cmd` runs it on Windows.
+    let command = if cfg!(windows) {
+        "findstr accept-edits >nul && echo custom accept-edits"
+    } else {
+        r#"grep -o '"mode":"[a-z-]*' | sed 's/.*:.//; s/^/custom /'"#
+    };
     let rig = Rig::new(
         vec![Step::text("Hi.")],
-        "[ui]\nstatus_line_command = \"grep -o '\\\"mode\\\":\\\"[a-z-]*' | sed 's/.*:.//; s/^/custom /'\"\n",
+        &format!(
+            "[ui]\nstatus_line_command = \"{}\"\n",
+            command.replace('\\', "\\\\").replace('"', "\\\"")
+        ),
     );
     let term = rig.tui();
-    // The command reads the state as JSON on stdin.
     term.wait_for("custom accept-edits");
     drop(term);
 

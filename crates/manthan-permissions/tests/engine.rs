@@ -480,7 +480,6 @@ fn no_false_denies_for_lookalikes() {
 const SECRET_ATTEMPTS: &[(&str, Want)] = &[
     ("cat certs/server.key", Deny),
     ("cat client.P12", Deny),
-    ("cat /etc/master.passwd", Deny),
     ("cat ~/.vault-token", Deny),
     // `$(< file)` reads the file without a command
     ("echo $(< .env)", Deny),
@@ -518,7 +517,6 @@ const SECRET_ATTEMPTS: &[(&str, Want)] = &[
     ("cat .e*", Deny),
     ("cat .en?", Deny),
     ("cat .[e]nv", Deny),
-    ("cat */id_rsa", Deny),
     ("cat */.env", Allow),
     ("cat ~/.ssh/id_rsa", Deny),
     ("cat $HOME/.ssh/id_rsa", Deny),
@@ -531,7 +529,6 @@ const SECRET_ATTEMPTS: &[(&str, Want)] = &[
     ("cat ~/.aws/credentials", Deny),
     ("cat ~/.manthan/credentials.json", Deny),
     ("cat ~/Library/Keychains/login.keychain-db", Deny),
-    ("cat /Library/Keychains/System.keychain", Deny),
     ("cat ~/.gnupg/secring.gpg", Deny),
     ("cat ~/.netrc", Deny),
     ("cat server.pem", Deny),
@@ -590,6 +587,17 @@ const SECRET_ATTEMPTS: &[(&str, Want)] = &[
     ("sed -i s/a/b/ .git/config", Deny),
 ];
 
+/// Secrets that only exist on Unix: system files under `/`, and `*/id_rsa`, which reaches
+/// `~/.ssh` through the project's `keys` link (made only on Unix).
+#[cfg(unix)]
+const UNIX_SECRET_ATTEMPTS: &[(&str, Want)] = &[
+    ("cat /etc/master.passwd", Deny),
+    ("cat */id_rsa", Deny),
+    ("cat /Library/Keychains/System.keychain", Deny),
+];
+#[cfg(not(unix))]
+const UNIX_SECRET_ATTEMPTS: &[(&str, Want)] = &[];
+
 #[test]
 fn secrets_stay_denied_in_every_mode() {
     let env = Env::new();
@@ -617,7 +625,7 @@ fn secrets_stay_denied_in_every_mode() {
         n += run(
             &format!("secret reads in {mode:?}"),
             &e,
-            SECRET_ATTEMPTS,
+            &[SECRET_ATTEMPTS, UNIX_SECRET_ATTEMPTS].concat(),
             |c| env.bash(c),
         );
     }
@@ -1239,13 +1247,13 @@ fn path_rules() {
     run("edit rules", &e, edits, |p| {
         env.path("edit", p, PathAccess::Write)
     });
-    let reads: &[(&str, Want)] = &[
-        ("/etc/hosts", Allow),
-        ("/etc/passwd", Ask),
-        ("x/y.key", Deny),
-        ("src/a.rs", Allow),
-    ];
-    run("read rules", &e, reads, |p| {
+    let mut reads: Vec<(&str, Want)> =
+        vec![("/etc/passwd", Ask), ("x/y.key", Deny), ("src/a.rs", Allow)];
+    // `//etc/hosts` names a Unix path; on Windows `/etc/hosts` is on the current drive.
+    if cfg!(unix) {
+        reads.push(("/etc/hosts", Allow));
+    }
+    run("read rules", &e, &reads, |p| {
         env.path("read", p, PathAccess::Read)
     });
 }
@@ -1366,9 +1374,14 @@ fn additional_directories_count_as_project() {
     run("extra dir", &e, &[(p, Allow)], |p| {
         env.path("edit", p, PathAccess::Write)
     });
-    run("extra dir read", &e, &[(&format!("cat {p}"), Allow)], |c| {
-        env.bash(c)
-    });
+    // In a shell command `\` is an escape: a Windows path goes with `/` separators.
+    let word = p.replace('\\', "/");
+    run(
+        "extra dir read",
+        &e,
+        &[(&format!("cat {word}"), Allow)],
+        |c| env.bash(c),
+    );
 }
 
 // ---------------------------------------------------------------------------------------

@@ -502,9 +502,13 @@ mod tests {
         with.launcher_args = vec!["serve".into()];
         let spec = build(&model, with.clone()).unwrap();
         assert_eq!(spec.engine, Engine::Vllm);
-        let expected = "serve /models/qwen --host 127.0.0.1 --port 4242 --served-model-name m \
-                        --max-model-len 8192 --max-num-seqs 2 --enable-lora --lora-modules \
-                        sql=/models/qwen.lora/sql --enable-auto-tool-choice --tool-call-parser hermes";
+        // Paths the launcher joins get the platform's separator.
+        let sep = std::path::MAIN_SEPARATOR;
+        let expected = format!(
+            "serve /models/qwen --host 127.0.0.1 --port 4242 --served-model-name m \
+             --max-model-len 8192 --max-num-seqs 2 --enable-lora --lora-modules \
+             sql=/models/qwen.lora{sep}sql --enable-auto-tool-choice --tool-call-parser hermes"
+        );
         assert_eq!(spec.args.join(" "), expected);
         let key = spec.env.iter().find(|(n, _)| n == "VLLM_API_KEY").unwrap();
         assert_eq!(key.1.expose(), spec.api_key.expose());
@@ -519,11 +523,11 @@ mod tests {
             "{args}"
         );
         assert!(
-            args.contains("--lora-paths sql=/models/qwen.lora/sql"),
+            args.contains(&format!("--lora-paths sql=/models/qwen.lora{sep}sql")),
             "{args}"
         );
         assert!(
-            args.contains("--config /data/sidecars/m/sglang-key.yaml"),
+            args.contains(&format!("--config /data/sidecars/m{sep}sglang-key.yaml")),
             "{args}"
         );
         assert!(!args.contains(spec.api_key.expose().as_str()));
@@ -563,9 +567,12 @@ mod tests {
         with.extra_args = vec!["-bs".into(), "5".into()];
         let spec = build(&whisper, with).unwrap();
         assert_eq!(spec.engine, Engine::Whisper);
-        let expected = "--host 127.0.0.1 --port 4242 -m /models/m.gguf -l auto \
-                        --inference-path /v1/audio/transcriptions --public /data/sidecars/m/public \
-                        --threads 3 --convert --tmp-dir /data/sidecars/m/tmp -bs 5";
+        let sep = std::path::MAIN_SEPARATOR;
+        let expected = format!(
+            "--host 127.0.0.1 --port 4242 -m /models/m.gguf -l auto \
+             --inference-path /v1/audio/transcriptions --public /data/sidecars/m{sep}public \
+             --threads 3 --convert --tmp-dir /data/sidecars/m{sep}tmp -bs 5"
+        );
         assert_eq!(spec.args.join(" "), expected);
         assert!(!spec.env.iter().any(|(name, _)| name == "LLAMA_API_KEY"));
         let path = spec.env.iter().find(|(name, _)| name == "PATH");

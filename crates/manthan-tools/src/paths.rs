@@ -96,6 +96,24 @@ pub fn targets(path: &Path, ctx: &ToolContext) -> Vec<PathBuf> {
     }
 }
 
+/// `path` spelled with [`ToolContext::project_root`] when it is inside the project but written
+/// another way: on Windows a resolved root carries the `\\?\` prefix, which paths from
+/// elsewhere (a language server's `file://` URIs) never have. Other paths stay as they are.
+pub fn rebase(path: &Path, ctx: &ToolContext) -> PathBuf {
+    if path.starts_with(&ctx.project_root) {
+        return path.to_path_buf();
+    }
+    let plain_root = ctx
+        .project_root
+        .to_str()
+        .and_then(|s| s.strip_prefix(r"\\?\"))
+        .filter(|rest| rest.as_bytes().get(1) == Some(&b':'));
+    match plain_root.and_then(|root| path.strip_prefix(root).ok()) {
+        Some(rel) => ctx.project_root.join(rel),
+        None => path.to_path_buf(),
+    }
+}
+
 /// How a path is shown to the model: relative to the project root when inside it, else
 /// absolute. Always with `/` separators.
 pub fn display(path: &Path, ctx: &ToolContext) -> String {

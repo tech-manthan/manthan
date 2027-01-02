@@ -106,7 +106,7 @@ fn canonical(path: &Path) -> Option<PathBuf> {
     let mut rest = Vec::new();
     loop {
         if let Ok(real) = std::fs::canonicalize(&existing) {
-            let mut out = real;
+            let mut out = without_verbatim_prefix(real);
             for part in rest.iter().rev() {
                 out.push(part);
             }
@@ -117,6 +117,25 @@ fn canonical(path: &Path) -> Option<PathBuf> {
         if !existing.pop() {
             return None;
         }
+    }
+}
+
+/// `path` without the `\\?\` prefix Windows gives canonical paths: roots and rules are
+/// written without it, and its `/` form (`//?/C:/x`) reads back as another path. Other paths
+/// are returned as they are.
+fn without_verbatim_prefix(path: PathBuf) -> PathBuf {
+    if !cfg!(windows) {
+        return path;
+    }
+    let Some(s) = path.to_str() else {
+        return path;
+    };
+    if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{rest}"));
+    }
+    match s.strip_prefix(r"\\?\") {
+        Some(rest) if rest.as_bytes().get(1) == Some(&b':') => PathBuf::from(rest),
+        _ => path,
     }
 }
 
@@ -401,9 +420,26 @@ const MAX_GLOB_ENTRIES: usize = 10_000;
 /// `budget` is the number of directory entries still allowed for the whole check; it is
 /// shared by every glob of one command so a line of many globs cannot stall the check.
 pub(crate) fn expand_glob(pattern: &str, budget: &std::cell::Cell<usize>) -> Option<Vec<PathBuf>> {
+    let mut comps = pattern.split('/').filter(|c| !c.is_empty()).peekable();
+    // Too deep to be worth a walk (as for the rule comparison): the pattern is compared with
+    // the rules instead, which assumes the worst.
+    if comps.clone().count() > MAX_GLOB_COMPONENTS {
+        return None;
+    }
     let mut current = vec![PathBuf::from("/")];
+    // On Windows the first component is the drive (`C:`), a root of its own: `/` joined with
+    // `C:` and then `Users` would be `C:Users`, a path relative to that drive's directory.
+    if cfg!(windows)
+        && let Some(drive) = comps.peek()
+        && drive.len() == 2
+        && drive.ends_with(':')
+        && drive.as_bytes()[0].is_ascii_alphabetic()
+    {
+        current = vec![PathBuf::from(format!("{drive}\\"))];
+        comps.next();
+    }
     let mut seen = 0usize;
-    for comp in pattern.split('/').filter(|c| !c.is_empty()) {
+    for comp in comps {
         let mut next = Vec::new();
         if has_glob_meta(comp) {
             let comp = if comp == "**" { "*" } else { comp };

@@ -53,6 +53,7 @@ impl Editor {
             .arg("acp")
             .current_dir(cwd)
             .env_clear()
+            .envs(support::system_env())
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
             .env("HOME", home)
             .env("MANTHAN_CLI_HOME", home.join(".manthan"))

@@ -3,6 +3,7 @@
 #![allow(dead_code, clippy::missing_panics_doc, clippy::unnecessary_wraps)]
 
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -32,10 +33,31 @@ pub fn model() -> ModelRef {
     }
 }
 
+/// The project folder the tests pretend to work in. It need not exist, but it must be
+/// absolute, and `/work/demo` is not absolute on Windows.
+pub fn work_dir() -> PathBuf {
+    if cfg!(windows) {
+        PathBuf::from(r"C:\work\demo")
+    } else {
+        PathBuf::from("/work/demo")
+    }
+}
+
+/// `path` resolved (links, short names), without the `\\?\` prefix Windows gives resolved
+/// paths, which git on Windows does not take in every command (the checkpoint tests keep
+/// their shadow repository under such a folder).
+pub fn canonical(path: &Path) -> PathBuf {
+    let real = std::fs::canonicalize(path).unwrap();
+    match real.to_str().and_then(|s| s.strip_prefix(r"\\?\")) {
+        Some(rest) if cfg!(windows) && rest.as_bytes().get(1) == Some(&b':') => PathBuf::from(rest),
+        _ => real,
+    }
+}
+
 pub fn options() -> ThreadOptions {
     ThreadOptions {
-        cwd: "/work/demo".into(),
-        project_root: "/work/demo".into(),
+        cwd: work_dir(),
+        project_root: work_dir(),
         model: model(),
         mode: PermissionMode::Default,
     }

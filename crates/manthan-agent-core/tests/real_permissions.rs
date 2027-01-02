@@ -212,6 +212,10 @@ async fn deny_rule_blocks_a_bash_call() {
     finish(run).await;
 }
 
+#[cfg_attr(
+    windows,
+    ignore = "runs a real command through the bash tool, which needs a POSIX shell (tools.shell) that the Windows runner does not configure"
+)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn ask_in_default_mode_goes_through_the_approval_ui() {
     let f = fixture();
@@ -353,6 +357,10 @@ fn engine_from(
 
 /// Auto mode: local commands and edits run without asking; an outward-facing command asks;
 /// a deny rule still denies.
+#[cfg_attr(
+    windows,
+    ignore = "runs a real command through the bash tool, which needs a POSIX shell (tools.shell) that the Windows runner does not configure"
+)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn auto_mode_runs_local_work_and_asks_for_outward_commands() {
     let f = fixture();

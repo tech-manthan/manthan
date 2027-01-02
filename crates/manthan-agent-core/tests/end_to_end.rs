@@ -45,6 +45,10 @@ fn ask(reason: &str) -> PermissionDecision {
     })
 }
 
+#[cfg_attr(
+    windows,
+    ignore = "runs a real command through the bash tool, which needs a POSIX shell (tools.shell) that the Windows runner does not configure"
+)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn read_edit_bash_with_real_tools_and_store() {
     let home_dir = TempDir::new("home");

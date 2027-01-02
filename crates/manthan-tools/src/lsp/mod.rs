@@ -254,7 +254,7 @@ async fn render_locations(found: &[(String, Value)], ctx: &ToolContext) -> Strin
             .pointer("/start/character")
             .and_then(Value::as_u64)
             .unwrap_or(0);
-        let path = uri_path(uri);
+        let path = uri_path(uri).map(|p| paths::rebase(&p, ctx));
         if !texts.contains_key(uri) {
             let text = match &path {
                 Some(p) => tokio::fs::read_to_string(p).await.ok(),
@@ -482,7 +482,7 @@ impl LspRenameTool {
                     "The rename touches `{uri}`, which is not a local file."
                 ));
             };
-            let file = paths::normalize(&file);
+            let file = paths::rebase(&paths::normalize(&file), ctx);
             if !file.starts_with(&ctx.project_root) {
                 return Err(format!(
                     "The rename touches {}, outside the project; nothing was changed.",

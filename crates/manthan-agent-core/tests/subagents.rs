@@ -1041,14 +1041,17 @@ async fn a_worktree_child_works_in_its_own_checkout() {
                 "task",
                 json!({"prompt": "change", "isolation": "worktree"}),
             )]),
-            calls(&[("k1", "bash", json!({"command": "echo b > b.txt"}))]),
+            calls(&[("k1", "write", json!({"path": "b.txt", "content": "b\n"}))]),
             text("made b.txt"),
             text("ok"),
         ],
     ));
+    let write: Arc<dyn Tool> = Arc::new(manthan_tools::write::WriteTool::new(Arc::new(
+        manthan_tools::state::FileState::default(),
+    )));
     let (mut d, _store) = deps(
         provider.clone(),
-        vec![bash_tool()],
+        vec![write],
         Arc::new(StaticPermissionEngine::allow_all()),
         Arc::new(manthan_permissions::testing::ScriptedApprovalUi::default()),
         config(|_| {}),

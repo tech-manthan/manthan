@@ -263,7 +263,7 @@ async fn session_start_and_prompt_hooks_add_context() {
             source: "startup".into()
         }
     );
-    assert_eq!(input.cwd, Path::new("/work/demo"));
+    assert_eq!(input.cwd, work_dir());
     assert!(
         input
             .transcript_path

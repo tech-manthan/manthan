@@ -48,8 +48,8 @@ pub struct Term {
 }
 
 impl Term {
-    /// Starts `program args` in `cwd` with exactly `env` (plus `TERM` and `PATH`), on a
-    /// `cols` × `rows` terminal.
+    /// Starts `program args` in `cwd` with exactly `env` (plus `TERM`, `PATH` and the
+    /// [`super::system_env`] variables), on a `cols` × `rows` terminal.
     pub fn spawn(
         program: &Path,
         args: &[&str],
@@ -70,6 +70,9 @@ impl Term {
         cmd.args(args);
         cmd.cwd(cwd);
         cmd.env_clear();
+        for (k, v) in super::system_env() {
+            cmd.env(k, v);
+        }
         cmd.env("TERM", "xterm-256color");
         cmd.env("PATH", std::env::var("PATH").unwrap_or_default());
         for (k, v) in env {

@@ -497,7 +497,8 @@ async fn streamable_http_and_legacy_sse() {
     };
     let client = c.connect(&with_header, rec.clone()).await.unwrap();
     client.close().await;
-    assert!(fake.with(|s| s.seen_auth.iter().any(|a| a.starts_with("Bearer /"))));
+    let filled = format!("Bearer {}", fake_bin());
+    assert!(fake.with(|s| s.seen_auth.contains(&filled)));
 
     let e = c
         .connect(&http("down", "http://127.0.0.1:9/mcp".into(), "sse"), rec)
