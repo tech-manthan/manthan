@@ -103,7 +103,7 @@ async fn text_answer_emits_events_in_order_and_persists() {
 
     let request = &provider.requests()[0];
     assert_eq!(request.tool_choice, manthan_providers::ToolChoice::Auto);
-    assert!(request.system[0].contains("Working directory: /work/demo"));
+    assert!(request.system[0].contains(&format!("Working directory: {}", work_dir().display())));
 
     let entries = transcript(&store, thread.id()).await;
     assert!(matches!(entries[0], TranscriptEntry::Thread { .. }));

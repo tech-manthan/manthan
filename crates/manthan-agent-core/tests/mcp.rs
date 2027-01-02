@@ -687,7 +687,7 @@ async fn sandboxed(
         ..Default::default()
     };
     let inputs = manthan_sandbox::policy::PolicyInputs {
-        project_root: "/work/demo".into(),
+        project_root: work_dir(),
         read_only: false,
         writable_roots: Vec::new(),
         allowed_domains: Vec::new(),

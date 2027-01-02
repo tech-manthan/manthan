@@ -38,7 +38,7 @@ impl TempDir {
     fn new() -> Self {
         let path = std::env::temp_dir().join(format!("manthan-ctx-{}", ThreadId::new_v7()));
         std::fs::create_dir_all(&path).unwrap();
-        Self(std::fs::canonicalize(path).unwrap())
+        Self(canonical(&path))
     }
 }
 
