@@ -1,0 +1,329 @@
+{
+  "name": "manthan-vscode",
+  "displayName": "Manthan",
+  "description": "The Manthan coding agent in VS Code: chat, approvals, diffs and context from the editor.",
+  "version": "0.1.0",
+  "publisher": "manthan",
+  "license": "FSL-1.1-ALv2",
+  "private": true,
+  "type": "module",
+  "icon": "media/icon.png",
+  "engines": {
+    "vscode": "^1.100.0",
+    "node": ">=24.5"
+  },
+  "categories": [
+    "AI",
+    "Chat",
+    "Programming Languages"
+  ],
+  "keywords": [
+    "agent",
+    "coding agent",
+    "self-hosted",
+    "llm"
+  ],
+  "main": "./dist/extension.cjs",
+  "activationEvents": [],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "The agent reads and edits files and runs commands in the workspace, so it needs a trusted workspace."
+    },
+    "virtualWorkspaces": {
+      "supported": false,
+      "description": "The agent works on files on disk."
+    }
+  },
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "manthan",
+          "title": "Manthan",
+          "icon": "media/mark.svg"
+        }
+      ]
+    },
+    "views": {
+      "manthan": [
+        {
+          "type": "webview",
+          "id": "manthan.chat",
+          "name": "Chat"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "manthan.openChat",
+        "title": "Open Chat",
+        "category": "Manthan"
+      },
+      {
+        "command": "manthan.newThread",
+        "title": "New Conversation",
+        "category": "Manthan",
+        "icon": "$(add)"
+      },
+      {
+        "command": "manthan.resumeThread",
+        "title": "Resume a Conversation...",
+        "category": "Manthan",
+        "icon": "$(history)"
+      },
+      {
+        "command": "manthan.interrupt",
+        "title": "Stop the Running Turn",
+        "category": "Manthan",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "manthan.setMode",
+        "title": "Change Permission Mode...",
+        "category": "Manthan"
+      },
+      {
+        "command": "manthan.addSelection",
+        "title": "Add Selection to Chat",
+        "category": "Manthan"
+      },
+      {
+        "command": "manthan.addFile",
+        "title": "Add Current File to Chat",
+        "category": "Manthan"
+      },
+      {
+        "command": "manthan.addDiagnostics",
+        "title": "Add Problems to Chat",
+        "category": "Manthan"
+      },
+      {
+        "command": "manthan.addTerminalOutput",
+        "title": "Add Last Terminal Output to Chat",
+        "category": "Manthan"
+      },
+      {
+        "command": "manthan.reviewChanges",
+        "title": "Review Changed Files...",
+        "category": "Manthan",
+        "icon": "$(diff)"
+      },
+      {
+        "command": "manthan.login",
+        "title": "Sign In to Manthan Server",
+        "category": "Manthan"
+      },
+      {
+        "command": "manthan.restart",
+        "title": "Restart the Agent",
+        "category": "Manthan"
+      },
+      {
+        "command": "manthan.showLog",
+        "title": "Show Log",
+        "category": "Manthan"
+      },
+      {
+        "command": "manthan.acceptChange",
+        "title": "Accept This File",
+        "category": "Manthan",
+        "icon": "$(check)"
+      },
+      {
+        "command": "manthan.rejectChange",
+        "title": "Reject This File",
+        "category": "Manthan",
+        "icon": "$(close)"
+      },
+      {
+        "command": "manthan.pickHunks",
+        "title": "Accept Some Hunks...",
+        "category": "Manthan",
+        "icon": "$(list-selection)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "manthan.newThread",
+          "when": "view == manthan.chat",
+          "group": "navigation@1"
+        },
+        {
+          "command": "manthan.resumeThread",
+          "when": "view == manthan.chat",
+          "group": "navigation@2"
+        },
+        {
+          "command": "manthan.reviewChanges",
+          "when": "view == manthan.chat && manthan.hasChanges",
+          "group": "navigation@3"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "manthan.addSelection",
+          "when": "editorHasSelection",
+          "group": "manthan@1"
+        },
+        {
+          "command": "manthan.addFile",
+          "when": "resourceScheme == file",
+          "group": "manthan@2"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "manthan.acceptChange",
+          "when": "manthan.reviewingChange",
+          "group": "navigation@1"
+        },
+        {
+          "command": "manthan.pickHunks",
+          "when": "manthan.reviewingChange && manthan.reviewHasHunks",
+          "group": "navigation@2"
+        },
+        {
+          "command": "manthan.rejectChange",
+          "when": "manthan.reviewingChange",
+          "group": "navigation@3"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "manthan.acceptChange",
+          "when": "manthan.reviewingChange"
+        },
+        {
+          "command": "manthan.rejectChange",
+          "when": "manthan.reviewingChange"
+        },
+        {
+          "command": "manthan.pickHunks",
+          "when": "manthan.reviewingChange && manthan.reviewHasHunks"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Manthan",
+      "properties": {
+        "manthan.binaryPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "Path of the `manthan` binary. Empty: the binary bundled with the extension, else `manthan` on `PATH`."
+        },
+        "manthan.extraArgs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "machine",
+          "markdownDescription": "Extra arguments after `manthan app-server` (for example `--config` options)."
+        },
+        "manthan.enableAppServer": {
+          "type": "boolean",
+          "default": true,
+          "scope": "machine",
+          "markdownDescription": "Switch the app-server on for the process this extension starts (it is off by default in `config.toml`). Only the extension can talk to it: it listens on the process's standard input and output."
+        },
+        "manthan.model": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Model for new conversations as `<provider>/<model>`, for example a provider name from `config.toml`. Empty: the model `config.toml` selects."
+        },
+        "manthan.mode": {
+          "type": "string",
+          "default": "default",
+          "enum": [
+            "plan",
+            "default",
+            "accept-edits",
+            "auto",
+            "bypass"
+          ],
+          "enumDescriptions": [
+            "Read only: the agent plans, changes nothing.",
+            "Asks before edits and commands.",
+            "Edits files without asking; asks before commands.",
+            "Decides per call with the configured rules and classifier.",
+            "Never asks (only where the CLI allows bypass)."
+          ],
+          "markdownDescription": "Permission mode for new conversations."
+        },
+        "manthan.approvals.openDiff": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Open the diff editor as soon as the agent asks to change a file."
+        },
+        "manthan.context.includeSelection": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Attach the current editor selection to every message."
+        },
+        "manthan.context.diagnosticsSeverity": {
+          "type": "string",
+          "default": "warning",
+          "enum": [
+            "error",
+            "warning",
+            "information",
+            "hint"
+          ],
+          "markdownDescription": "Lowest severity of the problems that **Add Problems to Chat** attaches."
+        },
+        "manthan.context.maxDiagnostics": {
+          "type": "number",
+          "default": 50,
+          "minimum": 1,
+          "maximum": 500,
+          "markdownDescription": "Most problems attached at once."
+        },
+        "manthan.terminal.maxOutputLines": {
+          "type": "number",
+          "default": 200,
+          "minimum": 10,
+          "maximum": 5000,
+          "markdownDescription": "Most lines of terminal output attached (the last lines are kept)."
+        },
+        "manthan.statusBar.enabled": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Show the model, mode and token use in the status bar."
+        },
+        "manthan.trace": {
+          "type": "string",
+          "default": "off",
+          "enum": [
+            "off",
+            "messages"
+          ],
+          "markdownDescription": "Write every protocol message to the **Manthan** output channel (for bug reports; messages contain your code)."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "watch": "node scripts/build.mjs --watch",
+    "check": "tsc --noEmit -p tsconfig.json",
+    "lint": "node scripts/check-source.mjs",
+    "test": "vitest run",
+    "pack": "node scripts/pack.mjs",
+    "test:pack": "node scripts/build.mjs && node --test test/pack.test.mjs",
+    "test:integration": "node scripts/build.mjs && node test/integration/run.mjs",
+    "licenses": "node scripts/check-licenses.mjs",
+    "ci": "npm run lint && npm run check && npm run test && npm run test:pack && npm run licenses"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "@types/vscode": "~1.100.0",
+    "@vscode/test-electron": "^4.0.0",
+    "esbuild": "^0.28.2",
+    "happy-dom": "^21.0.4",
+    "typescript": "^7.1.2",
+    "vitest": "^4.1.12"
+  }
+}
