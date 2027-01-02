@@ -306,6 +306,7 @@ async fn build(
         allow_bypass: false,
         approvals,
         providers: Some(BTreeMap::from([(PROVIDER_NAME.to_owned(), provider)])),
+        mcp_servers: Vec::new(),
     })
     .await
     .map_err(|e| e.to_string())
