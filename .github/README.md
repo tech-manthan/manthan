@@ -14,6 +14,7 @@ same branch cancels the older run.
 | `clients` | Linux | Python client unit tests; TypeScript client `npm ci --ignore-scripts && npm run ci` (typecheck, unit tests, build, licences) |
 | `deploy` | Linux | `just deploy-check`: Dockerfile lint, bake plan, compose config for every profile, `helm lint --strict` and `helm template` with each file in `deploy/helm/manthan/ci/` (Helm from `azure/setup-helm`) |
 | `web`, `chat`, `docs`, `site` | Linux | the web apps' and sites' own checks (`npm run ci` or its steps) |
+| `vscode` | Linux | the VS Code extension: `npm run ci` (source lint, typecheck, vitest including the end-to-end test against a freshly built `manthan`, packing test, licences), then the `@vscode/test-electron` suite under `xvfb-run` (downloads VS Code stable) |
 | `actionlint` | Linux | lints the workflow files |
 
 - The Rust toolchain comes from `/rust-toolchain.toml` (a pinned version + rustfmt + clippy).
