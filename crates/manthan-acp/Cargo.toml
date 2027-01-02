@@ -1,0 +1,39 @@
+[package]
+name = "manthan-acp"
+description = "The Agent Client Protocol adapter: the agent for Zed, JetBrains IDEs, Neovim and Emacs over ACP on stdio."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+manthan-agent-protocol = { workspace = true }
+manthan-agent-core = { workspace = true }
+# The JSON-RPC envelope, the line framing and the transcript-to-turns view are the app-server's.
+manthan-app-server = { workspace = true, default-features = false }
+manthan-mcp = { workspace = true }
+manthan-store = { workspace = true }
+manthan-protocol = { workspace = true }
+async-trait = { workspace = true }
+futures = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde_path_to_error = "0.1.20"
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+manthan-agent-core = { workspace = true, features = ["test-util"] }
+manthan-app-server = { workspace = true, default-features = false, features = ["test-util"] }
+manthan-providers = { workspace = true, features = ["test-util"] }
+manthan-permissions = { workspace = true, features = ["test-util"] }
+manthan-store = { workspace = true, features = ["test-util"] }
+manthan-tools = { workspace = true, features = ["test-util"] }
+pretty_assertions = { workspace = true }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }
+
+[lints]
+workspace = true

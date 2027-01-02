@@ -93,7 +93,8 @@ pub async fn run(spec: RuntimeSpec, listen: &str) -> Result<i32, CliError> {
     Ok(0)
 }
 
-async fn stop_on_signal(stop: CancellationToken) {
+/// Cancels `stop` on Ctrl-C or SIGTERM.
+pub(crate) async fn stop_on_signal(stop: CancellationToken) {
     #[cfg(unix)]
     {
         use tokio::signal::unix::{SignalKind, signal};

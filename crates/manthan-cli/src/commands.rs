@@ -227,6 +227,7 @@ async fn dispatch(cli: Cli, started: Instant) -> Result<i32, CliError> {
         Some(Command::Sessions { action }) => run_sessions(ctx, action).await,
         Some(Command::Config { action }) => run_config(&ctx, action),
         Some(Command::AppServer { listen }) => run_app_server(ctx, &listen).await,
+        Some(Command::Acp) => run_acp(ctx).await,
         Some(Command::Plugin { action }) => run_plugin(&ctx, action).await,
         Some(Command::Mcp {
             action: crate::tui::mcp::McpAction::Serve,
@@ -349,6 +350,7 @@ async fn run_exec(
         allow_bypass: allow_bypass(),
         approvals: std::sync::Arc::new(approval::ExecApprovalUi),
         providers: None,
+        mcp_servers: Vec::new(),
         home: ctx.home,
         config: ctx.config,
         project,
@@ -378,6 +380,7 @@ async fn run_mcp_serve(ctx: Context) -> Result<i32, CliError> {
         allow_bypass: allow_bypass(),
         approvals: std::sync::Arc::new(approval::ExecApprovalUi),
         providers: None,
+        mcp_servers: Vec::new(),
         home: ctx.home,
         config: ctx.config,
         project,
@@ -406,11 +409,27 @@ async fn run_app_server(ctx: Context, listen: &str) -> Result<i32, CliError> {
         // Replaced by the app-server's own: approvals go to the connected client.
         approvals: std::sync::Arc::new(approval::ExecApprovalUi),
         providers: None,
+        mcp_servers: Vec::new(),
         home: ctx.home,
         config: ctx.config,
         project,
     };
     crate::app_server::run(spec, listen).await
+}
+
+/// `manthan acp`: each session builds its own agent for the folder the editor names.
+async fn run_acp(ctx: Context) -> Result<i32, CliError> {
+    let spec = crate::acp::AcpSpec {
+        cli_rules: ctx.cli_rules(),
+        settings: ctx.global.settings.clone(),
+        model: ctx.model()?,
+        trust_project: ctx.global.trust_project,
+        allow_bypass: allow_bypass(),
+        providers: None,
+        home: ctx.home,
+        config: ctx.config,
+    };
+    crate::acp::run(spec).await
 }
 
 async fn run_sessions(ctx: Context, action: SessionsAction) -> Result<i32, CliError> {

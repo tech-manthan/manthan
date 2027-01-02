@@ -28,6 +28,8 @@ manthan-store = { workspace = true }
 manthan-tools = { workspace = true }
 # `manthan app-server`.
 manthan-app-server = { workspace = true, default-features = false }
+# `manthan acp`.
+manthan-acp = { workspace = true }
 manthan-protocol = { workspace = true }
 manthan-sandbox = { workspace = true }
 # Hooks, skills, custom commands, output styles and plugins.

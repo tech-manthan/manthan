@@ -51,6 +51,9 @@ pub struct RuntimeSpec {
     pub approvals: Arc<dyn ApprovalUi>,
     /// Providers to use instead of building them from config (tests).
     pub providers: Option<BTreeMap<String, Arc<dyn ModelProvider>>>,
+    /// MCP servers an editor sent for this session (ACP): used with `[mcp] enabled`, under the
+    /// same allow and deny lists as the user's own, replacing one of the same name.
+    pub mcp_servers: Vec<manthan_mcp::ScopedServer>,
 }
 
 /// The built agent and what the UI needs next to it.
@@ -106,6 +109,7 @@ impl Runtime {
             allow_bypass,
             approvals,
             providers,
+            mcp_servers: client_mcp,
         } = spec;
         home.ensure()?;
         let flags = FlagsCache::load(home.root(), config.server.url.as_ref());
@@ -217,7 +221,7 @@ impl Runtime {
             permissions.set_sandbox_available(true);
         }
         let session_sandbox = sandbox.as_ref().map(|(s, _)| s.clone());
-        let mcp = crate::tui::mcp::session_setup(
+        let mut mcp = crate::tui::mcp::session_setup(
             &config,
             &settings,
             &home,
@@ -227,6 +231,16 @@ impl Runtime {
             sandbox.as_ref().map(|(s, _)| s),
             &mut warnings,
         );
+        match mcp.as_mut() {
+            Some(setup) => {
+                crate::tui::mcp::add_client_servers(setup, client_mcp, &settings, trust_project);
+            }
+            None if !client_mcp.is_empty() => warnings.push(
+                "the editor's MCP servers are not used: set `[mcp] enabled = true` in config.toml"
+                    .to_owned(),
+            ),
+            None => {}
+        }
         let mcp_servers = mcp
             .as_ref()
             .map(crate::tui::mcp::initial_states)

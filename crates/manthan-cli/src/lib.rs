@@ -7,6 +7,7 @@
 //!
 //! Contract: `docs/specs/agent-interfaces.md` § CLI.
 
+pub mod acp;
 pub mod app_server;
 pub mod approval;
 pub mod auth_hint;
