@@ -374,7 +374,9 @@ async fn an_unreachable_provider_is_an_upstream_error() {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let base = format!("http://{}/", listener.local_addr().unwrap());
     drop(listener);
-    let app = with_provider(&base, Duration::from_secs(2));
+    // Windows retries a refused connection for about two seconds before it fails, so the
+    // timeout is well above that: the refusal, not the timeout, must decide.
+    let app = with_provider(&base, Duration::from_secs(15));
     turn_on(&app);
     assert_eq!(
         error(send(&app.state, search(Some(KEY), &json!({"q": "x"}))).await).await,
