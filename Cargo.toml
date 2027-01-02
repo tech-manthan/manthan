@@ -26,6 +26,7 @@ members = [
     "crates/manthan-media",
     "crates/manthan-agent-core",
     "crates/manthan-app-server",
+    "crates/manthan-acp",
     "crates/manthan-cli",
     "sdk/clients/rust",
     "tests/e2e",
@@ -69,6 +70,7 @@ manthan-mcp = { path = "crates/manthan-mcp" }
 manthan-extensibility = { path = "crates/manthan-extensibility" }
 manthan-media = { path = "crates/manthan-media" }
 manthan-app-server = { path = "crates/manthan-app-server" }
+manthan-acp = { path = "crates/manthan-acp" }
 
 # Contract crates (interfaces.md)
 async-trait = "0.1.92"
