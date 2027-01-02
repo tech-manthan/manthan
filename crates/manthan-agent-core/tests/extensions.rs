@@ -6,27 +6,21 @@
 
 mod common;
 
-use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use async_trait::async_trait;
 use common::*;
-use manthan_agent_core::{
-    Agent, AgentConfig, CoreAgent, SandboxWrapper, SkillSet, ThreadHandle, ThreadOptions,
-};
+use manthan_agent_core::{Agent, AgentConfig, CoreAgent, SkillSet, ThreadHandle, ThreadOptions};
 use manthan_agent_protocol::{
     ApprovalDecision, Event, EventEnvelope, HookEventName, HookRunStatus, Op, PermissionMode,
-    SandboxMode, SandboxPolicy, ToolKind, TurnStatus,
+    ToolKind, TurnStatus,
 };
 use manthan_extensibility::hooks::{
-    HookEnvironment, HookEventData, HookInput, HookOutcome, HookPermission, HookPolicy, HookRun,
-    HookRunner, HookSet, PluginHooks, SettingsHookRunner,
+    HookEventData, HookInput, HookOutcome, HookPermission, HookRun, HookRunner,
 };
-use manthan_extensibility::plugins::{FsPluginStore, PluginStore, sign};
-use manthan_extensibility::testing::marketplace::{HOOK_CONTEXT, write_marketplace};
-use manthan_extensibility::{HooksConfig, Places, PluginsConfig, Source, commands, skills, styles};
+use manthan_extensibility::{Places, commands, skills, styles};
 use manthan_permissions::testing::{ScriptedApprovalUi, StaticPermissionEngine};
 use manthan_permissions::{
     AskPrompt, PermissionDecision, PermissionEngine, PermissionError, PermissionRequest, Rule,
@@ -1016,6 +1010,17 @@ async fn command_lines_go_through_the_permission_check() {
 #[cfg(unix)]
 #[tokio::test]
 async fn a_marketplace_plugin_brings_a_working_skill_command_and_hook() {
+    use std::collections::BTreeMap;
+
+    use manthan_agent_core::SandboxWrapper;
+    use manthan_agent_protocol::{SandboxMode, SandboxPolicy};
+    use manthan_extensibility::hooks::{
+        HookEnvironment, HookPolicy, HookSet, PluginHooks, SettingsHookRunner,
+    };
+    use manthan_extensibility::plugins::{FsPluginStore, PluginStore, sign};
+    use manthan_extensibility::testing::marketplace::{HOOK_CONTEXT, write_marketplace};
+    use manthan_extensibility::{HooksConfig, PluginsConfig, Source};
+
     let tmp = tempfile::tempdir().unwrap();
     let base = std::fs::canonicalize(tmp.path()).unwrap();
     let repo = base.join("repo");

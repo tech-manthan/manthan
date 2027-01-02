@@ -14,8 +14,8 @@ use common::*;
 use futures::stream::BoxStream;
 use manthan_agent_core::{Agent, AgentConfig, CoreAgent, ThreadHandle, ThreadOptions};
 use manthan_agent_protocol::{
-    ApprovalDecision, ApprovalRequest, Event, EventEnvelope, ItemKind, Op, TaskKind, TaskStatus,
-    ToolKind, TurnStatus,
+    ApprovalDecision, ApprovalRequest, Event, EventEnvelope, ItemKind, Op, TaskStatus, ToolKind,
+    TurnStatus,
 };
 use manthan_extensibility::HookEventName;
 use manthan_extensibility::hooks::{HookEventData, HookInput, HookOutcome, HookRunner};
@@ -628,7 +628,7 @@ async fn background_shell_commands_run_as_tasks_and_monitor_reads_them() {
         _ => None,
     });
     let task = task.unwrap();
-    assert_eq!(task.kind, TaskKind::Shell);
+    assert_eq!(task.kind, manthan_agent_protocol::TaskKind::Shell);
     assert_eq!(task.exit_code, Some(0));
     assert!(task.ended_at.is_some());
     s.provider.push(calls(&[(

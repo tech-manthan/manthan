@@ -18,7 +18,7 @@ use manthan_cli::tui::app::App;
 use manthan_cli::tui::extensions as panels;
 use manthan_cli::tui::render;
 use manthan_extensibility::plugins::sign;
-use manthan_extensibility::testing::marketplace::{HOOK_CONTEXT, write_marketplace};
+use manthan_extensibility::testing::marketplace::write_marketplace;
 use manthan_store::ManthanHome;
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
@@ -26,7 +26,6 @@ use ratatui::text::Span;
 use serde_json::json;
 use support::TempDir;
 use support::chat::{ChatMock, Step};
-use support::pty::{Term, keys};
 
 fn bin() -> PathBuf {
     PathBuf::from(env!("CARGO_BIN_EXE_manthan"))
@@ -44,6 +43,8 @@ struct Rig {
     market: TempDir,
     public: String,
     managed: PathBuf,
+    // Keeps the mock model server running; only the unix TUI test reads its requests.
+    #[cfg_attr(not(unix), allow(dead_code))]
     mock: ChatMock,
 }
 
@@ -507,6 +508,7 @@ fn custom_commands_show_in_the_menu_and_go_to_the_agent() {
     assert!(app.on_key(key(KeyCode::Enter)).is_empty());
 }
 
+#[cfg(unix)]
 fn last_request_text(mock: &ChatMock) -> String {
     mock.requests()
         .last()
@@ -520,6 +522,9 @@ fn last_request_text(mock: &ChatMock) -> String {
 #[cfg(unix)]
 #[test]
 fn a_plugin_command_skill_and_hook_reach_the_model_in_the_tui() {
+    use manthan_extensibility::testing::marketplace::HOOK_CONTEXT;
+    use support::pty::{Term, keys};
+
     let rig = Rig::new(vec![Step::text("Hello Ada!")], true);
     rig.ok(&[
         "plugin",

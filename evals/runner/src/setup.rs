@@ -154,7 +154,6 @@ pub fn copy_home(from: &Path, to: &Path, fill: &Placeholders) -> Result<(), Stri
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::workdir::TempDir;
 
     fn places() -> Placeholders {
         Placeholders {
@@ -224,6 +223,8 @@ mod tests {
     #[cfg(unix)]
     fn home_files_are_copied_with_placeholders_and_modes() {
         use std::os::unix::fs::PermissionsExt as _;
+
+        use crate::workdir::TempDir;
         let src = TempDir::new("home-src").unwrap();
         std::fs::create_dir_all(src.path().join("skills/s")).unwrap();
         std::fs::write(
