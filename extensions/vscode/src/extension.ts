@@ -483,8 +483,15 @@ class Controller implements vscode.Disposable {
     });
   }
 
+  /** Stops the agent process (shutdown, then kill if it does not exit in time). */
+  async stopAgent(): Promise<void> {
+    const session = this.#session;
+    this.#session = undefined;
+    await session?.stop().catch((e: unknown) => this.#log.warn(`stopping: ${describeError(e)}`));
+  }
+
   dispose(): void {
-    void this.#session?.stop();
+    void this.stopAgent();
   }
 }
 
@@ -496,13 +503,18 @@ export interface ExtensionApi {
   send(text: string): Promise<void>;
 }
 
+let current: Controller | undefined;
+
 /** Called by VS Code when the chat view opens or a command runs. */
 export function activate(context: vscode.ExtensionContext): ExtensionApi {
   const c = new Controller(context);
+  current = c;
   return { state: () => c.state, send: (text) => c.sendText(text) };
 }
 
-/** Called by VS Code when the window closes; the controller is disposed with the subscriptions. */
-export function deactivate(): void {
-  // Nothing to do: the subscriptions stop the agent.
+/** Called by VS Code when the window closes: sends `shutdown` so transcripts are flushed. */
+export async function deactivate(): Promise<void> {
+  const c = current;
+  current = undefined;
+  await c?.stopAgent();
 }
