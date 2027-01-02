@@ -238,6 +238,10 @@ mod tests {
 
     /// A denied command does not run; an asked one runs only after the prompt allows it, and
     /// the engine sees a `bash` request for the command.
+    #[cfg_attr(
+        windows,
+        ignore = "runs a real command through the bash tool, which needs a POSIX shell (tools.shell) that the Windows runner does not configure"
+    )]
     #[tokio::test]
     async fn shell_commands_go_through_the_permission_check() {
         let dir = temp();

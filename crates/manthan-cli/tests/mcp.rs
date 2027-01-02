@@ -23,6 +23,7 @@ async fn manthan(home: &Path, cwd: &Path, args: &[&str]) -> Output {
         .args(args)
         .current_dir(cwd)
         .env_clear()
+        .envs(support::system_env())
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
         .env("HOME", home)
         .env("MANTHAN_CLI_HOME", home.join(".manthan"))

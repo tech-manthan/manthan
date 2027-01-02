@@ -21,6 +21,7 @@ fn command(home: &Path, cwd: &Path, args: &[&str]) -> Command {
     c.args(args)
         .current_dir(cwd)
         .env_clear()
+        .envs(support::system_env())
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
         .env("HOME", home)
         .env("MANTHAN_CLI_HOME", home.join(".manthan"))
@@ -152,6 +153,10 @@ async fn it_is_off_until_switched_on() {
     }
 }
 
+#[cfg_attr(
+    windows,
+    ignore = "runs a real command through the bash tool, which needs a POSIX shell (tools.shell) that the Windows runner does not configure"
+)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn stdio_drives_a_turn_with_an_approval() {
     let server = MockServer::start(vec![

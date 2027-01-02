@@ -602,14 +602,17 @@ fn dragged_files_become_chips() {
     std::fs::write(dir.0.join("shot.png"), b"png").unwrap();
     std::fs::write(dir.0.join("main.rs"), b"fn main() {}").unwrap();
     std::fs::create_dir_all(dir.0.join("my docs")).unwrap();
-    std::fs::write(dir.0.join("my docs/read me.md"), b"x").unwrap();
+    // Joined name by name: `/` is no separator in a `\\?\` path, which the Windows temp dir
+    // becomes once resolved.
+    let read_me = dir.0.join("my docs").join("read me.md");
+    std::fs::write(&read_me, b"x").unwrap();
     let mut app = app();
     app.cwd = Some(dir.0.clone());
     let paste = format!(
         "'{}' {} '{}'",
         dir.0.join("shot.png").display(),
         dir.0.join("main.rs").display(),
-        dir.0.join("my docs/read me.md").display()
+        read_me.display()
     );
     // Off: the paths are text.
     app.paste(&paste);
@@ -637,7 +640,7 @@ fn dragged_files_become_chips() {
                 }
             },
             UserContent::Mention {
-                path: dir.0.join("my docs/read me.md")
+                path: read_me.clone()
             }
         ]
     );

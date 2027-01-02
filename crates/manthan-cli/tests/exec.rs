@@ -17,6 +17,7 @@ async fn manthan(home: &Path, cwd: &Path, args: &[&str]) -> Output {
         .args(args)
         .current_dir(cwd)
         .env_clear()
+        .envs(support::system_env())
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
         .env("HOME", home)
         .env("MANTHAN_CLI_HOME", home.join(".manthan"))
@@ -177,6 +178,10 @@ async fn json_output_and_asks_become_denials() {
     );
 }
 
+#[cfg_attr(
+    windows,
+    ignore = "runs a real command through the bash tool, which needs a POSIX shell (tools.shell) that the Windows runner does not configure"
+)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn allow_flag_lets_exec_run_a_command() {
     let server = MockServer::start(vec![
@@ -242,6 +247,7 @@ async fn ctrl_c_interrupts_a_hanging_request() {
         .args(["exec", "--output", "json", "say hi"])
         .current_dir(&repo.0)
         .env_clear()
+        .envs(support::system_env())
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
         .env("HOME", &home.0)
         .env("MANTHAN_CLI_HOME", home.0.join(".manthan"))
@@ -314,6 +320,7 @@ sync_transcripts = false
         .args(["exec", "hi"])
         .current_dir(&repo.0)
         .env_clear()
+        .envs(support::system_env())
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
         .env("HOME", &home.0)
         .env("MANTHAN_CLI_HOME", home.0.join(".manthan"))

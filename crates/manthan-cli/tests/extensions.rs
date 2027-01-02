@@ -135,6 +135,7 @@ trusted_keys = ["{public}"]
             .args(args)
             .current_dir(&self.project.0)
             .env_clear()
+            .envs(support::system_env())
             .envs(self.env())
             .env("PATH", std::env::var("PATH").unwrap_or_default())
             .output()

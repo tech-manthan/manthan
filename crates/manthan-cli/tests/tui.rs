@@ -609,6 +609,10 @@ async fn edit_is_approved_in_the_prompt_and_shown_as_a_diff() {
     assert!(text.contains("ctx "), "{text}");
 }
 
+#[cfg_attr(
+    windows,
+    ignore = "runs a real command through the bash tool, which needs a POSIX shell (tools.shell) that the Windows runner does not configure"
+)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn esc_interrupts_a_running_command() {
     let rig = Rig::new();
@@ -769,6 +773,10 @@ async fn ctrl_c_at_the_trust_prompt_does_not_trust() {
 
 /// [a] in a folder the user did not trust allows the command for this session, says so,
 /// and writes nothing to `.manthan/settings.local.json`.
+#[cfg_attr(
+    windows,
+    ignore = "runs a real command through the bash tool, which needs a POSIX shell (tools.shell) that the Windows runner does not configure"
+)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn always_in_an_untrusted_project_lasts_for_this_session_only() {
     let rig = Rig::new();
@@ -817,6 +825,10 @@ async fn always_in_an_untrusted_project_lasts_for_this_session_only() {
 /// The new input features in the real loop: a `!` command runs through the permission rules
 /// and its output reaches the model with the next message, `@` completes a file that is then
 /// attached, `/context` shows a panel, input is saved per project, and `/` draws the menu.
+#[cfg_attr(
+    windows,
+    ignore = "runs a real command through the bash tool, which needs a POSIX shell (tools.shell) that the Windows runner does not configure"
+)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn menu_shell_mentions_and_context_in_the_loop() {
     let rig = Rig::new();

@@ -18,6 +18,29 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
+/// The variables a program started with a cleared environment still needs on Windows:
+/// without `SystemRoot` Winsock cannot load and every connection fails (os error 10106), and
+/// the temporary and system folders come from the others. Nothing elsewhere.
+pub fn system_env() -> Vec<(&'static str, std::ffi::OsString)> {
+    const NAMES: &[&str] = if cfg!(windows) {
+        &[
+            "SystemRoot",
+            "SystemDrive",
+            "windir",
+            "TEMP",
+            "TMP",
+            "PATHEXT",
+            "ComSpec",
+        ]
+    } else {
+        &[]
+    };
+    NAMES
+        .iter()
+        .filter_map(|name| std::env::var_os(name).map(|value| (*name, value)))
+        .collect()
+}
+
 /// A request the server received.
 #[derive(Debug, Clone)]
 pub struct Recorded {
