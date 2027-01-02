@@ -407,6 +407,10 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
+#[cfg_attr(
+    windows,
+    ignore = "the task checkers are bash scripts; on the Windows runner `bash` is the WSL launcher, with no Linux distribution installed"
+)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[allow(clippy::too_many_lines)] // one scenario, checked field by field
 async fn runs_the_suite_against_a_scripted_endpoint() {
@@ -540,6 +544,10 @@ async fn a_missing_key_variable_is_an_error_naming_the_variable() {
     assert!(stderr.contains("MANTHAN_EVAL_SURELY_UNSET_VAR"), "{stderr}");
 }
 
+#[cfg_attr(
+    windows,
+    ignore = "the task checkers are bash scripts; on the Windows runner `bash` is the WSL launcher, with no Linux distribution installed"
+)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn mcp_hooks_skills_and_rewinds_work_in_a_run() {
     let mock = start_mock().await;

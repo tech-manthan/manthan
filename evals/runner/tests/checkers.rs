@@ -7,6 +7,10 @@ use std::time::Duration;
 use manthan_evals::suite::self_check;
 use manthan_evals::task::{Category, load_tasks};
 
+#[cfg_attr(
+    windows,
+    ignore = "the task checkers are bash scripts; on the Windows runner `bash` is the WSL launcher, with no Linux distribution installed"
+)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn every_checker_accepts_its_solution_and_rejects_the_rest() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tasks");

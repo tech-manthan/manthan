@@ -26,6 +26,21 @@ pub struct Placeholders {
     pub home: PathBuf,
 }
 
+/// A path as a placeholder fills it in. On Windows with `/` separators and without the `\\?\`
+/// prefix of resolved paths: the files filled in are JSON and TOML, where `\` starts an
+/// escape, and Windows programs take `/` as well.
+fn placeholder_path(path: &Path) -> String {
+    let text = path.display().to_string();
+    if !cfg!(windows) {
+        return text;
+    }
+    let text = match text.strip_prefix(r"\\?\") {
+        Some(rest) if rest.as_bytes().get(1) == Some(&b':') => rest.to_owned(),
+        _ => text,
+    };
+    text.replace('\\', "/")
+}
+
 impl Placeholders {
     /// `text` with every placeholder replaced; an unknown placeholder or an unset variable
     /// is an error naming it.
@@ -48,10 +63,10 @@ impl Placeholders {
             };
             let name = after[..end].trim();
             let value = match name {
-                "task_dir" => self.task_dir.display().to_string(),
-                "tasks_dir" => self.tasks_dir.display().to_string(),
-                "work" => self.work.display().to_string(),
-                "home" => self.home.display().to_string(),
+                "task_dir" => placeholder_path(&self.task_dir),
+                "tasks_dir" => placeholder_path(&self.tasks_dir),
+                "work" => placeholder_path(&self.work),
+                "home" => placeholder_path(&self.home),
                 _ => match name.strip_prefix("env:") {
                     Some(var) if !var.is_empty() => env(var).ok_or_else(|| {
                         format!("the task needs the environment variable {var}, which is not set")
