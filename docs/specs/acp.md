@@ -191,7 +191,9 @@ waiting; a late answer is ignored).
   engine allows.
 - `configOptions`: `mode` (category `mode`), `model` (category `model`, the models the
   providers list, `provider/model`, plus the current one) and `thought_level` (category
-  `thought_level`). `session/set_config_option` answers with all of them.
+  `thought_level`). `session/set_config_option` answers with all of them. The providers are
+  asked for their models once per `manthan acp` process, when the first session opens (at most
+  5 seconds each; a provider that fails or is slow lists only the current model).
 
 ### MCP servers from the client
 
@@ -202,8 +204,10 @@ waiting; a late answer is ignored).
 | `{type: sse, name, url, headers}` | `Sse {url, headers}` |
 | `{type: acp}` | refused (-32602): MCP over ACP is unstable |
 
-A client server with the name of one of the user's servers replaces it for the session. Env
-values and headers are never logged.
+A client server with the name of one of the user's servers replaces it for the session; one the
+allow or deny lists refuse shows as `disabled` (not allowed). With `[mcp] enabled = false` the
+client's servers are dropped and the session gets a warning (a `notice` for clients that accept
+notices). Env values and headers are never logged.
 
 ## Client file system and terminals
 
